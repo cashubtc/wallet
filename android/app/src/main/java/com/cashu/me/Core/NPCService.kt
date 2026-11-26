@@ -110,6 +110,8 @@ class NPCService internal constructor(
     private var connectionAttempt: Deferred<List<NPCQuote>?>? = null
     private var sessionGeneration = 0L
     private var mintChangeGeneration = 0L
+    @Volatile
+    private var isBackgroundRefreshPaused = false
     private var client: NPCClient? = null
     private var nostrSecretKey: String? = null
     private var nostrPublicKey: String? = null
@@ -377,7 +379,7 @@ class NPCService internal constructor(
         connectionAttempt = null
         paymentCheckJob?.cancel()
         paymentCheckJob = null
-        stopBackgroundRefresh()
+        cancelBackgroundRefreshJob()
         client?.close()
         client = null
         update {
@@ -502,14 +504,14 @@ class NPCService internal constructor(
     private fun applyPollingPreferences(initialQuotes: List<NPCQuote>? = null) {
         val settings = settingsState.value
         val state = mutableState.value
-        val shouldRun = shouldRunPeriodicInvoiceChecks(
+        val shouldRun = !isBackgroundRefreshPaused && shouldRunPeriodicInvoiceChecks(
             isEnabled = state.isEnabled,
             isInitialized = state.isInitialized,
             checkIncomingInvoices = settings.checkIncomingInvoices,
             periodicallyCheckIncomingInvoices = settings.periodicallyCheckIncomingInvoices,
         )
         if (!shouldRun) {
-            stopBackgroundRefresh()
+            cancelBackgroundRefreshJob()
             return
         }
         if (refreshJob?.isActive == true) {
@@ -533,7 +535,25 @@ class NPCService internal constructor(
         }
     }
 
-    private fun stopBackgroundRefresh() {
+    /**
+     * Resume periodic npub.cash polling when the app enters the foreground
+     * (iOS `NPCService.initializeIfEnabled` foreground parity). Safe and idempotent.
+     */
+    fun startBackgroundRefresh() {
+        isBackgroundRefreshPaused = false
+        initializeIfEnabled()
+    }
+
+    /**
+     * Pause periodic npub.cash polling while the app is backgrounded
+     * (iOS `NPCService.stopBackgroundRefresh` parity). Safe and idempotent.
+     */
+    fun stopBackgroundRefresh() {
+        isBackgroundRefreshPaused = true
+        cancelBackgroundRefreshJob()
+    }
+
+    private fun cancelBackgroundRefreshJob() {
         refreshJob?.cancel()
         refreshJob = null
     }
