@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -82,6 +83,7 @@ fun InspectorRow(
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
     editable: Boolean = false,
+    enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     trailingIcon: ImageVector? = null,
     trailingIconTint: Color? = null,
@@ -108,6 +110,7 @@ fun InspectorRow(
             stacked = false,
             leadingIcon = leadingIcon,
             editable = editable,
+            enabled = enabled,
             onClick = onClick,
             trailingIcon = trailingIcon,
             trailingIconTint = trailingIconTint,
@@ -145,6 +148,7 @@ fun InspectorRow(
             stacked = stacked,
             leadingIcon = leadingIcon,
             editable = editable,
+            enabled = enabled,
             onClick = onClick,
             trailingIcon = trailingIcon,
             trailingIconTint = trailingIconTint,
@@ -166,6 +170,7 @@ private fun InspectorRowContent(
     stacked: Boolean,
     leadingIcon: ImageVector?,
     editable: Boolean,
+    enabled: Boolean,
     onClick: (() -> Unit)?,
     trailingIcon: ImageVector?,
     trailingIconTint: Color?,
@@ -177,7 +182,10 @@ private fun InspectorRowContent(
 ) {
     val paymentDetails = style == InspectorRowStyle.Payment
     val rowMod = if (onClick != null) {
-        modifier.heightIn(min = 48.dp).clickable(onClick = onClick)
+        modifier
+            .heightIn(min = 48.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.5f)
     } else {
         modifier
     }
