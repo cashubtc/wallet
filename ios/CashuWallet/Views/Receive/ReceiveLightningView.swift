@@ -819,6 +819,11 @@ struct ReceiveLightningView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("cashu.receive.onchain-deposit")
+        // Ask the mint what it waits for once there is a deposit to measure.
+        .task(id: status.isSeen) {
+            guard status.isSeen, let mintURL = quote.mintURL else { return }
+            await walletManager.refreshOnchainConfirmations(mintURL: mintURL)
+        }
     }
 
     private func requiredConfirmations(for mintURL: String?) -> Int? {

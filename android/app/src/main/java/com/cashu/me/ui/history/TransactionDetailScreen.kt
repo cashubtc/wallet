@@ -1,5 +1,6 @@
 package com.cashu.me.ui.history
 
+import com.cashu.me.Models.MintUrlIdentity
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.ui.send.PendingSendRecoveryContent
 
@@ -179,7 +180,8 @@ fun TransactionReceiptSheet(
     // the receive sheet shows, so the Status row waits for the result.
     val pendingDeposit = current.onchainDeposit?.takeIf { current.isPendingOnchainDeposit && it.isSeen }
     val requiredConfirmations = walletState.mints
-        .firstOrNull { it.url == current.mintUrl }?.onchainMintConfirmations
+        .firstOrNull { m -> current.mintUrl?.let { MintUrlIdentity.normalized(it) } == MintUrlIdentity.normalized(m.url) }
+        ?.onchainMintConfirmations
     LaunchedEffect(current.mintUrl, pendingDeposit != null) {
         if (pendingDeposit != null) current.mintUrl?.let(walletManager::refreshOnchainConfirmations)
     }

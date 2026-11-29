@@ -116,6 +116,10 @@ extension WalletManager {
     }
 
 
+    func refreshOnchainConfirmations(mintURL: String) async {
+        await mintService.refreshOnchainConfirmations(mintURL: mintURL)
+    }
+
     func refreshMintInfo(force: Bool = false) async {
         guard mintService.hasStaleMintInfo(force: force) else { return }
         do {

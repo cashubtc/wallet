@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
@@ -126,7 +127,9 @@ fun TransactionRow(
                 maxLines = 1,
             )
             Text(
-                text = model.timestamp,
+                // A deposit still on its way says so where its time sits; the time
+                // stays in the spoken label (iOS `TransactionRowView` parity).
+                text = TransactionDisplay.rowSubtitle(tx, model.timestamp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

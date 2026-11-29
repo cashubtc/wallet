@@ -611,6 +611,22 @@ class MintService: ObservableObject {
         return normalizedHost.split(separator: ".").count >= 2
     }
     
+    /// Read how many confirmations a mint needs before it credits an on-chain
+    /// deposit, once, when a deposit at that mint is on screen (Android
+    /// `refreshOnchainConfirmations` parity). Mint info refreshes only from the
+    /// Mints list, so without this an existing mint would never have it. A
+    /// failed read keeps the plain count; the next deposit tries again.
+    func refreshOnchainConfirmations(mintURL: String) async {
+        let key = MintURLIdentity.normalized(mintURL)
+        guard let mint = mints.first(where: { MintURLIdentity.normalized($0.url) == key }),
+              mint.onchainMintConfirmations == nil,
+              let required = await MintInfo.fetchOnchainMintConfirmations(mintURL: mint.url),
+              let index = mints.firstIndex(where: { MintURLIdentity.normalized($0.url) == key })
+        else { return }
+        mints[index].onchainMintConfirmations = required
+        saveMints()
+    }
+
     /// Save mints to persistent storage
     func saveMints() {
         walletStore.saveMints(mints)

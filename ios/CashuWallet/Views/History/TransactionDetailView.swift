@@ -218,6 +218,10 @@ struct TransactionDetailView: View {
                         .accessibilityIdentifier("cashu.history.onchain-deposit")
                     }
                 }
+                .task(id: pendingDeposit != nil) {
+                    guard pendingDeposit != nil, let mintURL = transaction.mintUrl else { return }
+                    await walletManager.refreshOnchainConfirmations(mintURL: mintURL)
+                }
                 .padding(.top, heroSlotIsEmpty ? 16 : 0)
             }
 

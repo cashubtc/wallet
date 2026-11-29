@@ -1,5 +1,6 @@
 package com.cashu.me.ui.receive
 
+import com.cashu.me.Models.MintUrlIdentity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
@@ -1259,7 +1260,8 @@ fun ReceiveLightningScreen(
                         useBitcoinSymbol = settings.useBitcoinSymbol,
                         depositStatus = depositStatus,
                         requiredConfirmations = walletState.mints
-                            .firstOrNull { it.url == liveQuote.mintUrl }?.onchainMintConfirmations,
+                            .firstOrNull { m -> liveQuote.mintUrl?.let { MintUrlIdentity.normalized(it) } == MintUrlIdentity.normalized(m.url) }
+                            ?.onchainMintConfirmations,
                         showsPayment = onchainShowsPayment,
                         onDone = onClose,
                         explorerLabel = if (observation == null) {

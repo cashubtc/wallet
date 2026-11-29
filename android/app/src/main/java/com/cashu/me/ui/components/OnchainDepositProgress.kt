@@ -23,6 +23,7 @@ import com.cashu.me.ui.theme.rememberReducedMotion
 
 private val SpinnerSize = 16.dp
 private val SpinnerGap = 8.dp
+private val LineGap = 2.dp
 
 /**
  * An on-chain deposit's amount with its progress beneath: a spinner hanging
@@ -53,29 +54,36 @@ fun OnchainDepositProgress(
                 maxLines = 1,
             )
         }
-        // The spinner hangs outside the word's box, so both lines share one centre.
-        Box(contentAlignment = Alignment.Center) {
-            Crossfade(targetState = status.progressLine.orEmpty(), animationSpec = fade, label = "deposit-line") {
-                Text(it, style = quiet, color = ink, textAlign = TextAlign.Center)
-            }
-            if (status.showsProgress) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = -(SpinnerSize + SpinnerGap))
-                        .size(SpinnerSize),
-                    color = ink,
-                    strokeWidth = 2.dp,
-                )
-            }
-        }
-        // Reserved while empty, so the count arriving moves nothing.
-        Crossfade(
-            targetState = status.confirmationLine(requiredConfirmations).orEmpty(),
-            animationSpec = fade,
-            label = "deposit-count",
+        // The two quiet lines sit closer to each other than to the amount
+        // (iOS `OnchainDepositProgress` parity: 4 under the amount, 2 between).
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(LineGap),
         ) {
-            Text(it.ifEmpty { " " }, style = quiet, color = ink, textAlign = TextAlign.Center)
+            // The spinner hangs outside the word's box, so both lines share one centre.
+            Box(contentAlignment = Alignment.Center) {
+                Crossfade(targetState = status.progressLine.orEmpty(), animationSpec = fade, label = "deposit-line") {
+                    Text(it, style = quiet, color = ink, textAlign = TextAlign.Center)
+                }
+                if (status.showsProgress) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = -(SpinnerSize + SpinnerGap))
+                            .size(SpinnerSize),
+                        color = ink,
+                        strokeWidth = 2.dp,
+                    )
+                }
+            }
+            // Reserved while empty, so the count arriving moves nothing.
+            Crossfade(
+                targetState = status.confirmationLine(requiredConfirmations).orEmpty(),
+                animationSpec = fade,
+                label = "deposit-count",
+            ) {
+                Text(it.ifEmpty { " " }, style = quiet, color = ink, textAlign = TextAlign.Center)
+            }
         }
     }
 }

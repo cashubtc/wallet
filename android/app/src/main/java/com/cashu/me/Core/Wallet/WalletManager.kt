@@ -589,12 +589,13 @@ class WalletManager(
      * keeps the plain count; the next deposit tries again.
      */
     fun refreshOnchainConfirmations(mintUrl: String) {
-        val mint = mutableState.value.mints.firstOrNull { it.url == mintUrl } ?: return
+        val key = MintUrlIdentity.normalized(mintUrl)
+        val mint = mutableState.value.mints.firstOrNull { MintUrlIdentity.normalized(it.url) == key } ?: return
         if (mint.onchainMintConfirmations != null) return
         scope.launch {
-            val required = OnchainMintConfirmations.fetch(mintUrl) ?: return@launch
+            val required = OnchainMintConfirmations.fetch(mint.url) ?: return@launch
             val updated = mutableState.value.mints.map {
-                if (it.url == mintUrl) it.copy(onchainMintConfirmations = required) else it
+                if (MintUrlIdentity.normalized(it.url) == key) it.copy(onchainMintConfirmations = required) else it
             }
             walletStore.saveMints(updated)
             update { copy(mints = updated, activeMint = activeMintFrom(updated)) }

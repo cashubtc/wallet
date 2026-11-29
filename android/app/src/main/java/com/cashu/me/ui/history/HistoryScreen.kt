@@ -353,7 +353,7 @@ fun HistoryScreen(
                                             model = TransactionRowModel(
                                                 transaction = tx,
                                                 title = TransactionDisplay.title(tx, walletState.mints),
-                                                timestamp = TransactionDisplay.rowSubtitle(tx, formatRelativeTimestamp(tx.dateEpochMillis)),
+                                                timestamp = formatRelativeTimestamp(tx.dateEpochMillis),
                                                 primaryAmount = amountDisplay.primary,
                                                 secondaryAmount = amountDisplay.secondary,
                                                 amountHidden = settings.hideBalances,
