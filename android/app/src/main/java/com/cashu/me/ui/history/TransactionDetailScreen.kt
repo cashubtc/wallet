@@ -234,7 +234,10 @@ fun TransactionReceiptSheet(
             // An unfunded deposit address has no amount to show yet.
             if (!current.isUnfundedAddress) Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.micro),
+                // The hero amount's tight leading leaves less room under it than
+                // the sheet's amount, so the gap is wider to look the same: about
+                // 12dp of clear space above "Pending", as on iOS.
+                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
             ) {
                 HeroAmount(
                     transaction = current,
