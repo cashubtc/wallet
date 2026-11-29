@@ -331,7 +331,7 @@ fun HomeScreen(
                                 model = TransactionRowModel(
                                     transaction = tx,
                                     title = TransactionDisplay.title(tx, walletState.mints),
-                                    timestamp = formatRelativeTimestamp(tx.dateEpochMillis),
+                                    timestamp = TransactionDisplay.rowSubtitle(tx, formatRelativeTimestamp(tx.dateEpochMillis)),
                                     primaryAmount = amountDisplay.primary,
                                     secondaryAmount = amountDisplay.secondary,
                                     amountHidden = settings.hideBalances,

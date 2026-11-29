@@ -33,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.cashu.me.ui.components.OnchainDepositProgress
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalContext
@@ -173,9 +175,18 @@ fun TransactionReceiptSheet(
     val copyableContent = TransactionDisplay.copyableContent(current)
     val title = TransactionDisplay.title(current, walletState.mints)
     val description = current.displayDescription?.takeIf { current.descriptionHash == null }
+    // A deposit on its way shows its stage under the amount, the same block
+    // the receive sheet shows, so the Status row waits for the result.
+    val pendingDeposit = current.onchainDeposit?.takeIf { current.isPendingOnchainDeposit && it.isSeen }
+    val requiredConfirmations = walletState.mints
+        .firstOrNull { it.url == current.mintUrl }?.onchainMintConfirmations
+    LaunchedEffect(current.mintUrl, pendingDeposit != null) {
+        if (pendingDeposit != null) current.mintUrl?.let(walletManager::refreshOnchainConfirmations)
+    }
     val fields = remember(current, walletState.mints) {
         TransactionDisplay.detailFields(current) { com.cashu.me.Core.mintDisplayName(it, walletState.mints) }
             .filterNot { it.label == "Memo" }
+            .filterNot { it.label == "Status" && current.isPendingOnchainDeposit && current.onchainDeposit?.isSeen == true }
     }
     val explorerUrl = remember(current) { current.explorerUrl() }
     val pendingReceiveToken = current.token?.takeIf {
@@ -219,16 +230,35 @@ fun TransactionReceiptSheet(
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
         ) {
             // An unfunded deposit address has no amount to show yet.
-            if (!current.isUnfundedAddress) HeroAmount(
-                transaction = current,
-                formatter = formatter,
-                preferredPrimary = settings.homeBalancePrimary,
-                useBitcoinSymbol = settings.useBitcoinSymbol,
-                showFiat = settings.showFiatBalance,
-                btcPrice = priceState.btcPrice,
-                currencyCode = priceState.currencyCode,
-                compact = showsQr,
-            )
+            if (!current.isUnfundedAddress) Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.micro),
+            ) {
+                HeroAmount(
+                    transaction = current,
+                    formatter = formatter,
+                    preferredPrimary = settings.homeBalancePrimary,
+                    useBitcoinSymbol = settings.useBitcoinSymbol,
+                    showFiat = settings.showFiatBalance,
+                    btcPrice = priceState.btcPrice,
+                    currencyCode = priceState.currencyCode,
+                    compact = showsQr,
+                )
+                if (pendingDeposit != null) {
+                    val spoken = listOfNotNull(
+                        pendingDeposit.progressLine?.lowercase(),
+                        pendingDeposit.confirmationLine(requiredConfirmations),
+                    ).joinToString(", ")
+                    OnchainDepositProgress(
+                        status = pendingDeposit,
+                        requiredConfirmations = requiredConfirmations,
+                        modifier = Modifier.clearAndSetSemantics {
+                            contentDescription = spoken
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    )
+                }
+            }
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 fields.forEach { field ->
@@ -284,6 +314,22 @@ fun TransactionReceiptSheet(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
         ) {
+            if (pendingDeposit?.needsAttention == true) {
+                val quoteId = current.quoteId ?: current.id
+                PrimaryButton(
+                    text = "Retry Now",
+                    onClick = {
+                        walletManager.launch {
+                            walletManager.refreshPendingMintQuote(
+                                quoteId,
+                                confirmationOwner = ReceiveConfirmationOwner.Home,
+                                force = true,
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             if (pendingReceiveToken != null && onClaimReceiveToken != null) {
                 PrimaryButton(
                     text = "Receive",

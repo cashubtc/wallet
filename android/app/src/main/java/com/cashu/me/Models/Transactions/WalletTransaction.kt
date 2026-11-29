@@ -1,6 +1,7 @@
 package com.cashu.me.Models
 
 import kotlinx.serialization.Serializable
+import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.PaymentRequestDecoder
 
 @Serializable
@@ -13,6 +14,8 @@ data class WalletTransaction(
     val memo: String? = null,
     val status: TransactionStatus,
     val statusNote: String? = null,
+    /** An incoming on-chain deposit's stage, which [statusNote] words for the row. */
+    val onchainDeposit: OnchainDepositStatus? = null,
     val mintUrl: String? = null,
     val preimage: String? = null,
     val token: String? = null,
@@ -60,6 +63,11 @@ data class WalletTransaction(
 
     val displayStatusText: String
         get() = if (status == TransactionStatus.Pending) statusNote ?: status.displayText else status.displayText
+
+    /** Bitcoin has arrived, but the mint has not issued its ecash yet. */
+    val isPendingOnchainDeposit: Boolean
+        get() = kind == TransactionKind.Onchain && type == TransactionType.Incoming &&
+            status == TransactionStatus.Pending && !isUnfundedAddress
 
     /** Quiet Pending rule: expired never credited the balance, so it keeps the bare muted amount. */
     val isUnsettled: Boolean

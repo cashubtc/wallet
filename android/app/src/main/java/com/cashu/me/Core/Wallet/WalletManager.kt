@@ -583,6 +583,24 @@ class WalletManager(
         }
     }
 
+    /**
+     * Read the confirmations a mint needs before it credits an on-chain
+     * deposit, once, when a deposit at that mint is on screen. A failed read
+     * keeps the plain count; the next deposit tries again.
+     */
+    fun refreshOnchainConfirmations(mintUrl: String) {
+        val mint = mutableState.value.mints.firstOrNull { it.url == mintUrl } ?: return
+        if (mint.onchainMintConfirmations != null) return
+        scope.launch {
+            val required = OnchainMintConfirmations.fetch(mintUrl) ?: return@launch
+            val updated = mutableState.value.mints.map {
+                if (it.url == mintUrl) it.copy(onchainMintConfirmations = required) else it
+            }
+            walletStore.saveMints(updated)
+            update { copy(mints = updated, activeMint = activeMintFrom(updated)) }
+        }
+    }
+
     /** Existing units for balance displays; payment options still use metadata. */
     suspend fun storedAccountUnits(mintUrl: String): List<String> = withContext(Dispatchers.IO) {
         gateway.storedAccounts().filter { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it.mintUrl, mintUrl) }.map { it.unit }.distinct().sorted()

@@ -123,10 +123,14 @@ class TransactionDisplayTest {
         // Once money is seen the address is no longer handed out: no QR, but
         // the receipt keeps checking while it is open.
         val inMempool = pending.copy(isUnfundedAddress = false, amount = 2_317, quoteId = "q",
-            statusNote = "In mempool")
+            statusNote = "Pending")
         assertTrue(!TransactionDisplay.showsQr(inMempool))
         assertTrue(TransactionDisplay.monitorsWhileOpen(inMempool))
-        assertEquals("In mempool", TransactionDisplay.statusText(inMempool))
+        assertEquals("Pending", TransactionDisplay.statusText(inMempool))
+        // Not received until the ecash is in the wallet: the row says so in place of its time.
+        assertEquals("Receiving Bitcoin", TransactionDisplay.title(inMempool))
+        assertEquals("Pending", TransactionDisplay.rowSubtitle(inMempool, "5 min ago"))
+        assertEquals("5 min ago", TransactionDisplay.rowSubtitle(pending, "5 min ago"))
 
         val received = pending.copy(
             status = TransactionStatus.Completed,
