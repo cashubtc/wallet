@@ -611,18 +611,23 @@ class MintService: ObservableObject {
         return normalizedHost.split(separator: ".").count >= 2
     }
     
+    /// Mints whose on-chain confirmation requirement was read this session.
+    private var onchainConfirmationsChecked: Set<String> = []
+
     /// Read how many confirmations a mint needs before it credits an on-chain
-    /// deposit, once, when a deposit at that mint is on screen (Android
-    /// `refreshOnchainConfirmations` parity). Mint info refreshes only from the
-    /// Mints list, so without this an existing mint would never have it. A
-    /// failed read keeps the plain count; the next deposit tries again.
+    /// deposit, once per session, when a deposit at that mint is on screen
+    /// (Android `refreshOnchainConfirmations` parity). Mint info refreshes only
+    /// from the Mints list, so a stored number could otherwise go stale. A
+    /// failed read keeps what is stored; the next deposit on screen tries again.
     func refreshOnchainConfirmations(mintURL: String) async {
         let key = MintURLIdentity.normalized(mintURL)
-        guard let mint = mints.first(where: { MintURLIdentity.normalized($0.url) == key }),
-              mint.onchainMintConfirmations == nil,
-              let required = await MintInfo.fetchOnchainMintConfirmations(mintURL: mint.url),
-              let index = mints.firstIndex(where: { MintURLIdentity.normalized($0.url) == key })
+        guard !onchainConfirmationsChecked.contains(key),
+              let mint = mints.first(where: { MintURLIdentity.normalized($0.url) == key }),
+              let required = await MintInfo.fetchOnchainMintConfirmations(mintURL: mint.url)
         else { return }
+        onchainConfirmationsChecked.insert(key)
+        guard let index = mints.firstIndex(where: { MintURLIdentity.normalized($0.url) == key }),
+              mints[index].onchainMintConfirmations != required else { return }
         mints[index].onchainMintConfirmations = required
         saveMints()
     }
