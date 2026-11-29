@@ -313,10 +313,10 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   actionable failures, expiry, and received totals remain. A failed Lightning
   Address claim offers Retry and never claims success before credit. Meaningful
   status updates are announced once through native accessibility facilities.
-  *On-chain exception (2026-10-02):* a deposit takes 10–60+ minutes, so the
-  on-chain sheet keeps an always-present **Status** row reading "Waiting for
-  deposit" — see **On-chain receive status**. It is a row value, never a
-  spinner, badge or animation.
+  *On-chain exception (2026-10-02, amended 2026-11-29):* a deposit takes
+  10–60+ minutes, so once one is seen its amount takes the QR's place with a
+  small spinner and "Pending" under it — see **On-chain receive status**. The
+  idle address itself stays as quiet as any other QR.
 
 ### Unified activity detail sheets (2026-09-06)
 
@@ -518,10 +518,12 @@ Opaque reference values, including **Payment Proof**, render as
 On-chain keeps **Address** / **Transaction ID**, and its address QR only while
 the address is unfunded: once a deposit is seen the receipt is money in flight,
 not a request, so the QR (and its Share) retire while the Address row stays
-copyable and the receipt keeps checking. A pending incoming deposit's **Status**
-names its stage in the shared on-chain vocabulary — Waiting for deposit / In
-mempool / *n* confirmation(s) / Adding to wallet… / Retrying / Not added yet — and reads
-**Confirmed** once issued. The **Type**
+copyable and the receipt keeps checking. *(Amended 2026-11-29.)* A seen,
+pending incoming deposit drops its **Status** row and shows, under the hero
+amount, the same progress block as the receive sheet (spinner and "Pending",
+the count on its own line); when retries need attention it reads "Couldn’t add
+it yet" with a **Retry Now** button. An unfunded address keeps "Waiting for
+deposit" as its Status, and the row reads **Confirmed** once issued. The **Type**
 row stays omitted (the nav title names kind/direction).
 
 **The Settled-Ecash Receipt carve-out.** *Added 2026-07-05.* A **settled ecash
@@ -551,8 +553,11 @@ transaction or Cashu Request — pending/waiting is conveyed by the muted
 `arrow.triangle.2.circlepath` per-row refresh button *and* the waiting-request
 leading `clock` were both removed; manual re-check lives on History
 pull-to-refresh — `.refreshable { syncPendingMintQuotes(); checkAllPendingTokens() }`.)
-Idle receive screens also omit the waiting clock and label (on-chain's
-always-present Status row is the one exception — **On-chain receive status**).
+Idle receive screens also omit the waiting clock and label.
+*On-chain exception (2026-11-29):* a seen deposit's row shows "Pending" (or
+"Couldn’t add it yet") where its time sits and titles "Receiving Bitcoin",
+because a muted amount alone was being read as money already in the wallet.
+It is still plain secondary text, no badge or colour.
 Meaningful progress, claim errors, expiry, and received totals remain visible. History's pending state
 uses a monochrome "Pending" `Status` row. Never a full-saturation pill or loud
 "PENDING" wordmark.
@@ -732,10 +737,12 @@ Opaque reference values, including **Payment Proof**, render as
 On-chain keeps **Address** / **Transaction ID**, and its address QR only while
 the address is unfunded: once a deposit is seen the receipt is money in flight,
 not a request, so the QR (and its Share) retire while the Address row stays
-copyable and the receipt keeps checking. A pending incoming deposit's **Status**
-names its stage in the shared on-chain vocabulary — Waiting for deposit / In
-mempool / *n* confirmation(s) / Adding to wallet… / Retrying / Not added yet — and reads
-**Confirmed** once issued. The **Type**
+copyable and the receipt keeps checking. *(Amended 2026-11-29.)* A seen,
+pending incoming deposit drops its **Status** row and shows, under the hero
+amount, the same progress block as the receive sheet (spinner and "Pending",
+the count on its own line); when retries need attention it reads "Couldn’t add
+it yet" with a **Retry Now** button. An unfunded address keeps "Waiting for
+deposit" as its Status, and the row reads **Confirmed** once issued. The **Type**
 row stays omitted (the nav title names kind/direction).
 
 **The Settled-Ecash Receipt carve-out.** *Added 2026-07-05.* A **settled ecash
@@ -758,8 +765,11 @@ transaction or Cashu Request — pending/waiting is conveyed by the muted
 `arrow.triangle.2.circlepath` per-row refresh button *and* the waiting-request
 leading `clock` were both removed; manual re-check lives on History
 pull-to-refresh — `.refreshable { syncPendingMintQuotes(); checkAllPendingTokens() }`.)
-Idle receive screens also omit the waiting clock and label (on-chain's
-always-present Status row is the one exception — **On-chain receive status**).
+Idle receive screens also omit the waiting clock and label.
+*On-chain exception (2026-11-29):* a seen deposit's row shows "Pending" (or
+"Couldn’t add it yet") where its time sits and titles "Receiving Bitcoin",
+because a muted amount alone was being read as money already in the wallet.
+It is still plain secondary text, no badge or colour.
 Meaningful progress, claim errors, expiry, and received totals remain visible. History's pending state
 uses a monochrome "Pending" `Status` row. Never a full-saturation pill or loud
 "PENDING" wordmark.
@@ -1089,8 +1099,9 @@ The canonical list pattern. Defined in
   title and search.)*
   *(2026-10-02: the on-chain counterpart — a deposit address nothing has reached
   yet titles as **"Bitcoin address"** — `isUnfundedAddress` — with no trailing
-  amount (the any-amount request-row precedent), flipping to "Bitcoin received"
-  once a deposit is seen in the mempool or credited by the mint. Like an unpaid
+  amount (the any-amount request-row precedent), then **"Receiving Bitcoin"**
+  once a deposit is seen, and "Bitcoin received" only once the mint has issued
+  its ecash (amended 2026-11-29; a confirmation is not money in the wallet). Like an unpaid
   invoice it lists in History but not Home Recent, which only carries money in
   motion; past its quote expiry it reads Expired and retires its QR. Its row
   note and receipt Status use the shared on-chain vocabulary — see **On-chain
@@ -1254,8 +1265,8 @@ contexts.
 - **Amount**: when set, rendered through `CurrencyAmountDisplay` at
   `primarySize: 32` so it doesn't compete with the QR but still reads as the
   dominant numeric element.
-- **Delivery state**: the idle QR has no waiting badge (on-chain excepted — its
-  Status row; see **On-chain receive status**). A detected payment can
+- **Delivery state**: the idle QR has no waiting badge (a seen on-chain
+  deposit replaces the QR; see **On-chain receive status**). A detected payment can
   show active claim progress or a recoverable error with Retry. Once credited,
   use the shared success screen and large amount; Done is explicit and secondary.
   Reusable requests retain their stored payment records and show Total received
@@ -1263,51 +1274,66 @@ contexts.
 
 ### On-chain receive status
 
-*Added 2026-10-02.* An on-chain deposit takes minutes to hours, so unlike the
-instant rails its sheet says, quietly and in place, what is happening.
+*Added 2026-10-02; rebuilt 2026-11-29.* An on-chain deposit takes minutes to
+hours, so unlike the instant rails its sheet says, quietly and in place, what
+is happening. Reviewers read the old "In mempool" Status value as a payment
+that had arrived, and a single confirmation as money in the wallet when the
+mint still wanted more, so the sheet now says "Pending" until the ecash lands.
 
-- **Rows, in order:** Status, Address, Mint, Created, explorer link. Nothing sits
-  above or below the rows: no amount hero, no status line, no expiry caption,
-  no notice.
-- **Status** is always mounted and only its value changes (an opacity
-  cross-fade, none under Reduce Motion), on one line except at accessibility
-  text sizes. Values: "Waiting for deposit" → "{amount} · in mempool" →
-  "{amount} · *n* confirmation(s)" → "Adding {amount} to wallet…" → the shared
-  success screen. "{amount} · retrying" while issuance retries automatically;
-  "{amount} · not added yet" once retries need attention (below);
-  "Expired" for an address past its quote expiry with nothing paid. The mint's
-  counters outrank the block explorer, and a sighting outranks expiry. Only the
-  confirmation count is shown, never "n of N" (a mint's threshold is not
-  reliably known). Each change is announced once (VoiceOver announcement,
-  TalkBack polite live region). One model — `OnchainDepositStatus` on both
-  platforms — feeds this row, the History row note and the receipt Status.
-- **The amount lives in the Status value**, in sats (₿ when that setting is on).
+- **Waiting:** the address QR, then Address, Mint, Created and the explorer
+  link. No Status row and no waiting label. **Copy Address** is the primary
+  button.
+- **Seen:** once a deposit is seen, the amount takes the QR's place, in the
+  same square so the sheet keeps its height, at the confirm amount size
+  (`AmountLockup` `.amountConfirm` on iOS, `CashuTheme.type.amountConfirm` on
+  Android). Under it, in body text and secondary colour, two lines: the stage,
+  with a small spinner hanging to its left so both lines share one centre, and
+  the confirmation count on its own line, never joined by a comma. The count's
+  line stays reserved while empty so nothing moves when it arrives. The swap
+  is a 0.2 s cross-fade, none under Reduce Motion.
+- **Stage line:** "Pending" while in the mempool and while confirming,
+  "Adding to wallet…" while the ecash is issued, "Retrying" while issuance
+  retries automatically, all with the spinner. "Couldn’t add it yet", without
+  the spinner, once retries need attention.
+- **Count line:** measured against what the mint asks for: "0 of 3
+  confirmations" in the mempool, then "1 of 3 confirmations", held at the
+  required number. The requirement is the mint's NUT-04 on-chain
+  `options.confirmations`, read from `/v1/info` directly because the CDK
+  bindings do not carry it, and kept in `onchainMintConfirmations`. A mint that
+  publishes none gets the plain "*n* confirmation(s)" and nothing in the
+  mempool.
+- **Title:** "Receiving Bitcoin" from the first sighting until the ecash lands,
+  then the shared success screen.
+- **Bottom button:** **Done** once the deposit shows, or **Retry Now** when it
+  needs attention. The "…" menu gains **Show QR Code**, which brings the
+  address back with its Copy button, and **Show Payment** to return.
+- **Expired:** an address past its quote expiry with nothing paid keeps a
+  Status row reading "Expired". It is the only Status row left on the sheet.
+- The mint's counters outrank the block explorer, and a sighting outranks
+  expiry. Each change is announced once (VoiceOver announcement, TalkBack
+  polite live region) as one element: amount, stage, count. One model,
+  `OnchainDepositStatus` on both platforms, feeds the sheet, the Home and
+  History rows and the receipt.
+- **Rows and receipt:** the row titles "Receiving Bitcoin" and shows "Pending"
+  (or "Couldn’t add it yet") where its time sits; the receipt shows the same
+  amount, stage and count, with no Status row, and **Retry Now** when it needs
+  attention.
 - **The QR never resizes** from in-place changes: `PaymentDetailContent` latches
   its size per quote; later growth scrolls.
 - **Address** shows the address in the standard 8…6 cut so it can be checked
-  against the sender's screen; tapping copies the full address. **Copy Address**
-  stays the primary button.
+  against the sender's screen; tapping copies the full address.
 - **Created** is the quote's creation time — the same date its History row
   shows — never the time the sheet opened.
 - **Reuse:** Receive hands out the newest address at the mint that the mint has
   not credited and that has not expired; once money arrives, the next Receive
   gets a fresh address. A deposit still in the mempool does not block reuse —
-  the sheet then shows it.
-- **Needs attention** *(amended 2026-10-03: the notice was retired)*: after
-  repeated issuance failures the status itself carries it — no notice, no
-  warning glyph. The Status value reads "{amount} · not added yet" with a
-  trailing retry glyph (`arrow.clockwise` / `Refresh`, tertiary like the
-  Address row's copy glyph) set inline in the text, so a value that wraps at
-  large text sizes still ends with it, and the whole row becomes the
-  **Retry now** button. The row keeps the interactive height in every state, so gaining the
-  button never moves a row. The reassurance is spoken, not printed: "{amount},
-  not added to your wallet yet. It's safe and we'll keep trying." While an
-  attempt is in flight the value reads "Adding {amount} to wallet…". History
-  and the receipt say "Not added yet".
-- **Lightning** follows the same vocabulary on its status line under the
-  amount: "Adding to wallet…" in flight, "Payment received · retrying" while
-  retrying automatically, and "Payment received · not added yet" with the same
-  trailing retry glyph (the line is the button) once retries need attention.
+  the sheet then opens on the payment, and **New address** in the menu gives a
+  fresh one.
+- **Lightning** keeps its own status line under the amount (unchanged by the
+  2026-11-29 on-chain rebuild): "Adding to wallet…" in flight, "Payment
+  received · retrying" while retrying automatically, and "Payment received ·
+  not added yet" with a trailing retry glyph (`arrow.clockwise` / `Refresh`,
+  set inline in the text; the line is the button) once retries need attention.
   Once an invoice is paid its "Expires in…" caption is gone: the expiry no
   longer applies.
 
