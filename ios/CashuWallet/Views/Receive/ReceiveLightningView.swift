@@ -1810,6 +1810,8 @@ struct OnchainDepositStatusRow: View {
 struct OnchainDepositProgress: View {
     let status: OnchainDepositStatus
     let requiredConfirmations: Int?
+    private static let spinnerSize: CGFloat = 18
+    private static let spinnerGap: CGFloat = 7
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var spoken: String {
@@ -1824,13 +1826,15 @@ struct OnchainDepositProgress: View {
         VStack(spacing: 2) {
             Text(line)
                 .contentTransition(.opacity)
-                // The spinner hangs left of the word, so both lines share one centre.
+                // The spinner hangs left of the word, so both lines share one
+                // centre. An offset, not an alignment guide: the guide was
+                // ignored and the spinner sat on the first letter.
                 .overlay(alignment: .leading) {
                     if status.showsProgress {
                         ProgressView()
                             .controlSize(.small)
-                            .fixedSize()
-                            .alignmentGuide(.leading) { $0[.trailing] + 7 }
+                            .frame(width: Self.spinnerSize, height: Self.spinnerSize)
+                            .offset(x: -(Self.spinnerSize + Self.spinnerGap))
                             .transition(.opacity)
                     }
                 }
