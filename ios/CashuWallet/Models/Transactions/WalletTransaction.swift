@@ -77,6 +77,16 @@ struct WalletTransaction: Identifiable {
     /// "Bitcoin address" and carries no amount until a deposit is seen.
     var isUnfundedAddress: Bool = false
 
+    /// Where an incoming deposit stands, for the receipt's progress block.
+    /// `statusNote` carries the same stage as a row word.
+    var onchainDeposit: OnchainDepositStatus? = nil
+
+    /// Bitcoin has been seen at the address, but the ecash is not in the
+    /// wallet yet. Never titled "received" until it is.
+    var isPendingOnchainDeposit: Bool {
+        kind == .onchain && type == .incoming && status == .pending && !isUnfundedAddress
+    }
+
     /// Set when this row stands for a whole transfer between two held mints
     /// rather than for the Lightning payment that carried it.
     var transfer: MintTransferLeg? = nil
@@ -154,6 +164,7 @@ struct WalletTransaction: Identifiable {
         // Nothing has been received while the invoice awaits payment.
         if isUnpaidInvoice { return "Lightning invoice" }
         if isUnfundedAddress { return "Bitcoin address" }
+        if isPendingOnchainDeposit { return "Receiving Bitcoin" }
         switch (kind, type) {
         case (.ecash,     .incoming): return "Ecash received"
         case (.ecash,     .outgoing): return "Ecash sent"

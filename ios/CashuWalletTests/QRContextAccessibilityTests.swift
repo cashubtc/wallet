@@ -91,7 +91,7 @@ final class QRContextAccessibilityTests: XCTestCase {
 
         var inMempool = WalletTransaction(
             id: "address", amount: 2_317, type: .incoming, kind: .onchain, date: .now,
-            status: .pending, statusNote: "In mempool", preimage: "txid", invoice: "bc1qdeposit"
+            status: .pending, statusNote: "Pending", preimage: "txid", invoice: "bc1qdeposit"
         )
         inMempool.quoteId = "address"
         XCTAssertNil(inMempool.liveReceiveQuoteID)

@@ -161,6 +161,34 @@ extension MintInfo {
     ) -> Bool {
         methods.contains { $0.method == .bolt11 && $0.isSatUnit && $0.amountless == true }
     }
+
+    /// The confirmations a mint waits for before it credits an on-chain
+    /// deposit, read from its raw `/v1/info` (NUT-04 on-chain `options`).
+    /// The CDK bindings do not carry the field. nil when not advertised.
+    static func onchainMintConfirmations(fromInfoJSON data: Data) -> Int? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let nuts = root["nuts"] as? [String: Any],
+              let nut04 = nuts["4"] as? [String: Any],
+              let methods = nut04["methods"] as? [[String: Any]] else { return nil }
+        let onchain = methods.filter { ($0["method"] as? String)?.lowercased() == "onchain" }
+        let preferred = onchain.first { ($0["unit"] as? String)?.lowercased() == "sat" } ?? onchain.first
+        guard let method = preferred else { return nil }
+        let value = (method["options"] as? [String: Any])?["confirmations"] ?? method["confirmations"]
+        guard let count = (value as? NSNumber)?.intValue, count > 0 else { return nil }
+        return count
+    }
+
+    /// Fetches `onchainMintConfirmations` for a mint. Failure returns nil so
+    /// the caller keeps what it had.
+    static func fetchOnchainMintConfirmations(mintURL: String) async -> Int? {
+        let base = mintURL.hasSuffix("/") ? String(mintURL.dropLast()) : mintURL
+        guard let url = URL(string: base + "/v1/info") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return onchainMintConfirmations(fromInfoJSON: data)
+    }
 }
 
 extension MintInfo {

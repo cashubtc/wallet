@@ -146,13 +146,15 @@ class TransactionService: ObservableObject {
                         if kind == .onchain, walletTransaction.type == .incoming,
                            walletTransaction.status == .pending {
                             let retryState = tx.quoteId.flatMap { retryStates[$0] } ?? .none
-                            walletTransaction.statusNote = OnchainDepositStatus.resolve(
+                            let deposit = OnchainDepositStatus.resolve(
                                 amountPaid: tx.amount.value,
                                 amountIssued: 0,
                                 observation: nil,
                                 retryState: retryState,
                                 isPastExpiry: false
-                            ).historyText
+                            )
+                            walletTransaction.onchainDeposit = deposit
+                            walletTransaction.statusNote = deposit.historyText
                         }
                         return walletTransaction
                     }
@@ -503,15 +505,16 @@ class TransactionService: ObservableObject {
                 }
             }
             // One vocabulary with the receive sheet and the receipt.
-            let statusNote = paymentMethod == .onchain
+            let deposit = paymentMethod == .onchain
                 ? OnchainDepositStatus.resolve(
                     amountPaid: quote.amountPaid.value,
                     amountIssued: quote.amountIssued.value,
                     observation: lastOnchainObservation,
                     retryState: retryStates[quote.id] ?? .none,
                     isPastExpiry: isPastExpiry
-                ).historyText
+                )
                 : nil
+            let statusNote = deposit?.historyText
 
             var transaction = WalletTransaction(
                 id: quote.id,
@@ -531,6 +534,7 @@ class TransactionService: ObservableObject {
             transaction.unit = PaymentRequestDecoder.unitDescription(quote.unit)
             transaction.isUnpaidInvoice = isUnpaidBolt11
             transaction.isUnfundedAddress = isUnfundedAddress
+            transaction.onchainDeposit = deposit
             transactions.append(transaction)
         }
 

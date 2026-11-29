@@ -690,6 +690,10 @@ class MintService: ObservableObject {
                 },
                 meltingDisabled: fetchedInfo.nuts.nut05.disabled
             )
+            if mintInfo.supportedMintMethods.contains(.onchain) {
+                mintInfo.onchainMintConfirmations = await MintInfo.fetchOnchainMintConfirmations(mintURL: url)
+                    ?? mintInfo.onchainMintConfirmations
+            }
         }
 
         mintInfo.lastUpdated = now
