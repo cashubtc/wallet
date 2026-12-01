@@ -151,7 +151,7 @@ struct PendingSendRecoveryView: View {
                         guard notice != nil else { return }
                         Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(50))
-                            withAnimation(.smooth(duration: 0.3)) { scroll.scrollTo(Self.noticeID, anchor: .bottom) }
+                            withAnimation(CashuMotion.reflow) { scroll.scrollTo(Self.noticeID, anchor: .bottom) }
                         }
                     }
                 }
@@ -212,7 +212,7 @@ struct PendingSendRecoveryView: View {
                         .frame(width: Self.pageDotSize, height: Self.pageDotSize)
                 }
             }
-            .animation(.smooth(duration: 0.2), value: shownSend?.id)
+            .animation(CashuMotion.flip, value: shownSend?.id)
             // In the room each page leaves under its code card.
             .padding(.top, shownSend?.token == nil ? 0 : qrSize + Self.qrCardPadding * 2 + Self.blockSpacing)
             .accessibilityHidden(true)
@@ -248,7 +248,7 @@ struct PendingSendRecoveryView: View {
                     if factsHeight == 0 {
                         factsHeight = height
                     } else {
-                        withAnimation(.smooth(duration: 0.3)) { factsHeight = height }
+                        withAnimation(CashuMotion.reflow) { factsHeight = height }
                     }
                 }
         }
@@ -473,7 +473,7 @@ struct PendingSendRecoveryView: View {
 
     @MainActor
     private func resolve(reclaiming send: PendingSend? = nil) async {
-        withAnimation(.smooth(duration: 0.3)) {
+        withAnimation(CashuMotion.reflow) {
             activity = send == nil ? .checking : .reclaiming
             notice = nil
         }
@@ -514,7 +514,7 @@ struct PendingSendRecoveryView: View {
         // before it returns. Landing in that same pass folds this swap into
         // the unanimated update and it renders as a cut, so it waits a pass.
         try? await Task.sleep(for: .milliseconds(1))
-        withAnimation(.smooth(duration: 0.3)) {
+        withAnimation(CashuMotion.reflow) {
             recovery = snapshot
             if snapshot.outcome == .returned, let returned { reclaimed = returned }
             if result?.isToast != true { notice = result }
