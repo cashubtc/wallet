@@ -664,7 +664,7 @@ struct ReceiveLightningView: View {
                             .accessibilityHidden(!showsDeposit)
                     }
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsDeposit)
+                .animation(reduceMotion ? nil : CashuMotion.crossFade, value: showsDeposit)
                 .sheet(isPresented: $showShareSheet) {
                     ShareSheet(items: [qrShareText])
                 }
@@ -1845,8 +1845,8 @@ struct OnchainDepositProgress: View {
         .font(.body)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: line)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: count)
+        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: line)
+        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: count)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .onChange(of: spoken) { _, newValue in
