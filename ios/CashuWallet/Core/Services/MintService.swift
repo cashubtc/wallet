@@ -166,7 +166,7 @@ class MintService: ObservableObject {
         let info = try await wallet.fetchMintInfo()
 
         let fetchedAt = now()
-        let mintInfo = makeMintInfo(
+        let mintInfo = await makeMintInfo(
             url: normalizedUrl,
             existing: nil,
             fetchedInfo: info,
@@ -442,7 +442,7 @@ class MintService: ObservableObject {
             let wallet = try await repo.getWallet(mintUrl: mintUrlObj, unit: .sat)
             let info = try await wallet.fetchMintInfo()
             let fetchedAt = now()
-            let enriched = makeMintInfo(
+            let enriched = await makeMintInfo(
                 url: normalizedUrl,
                 existing: existingIndex.map { mints[$0] },
                 fetchedInfo: info,
@@ -516,7 +516,7 @@ class MintService: ObservableObject {
                 return false
             }
             checkedAt = now()
-            refreshedMint = makeMintInfo(
+            refreshedMint = await makeMintInfo(
                 url: existing.url,
                 existing: existing,
                 fetchedInfo: info,
@@ -656,7 +656,7 @@ class MintService: ObservableObject {
         existing: MintInfo?,
         fetchedInfo: Cdk.MintInfo?,
         now: Date
-    ) -> MintInfo {
+    ) async -> MintInfo {
         var mintInfo = existing ?? MintInfo(
             url: url,
             name: fetchedInfo?.name ?? "Unknown Mint",
