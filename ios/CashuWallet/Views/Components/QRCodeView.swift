@@ -84,7 +84,7 @@ struct PaymentCodeCard: View {
                         .accessibilityLabel("Updating QR code")
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: isLoading)
+            .animation(CashuMotion.crossFade, value: isLoading)
             .allowsHitTesting(!isLoading)
             .contextMenu {
                 if !isLoading {
