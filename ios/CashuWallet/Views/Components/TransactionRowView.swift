@@ -29,7 +29,11 @@ struct TransactionRowView: View {
                         .font(.body.weight(.medium))
                         .lineLimit(1)
 
-                    Text(relativeDate)
+                    // A deposit still on its way says so where the time sits:
+                    // the grey amount alone read as money already in the wallet.
+                    Text(transaction.isPendingOnchainDeposit
+                         ? transaction.displayStatusText
+                         : relativeDate)
                         .cashuText(.metadata)
                         .foregroundStyle(.secondary)
                 }

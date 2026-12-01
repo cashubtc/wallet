@@ -71,13 +71,58 @@ class OnchainDepositStatusTest {
         // TalkBack never reads a bare ₿.
         assertEquals("2,317 sats, in mempool", symbol.spoken)
 
+    }
+
+    @Test
+    fun historyRowsSayPendingUntilTheEcashIsInTheWallet() {
         assertEquals("Waiting for deposit", OnchainDepositStatus.Waiting.historyText)
-        assertEquals("In mempool", OnchainDepositStatus.InMempool(2_317).historyText)
-        assertEquals("1 confirmation", OnchainDepositStatus.Confirming(2_317, 1).historyText)
-        assertEquals("Adding to wallet…", OnchainDepositStatus.Adding(2_317).historyText)
-        assertEquals("Retrying", OnchainDepositStatus.Retrying(2_317, false).historyText)
-        assertEquals("Not added yet", OnchainDepositStatus.Retrying(2_317, true).historyText)
+        assertEquals("Pending", OnchainDepositStatus.InMempool(2_317).historyText)
+        assertEquals("Pending", OnchainDepositStatus.Confirming(2_317, 1).historyText)
+        assertEquals("Pending", OnchainDepositStatus.Adding(2_317).historyText)
+        assertEquals("Pending", OnchainDepositStatus.Retrying(2_317, false).historyText)
+        assertEquals("Couldn’t add it yet", OnchainDepositStatus.Retrying(2_317, true).historyText)
         assertNull(OnchainDepositStatus.Expired.historyText)
         assertNull(OnchainDepositStatus.Received(2_317).historyText)
+    }
+
+    @Test
+    fun progressLineAndSpinnerFollowTheStage() {
+        assertNull(OnchainDepositStatus.Waiting.progressLine)
+        assertNull(OnchainDepositStatus.Expired.progressLine)
+        assertEquals("Pending", OnchainDepositStatus.InMempool(1).progressLine)
+        assertEquals("Pending", OnchainDepositStatus.Confirming(1, 2).progressLine)
+        assertEquals("Adding to wallet…", OnchainDepositStatus.Adding(1).progressLine)
+        assertEquals("Retrying", OnchainDepositStatus.Retrying(1, false).progressLine)
+        assertEquals("Couldn’t add it yet", OnchainDepositStatus.Retrying(1, true).progressLine)
+        assertEquals("Received", OnchainDepositStatus.Received(1).progressLine)
+
+        assertTrue(OnchainDepositStatus.InMempool(1).showsProgress)
+        assertTrue(OnchainDepositStatus.Confirming(1, 1).showsProgress)
+        assertTrue(OnchainDepositStatus.Adding(1).showsProgress)
+        assertTrue(OnchainDepositStatus.Retrying(1, false).showsProgress)
+        // Once it needs the person, it stops spinning.
+        assertFalse(OnchainDepositStatus.Retrying(1, true).showsProgress)
+        assertFalse(OnchainDepositStatus.Received(1).showsProgress)
+
+        assertFalse(OnchainDepositStatus.Waiting.isSeen)
+        assertFalse(OnchainDepositStatus.Expired.isSeen)
+        assertTrue(OnchainDepositStatus.InMempool(1).isSeen)
+        assertTrue(OnchainDepositStatus.Received(1).isSeen)
+    }
+
+    @Test
+    fun confirmationLineCountsAgainstWhatTheMintAsksFor() {
+        assertEquals("0 of 3 confirmations", OnchainDepositStatus.InMempool(1).confirmationLine(3))
+        assertEquals("1 of 3 confirmations", OnchainDepositStatus.Confirming(1, 1).confirmationLine(3))
+        // A count past the requirement while the mint catches up stays at the requirement.
+        assertEquals("3 of 3 confirmations", OnchainDepositStatus.Confirming(1, 5).confirmationLine(3))
+        assertEquals("1 of 1 confirmation", OnchainDepositStatus.Confirming(1, 1).confirmationLine(1))
+        assertEquals("0 of 1 confirmation", OnchainDepositStatus.InMempool(1).confirmationLine(1))
+        // A mint that does not say keeps the plain count, and nothing in the mempool.
+        assertNull(OnchainDepositStatus.InMempool(1).confirmationLine(null))
+        assertEquals("1 confirmation", OnchainDepositStatus.Confirming(1, 1).confirmationLine(null))
+        assertEquals("2 confirmations", OnchainDepositStatus.Confirming(1, 2).confirmationLine(null))
+        assertNull(OnchainDepositStatus.Adding(1).confirmationLine(3))
+        assertNull(OnchainDepositStatus.Waiting.confirmationLine(3))
     }
 }

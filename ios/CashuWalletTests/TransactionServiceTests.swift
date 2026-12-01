@@ -121,11 +121,12 @@ final class TransactionServiceTests: XCTestCase {
         observation = OnchainPaymentObservation(txid: "txid", amount: 42, confirmed: false, confirmations: nil)
         let pending = await rows()
         XCTAssertEqual(pending.first?.isUnfundedAddress, false)
-        XCTAssertEqual(pending.first?.displayTitle, "Bitcoin received")
+        XCTAssertEqual(pending.first?.displayTitle, "Receiving Bitcoin", "Seen is not received")
         XCTAssertEqual(pending.first?.amount, 42)
         XCTAssertEqual(pending.first?.status, .pending)
         XCTAssertEqual(pending.first?.preimage, "txid")
-        XCTAssertEqual(pending.first?.statusNote, "In mempool")
+        XCTAssertEqual(pending.first?.statusNote, "Pending")
+        XCTAssertEqual(pending.first?.onchainDeposit, .inMempool(amount: 42))
         XCTAssertEqual(HomeActivity.recentTransactions(from: pending, limit: 5).map(\.id), ["deposit"])
         service.transactions = pending
         let local = await rows(remote: false)
@@ -210,7 +211,7 @@ final class TransactionServiceTests: XCTestCase {
             observation = OnchainPaymentObservation(txid: "first-txid", amount: 42, confirmed: false, confirmations: nil)
             let detected = await rows(try reopenedService(), remote: true)
             XCTAssertEqual(detected.first?.amount, 42)
-            XCTAssertEqual(detected.first?.statusNote, "In mempool")
+            XCTAssertEqual(detected.first?.statusNote, "Pending")
 
             observation = nil
             for remote in [false, true] {
@@ -223,7 +224,7 @@ final class TransactionServiceTests: XCTestCase {
                 XCTAssertEqual(restored.first?.amount, 42)
                 XCTAssertEqual(restored.first?.preimage, "first-txid")
                 XCTAssertEqual(restored.first?.status, .pending)
-                XCTAssertEqual(restored.first?.statusNote, "In mempool", "The stored sighting outlives the explorer")
+                XCTAssertEqual(restored.first?.onchainDeposit, .inMempool(amount: 42), "The stored sighting outlives the explorer")
                 XCTAssertEqual(HomeActivity.recentTransactions(from: restored, limit: 5).map(\.id), [quote.id])
             }
 
@@ -231,7 +232,8 @@ final class TransactionServiceTests: XCTestCase {
             let refreshed = await rows(try reopenedService(), remote: true)
             XCTAssertEqual(refreshed.first?.amount, 64)
             XCTAssertEqual(refreshed.first?.status, .pending, "Explorer confirmation does not prove ecash issuance")
-            XCTAssertEqual(refreshed.first?.statusNote, "2 confirmations")
+            XCTAssertEqual(refreshed.first?.statusNote, "Pending")
+            XCTAssertEqual(refreshed.first?.onchainDeposit, .confirming(amount: 64, confirmations: 2))
             observation = nil
             let latest = await rows(try reopenedService(), remote: false)
             XCTAssertEqual(latest.first?.amount, 64)
@@ -850,13 +852,59 @@ final class OnchainDepositStatusTests: XCTestCase {
         XCTAssertEqual(symbol.spoken, "2,317 sats, in mempool", "VoiceOver never reads a bare ₿")
 
         XCTAssertEqual(OnchainDepositStatus.waiting.historyText, "Waiting for deposit")
-        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 2_317).historyText, "In mempool")
-        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 2_317, confirmations: 1).historyText, "1 confirmation")
-        XCTAssertEqual(OnchainDepositStatus.adding(amount: 2_317).historyText, "Adding to wallet…")
-        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: false).historyText, "Retrying")
-        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: true).historyText, "Not added yet")
+        // Until the ecash is in the wallet, a seen deposit is only pending.
+        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 2_317).historyText, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 2_317, confirmations: 1).historyText, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.adding(amount: 2_317).historyText, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: false).historyText, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: true).historyText, "Couldn’t add it yet")
         XCTAssertNil(OnchainDepositStatus.expired.historyText)
         XCTAssertNil(OnchainDepositStatus.received(amount: 2_317).historyText)
+    }
+
+    func testProgressLinesUnderTheDepositAmount() {
+        XCTAssertNil(OnchainDepositStatus.waiting.progressLine)
+        XCTAssertNil(OnchainDepositStatus.expired.progressLine)
+        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 1).progressLine, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 2).progressLine, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.adding(amount: 1).progressLine, "Adding to wallet…")
+        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 1, needsAttention: false).progressLine, "Retrying")
+        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 1, needsAttention: true).progressLine, "Couldn’t add it yet")
+
+        XCTAssertTrue(OnchainDepositStatus.confirming(amount: 1, confirmations: 1).showsProgress)
+        XCTAssertTrue(OnchainDepositStatus.adding(amount: 1).showsProgress)
+        XCTAssertFalse(OnchainDepositStatus.retrying(amount: 1, needsAttention: true).showsProgress,
+                       "Still once the person has to act")
+        XCTAssertFalse(OnchainDepositStatus.waiting.isSeen)
+        XCTAssertFalse(OnchainDepositStatus.expired.isSeen)
+        XCTAssertTrue(OnchainDepositStatus.inMempool(amount: 1).isSeen)
+    }
+
+    func testConfirmationCountIsMeasuredAgainstTheMint() {
+        let mempool = OnchainDepositStatus.inMempool(amount: 1)
+        XCTAssertEqual(mempool.confirmationLine(required: 3), "0 of 3 confirmations")
+        XCTAssertNil(mempool.confirmationLine(required: nil), "Nothing to count against yet")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 1).confirmationLine(required: 3),
+                       "1 of 3 confirmations")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 7).confirmationLine(required: 3),
+                       "3 of 3 confirmations")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 1).confirmationLine(required: 1),
+                       "1 of 1 confirmation")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 2).confirmationLine(required: nil),
+                       "2 confirmations")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 1).confirmationLine(required: 0),
+                       "1 confirmation")
+        XCTAssertNil(OnchainDepositStatus.adding(amount: 1).confirmationLine(required: 3))
+    }
+
+    func testMintConfirmationRequirementIsReadFromRawInfo() {
+        func parse(_ json: String) -> Int? { MintInfo.onchainMintConfirmations(fromInfoJSON: Data(json.utf8)) }
+        XCTAssertEqual(parse(#"{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"sat"},{"method":"onchain","unit":"sat","options":{"confirmations":3}}]}}}"#), 3)
+        XCTAssertEqual(parse(#"{"nuts":{"4":{"methods":[{"method":"onchain","unit":"usd","options":{"confirmations":6}},{"method":"onchain","unit":"sat","options":{"confirmations":2}}]}}}"#), 2)
+        XCTAssertEqual(parse(#"{"nuts":{"4":{"methods":[{"method":"onchain","unit":"sat","confirmations":1}]}}}"#), 1)
+        XCTAssertNil(parse(#"{"nuts":{"4":{"methods":[{"method":"onchain","unit":"sat"}]}}}"#))
+        XCTAssertNil(parse(#"{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"sat"}]}}}"#))
+        XCTAssertNil(parse("not json"))
     }
 
     func testHomeEmptyActivityStaysHiddenUntilTransactionsHaveLoaded() {

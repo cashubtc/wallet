@@ -198,15 +198,30 @@ struct TransactionDetailView: View {
             // as Home and History. The glyph above carries state colour.
             // An unfunded deposit address has no amount to show yet.
             if !transaction.isUnfundedAddress {
-                TransactionReceiptAmountPair(
-                    transaction: transaction,
-                    role: showsQR ? .amountCompact : .amountConfirm,
-                    preferredPrimary: settings.homeBalancePrimary,
-                    showFiat: settings.showFiatBalance,
-                    btcPrice: priceService.btcPriceUSD,
-                    currencyCode: settings.bitcoinPriceCurrency,
-                    useBitcoinSymbol: settings.useBitcoinSymbol
-                )
+                VStack(spacing: 4) {
+                    TransactionReceiptAmountPair(
+                        transaction: transaction,
+                        role: showsQR ? .amountCompact : .amountConfirm,
+                        preferredPrimary: settings.homeBalancePrimary,
+                        showFiat: settings.showFiatBalance,
+                        btcPrice: priceService.btcPriceUSD,
+                        currencyCode: settings.bitcoinPriceCurrency,
+                        useBitcoinSymbol: settings.useBitcoinSymbol
+                    )
+                    // A deposit on its way says what it is waiting on under its
+                    // amount, as the Receive sheet does, in place of a Status row.
+                    if let deposit = pendingDeposit {
+                        OnchainDepositProgress(
+                            status: deposit,
+                            requiredConfirmations: requiredConfirmations
+                        )
+                        .accessibilityIdentifier("cashu.history.onchain-deposit")
+                    }
+                }
+                .task(id: pendingDeposit != nil) {
+                    guard pendingDeposit != nil, let mintURL = transaction.mintUrl else { return }
+                    await walletManager.refreshOnchainConfirmations(mintURL: mintURL)
+                }
                 .padding(.top, heroSlotIsEmpty ? 16 : 0)
             }
 
@@ -267,10 +282,36 @@ struct TransactionDetailView: View {
     }
 
 
+    /// The stage of an incoming deposit that has been seen but not added yet.
+    private var pendingDeposit: OnchainDepositStatus? {
+        guard transaction.isPendingOnchainDeposit,
+              let deposit = transaction.onchainDeposit, deposit.isSeen else { return nil }
+        return deposit
+    }
+
+    private var requiredConfirmations: Int? {
+        guard let mintUrl = transaction.mintUrl else { return nil }
+        let normalized = MintURLIdentity.normalized(mintUrl)
+        return walletManager.mints.first { MintURLIdentity.normalized($0.url) == normalized }?
+            .onchainMintConfirmations
+    }
+
+    private func retryDeposit() {
+        guard let quoteID = transaction.mintQuoteIdForStatusRefresh else { return }
+        HapticFeedback.selection()
+        Task { await walletManager.refreshPendingMintQuote(quoteId: quoteID, force: true) }
+    }
+
     @ViewBuilder
     private var receiptActions: some View {
-        if offersManualClaimCheck || copyableContent != nil || pendingReceive != nil {
+        if offersManualClaimCheck || copyableContent != nil || pendingReceive != nil
+            || pendingDeposit?.needsAttention == true {
             VStack(spacing: 12) {
+                if pendingDeposit?.needsAttention == true {
+                    Button("Retry Now", action: retryDeposit)
+                        .flatSheetSecondaryButton()
+                        .accessibilityHint("Tries to add the payment to your wallet again")
+                }
                 if let pending = pendingReceive {
                     Button("Receive") { claimReceiveToken = pending }
                         .glassButton()
@@ -384,10 +425,12 @@ struct TransactionDetailView: View {
     /// the settled Request string is gone (its live form is the QR/Copy). On-chain
     /// keeps Address / Transaction ID (still actionable).
     private var detailRows: [(label: String, value: String, copyValue: String?)] {
-        var rows: [(label: String, value: String, copyValue: String?)] = [
-            ("Status", statusFieldValue, nil),
-            ("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil),
-        ]
+        var rows: [(label: String, value: String, copyValue: String?)] = []
+        // A seen deposit's stage sits under its amount instead.
+        if pendingDeposit == nil {
+            rows.append(("Status", statusFieldValue, nil))
+        }
+        rows.append(("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil))
         if transaction.fee > 0 {
             rows.append(("Fee", formattedNativeFee, nil))
         }

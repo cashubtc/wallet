@@ -83,17 +83,71 @@ enum OnchainDepositStatus: Equatable {
         }
     }
 
-    /// History's row note and the receipt's Status value. The receipt's hero
-    /// already shows the amount, so this never repeats it. nil leaves the
-    /// row's own lifecycle word (Expired, Confirmed) in place.
+    /// The Home and History row note, where the time usually sits. Until the
+    /// ecash is in the wallet a seen deposit is only "Pending": a block
+    /// confirmation is not the mint's acceptance. nil leaves the row's own
+    /// lifecycle word (Expired, Confirmed) in place.
     var historyText: String? {
         switch self {
         case .waiting: return "Waiting for deposit"
-        case .inMempool: return "In mempool"
-        case .confirming(_, let confirmations): return Self.confirmationText(confirmations)
-        case .adding: return "Adding to wallet…"
-        case .retrying(_, let needsAttention): return needsAttention ? "Not added yet" : "Retrying"
+        case .inMempool, .confirming, .adding, .retrying(_, false): return "Pending"
+        case .retrying(_, true): return "Couldn’t add it yet"
         case .expired, .received: return nil
+        }
+    }
+
+    /// A deposit has been seen, so the sheet and the receipt show its amount
+    /// instead of the address's QR.
+    var isSeen: Bool {
+        switch self {
+        case .waiting, .expired: return false
+        default: return true
+        }
+    }
+
+    /// The line under the amount once a deposit is seen.
+    var progressLine: String? {
+        switch self {
+        case .waiting, .expired: return nil
+        case .inMempool, .confirming: return "Pending"
+        case .adding: return "Adding to wallet…"
+        case .retrying(_, false): return "Retrying"
+        case .retrying(_, true): return "Couldn’t add it yet"
+        case .received: return "Received"
+        }
+    }
+
+    /// Spins while the wallet is waiting on something; still once the person
+    /// has to act.
+    var showsProgress: Bool {
+        switch self {
+        case .inMempool, .confirming, .adding, .retrying(_, false): return true
+        default: return false
+        }
+    }
+
+    /// The count under the progress line, measured against what the mint
+    /// asks for when the mint publishes it (NUT-04 on-chain `confirmations`).
+    /// The explorer's count alone never says when the ecash will arrive.
+    func confirmationLine(required: Int?) -> String? {
+        let required = required.flatMap { $0 > 0 ? $0 : nil }
+        switch self {
+        case .inMempool:
+            return required.map { Self.confirmationText(0, of: $0) }
+        case .confirming(_, let confirmations):
+            return required.map { Self.confirmationText(min(confirmations, $0), of: $0) }
+                ?? Self.confirmationText(confirmations)
+        default:
+            return nil
+        }
+    }
+
+    var depositAmount: UInt64? {
+        switch self {
+        case .waiting, .expired: return nil
+        case .inMempool(let amount), .confirming(let amount, _), .adding(let amount),
+             .retrying(let amount, _), .received(let amount):
+            return amount
         }
     }
 
@@ -104,6 +158,10 @@ enum OnchainDepositStatus: Equatable {
 
     private static func confirmationText(_ confirmations: Int) -> String {
         confirmations == 1 ? "1 confirmation" : "\(confirmations) confirmations"
+    }
+
+    private static func confirmationText(_ confirmations: Int, of required: Int) -> String {
+        "\(confirmations) of \(required) \(required == 1 ? "confirmation" : "confirmations")"
     }
 }
 

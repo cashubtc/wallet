@@ -39,6 +39,9 @@ object TransactionDisplay {
             TransactionKind.Onchain -> when {
                 transaction.type != TransactionType.Incoming -> "Bitcoin sent"
                 transaction.isUnfundedAddress -> "Bitcoin address"
+                // Not received until the ecash is in the wallet, whatever a
+                // block explorer says about the transaction.
+                transaction.isPendingOnchainDeposit -> "Receiving Bitcoin"
                 else -> "Bitcoin received"
             }
             TransactionKind.Ecash -> if (transaction.type == TransactionType.Incoming) {
@@ -48,6 +51,13 @@ object TransactionDisplay {
             }
         }
     }
+
+    /**
+     * The line under a row's title. A deposit still on its way says so in
+     * place of its time, because its muted amount alone was being missed.
+     */
+    fun rowSubtitle(transaction: WalletTransaction, relativeTime: String): String =
+        if (transaction.isPendingOnchainDeposit) transaction.statusNote ?: "Pending" else relativeTime
 
     // Explicit, monochrome lifecycle text in the shared receipt inspector.
     fun statusText(transaction: WalletTransaction): String = when {

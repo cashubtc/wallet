@@ -130,7 +130,7 @@ class OnchainHistoryJourneyTest {
             compose.onAllNodesWithText("0 sat").assertCountEquals(0)
             robot.tapTag(UiTestTags.transactionRow(quote.id))
                 .awaitTag(UiTestTags.ReceiveLightningScreen)
-                .awaitText("Waiting for deposit").awaitText("Address").awaitText("Copy address")
+                .awaitText("Address").awaitText("Copy address")
                 .tapTag(UiTestTags.HistoryTransactionDetails).awaitText("Quote ID")
                 .pressSystemBack().awaitTag(UiTestTags.ReceiveLightningScreen)
             compose.onAllNodesWithText("0 sat").assertCountEquals(0)
@@ -141,8 +141,10 @@ class OnchainHistoryJourneyTest {
 
             gateway.markMintQuotePaid(quote.id, amountPaid = 2_100)
             runBlocking { fixture.container.walletManager.loadTransactions(includeRemoteObservations = false) }
-            robot.awaitText("Bitcoin received")
+            // Paid but not yet issued: the row says so until the ecash lands.
+            robot.awaitText("Receiving Bitcoin").awaitText("Pending")
             compose.onAllNodesWithText("Bitcoin address").assertCountEquals(0)
+            compose.onAllNodesWithText("Bitcoin received").assertCountEquals(0)
         }
     }
 }

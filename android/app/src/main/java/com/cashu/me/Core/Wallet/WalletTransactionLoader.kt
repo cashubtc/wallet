@@ -125,15 +125,14 @@ internal class WalletTransactionLoader(
             ) {
                 // CDK records a deposit's mint while it is in flight: the mint
                 // has credited it and the ecash is landing.
-                transaction.copy(
-                    statusNote = OnchainDepositStatus.resolve(
-                        amountPaid = transaction.amount,
-                        amountIssued = 0,
-                        observation = null,
-                        retryState = transaction.quoteId?.let { retryStates[it] } ?: MintQuoteRetryState.None,
-                        isPastExpiry = false,
-                    ).historyText,
+                val deposit = OnchainDepositStatus.resolve(
+                    amountPaid = transaction.amount,
+                    amountIssued = 0,
+                    observation = null,
+                    retryState = transaction.quoteId?.let { retryStates[it] } ?: MintQuoteRetryState.None,
+                    isPastExpiry = false,
                 )
+                transaction.copy(statusNote = deposit.historyText, onchainDeposit = deposit)
             } else {
                 transaction
             }

@@ -402,19 +402,21 @@ private struct ActivityDetailCatalog: View {
             .init(id: "received-bitcoin", amount: 2100, type: .incoming, kind: .onchain,
                   date: date, status: .completed, mintUrl: "https://mint.example",
                   preimage: "0123456789abcdef0123456789abcdef", invoice: "bc1qfixture"),
-            onchainDeposit(id: "unfunded-bitcoin", amount: 0, note: "Waiting for deposit", funded: false),
-            onchainDeposit(id: "mempool-bitcoin", amount: 2317, note: "In mempool", funded: true),
+            onchainDeposit(id: "unfunded-bitcoin", amount: 0, stage: .waiting),
+            onchainDeposit(id: "mempool-bitcoin", amount: 2317, stage: .inMempool(amount: 2317)),
         ]
     }
 
-    private func onchainDeposit(id: String, amount: UInt64, note: String, funded: Bool) -> WalletTransaction {
+    private func onchainDeposit(id: String, amount: UInt64, stage: OnchainDepositStatus) -> WalletTransaction {
+        let funded = stage.isSeen
         var deposit = WalletTransaction(
             id: id, amount: amount, type: .incoming, kind: .onchain, date: date, status: .pending,
-            statusNote: note, mintUrl: "https://mint.example",
+            statusNote: stage.historyText, mintUrl: "https://mint.example",
             preimage: funded ? "0123456789abcdef0123456789abcdef" : nil, invoice: "bc1qfixtureaddress"
         )
         deposit.quoteId = id
         deposit.isUnfundedAddress = !funded
+        deposit.onchainDeposit = stage
         return deposit
     }
 

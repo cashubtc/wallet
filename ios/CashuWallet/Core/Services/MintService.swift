@@ -166,7 +166,7 @@ class MintService: ObservableObject {
         let info = try await wallet.fetchMintInfo()
 
         let fetchedAt = now()
-        let mintInfo = makeMintInfo(
+        let mintInfo = await makeMintInfo(
             url: normalizedUrl,
             existing: nil,
             fetchedInfo: info,
@@ -442,7 +442,7 @@ class MintService: ObservableObject {
             let wallet = try await repo.getWallet(mintUrl: mintUrlObj, unit: .sat)
             let info = try await wallet.fetchMintInfo()
             let fetchedAt = now()
-            let enriched = makeMintInfo(
+            let enriched = await makeMintInfo(
                 url: normalizedUrl,
                 existing: existingIndex.map { mints[$0] },
                 fetchedInfo: info,
@@ -516,7 +516,7 @@ class MintService: ObservableObject {
                 return false
             }
             checkedAt = now()
-            refreshedMint = makeMintInfo(
+            refreshedMint = await makeMintInfo(
                 url: existing.url,
                 existing: existing,
                 fetchedInfo: info,
@@ -611,6 +611,27 @@ class MintService: ObservableObject {
         return normalizedHost.split(separator: ".").count >= 2
     }
     
+    /// Mints whose on-chain confirmation requirement was read this session.
+    private var onchainConfirmationsChecked: Set<String> = []
+
+    /// Read how many confirmations a mint needs before it credits an on-chain
+    /// deposit, once per session, when a deposit at that mint is on screen
+    /// (Android `refreshOnchainConfirmations` parity). Mint info refreshes only
+    /// from the Mints list, so a stored number could otherwise go stale. A
+    /// failed read keeps what is stored; the next deposit on screen tries again.
+    func refreshOnchainConfirmations(mintURL: String) async {
+        let key = MintURLIdentity.normalized(mintURL)
+        guard !onchainConfirmationsChecked.contains(key),
+              let mint = mints.first(where: { MintURLIdentity.normalized($0.url) == key }),
+              let required = await MintInfo.fetchOnchainMintConfirmations(mintURL: mint.url)
+        else { return }
+        onchainConfirmationsChecked.insert(key)
+        guard let index = mints.firstIndex(where: { MintURLIdentity.normalized($0.url) == key }),
+              mints[index].onchainMintConfirmations != required else { return }
+        mints[index].onchainMintConfirmations = required
+        saveMints()
+    }
+
     /// Save mints to persistent storage
     func saveMints() {
         walletStore.saveMints(mints)
@@ -635,7 +656,7 @@ class MintService: ObservableObject {
         existing: MintInfo?,
         fetchedInfo: Cdk.MintInfo?,
         now: Date
-    ) -> MintInfo {
+    ) async -> MintInfo {
         var mintInfo = existing ?? MintInfo(
             url: url,
             name: fetchedInfo?.name ?? "Unknown Mint",
@@ -690,6 +711,10 @@ class MintService: ObservableObject {
                 },
                 meltingDisabled: fetchedInfo.nuts.nut05.disabled
             )
+            if mintInfo.supportedMintMethods.contains(.onchain) {
+                mintInfo.onchainMintConfirmations = await MintInfo.fetchOnchainMintConfirmations(mintURL: url)
+                    ?? mintInfo.onchainMintConfirmations
+            }
         }
 
         mintInfo.lastUpdated = now

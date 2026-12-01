@@ -1,9 +1,11 @@
 package com.cashu.me.ui.receive
 
+import com.cashu.me.Models.MintUrlIdentity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -144,6 +146,10 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
 import com.cashu.me.ui.testing.UiTestTags
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.SideEffect
+import com.cashu.me.ui.components.OnchainDepositProgress
+import com.cashu.me.ui.components.onchainDepositSpoken
+import com.cashu.me.ui.theme.rememberReducedMotion
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -309,6 +315,12 @@ fun ReceiveLightningScreen(
     // or clear loading state for its successor.
     val createRunner = remember(scope) { LatestRequestRunner(scope) { creating = it } }
     var displayActionsOpen by remember { mutableStateOf(false) }
+    // An on-chain deposit, once seen, takes the QR's place. The header reads
+    // it for its title and menu; "Show QR Code" brings the address back.
+    val displayedQuoteId = (face as? ReceiveLnFace.Display)?.quote?.id
+    var onchainDeposit by remember(displayedQuoteId) { mutableStateOf<OnchainDepositStatus?>(null) }
+    var onchainShowsQr by remember(displayedQuoteId) { mutableStateOf(false) }
+    val onchainShowsPayment = onchainDeposit?.isSeen == true && !onchainShowsQr
     var methodPickerOpen by remember { mutableStateOf(false) }
 
     var technicalDetailsOpen by remember(displayedQuote?.id) { mutableStateOf(false) }
@@ -708,7 +720,12 @@ fun ReceiveLightningScreen(
         SheetHeader(
             title = when (val current = face) {
                 ReceiveLnFace.Input -> "Receive"
-                is ReceiveLnFace.Display -> receiveRequestHeaderTitle(current.quote.paymentMethod)
+                // Not received until the ecash is in the wallet.
+                is ReceiveLnFace.Display -> if (onchainDeposit?.isSeen == true) {
+                    "Receiving Bitcoin"
+                } else {
+                    receiveRequestHeaderTitle(current.quote.paymentMethod)
+                }
                 is ReceiveLnFace.Failure -> receiveRequestHeaderTitle(current.retry.method)
             },
             // Existing requests use the same dismissible sheet from Receive and History.
@@ -788,6 +805,21 @@ fun ReceiveLightningScreen(
                                     }
                                 },
                             )
+                            if (isOnchainMenu && onchainDeposit?.isSeen == true) {
+                                DropdownMenuItem(
+                                    text = { Text(if (onchainShowsPayment) "Show QR Code" else "Show Payment") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (onchainShowsPayment) Icons.Outlined.QrCode else Icons.Outlined.CurrencyBitcoin,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        displayActionsOpen = false
+                                        onchainShowsQr = onchainShowsPayment
+                                    },
+                                )
+                            }
                         }
                     } else {
                         IconButton(
@@ -959,9 +991,8 @@ fun ReceiveLightningScreen(
                                 it.quoteId == current.quote.id && it.kind == TransactionKind.Onchain &&
                                     !it.preimage.isNullOrEmpty() && !it.isUnfundedAddress
                             }?.let {
-                                val confirmations = it.statusNote
-                                    ?.let { note -> Regex("^(\\d+) confirmations?$").find(note) }
-                                    ?.groupValues?.get(1)?.toIntOrNull()
+                                val confirmations = (it.onchainDeposit as? OnchainDepositStatus.Confirming)
+                                    ?.confirmations
                                 OnchainPaymentObservation(
                                     txid = it.preimage.orEmpty(),
                                     amount = it.amount,
@@ -1184,6 +1215,21 @@ fun ReceiveLightningScreen(
                     } else {
                         liveSettlementState
                     }
+                    val depositStatus = if (isOnchain) {
+                        OnchainDepositStatus.resolve(
+                            amountPaid = liveQuote.amountPaid,
+                            amountIssued = liveQuote.amountIssued,
+                            observation = observation,
+                            retryState = if (isIssuingEcash) MintQuoteRetryState.None else mintRetryStatus.state,
+                            isPastExpiry = liveQuote.isExpired,
+                        )
+                    } else {
+                        null
+                    }
+                    SideEffect { onchainDeposit = depositStatus }
+                    LaunchedEffect(liveQuote.mintUrl, depositStatus?.isSeen) {
+                        if (depositStatus?.isSeen == true) liveQuote.mintUrl?.let(walletManager::refreshOnchainConfirmations)
+                    }
                     DisplayFace(
                         quote = liveQuote,
                         creating = creating,
@@ -1212,17 +1258,12 @@ fun ReceiveLightningScreen(
                         },
                         fiatCurrencyCode = settings.bitcoinPriceCurrency,
                         useBitcoinSymbol = settings.useBitcoinSymbol,
-                        depositStatus = if (isOnchain) {
-                            OnchainDepositStatus.resolve(
-                                amountPaid = liveQuote.amountPaid,
-                                amountIssued = liveQuote.amountIssued,
-                                observation = observation,
-                                retryState = if (isIssuingEcash) MintQuoteRetryState.None else mintRetryStatus.state,
-                                isPastExpiry = liveQuote.isExpired,
-                            )
-                        } else {
-                            null
-                        },
+                        depositStatus = depositStatus,
+                        requiredConfirmations = walletState.mints
+                            .firstOrNull { m -> liveQuote.mintUrl?.let { MintUrlIdentity.normalized(it) } == MintUrlIdentity.normalized(m.url) }
+                            ?.onchainMintConfirmations,
+                        showsPayment = onchainShowsPayment,
+                        onDone = onClose,
                         explorerLabel = if (observation == null) {
                             "View address in block explorer"
                         } else {
@@ -1540,6 +1581,9 @@ private fun DisplayFace(
     fiatCurrencyCode: String,
     useBitcoinSymbol: Boolean,
     depositStatus: OnchainDepositStatus?,
+    requiredConfirmations: Int?,
+    showsPayment: Boolean,
+    onDone: () -> Unit,
     explorerLabel: String,
     onCopy: () -> Unit,
     onRetryPendingMint: () -> Unit,
@@ -1565,23 +1609,55 @@ private fun DisplayFace(
     val isExpired = receiveInvoiceIsExpired(
         quote.paymentMethod, quote.expiryEpochSeconds, nowSeconds, settlementState,
     )
+    val reduceMotion = rememberReducedMotion()
+    val depositAmountFormatter = remember { AmountFormatter() }
     Column(modifier = Modifier.fillMaxWidth()) {
         PaymentDetailContent(
             modifier = Modifier.weight(1f, fill = false),
             fitsContent = true,
             hero = { qrSize ->
-                QrCard(
-                    content = quote.request,
-                    size = qrSize,
-                    shareSubject = "Payment request",
-                    staticOnly = true,
-                    loading = creating,
-                    confirmationMessage = if (quote.paymentMethod == PaymentMethodKind.Onchain) {
-                        "Copied Bitcoin address"
+                // Once a deposit is seen its amount stands in the QR's square,
+                // so the sheet keeps its height (see On-chain receive status in DESIGN.md).
+                Crossfade(
+                    targetState = showsPayment && depositStatus != null,
+                    animationSpec = if (reduceMotion) snap() else tween(200),
+                    label = "onchain-hero",
+                ) { payment ->
+                    if (payment && depositStatus != null) {
+                        val spoken = onchainDepositSpoken(depositStatus, requiredConfirmations, useBitcoinSymbol)
+                        Box(
+                            modifier = Modifier
+                                .size(qrSize + CashuTheme.spacing.comfortable * 2)
+                                .testTag(UiTestTags.ReceiveOnchainStatus)
+                                .clearAndSetSemantics {
+                                    contentDescription = spoken
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            OnchainDepositProgress(
+                                status = depositStatus,
+                                requiredConfirmations = requiredConfirmations,
+                                amountLabel = depositStatus.seenAmount?.let {
+                                    depositAmountFormatter.satsParts(it, useBitcoinSymbol).joined
+                                },
+                            )
+                        }
                     } else {
-                        "Copied payment request"
-                    },
-                )
+                        QrCard(
+                            content = quote.request,
+                            size = qrSize,
+                            shareSubject = "Payment request",
+                            staticOnly = true,
+                            loading = creating,
+                            confirmationMessage = if (quote.paymentMethod == PaymentMethodKind.Onchain) {
+                                "Copied Bitcoin address"
+                            } else {
+                                "Copied payment request"
+                            },
+                        )
+                    }
+                }
             },
         ) {
             if (amountLabel != null) {
@@ -1597,8 +1673,8 @@ private fun DisplayFace(
                     useBitcoinSymbol = useBitcoinSymbol,
                 )
             }
-            // On-chain keeps nothing above its rows: progress lives in the
-            // Status row, so no line appears or disappears there.
+            // On-chain keeps nothing above its rows: progress lives with the
+            // amount in the QR's place, so no line appears or disappears here.
             if (depositStatus == null) {
                 if (settlementState != null && settlementState != MintQuoteSettlementState.Waiting) {
                     MintQuoteSettlementStatus(
@@ -1615,11 +1691,15 @@ private fun DisplayFace(
             }
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (depositStatus != null) {
-                    OnchainDepositStatusRow(
-                        status = depositStatus,
-                        useBitcoinSymbol = useBitcoinSymbol,
-                        onRetry = onRetryPendingMint,
-                    )
+                    // An address that expired with nothing sent has no amount to
+                    // show, so it keeps a Status row to say so.
+                    if (depositStatus == OnchainDepositStatus.Expired) {
+                        OnchainDepositStatusRow(
+                            status = depositStatus,
+                            useBitcoinSymbol = useBitcoinSymbol,
+                            onRetry = onRetryPendingMint,
+                        )
+                    }
                     // The address as text, in the standard 8…6 cut, so it can be
                     // checked against the sender's screen; tapping copies it.
                     InspectorRow(
@@ -1684,21 +1764,30 @@ private fun DisplayFace(
         ) {
             // Copy is a secondary convenience, not a primary action — quiet
             // neutral tonal fill (iOS gray .glassButton() parity on every rail).
-            PrimaryButton(
-                text = quote.paymentMethod.copyActionTitle,
-                enabled = !creating,
-                onClick = {
-                    onCopy()
-                    confirmationToastController?.show(
-                        if (quote.paymentMethod == PaymentMethodKind.Onchain) {
-                            "Copied Bitcoin address"
-                        } else {
-                            "Copied payment request"
-                        },
-                    )
-                },
-                colors = neutralActionButtonColors(),
-            )
+            if (showsPayment && depositStatus != null) {
+                // Nothing to copy once the money is on its way.
+                PrimaryButton(
+                    text = if (depositStatus.needsAttention) "Retry Now" else "Done",
+                    onClick = if (depositStatus.needsAttention) onRetryPendingMint else onDone,
+                    colors = neutralActionButtonColors(),
+                )
+            } else {
+                PrimaryButton(
+                    text = quote.paymentMethod.copyActionTitle,
+                    enabled = !creating,
+                    onClick = {
+                        onCopy()
+                        confirmationToastController?.show(
+                            if (quote.paymentMethod == PaymentMethodKind.Onchain) {
+                                "Copied Bitcoin address"
+                            } else {
+                                "Copied payment request"
+                            },
+                        )
+                    },
+                    colors = neutralActionButtonColors(),
+                )
+            }
         }
         Spacer(Modifier.navigationBarsPadding())
     }

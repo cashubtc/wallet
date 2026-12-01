@@ -66,6 +66,8 @@ struct ReceiveLightningView: View {
     @State private var expiryTimer: Timer?
     @State private var isExpired = false
     @State private var onchainObservation: OnchainPaymentObservation?
+    /// The person asked for the address's QR back while a deposit is shown.
+    @State private var showsDepositQR = false
     /// Block-explorer watch for the address on screen. The mint says nothing
     /// until it credits a deposit, so this is the only source of "in mempool"
     /// and confirmations (DESIGN.md → On-chain receive status).
@@ -179,6 +181,16 @@ struct ReceiveLightningView: View {
                                     }
                                     .disabled(isCreatingRequest)
                                 } else {
+                                    if depositStatus(for: quote).isSeen {
+                                        Button {
+                                            showsDepositQR.toggle()
+                                        } label: {
+                                            Label(
+                                                showsDepositQR ? "Show Payment" : "Show QR Code",
+                                                systemImage: showsDepositQR ? "bitcoinsign.circle" : "qrcode"
+                                            )
+                                        }
+                                    }
                                     Button {
                                         trackAbandonedOnchainQuote()
                                         createRequest(method: .onchain, amountless: false, forceNew: true)
@@ -299,6 +311,7 @@ struct ReceiveLightningView: View {
             .onChange(of: mintQuote?.id) { _, quoteID in
                 mintRetryStatus = quoteID.map(walletManager.mintQuoteRetryStatus)
                     ?? MintQuoteRetryStatus()
+                showsDepositQR = false
             }
             .onChange(of: mintRetryStatus.state) { oldState, newState in
                 // On-chain announces through its Status row; the attention
@@ -386,6 +399,10 @@ struct ReceiveLightningView: View {
         case .bolt12:
             return "Reusable Invoice"
         case .onchain:
+            // Seen is not received: the title waits for the ecash.
+            if requestFailure == nil, let mintQuote, depositStatus(for: mintQuote).isSeen {
+                return "Receiving Bitcoin"
+            }
             return "Bitcoin Address"
         }
     }
@@ -627,19 +644,34 @@ struct ReceiveLightningView: View {
     private func requestDisplayView(quote: MintQuoteInfo) -> some View {
         VStack(spacing: 0) {
             PaymentDetailContent(fitsContent: true) { qrSize in
-                PaymentCodeCard(
-                    content: quote.request, size: qrSize,
-                    isLoading: isCreatingRequest,
-                    onCopy: { copyRequest(quote.request) },
-                    onShare: { shareQuoteRequest(quote.request) }
-                )
+                // Once a deposit is seen its amount takes the QR's place, in
+                // the same square, so the sheet keeps its height.
+                let showsDeposit = showsDepositFace(for: quote)
+                ZStack {
+                    PaymentCodeCard(
+                        content: quote.request, size: qrSize,
+                        isLoading: isCreatingRequest,
+                        onCopy: { copyRequest(quote.request) },
+                        onShare: { shareQuoteRequest(quote.request) }
+                    )
+                    .opacity(showsDeposit ? 0 : 1)
+                    .allowsHitTesting(!showsDeposit)
+                    .accessibilityHidden(showsDeposit)
+                    if quote.paymentMethod == .onchain {
+                        depositFace(for: quote)
+                            .frame(width: qrSize + 32, height: qrSize + 32)
+                            .opacity(showsDeposit ? 1 : 0)
+                            .accessibilityHidden(!showsDeposit)
+                    }
+                }
+                .animation(reduceMotion ? nil : CashuMotion.crossFade, value: showsDeposit)
                 .sheet(isPresented: $showShareSheet) {
                     ShareSheet(items: [qrShareText])
                 }
             } details: {
                 VStack(spacing: 16) {
-                    // On-chain keeps nothing above its rows: progress lives in
-                    // the Status row, so no line appears or disappears there.
+                    // On-chain keeps nothing above its rows: a deposit shows in
+                    // the QR's square, so no line appears or disappears here.
                     if quote.paymentMethod != .onchain, !quote.isAmountless { amountSummary(for: quote) }
                     if quote.paymentMethod != .onchain { statusBadge }
 
@@ -656,11 +688,14 @@ struct ReceiveLightningView: View {
 
                     VStack(spacing: 0) {
                         if quote.paymentMethod == .onchain {
-                            OnchainDepositStatusRow(
-                                status: depositStatus(for: quote),
-                                useBitcoinSymbol: settings.useBitcoinSymbol,
-                                onRetry: retryPendingMintQuote
-                            )
+                            // An address that expired with nothing paid has no
+                            // amount to show, so it says so in a Status row.
+                            if case .expired = depositStatus(for: quote) {
+                                OnchainDepositStatusRow(
+                                    status: .expired,
+                                    useBitcoinSymbol: settings.useBitcoinSymbol
+                                )
+                            }
                             PaymentMetadataRow(label: "Address", value: PaymentRequestDecoder.middleTruncated(quote.request),
                                                symbol: "doc.on.doc", hint: "Copies the Bitcoin address") {
                                 copyRequest(quote.request)
@@ -712,8 +747,8 @@ struct ReceiveLightningView: View {
             }
             .contentFitMeasured { requestContentHeight = $0 }
 
-            Button(action: { copyRequest(quote.request) }) {
-                Text(copyButtonTitle(for: quote))
+            Button(action: { primaryAction(for: quote) }) {
+                Text(primaryActionTitle(for: quote))
             }
             .flatSheetSecondaryButton()
             .disabled(isCreatingRequest)
@@ -763,7 +798,58 @@ struct ReceiveLightningView: View {
         if quote.paymentMethod != .bolt12 { startExpiryCountdown(quote: quote) }
     }
 
-    /// The on-chain Status row's value. The mint's counters outrank a sighting,
+    private func showsDepositFace(for quote: MintQuoteInfo) -> Bool {
+        quote.paymentMethod == .onchain && !showsDepositQR && depositStatus(for: quote).isSeen
+    }
+
+    /// The deposit's amount, with what is happening and how far along it is.
+    private func depositFace(for quote: MintQuoteInfo) -> some View {
+        let status = depositStatus(for: quote)
+        let amount = status.depositAmount ?? 0
+        return VStack(spacing: 4) {
+            AmountLockup(
+                parts: AmountFormatter.satsParts(amount, useBitcoinSymbol: settings.useBitcoinSymbol),
+                role: .amountConfirm,
+                value: Double(amount)
+            )
+            OnchainDepositProgress(
+                status: status,
+                requiredConfirmations: requiredConfirmations(for: quote.mintURL)
+            )
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("cashu.receive.onchain-deposit")
+        // Ask the mint what it waits for once there is a deposit to measure.
+        .task(id: status.isSeen) {
+            guard status.isSeen, let mintURL = quote.mintURL else { return }
+            await walletManager.refreshOnchainConfirmations(mintURL: mintURL)
+        }
+    }
+
+    private func requiredConfirmations(for mintURL: String?) -> Int? {
+        guard let mintURL else { return nil }
+        let normalized = MintURLIdentity.normalized(mintURL)
+        return walletManager.mints.first { MintURLIdentity.normalized($0.url) == normalized }?
+            .onchainMintConfirmations
+    }
+
+    /// Copy while the QR is up. Once a deposit shows, Done, or Retry Now when
+    /// adding it has failed repeatedly.
+    private func primaryActionTitle(for quote: MintQuoteInfo) -> String {
+        guard showsDepositFace(for: quote) else { return copyButtonTitle(for: quote) }
+        return depositStatus(for: quote).needsAttention ? "Retry Now" : "Done"
+    }
+
+    private func primaryAction(for quote: MintQuoteInfo) {
+        guard showsDepositFace(for: quote) else { return copyRequest(quote.request) }
+        if depositStatus(for: quote).needsAttention {
+            retryPendingMintQuote()
+        } else {
+            dismiss()
+        }
+    }
+
+    /// Where the deposit stands. The mint's counters outrank a sighting,
     /// and a sighting outranks the quote's expiry.
     private func depositStatus(for quote: MintQuoteInfo) -> OnchainDepositStatus {
         OnchainDepositStatus.resolve(
@@ -1712,6 +1798,59 @@ struct OnchainDepositStatusRow: View {
         .accessibilityIdentifier("cashu.receive.onchain-status")
         .onChange(of: status) { _, newStatus in
             AccessibilityNotification.Announcement(value(for: newStatus).spoken).post()
+        }
+    }
+}
+
+/// What a seen deposit is waiting on, under its amount: a spinning "Pending"
+/// and, on its own line, the confirmation count against what the mint asks
+/// for. Shared by the Receive sheet and the receipt (see On-chain
+/// receive status in DESIGN.md). The count's line keeps its height while empty, so
+/// nothing moves when it arrives.
+struct OnchainDepositProgress: View {
+    let status: OnchainDepositStatus
+    let requiredConfirmations: Int?
+    private static let spinnerSize: CGFloat = 18
+    private static let spinnerGap: CGFloat = 7
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var spoken: String {
+        [status.progressLine, status.confirmationLine(required: requiredConfirmations)]
+            .compactMap { $0 }
+            .joined(separator: ", ")
+    }
+
+    var body: some View {
+        let line = status.progressLine ?? ""
+        let count = status.confirmationLine(required: requiredConfirmations)
+        VStack(spacing: 2) {
+            Text(line)
+                .contentTransition(.opacity)
+                // The spinner hangs left of the word, so both lines share one
+                // centre. An offset, not an alignment guide: the guide was
+                // ignored and the spinner sat on the first letter.
+                .overlay(alignment: .leading) {
+                    if status.showsProgress {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: Self.spinnerSize, height: Self.spinnerSize)
+                            .offset(x: -(Self.spinnerSize + Self.spinnerGap))
+                            .transition(.opacity)
+                    }
+                }
+            Text(count ?? " ")
+                .contentTransition(.opacity)
+                .opacity(count == nil ? 0 : 1)
+        }
+        .font(.body)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: line)
+        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: count)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .onChange(of: spoken) { _, newValue in
+            AccessibilityNotification.Announcement(newValue).post()
         }
     }
 }

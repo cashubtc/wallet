@@ -71,6 +71,11 @@ internal fun pendingMintQuoteTransactions(
         val expiry = quote.expiryEpochSeconds ?: 0
         val isPastExpiry = expiry > 0 && nowEpochMillis / 1000 > expiry
         val isExpiredUnpaidRequest = (isUnpaidBolt11 || isUnfundedAddress) && isPastExpiry
+        val deposit = if (quote.paymentMethod == PaymentMethodKind.Onchain) {
+            onchainDepositStatus(quote, observation, previous, retryStates[quote.id], isPastExpiry)
+        } else {
+            null
+        }
         WalletTransaction(
             id = quote.id,
             amount = amount,
@@ -88,11 +93,8 @@ internal fun pendingMintQuoteTransactions(
                     TransactionStatus.Completed
                 else -> TransactionStatus.Pending
             },
-            statusNote = if (quote.paymentMethod == PaymentMethodKind.Onchain) {
-                onchainStatusNote(quote, observation, previous, retryStates[quote.id], isPastExpiry)
-            } else {
-                null
-            },
+            statusNote = deposit?.historyText,
+            onchainDeposit = deposit,
             preimage = observation?.txid ?: previous?.preimage,
             mintUrl = mintUrl,
             invoice = quote.request,
@@ -105,16 +107,15 @@ internal fun pendingMintQuoteTransactions(
 
 /**
  * One vocabulary with the receive sheet and the receipt. Offline, the last
- * reload's row stands in for the explorer and keeps the stage it reported;
- * notes from before this vocabulary all start with "Payment " and are rebuilt.
+ * reload's row stands in for the explorer and keeps the stage it reported.
  */
-private fun onchainStatusNote(
+private fun onchainDepositStatus(
     quote: MintQuoteInfo,
     observation: OnchainPaymentObservation?,
     previous: WalletTransaction?,
     retryState: MintQuoteRetryState?,
     isPastExpiry: Boolean,
-): String? {
+): OnchainDepositStatus {
     val sighting = observation ?: previous?.let {
         OnchainPaymentObservation(txid = it.preimage.orEmpty(), amount = it.amount, confirmed = false, confirmations = null)
     }
@@ -126,9 +127,9 @@ private fun onchainStatusNote(
         isPastExpiry = isPastExpiry,
     )
     if (observation == null && status is OnchainDepositStatus.InMempool) {
-        previous?.statusNote?.takeUnless { it.startsWith("Payment ") }?.let { return it }
+        previous?.onchainDeposit?.takeIf { it is OnchainDepositStatus.Confirming }?.let { return it }
     }
-    return status.historyText
+    return status
 }
 
 internal fun pruneMintQuoteTimestamps(

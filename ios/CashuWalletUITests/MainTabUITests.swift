@@ -394,7 +394,13 @@ final class ActivityDetailUITests: XCTestCase {
         let mempool = app.buttons["mempool-bitcoin"]
         XCTAssertTrue(mempool.waitForExistence(timeout: 10))
         mempool.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(statusRow("In mempool").waitForExistence(timeout: 5))
+        let progress = app.descendants(matching: .any)["cashu.history.onchain-deposit"].firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertEqual(progress.label, "Pending")
+        XCTAssertEqual(app.navigationBars.staticTexts["Receiving Bitcoin"].exists, true)
+        XCTAssertFalse(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'Status'")).firstMatch.exists,
+                       "A seen deposit's stage sits under its amount, not in a Status row")
         XCTAssertFalse(app.descendants(matching: .any)["cashu.history.payment-code"].firstMatch.exists,
                        "A funded address is not handed out again")
         XCTAssertFalse(app.buttons["Share"].exists)

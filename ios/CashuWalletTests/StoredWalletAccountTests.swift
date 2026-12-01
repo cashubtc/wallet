@@ -344,7 +344,8 @@ final class StoredWalletAccountTests: XCTestCase {
                     XCTAssertEqual(row.amount, 2_100)
                     XCTAssertEqual(row.invoice, address)
                     XCTAssertEqual(row.preimage, txid)
-                    XCTAssertEqual(row.displayTitle, row.type == .incoming ? "Bitcoin received" : "Bitcoin sent")
+                    let incomingTitle = row.status == .pending ? "Receiving Bitcoin" : "Bitcoin received"
+                    XCTAssertEqual(row.displayTitle, row.type == .incoming ? incomingTitle : "Bitcoin sent")
                     XCTAssertTrue(HistorySearch.matches(query: "bitcoin", transaction: row))
                 }
                 for status in [WalletTransaction.TransactionStatus.pending, .completed, .failed] {

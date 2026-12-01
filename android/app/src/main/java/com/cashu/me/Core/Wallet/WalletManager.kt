@@ -583,6 +583,32 @@ class WalletManager(
         }
     }
 
+    /** Mints whose on-chain confirmation requirement was read this session. */
+    private val onchainConfirmationsChecked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Read the confirmations a mint needs before it credits an on-chain
+     * deposit, once per session, when a deposit at that mint is on screen.
+     * The number stored when the mint was added could otherwise go stale. A
+     * failed read keeps what is stored; the next deposit on screen tries again.
+     */
+    fun refreshOnchainConfirmations(mintUrl: String) {
+        val key = MintUrlIdentity.normalized(mintUrl)
+        if (key in onchainConfirmationsChecked) return
+        val mint = mutableState.value.mints.firstOrNull { MintUrlIdentity.normalized(it.url) == key } ?: return
+        scope.launch {
+            val required = OnchainMintConfirmations.fetch(mint.url) ?: return@launch
+            onchainConfirmationsChecked.add(key)
+            val current = mutableState.value.mints.firstOrNull { MintUrlIdentity.normalized(it.url) == key }
+            if (current?.onchainMintConfirmations == required) return@launch
+            val updated = mutableState.value.mints.map {
+                if (MintUrlIdentity.normalized(it.url) == key) it.copy(onchainMintConfirmations = required) else it
+            }
+            walletStore.saveMints(updated)
+            update { copy(mints = updated, activeMint = activeMintFrom(updated)) }
+        }
+    }
+
     /** Existing units for balance displays; payment options still use metadata. */
     suspend fun storedAccountUnits(mintUrl: String): List<String> = withContext(Dispatchers.IO) {
         gateway.storedAccounts().filter { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it.mintUrl, mintUrl) }.map { it.unit }.distinct().sorted()

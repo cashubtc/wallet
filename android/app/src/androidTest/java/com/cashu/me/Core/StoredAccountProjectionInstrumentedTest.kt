@@ -89,7 +89,7 @@ class StoredAccountProjectionInstrumentedTest {
                 assertEquals(2_100L, pending.amount)
                 assertFalse(pending.isUnfundedAddress)
                 assertEquals(AppTransactionStatus.Pending, pending.status)
-                assertEquals("In mempool", pending.statusNote)
+                assertEquals("Pending", pending.statusNote)
                 assertEquals("b".repeat(64), pending.preimage)
                 assertEquals(rows, recentPaymentTransactions(rows, 5))
                 assertEquals(listOf("tx:${quote.id}"), com.cashu.me.ui.history.unifiedFiltered(
@@ -189,7 +189,8 @@ class StoredAccountProjectionInstrumentedTest {
                     assertEquals(2_100L, row.amount)
                     assertEquals("bc1qhistoryfixture", row.invoice)
                     assertEquals("b".repeat(64), row.preimage)
-                    assertEquals(if (row.type == TransactionType.Incoming) "Bitcoin received" else "Bitcoin sent", TransactionDisplay.title(row))
+                    val incomingTitle = if (row.isPendingOnchainDeposit) "Receiving Bitcoin" else "Bitcoin received"
+                    assertEquals(if (row.type == TransactionType.Incoming) incomingTitle else "Bitcoin sent", TransactionDisplay.title(row))
                 }
                 for (status in listOf(AppTransactionStatus.Pending, AppTransactionStatus.Completed, AppTransactionStatus.Failed)) {
                     assertEquals(2, rows.count { it.status == status })
