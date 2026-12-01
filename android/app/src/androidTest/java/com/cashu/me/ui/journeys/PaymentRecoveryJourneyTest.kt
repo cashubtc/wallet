@@ -154,9 +154,11 @@ class PaymentRecoveryJourneyTest {
         compose.waitUntil { fake.latestMintQuoteId != null }
         val quoteId = checkNotNull(fake.latestMintQuoteId)
         assertEquals(PaymentMethodKind.Onchain, runBlocking { fake.checkMintQuote(quoteId) }.paymentMethod)
-        // A stable Status row and the address as text; no checking flicker.
-        robot.awaitText("Waiting for deposit").awaitText("bcrt1qde…ddress")
-        compose.onNodeWithTag(UiTestTags.ReceiveOnchainStatus).assertIsDisplayed()
+        // An unfunded address shows only the address as text: no Status row,
+        // no deposit progress in the QR's place, and no checking flicker.
+        robot.awaitText("bcrt1qde…ddress")
+        compose.onAllNodesWithText("Waiting for deposit").assertCountEquals(0)
+        compose.onAllNodesWithTag(UiTestTags.ReceiveOnchainStatus).assertCountEquals(0)
         compose.onAllNodesWithText("Checking", substring = true).assertCountEquals(0)
         compose.runOnIdle { fake.markMintQuotePaid(quoteId, 21) }
         robot.awaitText("Payment Received!", timeoutMillis = 20_000).tapText("Done")
