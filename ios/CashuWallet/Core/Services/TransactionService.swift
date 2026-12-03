@@ -238,7 +238,7 @@ class TransactionService: ObservableObject {
                 mintUrl: pending.mintUrl,
                 token: pending.token
             )
-            tx.statusNote = "Not claimed yet"
+            tx.statusNote = pending.unlocksAt.flatMap { pending.isLocked() ? "Arrives \(TimeLock.arrivalText($0))" : nil } ?? "Not claimed yet"
             tx.isPendingReceiveToken = true
             tx.cashuRequestId = pending.cashuRequestId
             tx.unit = pending.unit

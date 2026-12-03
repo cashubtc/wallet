@@ -570,6 +570,25 @@ final class CashuRequestListener: ObservableObject {
             return .transientFailure
         }
 
+        // Time-locked ecash (NUT-11 locktime, no refund key) can't be claimed
+        // before its lock runs out: keep it, and claim it on the day
+        // (WalletManager.claimSettledTimeLockedTokens). Nothing to approve now;
+        // an untrusted mint still asks for consent when the day comes.
+        if let token = try? Token.decode(encodedToken: tokenString),
+           case .until(let date) = TimeLock.of(token, isOwnKey: { SettingsManager.shared.isKnownP2PKPublicKey($0) }) {
+            return await holdForApproval(
+                tokenString: tokenString,
+                requestId: requestId,
+                mintUrl: mintUrl,
+                amount: proofsTotalAmount(proofs),
+                unit: PaymentRequestDecoder.unitDescription(PaymentRequestDecoder.currencyUnit(from: unit)),
+                memo: memo,
+                reason: "time-locked",
+                generation: generation,
+                unlocksAt: date
+            )
+        }
+
         // Silent claiming needs both: auto-claim enabled, and a mint the user
         // already trusts (claiming creates a CDK wallet for the mint and adds
         // it to the tracked list — never do that without consent). Everything
@@ -655,7 +674,8 @@ final class CashuRequestListener: ObservableObject {
         unit: String,
         memo: String?,
         reason: String,
-        generation: UInt
+        generation: UInt,
+        unlocksAt: Date? = nil
     ) async -> ClaimOutcome {
         guard clientSlot.owns(generation) else { return .stale }
         guard let walletManager else { return .transientFailure }
@@ -682,10 +702,16 @@ final class CashuRequestListener: ObservableObject {
             date: Date(),
             mintUrl: mintUrl,
             cashuRequestId: requestId ?? "",
-            memo: memo
+            memo: memo,
+            unlocksAt: unlocksAt
         )
         walletManager.savePendingReceiveToken(pending)
-        heldForApproval = pending
+        // Time-locked: nothing to decide until it unlocks, so no prompt now.
+        if unlocksAt == nil {
+            heldForApproval = pending
+        } else {
+            walletManager.scheduleTimeLockedClaims()
+        }
         AppLogger.wallet.notice(
             "CashuRequestListener: payment held for approval resource=\(WalletOperationCoordinator.privacySafeIdentifier(mintUrl), privacy: .public) reason=\(reason, privacy: .public)"
         )
@@ -747,7 +773,7 @@ final class CashuRequestListener: ObservableObject {
         guard SettingsManager.shared.receivePaymentRequestsAutomatically else { return }
         guard let walletManager else { return }
         let eligible = walletManager.pendingReceiveTokens.filter {
-            $0.cashuRequestId != nil && walletManager.isMintKnown(url: $0.mintUrl)
+            $0.cashuRequestId != nil && walletManager.isMintKnown(url: $0.mintUrl) && !$0.isLocked()
         }
         for pending in eligible {
             // Finish an already-started receive, but never begin another after

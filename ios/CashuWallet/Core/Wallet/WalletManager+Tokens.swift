@@ -283,6 +283,54 @@ extension WalletManager {
         return amount
     }
 
+    // MARK: - Time-Locked Ecash
+
+    /// The next claim of kept time-locked ecash, timed to the moment it unlocks while the app is open.
+    private static var timeLockedClaimTask: Task<Void, Never>?
+
+    /// Claim kept time-locked ecash (`TimeLock`) whose lock has run out. Runs at launch, on every
+    /// return to the foreground, and when the next one unlocks while the app is open. A payment
+    /// that arrived over Nostr from a mint the user hasn't added still waits for their consent,
+    /// as any held payment does: it stays in History as ecash to claim.
+    func claimSettledTimeLockedTokens() async {
+        let now = Date()
+        let settled = pendingReceiveTokens.filter { $0.unlocksAt != nil && !$0.isLocked(now: now) }
+        for pending in settled {
+            if pending.cashuRequestId != nil && !isMintKnown(url: pending.mintUrl) { continue }
+            do {
+                let amount = try await claimPendingReceiveToken(pending)
+                // A Cashu Request payment posts its own receipt; a kept token doesn't.
+                if pending.cashuRequestId == nil {
+                    NotificationCenter.default.post(
+                        name: .cashuTokenReceived,
+                        object: nil,
+                        userInfo: ["amount": amount, "fee": pending.amount - min(amount, pending.amount), "unit": pending.unit]
+                    )
+                }
+                AppLogger.wallet.notice("Time-locked ecash claimed on unlock")
+            } catch {
+                AppLogger.wallet.error(
+                    "Time-locked ecash: claim failed, stays pending error_type=\(String(reflecting: type(of: error)), privacy: .public)"
+                )
+            }
+        }
+        scheduleTimeLockedClaims()
+    }
+
+    /// While the app is open, claim the next kept time-locked ecash the moment it unlocks.
+    /// iOS doesn't wake an app at a given time, so a lock that runs out while it's closed is
+    /// claimed the next time it opens.
+    func scheduleTimeLockedClaims() {
+        Self.timeLockedClaimTask?.cancel()
+        let now = Date()
+        guard let next = pendingReceiveTokens.compactMap(\.unlocksAt).filter({ $0 > now }).min() else { return }
+        Self.timeLockedClaimTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, next.timeIntervalSinceNow) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.claimSettledTimeLockedTokens()
+        }
+    }
+
     // MARK: - Token Status Checks
 
     func checkTokenSpendable(token: String, mintUrl: String? = nil) async -> Bool {

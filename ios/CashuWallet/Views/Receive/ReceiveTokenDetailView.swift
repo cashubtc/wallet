@@ -71,6 +71,9 @@ struct ReceiveTokenDetailView: View {
     @State private var p2pkPubkeys: [String] = []
     @State private var tokenLockedToKnownKey = true
     @State private var mintIsKnown = true
+    /// Time-locked ecash (`TimeLock`) can't be received before its lock runs out, only kept:
+    /// the confirm step offers to keep it and receive it then.
+    @State private var timeLock: TimeLock = .none
 
     /// Drives the shared full-screen status view once the user taps Receive:
     /// nil = confirm screen, .processing = "Claiming…", .success = "Payment
@@ -242,11 +245,24 @@ struct ReceiveTokenDetailView: View {
                     if let memo = reviewPresentation.memo {
                         memoRow(memo)
                     }
-                    if !p2pkPubkeys.isEmpty {
+                    if case .until(let date) = timeLock {
+                        detailRow(label: "Arrives", value: TimeLock.arrivalText(date))
+                    } else if !p2pkPubkeys.isEmpty && timeLock == .none {
                         lockedToRow
                     }
                 }
                 .padding(.horizontal)
+
+                if case .until = timeLock {
+                    InlineNotice(
+                        message: claim == nil
+                            ? "Its mint holds it until then. Keep it, and Cashu receives it as soon as it unlocks."
+                            : "Its mint holds it until then. Cashu receives it as soon as it unlocks.",
+                        title: "Locked until it arrives",
+                        severity: .info
+                    )
+                    .padding(.horizontal)
+                }
 
                 if receiveFee != nil && !isLoadingFee && !mintIsKnown && !mintUrl.isEmpty {
                     InlineNotice(
@@ -264,7 +280,15 @@ struct ReceiveTokenDetailView: View {
             }
         } footer: {
             VStack(spacing: 12) {
-                if feeFailure != nil {
+                if case .until(let date) = timeLock {
+                    // Kept already (opened from History): nothing to do but wait.
+                    Button(action: keepUntilUnlocked) {
+                        Text(claim == nil ? "Keep until it arrives" : "Arrives \(TimeLock.arrivalText(date))")
+                    }
+                    .accessibilityIdentifier("receive-token-keep-until-unlocked")
+                    .glassButton()
+                    .disabled(!isValidToken || claim != nil)
+                } else if feeFailure != nil {
                     Button {
                         Task { await calculateFee() }
                     } label: {
@@ -282,7 +306,9 @@ struct ReceiveTokenDetailView: View {
                     .disabled(!isValidToken || !tokenLockedToKnownKey || isLoadingFee || receiveFee == nil)
                 }
 
-                if let secondaryActionTitle, let onSecondaryAction {
+                if case .until = timeLock {
+                    EmptyView()
+                } else if let secondaryActionTitle, let onSecondaryAction {
                     Button(action: onSecondaryAction) {
                         Text(secondaryActionTitle)
                     }
@@ -423,7 +449,10 @@ struct ReceiveTokenDetailView: View {
             let tokenP2PKPubkeys = token.p2pkPubkeys()
             self.p2pkPubkeys = tokenP2PKPubkeys
             let hasMatch = tokenP2PKPubkeys.contains { settings.isKnownP2PKPublicKey($0) }
-            self.tokenLockedToKnownKey = tokenP2PKPubkeys.isEmpty || hasMatch
+            let lock = TimeLock.of(token, isOwnKey: { settings.isKnownP2PKPublicKey($0) })
+            self.timeLock = lock
+            // Time-locked ecash names a key nobody holds; once the lock runs out anyone may spend it.
+            self.tokenLockedToKnownKey = tokenP2PKPubkeys.isEmpty || hasMatch || lock != .none
             if !self.tokenLockedToKnownKey {
                 errorMessage = "This ecash is locked to a key you don't hold. Ask the sender to lock it to your key instead."
             }
@@ -456,6 +485,7 @@ struct ReceiveTokenDetailView: View {
     }
 
     func receiveToken() {
+        if case .until = timeLock { return }
         guard phase != .processing, isValidToken, !isLoadingFee, receiveFee != nil else { return }
         guard tokenLockedToKnownKey else {
             errorMessage = "This token is locked to a key you don't have. Ask the sender to lock it to your key instead."
@@ -515,6 +545,31 @@ struct ReceiveTokenDetailView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Keep time-locked ecash as pending, to be received as soon as its lock runs out
+    /// (`WalletManager.claimSettledTimeLockedTokens`). The same token kept twice is kept once.
+    func keepUntilUnlocked() {
+        guard isValidToken, claim == nil, case .until(let date) = timeLock else { return }
+        if !walletManager.pendingReceiveTokens.contains(where: { $0.token == tokenString }) {
+            walletManager.savePendingReceiveToken(PendingReceiveToken(
+                tokenId: UUID().uuidString,
+                token: tokenString,
+                amount: tokenAmount,
+                unit: tokenUnit,
+                date: Date(),
+                mintUrl: mintUrl,
+                memo: reviewPresentation.memo?.text,
+                unlocksAt: date
+            ))
+            walletManager.scheduleTimeLockedClaims()
+        }
+        Task { await walletManager.loadTransactions() }
+        if let onComplete = onComplete {
+            onComplete()
+        } else {
+            dismiss()
         }
     }
 

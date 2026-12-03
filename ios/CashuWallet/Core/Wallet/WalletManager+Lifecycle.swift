@@ -1235,6 +1235,10 @@ extension WalletManager {
             await self.syncPendingMintQuotes()
             guard !Task.isCancelled else { return }
 
+            // Time-locked ecash whose lock ran out while the app was closed.
+            await self.claimSettledTimeLockedTokens()
+            guard !Task.isCancelled else { return }
+
             await NWCManager.shared.startIfEnabled()
             self.startupMaintenanceTask = nil
         }
