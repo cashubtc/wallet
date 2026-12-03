@@ -37,12 +37,126 @@ func meltOptionsForLightningRequest(
     return .amountless(amountMsat: Amount(value: amountSats * 1_000))
 }
 
+/// Which proofs a melt spends.
+enum MeltProofSelection: Equatable {
+    /// CDK picks the proofs, swapping first when it needs exact inputs.
+    case automatic
+    /// Every unspent proof goes in directly, with no pre-melt swap. A max
+    /// cross-mint quote sizes its amount on the input fee of exactly this proof
+    /// set, so a swap would charge a second fee the balance no longer covers.
+    case allUnspentSkippingSwap(expectedInputFee: UInt64)
+}
+
+/// The proofs on hand no longer cost what the quote was sized for, so melting
+/// them would not leave the amount the quote promised. Nothing was sent.
+struct MeltInputFeeChanged: Error, Equatable {
+    let expected: UInt64
+    let actual: UInt64
+}
+
+/// A destination mint quote and the source melt quote that pays it.
+struct CrossMintQuotes {
+    let mintQuote: MintQuoteInfo
+    let meltQuote: MeltQuoteInfo
+    /// Input fee for spending every unspent source proof. Zero on most mints.
+    let inputFee: UInt64
+}
+
+/// One Send Max quote probe: either a melt quote returned by the mint, or just
+/// the required total when the mint rejected the candidate for insufficient
+/// balance before returning a quote.
+enum MeltMaxQuoteProbe {
+    case quote(MeltQuoteInfo)
+    case insufficientBalance(requiredTotal: UInt64)
+}
+
+/// Winning Send Max result: the largest amount the mint can pay from its
+/// balance paired with the `MeltQuoteInfo` that proved it, so Confirm can reuse
+/// the quote instead of creating a duplicate one.
+struct PayableMeltQuote {
+    let amount: UInt64
+    let quote: MeltQuoteInfo
+}
+
+/// Winning Send Max melt quote held between the Amount and Confirm steps so
+/// tapping Continue reuses it when still unexpired and matching the selected
+/// destination, amount, and mint.
+struct CachedMaxMeltQuote {
+    let request: String
+    let amount: UInt64
+    let mintURL: String
+    let quote: MeltQuoteInfo
+
+    func matches(request: String, amount: UInt64, mintURL: String, now: Date = Date()) -> Bool {
+        let normalizedTarget = MintURLIdentity.normalized(mintURL)
+        guard self.request == request,
+              self.amount == amount,
+              quote.amount == amount,
+              quote.state == .unpaid,
+              MintURLIdentity.normalized(self.mintURL) == normalizedTarget,
+              MintURLIdentity.normalized(quote.mintUrl) == normalizedTarget else {
+            return false
+        }
+        if let expiry = quote.expiry, expiry > 0 {
+            return now.timeIntervalSince1970 <= Double(expiry)
+        }
+        return true
+    }
+}
+
+/// What Max means for a Lightning or on-chain send: the largest amount a mint
+/// can pay from `balance` once its melt fee reserve is added, paired with the
+/// winning `MeltQuoteInfo` so Confirm can reuse it without a second round-trip.
+/// `probe` quotes the mint for a candidate amount and returns either the quote
+/// or the required total when the mint rejected the candidate for insufficient
+/// balance. The reserve usually tracks the amount (a percentage with a floor),
+/// so each round steps down by the overshoot and a second quote normally
+/// settles it. Nil when nothing fits.
+/// Ecash Max stays the gross balance: its fees are the receiver's.
+func largestPayableMeltAmount(
+    balance: UInt64,
+    rounds: Int = 4,
+    probe: (UInt64) async throws -> MeltMaxQuoteProbe
+) async throws -> PayableMeltQuote? {
+    var amount = balance
+    for _ in 0..<rounds {
+        guard amount > 0 else { return nil }
+        try Task.checkCancellation()
+        let attempt = try await probe(amount)
+        try Task.checkCancellation()
+        let total: UInt64
+        switch attempt {
+        case .quote(let quote):
+            let sum = quote.amount.addingReportingOverflow(quote.feeReserve)
+            guard !sum.overflow else {
+                throw WalletError.networkError("The mint returned an invalid payment amount or fee.")
+            }
+            total = sum.partialValue
+            if total <= balance {
+                return PayableMeltQuote(amount: amount, quote: quote)
+            }
+        case .insufficientBalance(let requiredTotal):
+            guard requiredTotal > balance else {
+                throw WalletError.networkError("Couldn’t calculate the maximum amount. Try again or enter an amount.")
+            }
+            total = requiredTotal
+        }
+        let overshoot = total - balance
+        amount = amount > overshoot ? amount - overshoot : 0
+    }
+    guard amount > 0 else { return nil }
+    throw WalletError.networkError("Couldn’t calculate the maximum amount. Try again or enter an amount.")
+}
+
 // MARK: - Lightning Service
 
 /// Service responsible for Lightning Network operations (NUT-04/NUT-05).
 /// Handles minting (receiving via Lightning) and melting (paying via Lightning).
 @MainActor
 class LightningService: ObservableObject {
+    // Admit owners before wallet services start, or after preparation has returned a failure.
+    var abandonedReservationOwners: Set<String> = []
+    var walletDatabaseForReservationRecovery: WalletSqliteDatabase? { walletDatabase() }
     static func requiredMeltAmount(amount: UInt64, feeReserve: UInt64) throws -> UInt64 {
         let total = amount.addingReportingOverflow(feeReserve)
         guard !total.overflow else {
@@ -89,6 +203,7 @@ class LightningService: ObservableObject {
     func clearState() {
         isLoading = false
         mintQuotesInFlight.removeAll()
+        abandonedReservationOwners = []
     }
 
     func requireNoActiveMeltSettlement() throws {
@@ -249,8 +364,8 @@ class LightningService: ObservableObject {
             )
             let quote = try await wallet.checkMintQuote(quoteId: quoteId)
             let paymentMethod = PaymentMethodKind.from(quote.paymentMethod) ?? storedPaymentMethod ?? .bolt11
-            let refreshedQuote = try await storedMintQuoteAfterStatusCheck(
-                quoteId: quoteId,
+            let refreshedQuote = try await persistCheckedMintQuoteMetadata(
+                quote,
                 paymentMethod: paymentMethod,
                 fallbackAmount: existingQuote.amount?.value
             )
@@ -368,6 +483,8 @@ class LightningService: ObservableObject {
         }
 
         let wallet = try await repo.getWallet(mintUrl: mintUrl, unit: quoteUnit)
+        guard let database = walletDatabase() else { throw WalletError.notInitialized }
+        try await MintRestoreSafety.prepareEmptyAccount(database: database, wallet: wallet, mintURL: mintUrl.url)
         let proofs = try await wallet.mintUnified(
             quoteId: quoteId,
             amountSplitTarget: amountSplitTarget,
@@ -849,32 +966,33 @@ class LightningService: ObservableObject {
     /// settlement wait that finished within the cap.
     private func settledMeltConfirmation(
         from finalized: FinalizedMelt,
-        mintURLString: String
+        mintURLString: String,
+        swapFee: UInt64
     ) -> MeltConfirmation {
         MeltConfirmation(
             result: MeltPaymentResult(
                 preimage: finalized.preimage,
                 amount: finalized.amount.value,
-                feePaid: finalized.feePaid.value,
+                feePaid: MeltFeeAccounting.adding(finalized.feePaid.value, swapFee),
                 mintUrl: mintURLString,
                 settlement: .settled
             )
         )
     }
 
-    /// Pending result built from the stored quote's numbers. Amount and fee
-    /// aren't final until the payment settles, so the fee is the reserve upper
-    /// bound — the UI still gets facts to show.
+    /// Pending fee bound includes the reserve and the prepared input/swap fees.
+    /// Missing preparation costs remain unavailable rather than understating it.
     private func pendingMeltConfirmation(
         storedMeltQuote: MeltQuote?,
         mintURLString: String,
+        preparationFee: UInt64?,
         deferredSettlement: Task<FinalizedMelt, any Error>? = nil
     ) -> MeltConfirmation {
         MeltConfirmation(
             result: MeltPaymentResult(
                 preimage: nil,
                 amount: storedMeltQuote?.amount.value ?? 0,
-                feePaid: storedMeltQuote?.feeReserve.value ?? 0,
+                feePaid: MeltFeeAccounting.adding(storedMeltQuote?.feeReserve.value, preparationFee),
                 mintUrl: mintURLString,
                 settlement: .pending
             ),
@@ -885,7 +1003,11 @@ class LightningService: ObservableObject {
     /// Pay a Lightning invoice or on-chain address (melt tokens)
     /// - Parameter quoteId: The quote ID to melt
     /// - Returns: Melt confirmation, including whether settlement is pending.
-    func meltTokens(quoteId: String, mintUrl preferredMintUrl: String? = nil) async throws -> MeltConfirmation {
+    func meltTokens(
+        quoteId: String,
+        mintUrl preferredMintUrl: String? = nil,
+        selection: MeltProofSelection = .automatic
+    ) async throws -> MeltConfirmation {
         guard let repo = walletRepository() else {
             throw WalletError.notInitialized
         }
@@ -902,7 +1024,13 @@ class LightningService: ObservableObject {
 
         let preparedMelt: PreparedMelt
         do {
-            preparedMelt = try await wallet.prepareMelt(quoteId: quoteId)
+            switch selection {
+            case .automatic:
+                preparedMelt = try await wallet.prepareMelt(quoteId: quoteId)
+            case .allUnspentSkippingSwap:
+                let proofs = try await wallet.getProofsByStates(states: [.unspent])
+                preparedMelt = try await wallet.prepareMeltProofs(quoteId: quoteId, proofs: proofs)
+            }
         } catch {
             // Preparation can reserve proofs before its native future reports an
             // error. If CDK persisted an operation, resolve it exactly like an
@@ -931,6 +1059,10 @@ class LightningService: ObservableObject {
             guard let operationID = reservedOperationID else {
                 throw error
             }
+            abandonedReservationOwners.insert(operationID)
+            do {
+                _ = try await recoverAbandonedReservations(wallet: wallet)
+            } catch is CancellationError { throw CancellationError() } catch { }
             return try await resolveMeltAfterAmbiguousFailure(
                 wallet: wallet,
                 quoteId: quoteId,
@@ -940,18 +1072,66 @@ class LightningService: ObservableObject {
             )
         }
 
+        let swapFee: UInt64
+        let preparationFee: UInt64
+        switch selection {
+        case .automatic:
+            swapFee = preparedMelt.swapFee().value
+            preparationFee = preparedMelt.totalFee().value
+        case .allUnspentSkippingSwap(let inputFee):
+            swapFee = 0
+            preparationFee = inputFee
+        }
         let operationID = preparedMelt.operationId()
         AppLogger.wallet.info(
             "wallet-op melt prepared operation=\(WalletOperationCoordinator.privacySafeIdentifier(operationID), privacy: .public) quote=\(WalletOperationCoordinator.privacySafeIdentifier(quoteId), privacy: .public)"
         )
 
+        if case .allUnspentSkippingSwap(let expectedInputFee) = selection {
+            let inputFee = preparedMelt.inputFeeWithoutSwap().value
+            if inputFee != expectedInputFee {
+                do {
+                    try await preparedMelt.cancel()
+                } catch {
+                    // The reservation outlived a failed cancel, so the quote is
+                    // not reusable until recovery has released it.
+                    return try await resolveMeltAfterAmbiguousFailure(
+                        wallet: wallet,
+                        quoteId: quoteId,
+                        mintURLString: mintURLString,
+                        operationID: operationID,
+                        fallbackQuote: storedMeltQuote,
+                        swapFee: swapFee,
+                        preparationFee: preparationFee
+                    )
+                }
+                throw MeltInputFeeChanged(expected: expectedInputFee, actual: inputFee)
+            }
+        }
+
         do {
             AppLogger.wallet.info(
                 "wallet-op native-call kind=melt phase=confirm operation=\(WalletOperationCoordinator.privacySafeIdentifier(operationID), privacy: .public) quote=\(WalletOperationCoordinator.privacySafeIdentifier(quoteId), privacy: .public)"
             )
+            if case .allUnspentSkippingSwap = selection {
+                // No respond-async confirmation takes options, so the
+                // confirmation itself is the bounded wait. If the cap fires the
+                // native call keeps running as the settlement watcher; it is
+                // never cancelled mid-payment.
+                return try await boundedMeltSettlement(
+                    wallet: wallet,
+                    quoteId: quoteId,
+                    mintURLString: mintURLString,
+                    operationID: operationID,
+                    storedMeltQuote: storedMeltQuote,
+                    swapFee: swapFee,
+                    preparationFee: preparationFee,
+                    wait: { try await preparedMelt.confirmWithOptions(options: MeltConfirmOptions(skipSwap: true)) }
+                )
+            }
             switch try await preparedMelt.confirmPreferAsync() {
             case .paid(let finalized):
-                return settledMeltConfirmation(from: finalized, mintURLString: mintURLString)
+                return settledMeltConfirmation(from: finalized, mintURLString: mintURLString, swapFee: swapFee)
             case .pending(let pendingMelt):
                 // A lightning melt settles in seconds in the healthy case, so
                 // stay in the lane and let CDK's `wait()` drive the saga to a
@@ -964,40 +1144,21 @@ class LightningService: ObservableObject {
                 // immediate pending path.
                 let method = storedMeltQuote?.paymentMethod
                 if method == .bolt11 || method == .bolt12 {
-                    switch await awaitMeltSettlementBounded(
-                        cap: MeltSettlementWait.cap,
+                    return try await boundedMeltSettlement(
+                        wallet: wallet,
+                        quoteId: quoteId,
+                        mintURLString: mintURLString,
+                        operationID: operationID,
+                        storedMeltQuote: storedMeltQuote,
+                        swapFee: swapFee,
+                        preparationFee: preparationFee,
                         wait: { try await pendingMelt.wait() }
-                    ) {
-                    case .finalized(let finalized) where finalized.state == .paid || finalized.state == .issued:
-                        AppLogger.wallet.info(
-                            "wallet-op melt settled via wait operation=\(WalletOperationCoordinator.privacySafeIdentifier(operationID), privacy: .public)"
-                        )
-                        return settledMeltConfirmation(from: finalized, mintURLString: mintURLString)
-                    case .finalized, .failed:
-                        // A wait that ends any other way carries the same
-                        // ambiguity as a thrown confirmation: resolve it
-                        // against the mint through the recovery path.
-                        return try await resolveMeltAfterAmbiguousFailure(
-                            wallet: wallet,
-                            quoteId: quoteId,
-                            mintURLString: mintURLString,
-                            operationID: operationID,
-                            fallbackQuote: storedMeltQuote
-                        )
-                    case .capExpired(let residual):
-                        AppLogger.wallet.info(
-                            "wallet-op melt wait cap expired operation=\(WalletOperationCoordinator.privacySafeIdentifier(operationID), privacy: .public)"
-                        )
-                        return pendingMeltConfirmation(
-                            storedMeltQuote: storedMeltQuote,
-                            mintURLString: mintURLString,
-                            deferredSettlement: residual
-                        )
-                    }
+                    )
                 }
                 return pendingMeltConfirmation(
                     storedMeltQuote: storedMeltQuote,
-                    mintURLString: mintURLString
+                    mintURLString: mintURLString,
+                    preparationFee: preparationFee
                 )
             }
         } catch {
@@ -1009,8 +1170,141 @@ class LightningService: ObservableObject {
                 quoteId: quoteId,
                 mintURLString: mintURLString,
                 operationID: operationID,
-                fallbackQuote: storedMeltQuote
+                fallbackQuote: storedMeltQuote,
+                swapFee: swapFee,
+                preparationFee: preparationFee
             )
+        }
+    }
+
+    /// Drive a lightning settlement to a result within the cap, mapping the
+    /// three ways the wait can end.
+    private func boundedMeltSettlement(
+        wallet: Wallet,
+        quoteId: String,
+        mintURLString: String,
+        operationID: String,
+        storedMeltQuote: MeltQuote?,
+        swapFee: UInt64,
+        preparationFee: UInt64,
+        wait: @escaping () async throws -> FinalizedMelt
+    ) async throws -> MeltConfirmation {
+        switch await awaitMeltSettlementBounded(cap: MeltSettlementWait.cap, wait: wait) {
+        case .finalized(let finalized) where finalized.state == .paid || finalized.state == .issued:
+            AppLogger.wallet.info(
+                "wallet-op melt settled via wait operation=\(WalletOperationCoordinator.privacySafeIdentifier(operationID), privacy: .public)"
+            )
+            return settledMeltConfirmation(from: finalized, mintURLString: mintURLString, swapFee: swapFee)
+        case .finalized, .failed:
+            // A wait that ends any other way carries the same ambiguity as a
+            // thrown confirmation: resolve it against the mint through the
+            // recovery path.
+            return try await resolveMeltAfterAmbiguousFailure(
+                wallet: wallet,
+                quoteId: quoteId,
+                mintURLString: mintURLString,
+                operationID: operationID,
+                fallbackQuote: storedMeltQuote,
+                swapFee: swapFee,
+                preparationFee: preparationFee
+            )
+        case .capExpired(let residual):
+            AppLogger.wallet.info(
+                "wallet-op melt wait cap expired operation=\(WalletOperationCoordinator.privacySafeIdentifier(operationID), privacy: .public)"
+            )
+            return pendingMeltConfirmation(
+                storedMeltQuote: storedMeltQuote,
+                mintURLString: mintURLString,
+                preparationFee: preparationFee,
+                deferredSettlement: residual
+            )
+        }
+    }
+
+    // MARK: - Transfers between held mints
+
+    /// Quote the largest amount `sourceMintURL` can move to `destinationMintURL`
+    /// in one Lightning payment: a BOLT11 mint quote at the destination and the
+    /// melt quote at the source that pays it.
+    ///
+    /// CDK probes to find that amount, and every probe leaves a quote at both
+    /// mints that cannot be cancelled. Call this once for an explicit request,
+    /// never speculatively. CDK keeps only the returned pair locally.
+    func createMaxCrossMintQuotes(
+        sourceMintURL: String,
+        destinationMintURL: String
+    ) async throws -> CrossMintQuotes {
+        guard let repo = walletRepository() else {
+            throw WalletError.notInitialized
+        }
+
+        isLoading = true
+        defer { isLoading = false }
+
+        let source = try await repo.getWallet(mintUrl: MintUrl(url: sourceMintURL), unit: .sat)
+        let destination = try await repo.getWallet(mintUrl: MintUrl(url: destinationMintURL), unit: .sat)
+        AppLogger.wallet.info(
+            "wallet-op native-call kind=transferQuote resource=\(WalletOperationCoordinator.privacySafeIdentifier(sourceMintURL), privacy: .public)"
+        )
+        let quotes = try await source.crossMintTransferQuoteMax(targetWallet: destination)
+        return CrossMintQuotes(
+            mintQuote: mintQuoteInfo(from: quotes.mintQuote, fallbackAmount: nil, paymentMethod: .bolt11),
+            meltQuote: meltQuoteInfo(from: quotes.meltQuote, paymentMethod: .bolt11, fallbackMintUrl: sourceMintURL),
+            inputFee: quotes.inputFee.value
+        )
+    }
+
+    /// Forget a quote pair the user backed out of, so the destination quote
+    /// stops reading as an invoice awaiting payment. Returns false, and removes
+    /// nothing, once there is any local evidence the melt started: from then on
+    /// the destination quote is the only handle on money that may be in flight.
+    /// A failed or compensated melt still counts as started — the wallet can
+    /// believe a payment failed that the mint went on to make.
+    @discardableResult
+    func removeUnusedQuotes(mintQuoteID: String, meltQuoteID: String?) async -> Bool {
+        guard let database = walletDatabase() else { return false }
+        do {
+            if let meltQuoteID {
+                if let meltQuote = try await database.getMeltQuote(quoteId: meltQuoteID) {
+                    guard meltQuote.state == .unpaid, meltQuote.usedByOperation == nil else { return false }
+                }
+                let attempts = try await database.listTransactions(mintUrl: nil, direction: .outgoing, unit: nil)
+                guard !attempts.contains(where: { $0.quoteId == meltQuoteID }) else { return false }
+            }
+            if let mintQuote = try await database.getMintQuote(quoteId: mintQuoteID) {
+                guard mintQuote.amountPaid.value == 0,
+                      mintQuote.amountIssued.value == 0,
+                      mintQuote.usedByOperation == nil else { return false }
+                try await database.removeMintQuote(quoteId: mintQuoteID)
+            }
+            if let meltQuoteID {
+                try await database.removeMeltQuote(quoteId: meltQuoteID)
+            }
+            return true
+        } catch {
+            AppLogger.wallet.error(
+                "unused quote removal failed resource=\(WalletOperationCoordinator.privacySafeIdentifier(mintQuoteID), privacy: .public) error_type=\(String(reflecting: type(of: error)), privacy: .public)"
+            )
+            return false
+        }
+    }
+
+    /// Whether local state shows a melt is over and did not pay: the quote is
+    /// unpaid, no operation holds it, and no attempt is still pending. False
+    /// whenever that cannot be established.
+    func meltEndedUnpaid(quoteID: String?) async -> Bool {
+        guard let quoteID, let database = walletDatabase() else { return false }
+        do {
+            guard let quote = try await database.getMeltQuote(quoteId: quoteID),
+                  quote.state == .unpaid,
+                  quote.usedByOperation == nil else { return false }
+            guard let mintURL = quote.mintUrl else { return false }
+            let held = try await database.getProofs(mintUrl: mintURL, unit: quote.unit, state: [.reserved], spendingConditions: nil)
+            guard held.isEmpty else { return false }
+            let attempts = try await database.listTransactions(mintUrl: nil, direction: .outgoing, unit: nil)
+            return !attempts.contains { $0.quoteId == quoteID && $0.status == .pending }
+        } catch {
+            return false
         }
     }
 
@@ -1023,7 +1317,9 @@ class LightningService: ObservableObject {
         quoteId: String,
         mintURLString: String,
         operationID: String,
-        fallbackQuote: MeltQuote?
+        fallbackQuote: MeltQuote?,
+        swapFee: UInt64? = nil,
+        preparationFee: UInt64? = nil
     ) async throws -> MeltConfirmation {
         let database = walletDatabase()
         await logMeltReservationState(
@@ -1067,14 +1363,13 @@ class LightningService: ObservableObject {
         switch checkedQuote.state {
         case .paid, .issued:
             let transaction = try? await wallet.listTransactions(direction: .outgoing)
-                .last(where: { $0.quoteId == quoteId })
+                .last(where: { $0.quoteId == quoteId && $0.status == .completed })
             return MeltConfirmation(
                 result: MeltPaymentResult(
                     preimage: transaction?.paymentProof ?? checkedQuote.paymentProof,
                     amount: transaction?.amount.value
                         ?? (checkedQuote.amount.value > 0 ? checkedQuote.amount.value : fallbackQuote?.amount.value ?? 0),
-                    feePaid: transaction?.fee.value
-                        ?? (checkedQuote.feeReserve.value > 0 ? checkedQuote.feeReserve.value : fallbackQuote?.feeReserve.value ?? 0),
+                    feePaid: MeltFeeAccounting.adding(transaction?.fee.value, swapFee),
                     mintUrl: mintURLString,
                     settlement: .settled
                 )
@@ -1086,9 +1381,7 @@ class LightningService: ObservableObject {
                     amount: checkedQuote.amount.value > 0
                         ? checkedQuote.amount.value
                         : fallbackQuote?.amount.value ?? 0,
-                    feePaid: checkedQuote.feeReserve.value > 0
-                        ? checkedQuote.feeReserve.value
-                        : fallbackQuote?.feeReserve.value ?? 0,
+                    feePaid: MeltFeeAccounting.adding(checkedQuote.feeReserve.value, preparationFee),
                     mintUrl: mintURLString,
                     settlement: .pending
                 )
@@ -1349,58 +1642,36 @@ class LightningService: ObservableObject {
         try await walletDatabase.addMintQuote(quote: quote)
     }
 
-    /// CDK persists status updates but returns the pre-write version. Adopt
-    /// its stored row, and write only app metadata that actually changes.
-    /// Database failures must not fall back to stale recovery ownership.
-    func storedMintQuoteAfterStatusCheck(
-        quoteId: String,
+    /// Persist only app metadata changes, retaining CDK's version and ownership.
+    func persistCheckedMintQuoteMetadata(
+        _ checkedQuote: MintQuote,
         paymentMethod: PaymentMethodKind,
         fallbackAmount: UInt64?
     ) async throws -> MintQuote {
+        let normalizedQuote = mintQuoteForLocalStorage(
+            checkedQuote, paymentMethod: paymentMethod, fallbackAmount: fallbackAmount
+        )
+        guard normalizedQuote.amount != checkedQuote.amount || normalizedQuote.expiry != checkedQuote.expiry else {
+            return checkedQuote
+        }
         guard let database = walletDatabase() else { throw WalletError.notInitialized }
-        guard let storedQuote = try await database.getMintQuote(quoteId: quoteId) else {
+        try await replaceStoredMintQuote(normalizedQuote, in: database)
+        guard let persisted = try await database.getMintQuote(quoteId: checkedQuote.id) else {
             throw WalletError.networkError("This receive request is no longer available.")
         }
-        let normalizedQuote = mintQuoteForLocalStorage(
-            storedQuote, paymentMethod: paymentMethod, fallbackAmount: fallbackAmount
-        )
-        if normalizedQuote.amount != storedQuote.amount || normalizedQuote.expiry != storedQuote.expiry {
-            try await replaceStoredMintQuote(normalizedQuote, in: database)
-            guard let persisted = try await database.getMintQuote(quoteId: quoteId) else {
-                throw WalletError.networkError("This receive request is no longer available.")
-            }
-            return persisted
-        }
-        return storedQuote
+        return persisted
     }
 
     private func refreshStoredOnchainMintQuoteStatus(
         _ existingQuote: MintQuote,
         fallbackAmount: UInt64?
     ) async throws -> MintQuote {
-        guard let repo = walletRepository(), let database = walletDatabase() else {
-            throw WalletError.notInitialized
-        }
-
+        guard let repo = walletRepository() else { throw WalletError.notInitialized }
         let wallet = try await repo.getWallet(mintUrl: existingQuote.mintUrl, unit: existingQuote.unit)
-        let storedQuote = try await MintQuoteRecovery.refresh(
-            check: { try await wallet.checkMintQuoteStatus(quoteId: existingQuote.id) },
-            reload: { try await database.getMintQuote(quoteId: existingQuote.id) }
+        let checkedQuote = try await wallet.checkMintQuoteStatus(quoteId: existingQuote.id)
+        return try await persistCheckedMintQuoteMetadata(
+            checkedQuote, paymentMethod: .onchain, fallbackAmount: fallbackAmount
         )
-        let refreshedQuote = mintQuoteForLocalStorage(
-            storedQuote,
-            paymentMethod: .onchain,
-            fallbackAmount: fallbackAmount
-        )
-
-        if refreshedQuote.amount != storedQuote.amount || refreshedQuote.expiry != storedQuote.expiry {
-            try await replaceStoredMintQuote(refreshedQuote, in: database)
-            guard let persisted = try await database.getMintQuote(quoteId: existingQuote.id) else {
-                throw WalletError.networkError("This receive request is no longer available.")
-            }
-            return persisted
-        }
-        return storedQuote
     }
 
     private func createOnchainMintQuote(mintURL: String) async throws -> MintQuoteInfo {

@@ -2,10 +2,6 @@ package com.cashu.me.ui.receive
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.cashu.me.ui.theme.statusSwap
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
@@ -53,6 +53,8 @@ import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
+import com.cashu.me.ui.components.SpinnerRing
+import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.ToolbarIcon
@@ -96,6 +98,8 @@ fun ReceiveEcashDetailScreen(
     // eagerly in init — no spurious 0 → N roll on mount).
     val parsed = remember(payload) { parseToken(payload) }
     var review by remember(payload) { mutableStateOf<TokenReview?>(null) }
+    var isLoadingFee by remember(payload) { mutableStateOf(true) }
+    var feeAttempt by remember(payload) { mutableStateOf(0) }
     var status by remember(payload) { mutableStateOf<TokenClaimStatus?>(null) }
     val mintTrust = remember(parsed, walletState.mints) {
         (parsed as? TokenParseOutcome.Ok)?.let {
@@ -108,7 +112,8 @@ fun ReceiveEcashDetailScreen(
 
     // Fee preview + P2PK lock check land async; the fee row shows the
     // skeleton fill-in until then.
-    LaunchedEffect(parsed) {
+    LaunchedEffect(parsed, feeAttempt) {
+        isLoadingFee = true
         val ok = parsed as? TokenParseOutcome.Ok ?: return@LaunchedEffect
         review = tokenReviewDetails(
             token = ok.token,
@@ -116,6 +121,7 @@ fun ReceiveEcashDetailScreen(
             walletManager = walletManager,
             settingsManager = settingsManager,
         )
+        isLoadingFee = false
     }
 
     // The shell's overlay BackHandler owns dismissal; it consults this lock.
@@ -126,7 +132,7 @@ fun ReceiveEcashDetailScreen(
     BackHandler(enabled = status == TokenClaimStatus.Claiming) {}
 
     fun claim(target: TokenReview) {
-        if (status != null) return
+        if (status != null || isLoadingFee || !target.canClaim) return
         status = TokenClaimStatus.Claiming
         scope.launch {
             status = claimToken(target, walletManager, claimPendingReceiveToken)
@@ -153,7 +159,7 @@ fun ReceiveEcashDetailScreen(
         // to PaymentStatusView).
         AnimatedContent(
             targetState = status,
-            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+            transitionSpec = { statusSwap() },
             label = "receive-ecash-terminal",
             contentKey = { it != null },
         ) { current ->
@@ -177,6 +183,7 @@ fun ReceiveEcashDetailScreen(
                 is TokenParseOutcome.Ok -> ConfirmContent(
                     parsed = parsed,
                     review = review,
+                    isLoadingFee = isLoadingFee,
                     formatter = formatter,
                     fiatPrice = if (settings.showFiatBalance) priceState.btcPrice.takeIf { it > 0 } else null,
                     currencyCode = settings.bitcoinPriceCurrency,
@@ -187,20 +194,19 @@ fun ReceiveEcashDetailScreen(
                     mintName = mintDisplayName(parsed.info.mint, walletState.mints),
                     onClose = onDone,
                     onReceive = { review?.let { target -> claim(target) } },
+                    onRetryFee = { isLoadingFee = true; feeAttempt += 1 },
                     secondaryActionText = if (heldPayment != null) "Decline" else "Receive later",
                     onSecondaryAction = {
                         if (heldPayment != null) {
                             onDeclinePendingReceiveToken(heldPayment)
                             onDone()
                         } else {
-                            review?.let {
-                                val alreadyPending = walletManager.state.value.pendingReceiveTokens
-                                    .any { pending -> pending.token == it.token }
-                                if (!alreadyPending) {
-                                    walletManager.savePendingReceiveToken(pendingReceiveTokenFrom(it))
-                                }
-                                onDone()
+                            val alreadyPending = walletManager.state.value.pendingReceiveTokens
+                                .any { pending -> pending.token == parsed.token }
+                            if (!alreadyPending) {
+                                walletManager.savePendingReceiveToken(pendingReceiveTokenFrom(parsed.token, parsed.info))
                             }
+                            onDone()
                         }
                     },
                 )
@@ -215,6 +221,7 @@ fun ReceiveEcashDetailScreen(
 private fun ConfirmContent(
     parsed: TokenParseOutcome.Ok,
     review: TokenReview?,
+    isLoadingFee: Boolean,
     formatter: AmountFormatter,
     fiatPrice: Double?,
     currencyCode: String,
@@ -225,6 +232,7 @@ private fun ConfirmContent(
     mintName: String,
     onClose: () -> Unit,
     onReceive: () -> Unit,
+    onRetryFee: () -> Unit,
     secondaryActionText: String,
     onSecondaryAction: () -> Unit,
 ) {
@@ -252,7 +260,18 @@ private fun ConfirmContent(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            if (isSatToken) {
+            if (review?.feeFailure != null) {
+                if (isLoadingFee) {
+                    SpinnerRing()
+                } else {
+                    Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                        ConfirmCautionFace(
+                            message = review.feeFailure.title,
+                            detail = review.feeFailure.message,
+                        )
+                    }
+                }
+            } else if (isSatToken) {
                 AmountFlipDisplay(
                     amountSats = netAmount,
                     primary = amountPrimary,
@@ -283,12 +302,13 @@ private fun ConfirmContent(
             info = info,
             mintName = mintName,
             fee = fee,
+            feeFailure = review?.feeFailure,
             p2pkLock = review?.p2pkLock,
             formatter = formatter,
             useBitcoinSymbol = useBitcoinSymbol,
             modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
         )
-        if (mintTrust?.showWarning == true) {
+        if (review?.fee != null && !isLoadingFee && mintTrust?.showWarning == true) {
             Spacer(Modifier.height(CashuTheme.spacing.comfortable))
             UnknownMintTrustNotice(
                 trust = mintTrust,
@@ -303,11 +323,13 @@ private fun ConfirmContent(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             PrimaryButton(
-                text = "Receive",
-                onClick = onReceive,
+                text = if (review?.feeFailure != null) {
+                    if (isLoadingFee) "Retrying…" else "Retry"
+                } else "Receive",
+                onClick = if (review?.feeFailure != null) onRetryFee else onReceive,
                 // Disabled until the fee/lock preview lands (net amount must be
                 // known before committing) and while P2PK-locked to foreign keys.
-                enabled = review?.canClaim == true,
+                enabled = !isLoadingFee && (review?.feeFailure != null || review?.canClaim == true),
                 // Neutral capsule, not inverted ink: iOS renders this commit as a
                 // .glassButton() frosted capsule, and solid ink stays reserved for
                 // the Send/Pay commit. PrimaryButton's default neutral fill is the

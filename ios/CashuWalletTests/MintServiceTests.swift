@@ -173,6 +173,19 @@ final class MintServiceTests: XCTestCase {
         )
     }
 
+    /// Android parity: `MintRemovalPolicyTest.confirmationMessageNamesAnUnfinishedTransfer`.
+    func testConfirmationMessageNamesAnUnfinishedTransfer() {
+        XCTAssertEqual(
+            MintRemovalPolicy.confirmationMessage(mintName: "Testnut mint", hasUnfinishedTransfer: false),
+            "Remove Testnut mint from your wallet? Any unspent ecash on this mint will need to be restored from your seed phrase."
+        )
+        XCTAssertEqual(
+            MintRemovalPolicy.confirmationMessage(mintName: "Testnut mint", hasUnfinishedTransfer: true),
+            "Remove Testnut mint from your wallet? Any unspent ecash on this mint will need to be restored from your seed phrase."
+                + "\n\nA transfer with this mint hasn't finished. Add the mint again on this device to finish it."
+        )
+    }
+
     func testMultiUnitRemovalRemovesEveryUnitBeforeMetadataCommit() async throws {
         var multiUnitMint = mint("https://mint.example.com", name: "Test")
         multiUnitMint.units = ["sat", "eur"]
@@ -407,7 +420,259 @@ final class MintServiceTests: XCTestCase {
         XCTAssertEqual(s2.mints[0].name, "Saved")
     }
 
+    // MARK: - MintInfo semantic equality & 5-minute refresh TTL
+
+    func testHasSameMetadataIgnoresLastUpdatedAndDetectsSemanticChanges() {
+        let base = MintInfo(
+            url: "https://mint.example.com",
+            name: "Example Mint",
+            description: "Desc",
+            isActive: true,
+            balance: 100,
+            iconUrl: "https://mint.example.com/icon.png",
+            units: ["sat", "usd"],
+            mintUnits: ["sat"],
+            supportedMintMethods: [.bolt11],
+            supportedMeltMethods: [.bolt11],
+            supportsBolt12MintDescription: false,
+            supportsAmountlessBolt11Melt: true,
+            bolt11Sat: Bolt11SatCapability(canMint: true, canMelt: true, mintMin: 1, mintMax: 1000, meltMin: 1, meltMax: 1000),
+            lastUpdated: Date(timeIntervalSince1970: 1_000)
+        )
+
+        var timestampOnlyChange = base
+        timestampOnlyChange.lastUpdated = Date(timeIntervalSince1970: 9_999)
+        XCTAssertNotEqual(base, timestampOnlyChange)
+        XCTAssertTrue(base.hasSameMetadata(as: timestampOnlyChange))
+
+        var nameChanged = base
+        nameChanged.name = "Renamed Mint"
+        XCTAssertFalse(base.hasSameMetadata(as: nameChanged))
+
+        var unitsChanged = base
+        unitsChanged.units = ["sat", "eur"]
+        XCTAssertFalse(base.hasSameMetadata(as: unitsChanged))
+
+        var capabilityChanged = base
+        capabilityChanged.bolt11Sat?.canMelt = false
+        XCTAssertFalse(base.hasSameMetadata(as: capabilityChanged))
+    }
+
+    func testRefreshMintInfoSkipsUnchangedPersistenceAndRespectsFiveMinuteTTL() async {
+        let storage = CountingStorage()
+        let ws = WalletStore(storage: storage)
+        var currentNow = Date(timeIntervalSince1970: 10_000)
+        let staleDate = currentNow.addingTimeInterval(-600)
+        var fetchCount = 0
+
+        let s = MintService(
+            walletRepository: { nil },
+            walletStore: ws,
+            now: { currentNow },
+            refreshMintFetcher: { existing, fetchedAt in
+                fetchCount += 1
+                var unchanged = existing
+                unchanged.lastUpdated = fetchedAt
+                return unchanged
+            }
+        )
+        let initialMint = MintInfo(
+            url: "https://mint.example.com",
+            name: "Stable Mint",
+            description: "Unchanged",
+            isActive: true,
+            balance: 42,
+            lastUpdated: staleDate
+        )
+        s.mints = [initialMint]
+        s.activeMint = initialMint
+        let writesBeforeRefresh = storage.writeCount
+
+        // First passive refresh: mint is stale so it fetches, but semantic
+        // fields did not change so storage is NOT rewritten and lastUpdated stays intact.
+        XCTAssertTrue(s.hasStaleMintInfo(force: false))
+        await s.refreshMintInfo(force: false)
+        XCTAssertEqual(fetchCount, 1)
+        XCTAssertEqual(storage.writeCount, writesBeforeRefresh)
+        XCTAssertEqual(s.mints[0].lastUpdated, staleDate)
+
+        // Within 5 minutes: in-memory freshness cache skips redundant fetches.
+        currentNow = currentNow.addingTimeInterval(299)
+        XCTAssertFalse(s.hasStaleMintInfo(force: false))
+        await s.refreshMintInfo(force: false)
+        XCTAssertEqual(fetchCount, 1)
+        XCTAssertEqual(storage.writeCount, writesBeforeRefresh)
+
+        // Explicit pull-to-refresh (`force: true`) bypasses the TTL.
+        XCTAssertTrue(s.hasStaleMintInfo(force: true))
+        await s.refreshMintInfo(force: true)
+        XCTAssertEqual(fetchCount, 2)
+        XCTAssertEqual(storage.writeCount, writesBeforeRefresh)
+
+        // Once 5 minutes elapse since the last check, passive refresh runs again.
+        currentNow = currentNow.addingTimeInterval(300)
+        XCTAssertTrue(s.hasStaleMintInfo(force: false))
+        await s.refreshMintInfo(force: false)
+        XCTAssertEqual(fetchCount, 3)
+        XCTAssertEqual(storage.writeCount, writesBeforeRefresh)
+    }
+
+    func testRefreshMintInfoPersistsWhenSemanticFieldChanges() async {
+        let storage = CountingStorage()
+        let ws = WalletStore(storage: storage)
+        var currentNow = Date(timeIntervalSince1970: 20_000)
+        let staleDate = currentNow.addingTimeInterval(-600)
+        var fetchCount = 0
+
+        let s = MintService(
+            walletRepository: { nil },
+            walletStore: ws,
+            now: { currentNow },
+            refreshMintFetcher: { existing, fetchedAt in
+                fetchCount += 1
+                var updated = existing
+                updated.name = "Updated Mint"
+                updated.supportedMeltMethods = [.bolt11, .bolt12]
+                updated.lastUpdated = fetchedAt
+                return updated
+            }
+        )
+        let initialMint = MintInfo(
+            url: "https://mint.example.com",
+            name: "Old Name",
+            description: nil,
+            isActive: true,
+            balance: 100,
+            lastUpdated: staleDate
+        )
+        s.mints = [initialMint]
+        s.activeMint = initialMint
+        let writesBeforeRefresh = storage.writeCount
+
+        await s.refreshMintInfo(force: false)
+
+        XCTAssertEqual(fetchCount, 1)
+        XCTAssertGreaterThan(storage.writeCount, writesBeforeRefresh)
+        XCTAssertEqual(s.mints[0].name, "Updated Mint")
+        XCTAssertEqual(s.mints[0].supportedMeltMethods, [.bolt11, .bolt12])
+        XCTAssertEqual(s.activeMint?.name, "Updated Mint")
+        XCTAssertEqual(s.mints[0].lastUpdated, currentNow)
+
+        // Next passive check within TTL does not refetch.
+        currentNow = currentNow.addingTimeInterval(60)
+        await s.refreshMintInfo(force: false)
+        XCTAssertEqual(fetchCount, 1)
+    }
+
+    func testRefreshMintInfoFailedFetchDoesNotMarkMintFresh() async {
+        let storage = CountingStorage()
+        let ws = WalletStore(storage: storage)
+        let currentNow = Date(timeIntervalSince1970: 30_000)
+        let staleDate = currentNow.addingTimeInterval(-600)
+        var fetchCount = 0
+
+        let s = MintService(
+            walletRepository: { nil },
+            walletStore: ws,
+            now: { currentNow },
+            refreshMintFetcher: { existing, fetchedAt in
+                fetchCount += 1
+                if fetchCount == 1 {
+                    throw RepositoryFailure.unavailable
+                }
+                var updated = existing
+                updated.name = "Recovered Name"
+                updated.lastUpdated = fetchedAt
+                return updated
+            }
+        )
+        s.mints = [
+            MintInfo(
+                url: "https://mint.example.com",
+                name: "Initial",
+                description: nil,
+                isActive: true,
+                balance: 0,
+                lastUpdated: staleDate
+            )
+        ]
+
+        await s.refreshMintInfo(force: false)
+        XCTAssertEqual(fetchCount, 1)
+        XCTAssertEqual(s.mints[0].name, "Initial")
+
+        // Failure must not populate freshness cache; immediate retry fetches.
+        await s.refreshMintInfo(force: false)
+        XCTAssertEqual(fetchCount, 2)
+        XCTAssertEqual(s.mints[0].name, "Recovered Name")
+    }
+
+    func testRefreshMintInfoStopsIteratingWhenTaskIsCancelled() async {
+        let gate = NativeRemovalGate()
+        let currentNow = Date(timeIntervalSince1970: 40_000)
+        let staleDate = currentNow.addingTimeInterval(-600)
+        var fetchedURLs: [String] = []
+
+        let s = MintService(
+            walletRepository: { nil },
+            walletStore: WalletStore(storage: InMemoryStorage()),
+            now: { currentNow },
+            refreshMintFetcher: { existing, fetchedAt in
+                fetchedURLs.append(existing.url)
+                if existing.url == "https://first.example.com" {
+                    await gate.suspendUntilReleased()
+                }
+                var updated = existing
+                updated.lastUpdated = fetchedAt
+                return updated
+            }
+        )
+        s.mints = [
+            MintInfo(url: "https://first.example.com", name: "First", isActive: true, balance: 0, lastUpdated: staleDate),
+            MintInfo(url: "https://second.example.com", name: "Second", isActive: true, balance: 0, lastUpdated: staleDate),
+        ]
+
+        let refreshTask = Task { @MainActor in
+            await s.refreshMintInfo(force: false)
+        }
+        for _ in 0..<100 {
+            if await gate.hasStarted() { break }
+            await Task.yield()
+        }
+        refreshTask.cancel()
+        await gate.release()
+        await refreshTask.value
+
+        XCTAssertEqual(fetchedURLs, ["https://first.example.com"])
+    }
+
     // MARK: - Helpers
+
+    private final class CountingStorage: StorageProtocol {
+        private let inner = InMemoryStorage()
+        private(set) var writeCount = 0
+
+        func set<T: Codable>(_ value: T, forKey key: String) throws {
+            writeCount += 1
+            try inner.set(value, forKey: key)
+        }
+
+        func get<T: Codable>(forKey key: String) throws -> T? {
+            try inner.get(forKey: key)
+        }
+
+        func remove(forKey key: String) throws {
+            try inner.remove(forKey: key)
+        }
+
+        func exists(forKey key: String) -> Bool {
+            inner.exists(forKey: key)
+        }
+
+        func keys(withPrefix prefix: String) -> [String] {
+            inner.keys(withPrefix: prefix)
+        }
+    }
 
     private func mint(_ url: String, name: String) -> MintInfo {
         MintInfo(url: url, name: name, description: nil, isActive: true, balance: 0)
@@ -714,6 +979,54 @@ final class MultiUnitSupportTests: XCTestCase {
         XCTAssertEqual(AmountFormatter.entryAppendUnit(".", to: "500", decimals: 2), "500")
     }
 
+    /// Mirrors Android's `UnifiedSendAmountEntryTest.sendMaxUsesFiatEntryWithoutExceedingTheSatBalance`.
+    func testMaxEntryStringTrimsFiatCentsSoItNeverExceedsMaxSats() {
+        let btcPrice = 50_000.0
+        let balance: UInt64 = 12_350
+        let raw = AmountFormatter.maxEntryString(maxSats: balance, unit: .fiat, btcPrice: btcPrice)
+        let convertedSats = AmountFormatter.entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice)
+
+        XCTAssertEqual(raw, "6.17")
+        XCTAssertEqual(convertedSats, 12_340)
+        XCTAssertLessThanOrEqual(convertedSats, balance)
+        XCTAssertGreaterThan(AmountFormatter.entrySats(raw: "6.18", unit: .fiat, btcPrice: btcPrice), balance)
+    }
+
+    func testMaxEntryStringNeverExceedsMaxSatsAcrossFiatRoundingBoundaries() {
+        let prices: [Double] = [20_000, 50_000, 67_891.23, 97_123.45, 100_000, 1_000_000]
+        let balances: [UInt64] = [
+            0, 1, 2, 9, 10, 11, 19, 20, 21, 99, 100, 101,
+            498, 499, 500, 1_300, 1_301, 12_349, 12_350, 12_351,
+            99_999, 100_000, 100_001, 1_234_567, 21_000_000,
+        ]
+
+        for btcPrice in prices {
+            for balance in balances {
+                let raw = AmountFormatter.maxEntryString(maxSats: balance, unit: .fiat, btcPrice: btcPrice)
+                let convertedSats = AmountFormatter.entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice)
+                XCTAssertLessThanOrEqual(
+                    convertedSats,
+                    balance,
+                    "Fiat max '\(raw)' converted to \(convertedSats) sats > \(balance) at BTC=\(btcPrice)"
+                )
+                // Adding one more cent must strictly exceed the balance (maximal fit).
+                let nextCents = AmountFormatter.entryBaseUnits(raw: raw, decimals: 2) + 1
+                let nextRaw = AmountFormatter.entryString(baseUnits: nextCents, decimals: 2)
+                XCTAssertGreaterThan(
+                    AmountFormatter.entrySats(raw: nextRaw, unit: .fiat, btcPrice: btcPrice),
+                    balance,
+                    "Fiat max '\(raw)' left room for '\(nextRaw)' under \(balance) at BTC=\(btcPrice)"
+                )
+            }
+        }
+
+        // Sats mode stays exact, and unusable fiat prices return empty instead of overflowing.
+        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .sats, btcPrice: 50_000), "12350")
+        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 0, unit: .sats, btcPrice: 50_000), "")
+        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .fiat, btcPrice: 0), "")
+        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .fiat, btcPrice: .nan), "")
+    }
+
     func testUSDDisplayUsesLeadingBareDollarSymbol() {
         XCTAssertEqual(AmountFormatter.fiat(60, currencyCode: "USD"), "$60.00")
         XCTAssertEqual(
@@ -834,6 +1147,73 @@ final class MultiUnitSupportTests: XCTestCase {
         store.homeBalancePrimary = "fiat"
 
         XCTAssertEqual(store.homeBalancePrimary, "fiat")
+        XCTAssertEqual(store.amountDisplayPrimary, "fiat")
+    }
+
+    // MARK: - Private balance cycle
+
+    func testSatPageCyclesBitcoinFiatHiddenBitcoin() {
+        XCTAssertEqual(HomeBalanceCycle.next(after: .unit, hasFiat: true, isSatPage: true), .fiat)
+        XCTAssertEqual(HomeBalanceCycle.next(after: .fiat, hasFiat: true, isSatPage: true), .hidden)
+        XCTAssertEqual(HomeBalanceCycle.next(after: .hidden, hasFiat: true, isSatPage: true), .unit)
+    }
+
+    func testCycleSkipsFiatWithoutAFiatLine() {
+        XCTAssertEqual(HomeBalanceCycle.next(after: .unit, hasFiat: false, isSatPage: true), .hidden)
+        XCTAssertEqual(HomeBalanceCycle.next(after: .hidden, hasFiat: false, isSatPage: true), .unit)
+    }
+
+    func testOtherUnitPagesNeverOfferFiat() {
+        XCTAssertEqual(HomeBalanceCycle.next(after: .unit, hasFiat: true, isSatPage: false), .hidden)
+        XCTAssertEqual(HomeBalanceCycle.next(after: .hidden, hasFiat: true, isSatPage: false), .unit)
+    }
+
+    func testCurrentStepFollowsTheEffectivePrimaryAndHiddenWins() {
+        // A stored fiat preference whose price dropped out renders bitcoin.
+        XCTAssertEqual(HomeBalanceCycle.current(isHidden: false, effectivePrimary: .sats, isSatPage: true), .unit)
+        XCTAssertEqual(HomeBalanceCycle.current(isHidden: false, effectivePrimary: .fiat, isSatPage: true), .fiat)
+        XCTAssertEqual(HomeBalanceCycle.current(isHidden: true, effectivePrimary: .fiat, isSatPage: true), .hidden)
+        XCTAssertEqual(HomeBalanceCycle.current(isHidden: false, effectivePrimary: .fiat, isSatPage: false), .unit)
+    }
+
+    func testHidingKeepsThePrimaryAndShowingLandsOnBitcoin() {
+        XCTAssertTrue(HomeBalanceCycle.settings(for: .hidden, keeping: .fiat) == (.fiat, true))
+        XCTAssertTrue(HomeBalanceCycle.settings(for: .unit, keeping: .fiat) == (.sats, false))
+        XCTAssertTrue(HomeBalanceCycle.settings(for: .fiat, keeping: .sats) == (.fiat, false))
+    }
+
+    func testCycleActionPhrasesNameTheNextStep() {
+        XCTAssertEqual(HomeBalanceCycle.actionPhrase(for: .hidden, fiatText: "$0.50", unitName: "sats"), "hide balance")
+        XCTAssertEqual(HomeBalanceCycle.actionPhrase(for: .fiat, fiatText: "$0.50", unitName: "sats"), "make $0.50 primary")
+        XCTAssertEqual(HomeBalanceCycle.actionPhrase(for: .unit, fiatText: nil, unitName: "sats"), "show balance in sats")
+        XCTAssertEqual(HomeBalanceCycle.actionPhrase(for: .unit, fiatText: nil, unitName: "USD"), "show balance in USD")
+    }
+
+    func testHiddenBalanceIsTheAsterisksAloneWithNoUnit() {
+        XCTAssertEqual(AmountFormatter.hiddenBalanceParts, AmountParts(value: "****", affix: .none))
+        XCTAssertEqual(AmountFormatter.hiddenBalanceParts.joined, "****")
+    }
+
+    func testHiddenAsterisksDropOntoTheDigitCentreLine() {
+        // SF draws "*" near the cap line; the drop brings its centre down to
+        // half the cap height, about a fifth of an em at hero size.
+        let fonts = CashuFonts.system
+        let drop = fonts.asteriskDrop(.sans, size: 52, weight: .semibold)
+        XCTAssertEqual(drop / 52, 0.18, accuracy: 0.03)
+        XCTAssertGreaterThan(fonts.asteriskDrop(.sans, size: 17, weight: .regular), 0)
+    }
+
+    func testHideBalancesDefaultsOffPersistsAndSurvivesWalletReset() {
+        let storage = InMemoryStorage()
+        let store = SettingsStore(storage: storage)
+        XCTAssertFalse(store.hideBalances)
+
+        store.hideBalances = true
+        store.clearWalletScopedData()
+
+        XCTAssertTrue(SettingsStore(storage: storage).hideBalances)
+        XCTAssertFalse(StorageKeys.walletBoundaryKeys.contains(StorageKeys.hideBalances))
+        XCTAssertEqual(store.homeBalancePrimary, "sats")
         XCTAssertEqual(store.amountDisplayPrimary, "fiat")
     }
 }

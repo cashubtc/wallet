@@ -1,15 +1,16 @@
 package com.cashu.me.ui.components
 
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,10 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
 
 // iOS AnyTransition.materializeBlur sharpens from a 4pt radius.
@@ -56,7 +59,7 @@ fun Modifier.materializeBlur(delayMillis: Int = 0): Modifier {
         targetValue = if (materialized) 0f else with(LocalDensity.current) {
             MaterializeBlurRadius.toPx()
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = quietSpec(),
         label = "materialize-blur",
     )
     return this.graphicsLayer {
@@ -98,7 +101,7 @@ fun Modifier.materializeBlur(delayMillis: Int = 0): Modifier {
 @Composable
 fun AnimatedVisibilityScope.morphBlur(
     radius: Dp = MorphBlurRadius,
-    enterSpec: FiniteAnimationSpec<Float> = spring(stiffness = Spring.StiffnessMedium),
+    enterSpec: FiniteAnimationSpec<Float> = quietSpec(),
     exitSpec: FiniteAnimationSpec<Float> = enterSpec,
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || rememberReducedMotion()) {
@@ -118,6 +121,32 @@ fun AnimatedVisibilityScope.morphBlur(
             BlurEffect(radiusPx, radiusPx, TileMode.Decal)
         } else {
             null
+        }
+    }
+}
+
+/**
+ * Draw-phase animated blur. Reads [radiusState] inside [graphicsLayer] so
+ * animating the blur radius never invalidates composition of the blurred
+ * subtree, and clears `renderEffect` once the radius settles to `<= 0.5px`.
+ *
+ * `RenderEffect` requires API 31 ([Build.VERSION_CODES.S]); below that this
+ * modifier is a no-op.
+ */
+fun Modifier.animatedBlur(radiusState: State<Dp>): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
+    return graphicsLayer {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val radiusPx = radiusState.value.toPx()
+            renderEffect = if (radiusPx > 0.5f) {
+                RenderEffect.createBlurEffect(
+                    radiusPx,
+                    radiusPx,
+                    Shader.TileMode.CLAMP,
+                ).asComposeRenderEffect()
+            } else {
+                null
+            }
         }
     }
 }

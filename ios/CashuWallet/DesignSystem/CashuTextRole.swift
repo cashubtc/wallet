@@ -38,6 +38,11 @@ struct CashuTextRole: Equatable {
         }
     }
 
+    /// How far private mode's asterisks drop to sit on this role's digit centre.
+    func asteriskDrop(at typeSize: DynamicTypeSize, fonts: CashuFonts) -> CGFloat {
+        fonts.asteriskDrop(face, size: pointSize(at: typeSize), weight: weight)
+    }
+
     /// The line box this role occupies at the current text size.
     ///
     /// Containers that must reserve space for a hero use this instead of a
@@ -239,11 +244,11 @@ private struct NumericTransitionModifier: ViewModifier {
             if reduceMotion {
                 content
                     .contentTransition(.opacity)
-                    .animation(.easeOut(duration: 0.2), value: value)
+                    .animation(CashuMotion.reducedFade, value: value)
             } else {
                 content
                     .contentTransition(.numericText(value: value))
-                    .animation(.snappy, value: value)
+                    .animation(CashuMotion.valueRoll, value: value)
             }
         } else {
             content

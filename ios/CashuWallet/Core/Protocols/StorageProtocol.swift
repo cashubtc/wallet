@@ -96,6 +96,7 @@ enum StorageKeys {
     static let onchainPaymentObservations = "wallet.onchainPaymentObservations"
     static let mintQuoteTimestamps = "wallet.mintQuoteTimestamps"
     static let mintQuoteSchedules = "wallet.mintQuoteSchedules.v1"
+    static let mintTransfers = "wallet.mintTransfers.v1"
     static let mintKeysetRefreshTimestamps = "wallet.mintKeysetRefreshTimestamps"
     static let processedNPCQuotes = "wallet.processedNPCQuotes"
     static let nostrMintBackupLastBackupDate = "wallet.nostrMintBackup.lastBackupDate"
@@ -118,7 +119,6 @@ enum StorageKeys {
     static let showFiatBalance = "settings.showFiatBalance"
     static let bitcoinPriceCurrency = "settings.bitcoinPriceCurrency"
     static let checkSentTokens = "settings.checkSentTokens"
-    static let autoPasteEcashReceive = "settings.autoPasteEcashReceive"
     static let useWebsockets = "settings.useWebsockets"
     static let enablePaymentRequests = "settings.enablePaymentRequests"
     static let receivePaymentRequestsAutomatically = "settings.receivePaymentRequestsAutomatically"
@@ -132,6 +132,7 @@ enum StorageKeys {
     static let nostrMintBackupEnabled = "settings.nostrMintBackupEnabled"
     static let amountDisplayPrimary = "settings.amountDisplayPrimary"
     static let homeBalancePrimary = "settings.homeBalancePrimary"
+    static let hideBalances = "settings.hideBalances"
     static let appLockEnabled = "settings.appLockEnabled"
     static let sentryEnabled = "settings.sentryEnabled"
 
@@ -171,7 +172,6 @@ enum StorageKeys {
         static let showFiatBalance = "showFiatBalance"
         static let bitcoinPriceCurrency = "bitcoinPriceCurrency"
         static let checkSentTokens = "checkSentTokens"
-        static let autoPasteEcashReceive = "autoPasteEcashReceive"
         static let useWebsockets = "useWebsockets"
         static let enablePaymentRequests = "enablePaymentRequests"
         static let receivePaymentRequestsAutomatically = "receivePaymentRequestsAutomatically"
@@ -232,6 +232,7 @@ enum StorageKeys {
         onchainPaymentObservations,
         mintQuoteTimestamps,
         mintQuoteSchedules,
+        mintTransfers,
         mintKeysetRefreshTimestamps,
         processedNPCQuotes,
         nostrMintBackupLastBackupDate,

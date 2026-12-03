@@ -2,16 +2,20 @@ package com.cashu.me.ui.components
 
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetDefaults
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -21,6 +25,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.cashu.me.ui.theme.CashuTheme
 
 /** Native sheet gestures and layout, with spatial motion for dismissal. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -33,7 +40,15 @@ fun CashuModalBottomSheet(
     ),
     containerColor: Color = BottomSheetDefaults.ContainerColor,
     sheetGesturesEnabled: Boolean = true,
+    properties: ModalBottomSheetProperties = ModalBottomSheetDefaults.properties,
     onBackdropVisibilityChanged: (Boolean) -> Unit = {},
+    /**
+     * Insets the sheet pads its content by. The default includes the IME, so
+     * the whole sheet rides above the keyboard. A flow whose faces pad for the
+     * keyboard themselves passes a set without it, which keeps the sheet's
+     * own height keyboard-blind (see WalletFlowSheetHost).
+     */
+    contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val backdropVisibilityChanged by rememberUpdatedState(onBackdropVisibilityChanged)
@@ -52,16 +67,28 @@ fun CashuModalBottomSheet(
     }
     val baseMotion = MaterialTheme.motionScheme
     val sheetMotion = remember(baseMotion) { SheetDismissMotionScheme(baseMotion) }
+    // Material3 rebuilds the sheet's dialog, dropping everything composed in
+    // it, whenever LocalDensity changes, and text size and display size both
+    // change it. The content reads its own window's live density, and the
+    // dialog uses this one only for its window elevation, so pin it: a size
+    // change then re-lays the open sheet out instead of resetting it.
+    val density = LocalDensity.current
+    val sheetDensity = remember { Density(density.density, density.fontScale) }
     WithMotionScheme(sheetMotion) {
-        ModalBottomSheet(
-            onDismissRequest = onDismissRequest,
-            sheetState = sheetState,
-            containerColor = containerColor,
-            sheetGesturesEnabled = sheetGesturesEnabled,
-        ) {
-            val columnScope = this
-            // Buttons and content transitions retain the normal effects springs.
-            WithMotionScheme(baseMotion) { columnScope.content() }
+        CompositionLocalProvider(LocalDensity provides sheetDensity) {
+            ModalBottomSheet(
+                onDismissRequest = onDismissRequest,
+                sheetState = sheetState,
+                containerColor = containerColor,
+                scrimColor = CashuTheme.colors.sheetScrim,
+                sheetGesturesEnabled = sheetGesturesEnabled,
+                properties = properties,
+                contentWindowInsets = contentWindowInsets,
+            ) {
+                val columnScope = this
+                // Buttons and content transitions retain the normal effects springs.
+                WithMotionScheme(baseMotion) { columnScope.content() }
+            }
         }
     }
 }

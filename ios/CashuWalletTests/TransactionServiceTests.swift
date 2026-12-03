@@ -16,7 +16,7 @@ final class TransactionServiceTests: XCTestCase {
         )
     }
 
-    func testHomeActivityShowsOnlyLatestCompletedTransactions() {
+    func testHomeActivityShowsPendingOutgoingEcashAlongsideCompletedPayments() {
         let now = Date()
         var completedIncoming = transaction(
             id: "received-via-request",
@@ -46,12 +46,14 @@ final class TransactionServiceTests: XCTestCase {
             date: now.addingTimeInterval(30)
         )
 
+        let pendingReceive = transaction(id: "pending-receive", status: .pending,
+                                         date: now.addingTimeInterval(40), type: .incoming)
         let recent = HomeActivity.recentTransactions(
-            from: [completedIncoming, pending, failed, completedOutgoing, expired],
+            from: [completedIncoming, pending, pendingReceive, failed, completedOutgoing, expired],
             limit: 5
         )
 
-        XCTAssertEqual(recent.map(\.id), ["sent", "received-via-request"])
+        XCTAssertEqual(recent.map(\.id), ["pending-request", "sent", "received-via-request"])
         XCTAssertEqual(
             HomeActivity.recentTransactions(
                 from: [completedIncoming, completedOutgoing],
@@ -119,11 +121,12 @@ final class TransactionServiceTests: XCTestCase {
         observation = OnchainPaymentObservation(txid: "txid", amount: 42, confirmed: false, confirmations: nil)
         let pending = await rows()
         XCTAssertEqual(pending.first?.isUnfundedAddress, false)
-        XCTAssertEqual(pending.first?.displayTitle, "Bitcoin received")
+        XCTAssertEqual(pending.first?.displayTitle, "Receiving Bitcoin", "Seen is not received")
         XCTAssertEqual(pending.first?.amount, 42)
         XCTAssertEqual(pending.first?.status, .pending)
         XCTAssertEqual(pending.first?.preimage, "txid")
-        XCTAssertEqual(pending.first?.statusNote, "In mempool")
+        XCTAssertEqual(pending.first?.statusNote, "Pending")
+        XCTAssertEqual(pending.first?.onchainDeposit, .inMempool(amount: 42))
         XCTAssertEqual(HomeActivity.recentTransactions(from: pending, limit: 5).map(\.id), ["deposit"])
         service.transactions = pending
         let local = await rows(remote: false)
@@ -208,7 +211,7 @@ final class TransactionServiceTests: XCTestCase {
             observation = OnchainPaymentObservation(txid: "first-txid", amount: 42, confirmed: false, confirmations: nil)
             let detected = await rows(try reopenedService(), remote: true)
             XCTAssertEqual(detected.first?.amount, 42)
-            XCTAssertEqual(detected.first?.statusNote, "In mempool")
+            XCTAssertEqual(detected.first?.statusNote, "Pending")
 
             observation = nil
             for remote in [false, true] {
@@ -221,7 +224,7 @@ final class TransactionServiceTests: XCTestCase {
                 XCTAssertEqual(restored.first?.amount, 42)
                 XCTAssertEqual(restored.first?.preimage, "first-txid")
                 XCTAssertEqual(restored.first?.status, .pending)
-                XCTAssertEqual(restored.first?.statusNote, "In mempool", "The stored sighting outlives the explorer")
+                XCTAssertEqual(restored.first?.onchainDeposit, .inMempool(amount: 42), "The stored sighting outlives the explorer")
                 XCTAssertEqual(HomeActivity.recentTransactions(from: restored, limit: 5).map(\.id), [quote.id])
             }
 
@@ -229,7 +232,8 @@ final class TransactionServiceTests: XCTestCase {
             let refreshed = await rows(try reopenedService(), remote: true)
             XCTAssertEqual(refreshed.first?.amount, 64)
             XCTAssertEqual(refreshed.first?.status, .pending, "Explorer confirmation does not prove ecash issuance")
-            XCTAssertEqual(refreshed.first?.statusNote, "2 confirmations")
+            XCTAssertEqual(refreshed.first?.statusNote, "Pending")
+            XCTAssertEqual(refreshed.first?.onchainDeposit, .confirming(amount: 64, confirmations: 2))
             observation = nil
             let latest = await rows(try reopenedService(), remote: false)
             XCTAssertEqual(latest.first?.amount, 64)
@@ -848,12 +852,313 @@ final class OnchainDepositStatusTests: XCTestCase {
         XCTAssertEqual(symbol.spoken, "2,317 sats, in mempool", "VoiceOver never reads a bare ₿")
 
         XCTAssertEqual(OnchainDepositStatus.waiting.historyText, "Waiting for deposit")
-        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 2_317).historyText, "In mempool")
-        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 2_317, confirmations: 1).historyText, "1 confirmation")
-        XCTAssertEqual(OnchainDepositStatus.adding(amount: 2_317).historyText, "Adding to wallet…")
-        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: false).historyText, "Retrying")
-        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: true).historyText, "Not added yet")
+        // Until the ecash is in the wallet, a seen deposit is only pending.
+        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 2_317).historyText, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 2_317, confirmations: 1).historyText, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.adding(amount: 2_317).historyText, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: false).historyText, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: true).historyText, "Couldn’t add it yet")
         XCTAssertNil(OnchainDepositStatus.expired.historyText)
         XCTAssertNil(OnchainDepositStatus.received(amount: 2_317).historyText)
+    }
+
+    func testProgressLinesUnderTheDepositAmount() {
+        XCTAssertNil(OnchainDepositStatus.waiting.progressLine)
+        XCTAssertNil(OnchainDepositStatus.expired.progressLine)
+        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 1).progressLine, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 2).progressLine, "Pending")
+        XCTAssertEqual(OnchainDepositStatus.adding(amount: 1).progressLine, "Adding to wallet…")
+        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 1, needsAttention: false).progressLine, "Retrying")
+        XCTAssertEqual(OnchainDepositStatus.retrying(amount: 1, needsAttention: true).progressLine, "Couldn’t add it yet")
+
+        XCTAssertTrue(OnchainDepositStatus.confirming(amount: 1, confirmations: 1).showsProgress)
+        XCTAssertTrue(OnchainDepositStatus.adding(amount: 1).showsProgress)
+        XCTAssertFalse(OnchainDepositStatus.retrying(amount: 1, needsAttention: true).showsProgress,
+                       "Still once the person has to act")
+        XCTAssertFalse(OnchainDepositStatus.waiting.isSeen)
+        XCTAssertFalse(OnchainDepositStatus.expired.isSeen)
+        XCTAssertTrue(OnchainDepositStatus.inMempool(amount: 1).isSeen)
+    }
+
+    func testConfirmationCountIsMeasuredAgainstTheMint() {
+        let mempool = OnchainDepositStatus.inMempool(amount: 1)
+        XCTAssertEqual(mempool.confirmationLine(required: 3), "0 of 3 confirmations")
+        XCTAssertNil(mempool.confirmationLine(required: nil), "Nothing to count against yet")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 1).confirmationLine(required: 3),
+                       "1 of 3 confirmations")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 7).confirmationLine(required: 3),
+                       "3 of 3 confirmations")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 1).confirmationLine(required: 1),
+                       "1 of 1 confirmation")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 2).confirmationLine(required: nil),
+                       "2 confirmations")
+        XCTAssertEqual(OnchainDepositStatus.confirming(amount: 1, confirmations: 1).confirmationLine(required: 0),
+                       "1 confirmation")
+        XCTAssertNil(OnchainDepositStatus.adding(amount: 1).confirmationLine(required: 3))
+    }
+
+    func testMintConfirmationRequirementIsReadFromRawInfo() {
+        func parse(_ json: String) -> Int? { MintInfo.onchainMintConfirmations(fromInfoJSON: Data(json.utf8)) }
+        XCTAssertEqual(parse(#"{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"sat"},{"method":"onchain","unit":"sat","options":{"confirmations":3}}]}}}"#), 3)
+        XCTAssertEqual(parse(#"{"nuts":{"4":{"methods":[{"method":"onchain","unit":"usd","options":{"confirmations":6}},{"method":"onchain","unit":"sat","options":{"confirmations":2}}]}}}"#), 2)
+        XCTAssertEqual(parse(#"{"nuts":{"4":{"methods":[{"method":"onchain","unit":"sat","confirmations":1}]}}}"#), 1)
+        XCTAssertNil(parse(#"{"nuts":{"4":{"methods":[{"method":"onchain","unit":"sat"}]}}}"#))
+        XCTAssertNil(parse(#"{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"sat"}]}}}"#))
+        XCTAssertNil(parse("not json"))
+    }
+
+    func testHomeEmptyActivityStaysHiddenUntilTransactionsHaveLoaded() {
+        XCTAssertFalse(
+            MainWalletView.showsNoActivityEmptyState(hasMints: true, hasLoadedTransactions: false)
+        )
+        XCTAssertFalse(
+            MainWalletView.showsNoActivityEmptyState(hasMints: false, hasLoadedTransactions: true)
+        )
+        XCTAssertTrue(
+            MainWalletView.showsNoActivityEmptyState(hasMints: true, hasLoadedTransactions: true)
+        )
+    }
+
+    func testOnchainExplorerSkipsTipHeightWhenAddressHasNoTransactions() async {
+        OnchainExplorer.clearTipHeightCacheForTesting()
+        var requestedURLs: [String] = []
+
+        let result = await OnchainExplorer.observePayment(
+            for: "bc1qempty",
+            mintURL: nil,
+            expectedAmount: 1,
+            createdAfter: Date(timeIntervalSince1970: 0),
+            now: { Date(timeIntervalSince1970: 1_000) },
+            fetch: { url in
+                requestedURLs.append(url.absoluteString)
+                return Data("[]".utf8)
+            }
+        )
+
+        XCTAssertNil(result)
+        XCTAssertEqual(requestedURLs, ["https://mempool.space/api/address/bc1qempty/txs"])
+    }
+
+    func testOnchainExplorerSkipsTipHeightForUnconfirmedTransaction() async {
+        OnchainExplorer.clearTipHeightCacheForTesting()
+        var requestedURLs: [String] = []
+        let payload = #"[{"txid":"mempool-tx","status":{"confirmed":false},"vout":[{"scriptpubkey_address":"bc1qunconfirmed","value":2500}]}]"#
+
+        let result = await OnchainExplorer.observePayment(
+            for: "bc1qunconfirmed",
+            mintURL: nil,
+            expectedAmount: 1,
+            createdAfter: Date(timeIntervalSince1970: 0),
+            now: { Date(timeIntervalSince1970: 1_000) },
+            fetch: { url in
+                requestedURLs.append(url.absoluteString)
+                return Data(payload.utf8)
+            }
+        )
+
+        XCTAssertEqual(result, OnchainPaymentObservation(txid: "mempool-tx", amount: 2500, confirmed: false, confirmations: nil))
+        XCTAssertEqual(requestedURLs, ["https://mempool.space/api/address/bc1qunconfirmed/txs"])
+    }
+
+    func testOnchainExplorerCachesTipHeightWithinTTL() async {
+        OnchainExplorer.clearTipHeightCacheForTesting()
+        var requestedURLs: [String] = []
+        var now = Date(timeIntervalSince1970: 10_000)
+        let payload = #"[{"txid":"confirmed-tx","status":{"confirmed":true,"block_height":100,"block_time":5},"vout":[{"scriptpubkey_address":"bc1qconfirmed","value":1000}]}]"#
+
+        let fetch: (URL) async throws -> Data? = { url in
+            requestedURLs.append(url.absoluteString)
+            if url.absoluteString.hasSuffix("/blocks/tip/height") {
+                return Data("102".utf8)
+            }
+            return Data(payload.utf8)
+        }
+
+        let first = await OnchainExplorer.observePayment(
+            for: "bc1qconfirmed", mintURL: nil, expectedAmount: 1,
+            createdAfter: Date(timeIntervalSince1970: 0), now: { now }, fetch: fetch
+        )
+        now = now.addingTimeInterval(15)
+        let second = await OnchainExplorer.observePayment(
+            for: "bc1qconfirmed", mintURL: nil, expectedAmount: 1,
+            createdAfter: Date(timeIntervalSince1970: 0), now: { now }, fetch: fetch
+        )
+        now = now.addingTimeInterval(35)
+        let third = await OnchainExplorer.observePayment(
+            for: "bc1qconfirmed", mintURL: nil, expectedAmount: 1,
+            createdAfter: Date(timeIntervalSince1970: 0), now: { now }, fetch: fetch
+        )
+
+        XCTAssertEqual(first?.confirmations, 3)
+        XCTAssertEqual(second?.confirmations, 3)
+        XCTAssertEqual(third?.confirmations, 3)
+        XCTAssertEqual(requestedURLs.filter { $0.hasSuffix("/blocks/tip/height") }.count, 2)
+    }
+
+    @MainActor
+    func testPendingTransactionsReadsAndWritesPreimagesOncePerLoad() async {
+        let mintURL = "https://mint.example.com"
+        let storage = CountingStorage()
+        let store = WalletStore(storage: storage)
+        store.savePaymentPreimages(["quote-1": "existing-txid"])
+        storage.resetCounts()
+
+        let service = TransactionService(
+            walletRepository: { nil },
+            walletDatabase: { nil },
+            getTrackedMintUrls: { [mintURL] },
+            walletStore: store,
+            observeOnchainPayment: { address, _, _, _ in
+                OnchainPaymentObservation(txid: "tx-\(address)", amount: 100, confirmed: false, confirmations: nil)
+            }
+        )
+
+        func makeQuote(id: String, method: Cdk.PaymentMethod, request: String) -> MintQuote {
+            MintQuote(
+                id: id,
+                amount: method == .bolt11 ? Amount(value: 100) : nil,
+                unit: .sat,
+                request: request,
+                state: .unpaid,
+                expiry: 0,
+                mintUrl: MintUrl(url: mintURL),
+                amountIssued: Amount(value: 0),
+                amountPaid: Amount(value: 0),
+                updatedAt: 1,
+                estimatedBlocks: nil,
+                paymentMethod: method,
+                secretKey: nil,
+                usedByOperation: nil,
+                version: 0
+            )
+        }
+
+        let quotes = [
+            makeQuote(id: "quote-1", method: .bolt11, request: "lnbc1a"),
+            makeQuote(id: "quote-2", method: .bolt11, request: "lnbc1b"),
+            makeQuote(id: "quote-3", method: .onchain, request: "bc1qone"),
+            makeQuote(id: "quote-4", method: .onchain, request: "bc1qtwo")
+        ]
+        var timestamps: [String: TimeInterval] = [:]
+        let rows = await service.pendingTransactions(
+            from: quotes,
+            trackedMintUrls: [mintURL],
+            quoteIdsWithTransactions: [],
+            timestamps: &timestamps,
+            includeRemoteObservations: true,
+            retryStates: [:]
+        )
+
+        XCTAssertEqual(rows.count, 4)
+        XCTAssertEqual(storage.readCounts[StorageKeys.paymentPreimages], 1)
+        XCTAssertEqual(storage.writeCounts[StorageKeys.paymentPreimages], 1)
+        XCTAssertEqual(storage.readCounts[StorageKeys.mintQuoteSchedules] ?? 0, 0)
+        XCTAssertEqual(store.loadPaymentPreimages()["quote-3"], "tx-bc1qone")
+        XCTAssertEqual(store.loadPaymentPreimages()["quote-4"], "tx-bc1qtwo")
+    }
+
+    func testShouldReloadHistoryAfterMintQuoteRefreshSkipsUnchangedUnpaidLightning() {
+        func makeResult(
+            method: PaymentMethodKind,
+            state: MintQuoteState = .pending,
+            amountPaid: UInt64 = 0,
+            amountIssued: UInt64 = 0,
+            expiry: UInt64? = UInt64(Date().addingTimeInterval(600).timeIntervalSince1970),
+            retryState: MintQuoteRetryState = .none
+        ) -> MintQuoteReconciliationResult {
+            let quote = MintQuoteInfo(
+                id: "q1",
+                request: "req",
+                amount: 100,
+                isAmountless: method == .bolt12,
+                paymentMethod: method,
+                state: state,
+                expiry: expiry,
+                createdAt: nil,
+                amountPaid: amountPaid,
+                amountIssued: amountIssued
+            )
+            return MintQuoteReconciliationResult(
+                observed: quote,
+                retryStatus: MintQuoteRetryStatus(state: retryState)
+            )
+        }
+
+        XCTAssertFalse(
+            WalletManager.shouldReloadHistoryAfterMintQuoteRefresh(
+                result: makeResult(method: .bolt11),
+                hasExistingHistoryRow: true
+            )
+        )
+        XCTAssertTrue(
+            WalletManager.shouldReloadHistoryAfterMintQuoteRefresh(
+                result: makeResult(method: .bolt11),
+                hasExistingHistoryRow: false
+            )
+        )
+        XCTAssertFalse(
+            WalletManager.shouldReloadHistoryAfterMintQuoteRefresh(
+                result: makeResult(method: .bolt12),
+                hasExistingHistoryRow: false
+            )
+        )
+        XCTAssertTrue(
+            WalletManager.shouldReloadHistoryAfterMintQuoteRefresh(
+                result: makeResult(method: .onchain),
+                hasExistingHistoryRow: true
+            ),
+            "On-chain polls must still reload so scoped explorer observations update"
+        )
+        XCTAssertTrue(
+            WalletManager.shouldReloadHistoryAfterMintQuoteRefresh(
+                result: makeResult(method: .bolt11, expiry: 1),
+                hasExistingHistoryRow: true
+            )
+        )
+        XCTAssertTrue(
+            WalletManager.shouldReloadHistoryAfterMintQuoteRefresh(
+                result: makeResult(method: .bolt11, amountPaid: 100),
+                hasExistingHistoryRow: true
+            )
+        )
+        XCTAssertTrue(
+            WalletManager.shouldReloadHistoryAfterMintQuoteRefresh(
+                result: makeResult(method: .bolt11, retryState: .retryScheduled),
+                hasExistingHistoryRow: true
+            )
+        )
+    }
+}
+
+private final class CountingStorage: StorageProtocol {
+    private let backing = InMemoryStorage()
+    var readCounts: [String: Int] = [:]
+    var writeCounts: [String: Int] = [:]
+
+    func resetCounts() {
+        readCounts.removeAll()
+        writeCounts.removeAll()
+    }
+
+    func set<T: Codable>(_ value: T, forKey key: String) throws {
+        writeCounts[key, default: 0] += 1
+        try backing.set(value, forKey: key)
+    }
+
+    func get<T: Codable>(forKey key: String) throws -> T? {
+        readCounts[key, default: 0] += 1
+        return try backing.get(forKey: key)
+    }
+
+    func remove(forKey key: String) throws {
+        try backing.remove(forKey: key)
+    }
+
+    func exists(forKey key: String) -> Bool {
+        backing.exists(forKey: key)
+    }
+
+    func keys(withPrefix prefix: String) -> [String] {
+        backing.keys(withPrefix: prefix)
     }
 }

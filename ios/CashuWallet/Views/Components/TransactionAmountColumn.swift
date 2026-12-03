@@ -9,6 +9,8 @@ import SwiftUI
 // re-check lives on History pull-to-refresh. See DESIGN.md — The Received
 // Amount Rule, The Quiet Pending Rule,
 // The Fiat Sub-Amount Rule.
+// Private mode shows the asterisks alone, with no sign, in the row's ink; the
+// fiat line keeps its height without its value, so hiding never moves a row.
 struct TransactionAmountColumn: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -27,27 +29,37 @@ struct TransactionAmountColumn: View {
     }
 
     private var amountStack: some View {
-        ZStack(alignment: .trailing) {
+        let display = amountDisplay
+        return ZStack(alignment: .trailing) {
             VStack(alignment: .trailing, spacing: 2) {
                 // The Row rung of the amount ladder. It carries the tabular figures,
                 // the line limit, the digit transition and the deliberate absence of
                 // autoscale — see `CashuTextRole.amountRow`, which documents why
                 // those last two cannot both be on.
-                Text(formattedAmount)
-                    .cashuAmount(.amountRow, value: Double(transaction.amount))
-                    .foregroundStyle(amountColor)
+                Group {
+                    if settings.hideBalances {
+                        HiddenDigitsText(role: .amountRow)
+                            .cashuText(.amountRow)
+                    } else {
+                        Text(amountSign + display.primary)
+                            .cashuAmount(.amountRow, value: Double(transaction.amount))
+                    }
+                }
+                .foregroundStyle(amountColor)
 
-                if let secondaryAmount {
-                    Text(secondaryAmount)
+                if let secondaryAmount = display.secondary {
+                    Text(settings.hideBalances ? AmountFormatter.hiddenDigits : secondaryAmount)
                         .font(.subheadline)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
+                        .opacity(settings.hideBalances ? 0 : 1)
                 }
             }
-            .id(settings.homeBalancePrimary)
+            .id(AmountColumnSwap(primary: settings.homeBalancePrimary, hidden: settings.hideBalances))
             .transition(.opacity)
         }
         .animation(swapAnimation, value: settings.homeBalancePrimary)
+        .animation(swapAnimation, value: settings.hideBalances)
     }
 
     // Received value is the only green element in the row. Sent value stays
@@ -59,14 +71,8 @@ struct TransactionAmountColumn: View {
 
     // Only a settled receipt gets a sign. Sent, pending, expired, and failed rows stay
     // unsigned; direction remains explicit in the title.
-    private var formattedAmount: String {
-        let value = amountDisplay.primary
-        guard transaction.status == .completed, transaction.type == .incoming else { return value }
-        return "+\(value)"
-    }
-
-    private var secondaryAmount: String? {
-        amountDisplay.secondary
+    private var amountSign: String {
+        transaction.status == .completed && transaction.type == .incoming ? "+" : ""
     }
 
     private var amountDisplay: AmountDisplayText {
@@ -82,6 +88,13 @@ struct TransactionAmountColumn: View {
     }
 
     private var swapAnimation: Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : .snappy
+        reduceMotion ? CashuMotion.reducedFade : CashuMotion.valueRoll
     }
+}
+
+/// Identity of a row's amount stack. A change to either half cross-fades the
+/// whole stack, so bitcoin ↔ fiat and hiding share one quiet transition.
+struct AmountColumnSwap: Hashable {
+    let primary: AmountDisplayPrimary
+    let hidden: Bool
 }

@@ -57,36 +57,7 @@ actor CdkRuntime {
     }
 
     func lightningMetadata(from raw: String) -> LightningRequestMetadata? {
-        let normalized = PaymentRequestDecoder.encodedLightningRequest(from: raw)
-            ?? PaymentRequestParser.normalizeLightningRequest(raw)
-
-        guard !normalized.isEmpty else { return nil }
-
-        if let decoded = try? decodeInvoice(invoiceStr: normalized) {
-            let paymentMethod: PaymentMethodKind
-            switch decoded.paymentType {
-            case .bolt11:
-                paymentMethod = .bolt11
-            case .bolt12:
-                paymentMethod = .bolt12
-            }
-
-            return LightningRequestMetadata(
-                normalizedRequest: normalized,
-                paymentMethod: paymentMethod,
-                amountSats: decoded.amountMsat.map(PaymentRequestDecoder.satsCeiling(from:)),
-                amountMsat: decoded.amountMsat
-            )
-        }
-
-        guard let offer = PaymentRequestParser.bolt12OfferMetadata(from: normalized) else { return nil }
-
-        return LightningRequestMetadata(
-            normalizedRequest: offer.normalizedRequest,
-            paymentMethod: .bolt12,
-            amountSats: offer.amountMsat.map(PaymentRequestDecoder.satsCeiling(from:)),
-            amountMsat: offer.amountMsat
-        )
+        PaymentRequestDecoder.lightningMetadata(from: raw)
     }
 
     func tokenPreview(from tokenString: String) throws -> TokenPreview {
@@ -118,14 +89,58 @@ extension PaymentRequestDecodeResult {
         return false
     }
 
-    /// Clean caution copy when none of `mints` can pay this amountless BOLT11
-    /// invoice (NUT-05 `amountless`). Nil for everything the wallet can route.
-    func amountlessMeltCaution(payableBy mints: [MintInfo]) -> String? {
-        guard isAmountlessBolt11,
-              !mints.contains(where: { $0.canMelt(.bolt11, amountless: true) }) else {
+    /// Why this amountless BOLT11 invoice can't be paid from `mints`, or nil
+    /// when a mint that can pay it (NUT-05 `amountless`) holds a balance.
+    func amountlessMeltBlock(payableBy mints: [MintInfo]) -> AmountlessMeltBlock? {
+        guard isAmountlessBolt11 else { return nil }
+        let capable = mints.filter { $0.canMelt(.bolt11, amountless: true) }
+        guard !capable.isEmpty else { return .noCapableMint }
+        guard !capable.contains(where: { $0.balance > 0 }) else { return nil }
+        // A Transfer can fund a capable mint when a funded mint can send to it.
+        let destination = capable.first { candidate in
+            MintTransferEligibility.canReceive(candidate) && mints.contains { source in
+                source.balance > 0 && MintTransferEligibility.eligible(source: source, destination: candidate)
+            }
+        }
+        return .capableMintsEmpty(
+            capableMintNames: capable.map(\.name),
+            transferDestinationURL: destination?.url
+        )
+    }
+}
+
+/// An amountless BOLT11 invoice the wallet can't pay as it stands (Android
+/// `AmountlessMeltBlock` parity). The payment sheet says so in place of the
+/// keypad, never inline under the destination field.
+enum AmountlessMeltBlock: Equatable {
+    /// No held mint advertises NUT-05 `amountless`.
+    case noCapableMint
+    /// The mints that can pay it hold nothing. `transferDestinationURL` is the
+    /// one a Transfer can fund, nil when no funded mint can send to any of them.
+    case capableMintsEmpty(capableMintNames: [String], transferDestinationURL: String?)
+
+    static let headline = "Can't pay this invoice."
+    private static let askForAmount = "Ask for one with the amount set."
+
+    /// `zero` is the wallet's own rendering of 0 sat (₿0 or 0 sat).
+    func detail(zero: String) -> String {
+        switch self {
+        case .noCapableMint:
+            return "None of your mints can pay invoices without an amount. \(Self.askForAmount)"
+        case .capableMintsEmpty(let names, let destination):
+            let fact = names.count == 1
+                ? "Only \(names[0]) can pay invoices without an amount, and it holds \(zero)."
+                : "The mints that can pay invoices without an amount are empty."
+            return destination == nil ? "\(fact) \(Self.askForAmount)" : fact
+        }
+    }
+
+    /// The Transfer button's title, or nil when no Transfer can help.
+    var transferActionTitle: String? {
+        guard case .capableMintsEmpty(let names, let destination) = self, destination != nil else {
             return nil
         }
-        return "None of your mints can pay invoices without an amount. Ask for one with the amount set."
+        return names.count == 1 ? "Transfer to \(names[0])" : "Transfer ecash"
     }
 }
 
@@ -134,12 +149,131 @@ enum PaymentRequestMode: String, Equatable, Sendable {
     case onchain
 }
 
+struct DecodedInvoiceSnapshot: Equatable, Sendable {
+    let paymentMethod: PaymentMethodKind
+    let amountMsat: UInt64?
+    let description: String?
+}
+
+/// Bounded thread-safe cache for synchronous `decodeInvoice` FFI calls.
+/// Caches both decoded invoices and negative lookups so repeated History search
+/// and receipt renders do not re-enter Rust FFI for the same request string.
+private final class DecodedInvoiceCache: @unchecked Sendable {
+    typealias RawDecoder = @Sendable (String) -> DecodedInvoiceSnapshot?
+
+    private enum Entry: Sendable {
+        case decoded(DecodedInvoiceSnapshot)
+        case invalid
+    }
+
+    private let lock = NSLock()
+    private let capacity: Int
+    private var entries: [String: Entry] = [:]
+    private var insertionOrder: [String] = []
+    private var generation: UInt64 = 0
+    private var decoder: RawDecoder = DecodedInvoiceCache.defaultDecode
+
+    init(capacity: Int = 256) {
+        self.capacity = capacity
+    }
+
+    func decode(_ normalized: String) -> DecodedInvoiceSnapshot? {
+        enum Lookup {
+            case hit(Entry)
+            case miss(generation: UInt64, decoder: RawDecoder)
+        }
+
+        let lookup: Lookup = lock.withLock {
+            if let entry = entries[normalized] {
+                return .hit(entry)
+            }
+            return .miss(generation: generation, decoder: decoder)
+        }
+
+        switch lookup {
+        case .hit(.decoded(let snapshot)):
+            return snapshot
+        case .hit(.invalid):
+            return nil
+        case .miss(let lookupGeneration, let activeDecoder):
+            // Invoke FFI outside the lock so concurrent decodes never serialize.
+            let snapshot = activeDecoder(normalized)
+            let entry: Entry = snapshot.map(Entry.decoded) ?? .invalid
+            lock.withLock {
+                guard generation == lookupGeneration else { return }
+                if entries[normalized] == nil {
+                    if insertionOrder.count >= capacity, let evicted = insertionOrder.first {
+                        insertionOrder.removeFirst()
+                        entries.removeValue(forKey: evicted)
+                    }
+                    insertionOrder.append(normalized)
+                }
+                entries[normalized] = entry
+            }
+            return snapshot
+        }
+    }
+
+    func reset() {
+        lock.withLock {
+            entries.removeAll()
+            insertionOrder.removeAll()
+            generation &+= 1
+        }
+    }
+
+    func setDecoder(_ override: RawDecoder?) {
+        lock.withLock {
+            entries.removeAll()
+            insertionOrder.removeAll()
+            generation &+= 1
+            decoder = override ?? Self.defaultDecode
+        }
+    }
+
+    static func defaultDecode(_ normalized: String) -> DecodedInvoiceSnapshot? {
+        guard let decoded = try? decodeInvoice(invoiceStr: normalized) else {
+            return nil
+        }
+        let method: PaymentMethodKind
+        switch decoded.paymentType {
+        case .bolt11:
+            method = .bolt11
+        case .bolt12:
+            method = .bolt12
+        }
+        return DecodedInvoiceSnapshot(
+            paymentMethod: method,
+            amountMsat: decoded.amountMsat,
+            description: decoded.description
+        )
+    }
+}
+
 /// Centralized payment-request decoder. Wraps `PaymentRequestParser` +
 /// CashuDevKit's `decodeInvoice`, with a BOLT12 envelope/TLV fallback for
 /// valid amountless offers that CDK's stricter decoder rejects. The chip
 /// preview, recents tap, scan callback, and live decode feedback all share this
 /// single classification path.
 enum PaymentRequestDecoder {
+    private static let invoiceCache = DecodedInvoiceCache(capacity: 256)
+
+    static let invoiceCacheCapacity = 256
+
+    static func resetInvoiceCacheForTesting() {
+        invoiceCache.reset()
+    }
+
+    static func setInvoiceDecoderForTesting(
+        _ override: (@Sendable (String) -> DecodedInvoiceSnapshot?)?
+    ) {
+        invoiceCache.setDecoder(override)
+    }
+
+    static func defaultDecodeInvoiceForTesting(_ normalized: String) -> DecodedInvoiceSnapshot? {
+        DecodedInvoiceCache.defaultDecode(normalized)
+    }
+
     /// Recover immutable descriptions from persisted invoices, including older history.
     static func description(from raw: String?) -> String? {
         guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -191,22 +325,13 @@ enum PaymentRequestDecoder {
     }
 
     static func encodedLightningRequest(from raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        let normalized: String
-        if let bitcoinURI = bitcoinPaymentURI(from: trimmed),
-           let lightning = bitcoinURI.lightning {
-            normalized = PaymentRequestParser.normalizeLightningRequest(lightning)
-        } else {
-            normalized = PaymentRequestParser.normalizeLightningRequest(trimmed)
-        }
+        guard let normalized = normalizedLightningCandidate(from: raw) else { return nil }
 
         if let offer = PaymentRequestParser.bolt12OfferMetadata(from: normalized) {
             return offer.normalizedRequest
         }
 
-        guard (try? decodeInvoice(invoiceStr: normalized)) != nil else {
+        guard invoiceCache.decode(normalized) != nil else {
             return nil
         }
 
@@ -254,20 +379,73 @@ enum PaymentRequestDecoder {
         )
     }
 
-    private static func decodedLightningRequest(from raw: String) -> PaymentRequestDecodeResult? {
-        guard let normalized = encodedLightningRequest(from: raw) else { return nil }
+    static func lightningPaymentMethod(from raw: String) -> PaymentMethodKind? {
+        guard let normalized = normalizedLightningCandidate(from: raw) else { return nil }
+        let offer = PaymentRequestParser.bolt12OfferMetadata(from: normalized)
+        let lookupKey = offer?.normalizedRequest ?? normalized
 
-        if let decoded = try? decodeInvoice(invoiceStr: normalized) {
+        if let decoded = invoiceCache.decode(lookupKey) {
+            return decoded.paymentMethod
+        }
+
+        return offer != nil ? .bolt12 : nil
+    }
+
+    fileprivate static func lightningMetadata(from raw: String) -> LightningRequestMetadata? {
+        guard let normalized = normalizedLightningCandidate(from: raw) else { return nil }
+        let offer = PaymentRequestParser.bolt12OfferMetadata(from: normalized)
+        let lookupKey = offer?.normalizedRequest ?? normalized
+
+        if let decoded = invoiceCache.decode(lookupKey) {
+            return LightningRequestMetadata(
+                normalizedRequest: lookupKey,
+                paymentMethod: decoded.paymentMethod,
+                amountSats: decoded.amountMsat.map(satsCeiling(from:)),
+                amountMsat: decoded.amountMsat
+            )
+        }
+
+        guard let offer else { return nil }
+        return LightningRequestMetadata(
+            normalizedRequest: offer.normalizedRequest,
+            paymentMethod: .bolt12,
+            amountSats: offer.amountMsat.map(satsCeiling(from:)),
+            amountMsat: offer.amountMsat
+        )
+    }
+
+    private static func normalizedLightningCandidate(from raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let normalized: String
+        if let bitcoinURI = bitcoinPaymentURI(from: trimmed),
+           let lightning = bitcoinURI.lightning {
+            normalized = PaymentRequestParser.normalizeLightningRequest(lightning)
+        } else {
+            normalized = PaymentRequestParser.normalizeLightningRequest(trimmed)
+        }
+        return normalized.isEmpty ? nil : normalized
+    }
+
+    private static func decodedLightningRequest(from raw: String) -> PaymentRequestDecodeResult? {
+        guard let normalized = normalizedLightningCandidate(from: raw) else { return nil }
+        let offer = PaymentRequestParser.bolt12OfferMetadata(from: normalized)
+        let lookupKey = offer?.normalizedRequest ?? normalized
+
+        if let decoded = invoiceCache.decode(lookupKey) {
             let amountSats: UInt64? = decoded.amountMsat.map(satsCeiling(from:))
-            switch decoded.paymentType {
+            switch decoded.paymentMethod {
             case .bolt11:
                 return .bolt11(amountSats: amountSats, description: decoded.description)
             case .bolt12:
                 return .bolt12(amountSats: amountSats, description: decoded.description)
+            default:
+                return nil
             }
         }
 
-        guard let offer = PaymentRequestParser.bolt12OfferMetadata(from: normalized) else { return nil }
+        guard let offer else { return nil }
         return .bolt12(
             amountSats: offer.amountMsat.map(satsCeiling(from:)),
             description: offer.description

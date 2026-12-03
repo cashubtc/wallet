@@ -1,11 +1,6 @@
 package com.cashu.me.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.LocalContentColor
@@ -21,10 +16,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.ui.theme.CashuFonts
+import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.withMonoDigits
 import com.cashu.me.ui.theme.BitcoinSymbol
+import com.cashu.me.ui.theme.rememberReducedMotion
 
 /** Keep the existing Bitcoin face at the surrounding text's size and weight. */
 internal fun bitcoinAmountText(text: String): AnnotatedString = buildAnnotatedString {
@@ -32,6 +33,29 @@ internal fun bitcoinAmountText(text: String): AnnotatedString = buildAnnotatedSt
     text.forEachIndexed { index, character ->
         if (character == '₿') {
             addStyle(SpanStyle(fontFamily = BitcoinSymbol), index, index + 1)
+        }
+    }
+}
+
+/**
+ * Lowers each run of private mode's asterisks onto the digits' centre line.
+ *
+ * Faces draw `*` up near the cap line, so unlowered asterisks read as a hidden
+ * amount jumping up when they replace the digits. `BaselineShift` is a multiple
+ * of the ascent (see [CashuFonts.ascentRatio]) and moves the glyphs without
+ * changing the line's height, so hiding never reflows a row. A sign beside the
+ * asterisks keeps its own position.
+ */
+internal fun AnnotatedString.withLoweredHiddenDigits(fonts: CashuFonts): AnnotatedString {
+    val mask = AmountFormatter.HiddenDigits
+    var start = text.indexOf(mask)
+    if (start < 0) return this
+    val lowered = SpanStyle(baselineShift = BaselineShift(-fonts.asteriskDropRatio / fonts.ascentRatio))
+    return buildAnnotatedString {
+        append(this@withLoweredHiddenDigits)
+        while (start >= 0) {
+            addStyle(lowered, start, start + mask.length)
+            start = text.indexOf(mask, start + mask.length)
         }
     }
 }
@@ -49,6 +73,9 @@ internal fun bitcoinAmountText(text: String): AnnotatedString = buildAnnotatedSt
  * @param semanticsLabel replaces the node's reading entirely. Amount strings
  *   contain glyphs like `₿` that announce as nothing useful, so a hero should
  *   always pass a spoken form.
+ * @param rollDigits roll changed digits instead of cross-fading the whole
+ *   amount (iOS `.numericText`); see [RollingAmountText]. Reduced motion keeps
+ *   the cross-fade, which [animated] then governs.
  */
 @Composable
 fun AmountText(
@@ -57,6 +84,7 @@ fun AmountText(
     style: TextStyle = MaterialTheme.typography.bodyLarge,
     color: Color = Color.Unspecified,
     animated: Boolean = true,
+    rollDigits: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
     // Ellipsis, not Clip: a hard cut mid-glyph reads as a rendering fault,
     // and every caller that had thought about it was already overriding this.
@@ -67,7 +95,7 @@ fun AmountText(
 ) {
     val resolvedColor = if (color == Color.Unspecified) LocalContentColor.current else color
     val finalStyle = style.withMonoDigits().copy(color = resolvedColor)
-    val styledText = annotated ?: bitcoinAmountText(text)
+    val styledText = (annotated ?: bitcoinAmountText(text)).withLoweredHiddenDigits(CashuTheme.fonts)
     val contentAlignment = when (finalStyle.textAlign) {
         TextAlign.Center -> Alignment.Center
         TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
@@ -79,6 +107,17 @@ fun AmountText(
     // Auto-size needs a bounded width; fill so the Text sees the parent's max.
     val textModifier = (if (autoSize != null) Modifier.fillMaxWidth() else Modifier).then(semantics)
 
+    if (rollDigits && !rememberReducedMotion()) {
+        RollingAmountText(
+            text = styledText,
+            style = finalStyle,
+            modifier = modifier.then(textModifier),
+            maxLines = maxLines,
+            overflow = overflow,
+            autoSize = autoSize,
+        )
+        return
+    }
     if (!animated) {
         Text(
             text = styledText,
@@ -107,8 +146,7 @@ fun AmountText(
         targetState = text to styledText,
         contentKey = { it.first },
         transitionSpec = {
-            fadeIn(spring(stiffness = Spring.StiffnessMedium))
-                .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMedium)))
+            quietFade()
         },
         modifier = modifier,
         contentAlignment = contentAlignment,

@@ -10,6 +10,7 @@ class PaymentFixtureTestCase: XCTestCase {
     var stores: [(WalletRepository, String, String)] = []
     var reopened: [WalletRepository] = []
     var walletHandles: [Wallet] = []
+    var databaseHandles: [WalletSqliteDatabase] = []
     var storeByWallet: [ObjectIdentifier: Int] = [:]
 
     override func setUp() async throws {
@@ -22,21 +23,16 @@ class PaymentFixtureTestCase: XCTestCase {
 
     override func tearDown() async throws {
         if sessionID != nil { _ = try await call("/sessions/\(sessionID!)", method: "DELETE") }
-        // Keep repository handles alive until the synchronous teardown boundary:
-        // dropping the last native Tokio runtime from an async context is unsafe.
-        try await super.tearDown()
-    }
-
-    override func tearDown() {
         let paths = stores.map { $0.1 }
         storeByWallet.removeAll()
         walletHandles.removeAll()
+        databaseHandles.removeAll()
         reopened.removeAll()
         stores.removeAll()
         for path in paths {
             for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
         }
-        super.tearDown()
+        try await super.tearDown()
     }
 
     func call(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> [String: Any] {
@@ -79,6 +75,28 @@ class PaymentFixtureTestCase: XCTestCase {
         walletHandles.append(additionalWallet)
         storeByWallet[ObjectIdentifier(additionalWallet)] = index
         return additionalWallet
+    }
+
+    /// A second mint held by the repository that already holds `wallet` — the
+    /// shape a transfer between two of the user's mints runs in.
+    func makeWallet(_ mint: String, inSameRepositoryAs wallet: Wallet) async throws -> Wallet {
+        let index = try XCTUnwrap(storeByWallet[ObjectIdentifier(wallet)])
+        let repo = stores[index].0
+        let url = MintUrl(url: mintURL(mint))
+        try await repo.createWallet(mintUrl: url, unit: .sat, targetProofCount: nil)
+        let additionalWallet = try await repo.getWallet(mintUrl: url, unit: .sat)
+        walletHandles.append(additionalWallet)
+        storeByWallet[ObjectIdentifier(additionalWallet)] = index
+        return additionalWallet
+    }
+
+    /// A second handle on the wallet's store, for the local-only reads and
+    /// quote removals the app performs through its own database handle.
+    func database(of wallet: Wallet) throws -> WalletSqliteDatabase {
+        let index = try XCTUnwrap(storeByWallet[ObjectIdentifier(wallet)])
+        let database = try WalletSqliteDatabase(filePath: stores[index].1)
+        databaseHandles.append(database)
+        return database
     }
 
     func reopen(_ wallet: Wallet) async throws -> Wallet {
@@ -338,6 +356,31 @@ final class PaymentSafetyIntegrationTests: PaymentFixtureTestCase {
         XCTAssertTrue(records.contains { $0["fault"] as? String == "lose_response" && $0["forwarded"] as? Bool == true })
     }
 
+    func testStatusReturnsPersistedQuoteAfterOrphanRelease() async throws {
+        let wallet = try await makeWallet("controlled")
+        let quote = try await paidQuote(wallet, amount: 42, controlled: "controlled")
+        let database = try database(of: wallet)
+        let operation = UUID().uuidString.lowercased()
+        try await database.reserveMintQuote(quoteId: quote.id, operationId: operation)
+        let reservedRow = try await database.getMintQuote(quoteId: quote.id)
+        let reserved = try XCTUnwrap(reservedRow)
+        XCTAssertEqual(reserved.usedByOperation, operation)
+        let checked = try await wallet.checkMintQuoteStatus(quoteId: quote.id)
+        let storedRow = try await database.getMintQuote(quoteId: quote.id)
+        let stored = try XCTUnwrap(storedRow)
+        XCTAssertEqual(checked.version, stored.version)
+        XCTAssertNil(checked.usedByOperation)
+        XCTAssertEqual(checked.usedByOperation, stored.usedByOperation)
+        XCTAssertEqual(checked.amountPaid, stored.amountPaid)
+        XCTAssertEqual(checked.amountIssued, stored.amountIssued)
+        XCTAssertEqual(checked.amountPaid.value, 42)
+        try await database.addMintQuote(quote: checked)
+        let writtenRow = try await database.getMintQuote(quoteId: quote.id)
+        let written = try XCTUnwrap(writtenRow)
+        XCTAssertEqual(written.version, checked.version + 1)
+        XCTAssertNil(written.usedByOperation)
+    }
+
     func testLostMintResponseRecoversPaidQuoteExactlyOnce() async throws {
         try await assertLostMintResponse(mint: "controlled")
     }
@@ -352,8 +395,26 @@ final class PaymentSafetyIntegrationTests: PaymentFixtureTestCase {
         try await arm("/v1/mint/bolt11", action: "lose_response")
         do { _ = try await wallet.mint(quoteId: quote.id, amountSplitTarget: .none, spendingConditions: nil) } catch { }
         let recovered = try await reopen(wallet)
+        let checked = try await recovered.checkMintQuoteStatus(quoteId: quote.id)
+        let database = try database(of: recovered)
+        let storedRow = try await database.getMintQuote(quoteId: quote.id)
+        let stored = try XCTUnwrap(storedRow)
+        XCTAssertEqual(checked.version, stored.version)
+        XCTAssertEqual(checked.usedByOperation, stored.usedByOperation)
+        XCTAssertEqual(checked.amountPaid, stored.amountPaid)
+        XCTAssertEqual(checked.amountIssued, stored.amountIssued)
+        XCTAssertEqual(checked.amountPaid.value, 42)
+        XCTAssertEqual(checked.amountIssued.value, 42)
         _ = try await recovered.recoverIncompleteSagas()
         _ = try await recovered.mintUnissuedQuotes()
+        let settled = try await recovered.checkMintQuoteStatus(quoteId: quote.id)
+        let settledRow = try await database.getMintQuote(quoteId: quote.id)
+        let persisted = try XCTUnwrap(settledRow)
+        XCTAssertEqual(settled.version, persisted.version)
+        XCTAssertEqual(settled.usedByOperation, persisted.usedByOperation)
+        XCTAssertNil(settled.usedByOperation)
+        XCTAssertEqual(settled.amountPaid.value, 42)
+        XCTAssertEqual(settled.amountIssued.value, 42)
         let after = try await balance(recovered)
         XCTAssertEqual(after, 42)
         let second = try await recovered.mintUnissuedQuotes()
@@ -446,6 +507,23 @@ final class PaymentSafetyIntegrationTests: PaymentFixtureTestCase {
         XCTAssertEqual(received, 100)
     }
 
+    func testZeroFeeReceivePreviewMatchesRedemption() async throws {
+        let sender = try await makeWallet("controlled")
+        let receiver = try await makeWallet("controlled")
+        try await fund(sender, controlled: "controlled")
+        let token = try await send(sender, amount: 21).confirm(memo: nil)
+        let index = try XCTUnwrap(storeByWallet[ObjectIdentifier(receiver)])
+        let preview = try await stores[index].0.getTokenData(token: token)
+        XCTAssertEqual(preview.value.value, 21)
+        XCTAssertEqual(preview.unit, .sat)
+        XCTAssertEqual(preview.memo, "Payment test")
+        XCTAssertEqual(preview.redeemFee?.value, 0)
+        let before = try await balance(receiver)
+        XCTAssertEqual(before, 0)
+        let received = try await receive(receiver, token: token)
+        XCTAssertEqual(received, preview.value.value - (try XCTUnwrap(preview.redeemFee)).value)
+    }
+
     func testFeeChargingMintMaxSendAndReceiveConserveValue() async throws {
         try await assertFeeChargingMintMaxSendAndReceive(mint: "fees")
     }
@@ -463,10 +541,17 @@ final class PaymentSafetyIntegrationTests: PaymentFixtureTestCase {
         let prepared = try await send(sender, amount: 100)
         XCTAssertEqual(prepared.fee().value, 0, "Send max transfers existing proofs without a swap")
         let token = try await prepared.confirm(memo: nil)
-        let proofCount = prepared.proofs().count
+        let index = try XCTUnwrap(storeByWallet[ObjectIdentifier(receiver)])
+        let preview = try await stores[index].0.getTokenData(token: token)
+        let fee = try XCTUnwrap(preview.redeemFee).value
+        XCTAssertEqual(preview.value.value, 100)
+        XCTAssertEqual(preview.unit, .sat)
+        XCTAssertGreaterThan(fee, 0)
+        XCTAssertEqual(fee, UInt64(preview.proofs.count), "1000 ppk charges one unit per input proof")
+        let before = try await balance(receiver)
+        XCTAssertEqual(before, 0)
         let received = try await receive(receiver, token: token)
-        XCTAssertGreaterThan(proofCount, 0)
-        XCTAssertEqual(received, 100 - UInt64(proofCount), "1000 ppk charges one unit per input proof")
+        XCTAssertEqual(received, preview.value.value - fee)
         let senderBalance = try await balance(sender)
         let receiverBalance = try await balance(receiver)
         XCTAssertEqual(senderBalance, 0)
@@ -515,6 +600,183 @@ final class PaymentSafetyIntegrationTests: PaymentFixtureTestCase {
 
     private func attemptReceive(_ wallet: Wallet, token: Token) async -> Bool {
         do { _ = try await receive(wallet, token: token); return true } catch { return false }
+    }
+
+    // MARK: - Transfers between two held mints
+
+    // The two controlled mints are separate Lightning backends: a melt at one
+    // settles there but does not credit the other's invoice. Each test pays the
+    // destination invoice explicitly, which also proves issuance follows payment
+    // rather than the melt.
+    private func settleIncoming(_ wallet: Wallet, mint: String, quote: MintQuote) async throws {
+        _ = try await call(root + "/pay/" + mint, method: "POST", body: ["invoice": quote.request])
+        _ = try await awaitPaid(wallet, id: quote.id)
+    }
+
+    /// The max plan spends every unspent proof directly, so the input fee is the
+    /// one the quote planned.
+    private func meltAllUnspentSkippingSwap(_ wallet: Wallet, quoteID: String) async throws -> PreparedMelt {
+        let proofs = try await wallet.getProofsByStates(states: [.unspent])
+        return try await wallet.prepareMeltProofs(quoteId: quoteID, proofs: proofs)
+    }
+
+    func testCrossMintTransferExactConservesValue() async throws {
+        let source = try await makeWallet("controlled")
+        let destination = try await makeWallet("fees", inSameRepositoryAs: source)
+        try await fund(source, controlled: "controlled")
+        let incoming = try await destination.mintQuote(paymentMethod: .bolt11, amount: Amount(value: 40), description: nil, extra: nil)
+        let outgoing = try await source.meltQuote(method: .bolt11, request: incoming.request, options: nil, extra: nil)
+        XCTAssertEqual(outgoing.amount.value, 40)
+        try await arm("/v1/melt/quote/bolt11/", action: "delay", method: "GET")
+        let result = try await melt(source, quoteID: outgoing.id)
+        XCTAssertEqual(result.state, .paid)
+        let beforePayment = try await destination.checkMintQuote(quoteId: incoming.id)
+        XCTAssertEqual(beforePayment.state, .unpaid)
+        try await settleIncoming(destination, mint: "fees", quote: incoming)
+        let minted = try await destination.mint(quoteId: incoming.id, amountSplitTarget: .none, spendingConditions: nil)
+        XCTAssertEqual(minted.reduce(0) { $0 + $1.amount.value }, 40)
+        let left = try await balance(source)
+        let arrived = try await balance(destination)
+        XCTAssertEqual(left, 100 - 40 - result.feePaid.value)
+        XCTAssertEqual(arrived, 40)
+        let debits = try await source.listTransactions(direction: .outgoing).filter { $0.quoteId == outgoing.id }
+        let credits = try await destination.listTransactions(direction: .incoming).filter { $0.quoteId == incoming.id }
+        XCTAssertEqual(debits.count, 1)
+        XCTAssertEqual(credits.count, 1)
+    }
+
+    func testCrossMintMaxOnFeeMintIsAcceptedByMint() async throws {
+        let source = try await makeWallet("fees")
+        let destination = try await makeWallet("controlled", inSameRepositoryAs: source)
+        try await fund(source, controlled: "fees")
+        let plan = try await source.crossMintTransferQuoteMax(targetWallet: destination)
+        let amount = try XCTUnwrap(plan.mintQuote.amount?.value)
+        XCTAssertEqual(plan.meltQuote.amount.value, amount)
+        XCTAssertGreaterThan(plan.inputFee.value, 0, "1000 ppk charges one unit per input proof")
+        XCTAssertLessThanOrEqual(amount + plan.meltQuote.feeReserve.value + plan.inputFee.value, 100)
+        // Only the returned pair is kept locally, however many probes the search made.
+        let store = try database(of: source)
+        let unissued = try await store.getUnissuedMintQuotes()
+        XCTAssertEqual(unissued.map(\.id), [plan.mintQuote.id])
+        let prepared = try await meltAllUnspentSkippingSwap(source, quoteID: plan.meltQuote.id)
+        XCTAssertEqual(prepared.inputFeeWithoutSwap().value, plan.inputFee.value)
+        try await arm("/v1/melt/quote/bolt11/", action: "delay", method: "GET")
+        let result = try await prepared.confirmWithOptions(options: MeltConfirmOptions(skipSwap: true))
+        XCTAssertEqual(result.state, .paid)
+        try await settleIncoming(destination, mint: "controlled", quote: plan.mintQuote)
+        _ = try await destination.mint(quoteId: plan.mintQuote.id, amountSplitTarget: .none, spendingConditions: nil)
+        let left = try await balance(source)
+        let arrived = try await balance(destination)
+        XCTAssertEqual(arrived, amount)
+        // CDK reports the input fee inside `feePaid`, and the unused part of
+        // the reserve comes back as change rather than being lost.
+        XCTAssertEqual(left + amount + result.feePaid.value, 100)
+        XCTAssertGreaterThanOrEqual(result.feePaid.value, plan.inputFee.value)
+        XCTAssertLessThanOrEqual(result.feePaid.value, plan.inputFee.value + plan.meltQuote.feeReserve.value)
+    }
+
+    func testCrossMintTransferLostMeltResponseDoesNotDoubleDebit() async throws {
+        let source = try await makeWallet("controlled")
+        let destination = try await makeWallet("fees", inSameRepositoryAs: source)
+        try await fund(source, controlled: "controlled")
+        let incoming = try await destination.mintQuote(paymentMethod: .bolt11, amount: Amount(value: 40), description: nil, extra: nil)
+        let outgoing = try await source.meltQuote(method: .bolt11, request: incoming.request, options: nil, extra: nil)
+        try await arm("/v1/melt/bolt11", action: "lose_response")
+        // Nutshell 0.20.1 can answer an immediate status read before its
+        // background task has persisted the payment. Pace the recovery read
+        // past that fixture race, as the other Nutshell melts here do.
+        try await arm("/v1/melt/quote/bolt11/", action: "delay", method: "GET")
+        let prepared = try await source.prepareMelt(quoteId: outgoing.id)
+        do { _ = try await prepared.confirm() } catch { }
+        _ = try await source.recoverIncompleteSagas()
+        let status = try await source.checkMeltQuoteStatus(quoteId: outgoing.id)
+        XCTAssertEqual(status.state, .paid)
+        try await settleIncoming(destination, mint: "fees", quote: incoming)
+        let first = try await destination.mintUnissuedQuotes()
+        let second = try await destination.mintUnissuedQuotes()
+        XCTAssertEqual(first.value, 40)
+        XCTAssertEqual(second.value, 0)
+        let debits = try await source.listTransactions(direction: .outgoing).filter { $0.quoteId == outgoing.id }
+        XCTAssertEqual(debits.count, 1)
+        let left = try await balance(source)
+        XCTAssertEqual(left + 40 + (debits.first?.fee.value ?? 0), 100)
+    }
+
+    func testCrossMintMaxLostMeltResponseRecoversChange() async throws {
+        let source = try await makeWallet("fees")
+        let destination = try await makeWallet("controlled", inSameRepositoryAs: source)
+        try await fund(source, controlled: "fees")
+        let plan = try await source.crossMintTransferQuoteMax(targetWallet: destination)
+        let amount = try XCTUnwrap(plan.mintQuote.amount?.value)
+        let prepared = try await meltAllUnspentSkippingSwap(source, quoteID: plan.meltQuote.id)
+        try await arm("/v1/melt/bolt11", action: "lose_response")
+        try await arm("/v1/melt/quote/bolt11/", action: "delay", method: "GET")
+        do { _ = try await prepared.confirmWithOptions(options: MeltConfirmOptions(skipSwap: true)) } catch { }
+        _ = try await source.recoverIncompleteSagas()
+        let status = try await source.checkMeltQuoteStatus(quoteId: plan.meltQuote.id)
+        XCTAssertEqual(status.state, .paid)
+        let debits = try await source.listTransactions(direction: .outgoing).filter { $0.quoteId == plan.meltQuote.id }
+        XCTAssertEqual(debits.count, 1)
+        // Every proof went in as an input, so whatever the payment did not use
+        // has to come back through recovery or the wallet lost it.
+        let left = try await balance(source)
+        let reserved = try await source.totalReservedBalance()
+        let pending = try await source.totalPendingBalance()
+        XCTAssertEqual(reserved.value, 0)
+        XCTAssertEqual(pending.value, 0)
+        XCTAssertEqual(left + amount + (debits.first?.fee.value ?? 0), 100)
+    }
+
+    func testCrossMintTransferReopenBetweenMeltAndMintIssuesExactlyOnce() async throws {
+        let source = try await makeWallet("fees")
+        let destination = try await makeWallet("controlled", inSameRepositoryAs: source)
+        try await fund(source, controlled: "fees")
+        let plan = try await source.crossMintTransferQuoteMax(targetWallet: destination)
+        let amount = try XCTUnwrap(plan.mintQuote.amount?.value)
+        let prepared = try await meltAllUnspentSkippingSwap(source, quoteID: plan.meltQuote.id)
+        try await arm("/v1/melt/quote/bolt11/", action: "delay", method: "GET")
+        _ = try await prepared.confirmWithOptions(options: MeltConfirmOptions(skipSwap: true))
+        _ = try await call(root + "/pay/controlled", method: "POST", body: ["invoice": plan.mintQuote.request])
+        // The app was killed after paying and before issuing. Only what CDK
+        // persisted for the returned pair can finish the transfer.
+        let recovered = try await reopen(destination)
+        _ = try await awaitPaid(recovered, id: plan.mintQuote.id)
+        let first = try await recovered.mintUnissuedQuotes()
+        let second = try await recovered.mintUnissuedQuotes()
+        XCTAssertEqual(first.value, amount)
+        XCTAssertEqual(second.value, 0)
+        let credits = try await recovered.listTransactions(direction: .incoming).filter { $0.quoteId == plan.mintQuote.id }
+        XCTAssertEqual(credits.count, 1)
+    }
+
+    func testAbandonedCrossMintPlanLeavesNoUnissuedQuote() async throws {
+        let source = try await makeWallet("fees")
+        let destination = try await makeWallet("controlled", inSameRepositoryAs: source)
+        try await fund(source, controlled: "fees")
+        let store = try database(of: source)
+
+        let incoming = try await destination.mintQuote(paymentMethod: .bolt11, amount: Amount(value: 40), description: nil, extra: nil)
+        let outgoing = try await source.meltQuote(method: .bolt11, request: incoming.request, options: nil, extra: nil)
+        try await store.removeMintQuote(quoteId: incoming.id)
+        try await store.removeMeltQuote(quoteId: outgoing.id)
+
+        let plan = try await source.crossMintTransferQuoteMax(targetWallet: destination)
+        try await store.removeMintQuote(quoteId: plan.mintQuote.id)
+        try await store.removeMeltQuote(quoteId: plan.meltQuote.id)
+
+        let unissued = try await store.getUnissuedMintQuotes()
+        XCTAssertTrue(unissued.isEmpty)
+        let swept = try await destination.mintUnissuedQuotes()
+        XCTAssertEqual(swept.value, 0)
+        let spendable = try await balance(source)
+        let reserved = try await source.totalReservedBalance()
+        XCTAssertEqual(spendable, 100)
+        XCTAssertEqual(reserved.value, 0)
+        // Quoting reserved nothing: the whole balance still leaves in one send.
+        let receiver = try await makeWallet("fees")
+        let token = try await send(source, amount: 100).confirm(memo: nil)
+        let received = try await receive(receiver, token: token)
+        XCTAssertGreaterThan(received, 0)
     }
 }
 
@@ -592,8 +854,18 @@ final class PaymentExtendedIntegrationTests: PaymentFixtureTestCase {
             try await prepared.confirm()
             XCTFail("Delivery must fail")
         } catch FfiError.PaymentRequestDeliveryFailed(let operationId, _) {
-            let recovered = try await payer.revokeSend(operationId: operationId)
+            let pendingBalance = try await balance(payer)
+            XCTAssertEqual(pendingBalance, 79)
+            _ = try await payer.recoverIncompleteSagas()
+            let reopened = try await reopen(payer)
+            let stillPending = try await reopened.getPendingSends()
+            let afterRecovery = try await balance(reopened)
+            XCTAssertEqual(stillPending, [operationId])
+            XCTAssertEqual(afterRecovery, 79, "Ordinary recovery does not reclaim an undelivered token")
+            let recovered = try await reopened.revokeSend(operationId: operationId)
             XCTAssertEqual(recovered.value, 21)
+            let remaining = try await reopened.getPendingSends()
+            XCTAssertTrue(remaining.isEmpty)
         }
         let after = try await balance(payer)
         XCTAssertEqual(after, 100)

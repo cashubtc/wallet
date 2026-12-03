@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,6 +40,7 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.rememberTopAppBarState
@@ -64,6 +66,7 @@ import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
+import com.cashu.me.Core.mintRemovalConfirmationMessage
 import com.cashu.me.Core.normalizeUserMintUrl
 import com.cashu.me.Core.shortenMintUrl
 import com.cashu.me.Models.MintInfo
@@ -85,6 +88,7 @@ fun MintsScreen(
     settingsManager: SettingsManager,
     mintDiscoveryManager: MintDiscoveryManager,
     onOpenMint: (MintInfo) -> Unit,
+    onTransfer: (fromMintUrl: String?) -> Unit,
     onScan: () -> Unit,
     contentPadding: PaddingValues,
     allowCleartextLocalTestMints: Boolean = false,
@@ -99,6 +103,7 @@ fun MintsScreen(
     var addMintInitialUrl by remember { mutableStateOf("") }
     var discoveryOpen by remember { mutableStateOf(false) }
     var removalError by remember { mutableStateOf<String?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(scannedMintUrl) {
         val payload = scannedMintUrl?.trim().orEmpty()
@@ -118,6 +123,11 @@ fun MintsScreen(
         walletManager.refreshMintInfo()
     }
 
+    // A transfer needs two ends.
+    val canTransfer = walletState.mints.size >= 2
+    val actionCount = if (canTransfer) 3 else 2
+    val actionOffset = if (canTransfer) 1 else 0
+
     val topBarState = rememberTopAppBarState()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = topBarState)
 
@@ -133,18 +143,38 @@ fun MintsScreen(
             TabTopBar(title = "Mints", scrollBehavior = scrollBehavior)
         },
     ) { padding ->
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                if (!refreshing) {
+                    refreshing = true
+                    scope.launch {
+                        try {
+                            walletManager.refreshMintInfo(force = true)
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Throwable) {
+                            // Best-effort refresh; per-mint errors are logged by WalletManager.
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(
-                start = CashuTheme.spacing.comfortable,
-                end = CashuTheme.spacing.comfortable,
-                bottom = CashuTheme.spacing.section,
-            ),
         ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = CashuTheme.spacing.comfortable,
+                    end = CashuTheme.spacing.comfortable,
+                    bottom = CashuTheme.spacing.section,
+                ),
+            ) {
             if (removalError != null) {
-                item("removal-error") {
+                item(key = "removal-error", contentType = "notice") {
                     InlineNotice(
                         text = removalError.orEmpty(),
                         severity = NoticeSeverity.Error,
@@ -154,7 +184,11 @@ fun MintsScreen(
             }
             if (walletState.mints.isNotEmpty()) {
                 val mintCount = walletState.mints.size
-                itemsIndexed(walletState.mints, key = { _, mint -> mint.url }) { index, mint ->
+                itemsIndexed(
+                    items = walletState.mints,
+                    key = { _, mint -> mint.url },
+                    contentType = { _, _ -> "mint" },
+                ) { index, mint ->
                     val isActive = walletState.activeMint?.url == mint.url
                     val shape = groupItemShape(index, mintCount, MaterialTheme.shapes.medium)
                     Column(modifier = Modifier.animateItem()) {
@@ -169,18 +203,38 @@ fun MintsScreen(
                                 }
                             },
                             onRequestRemove = { pendingRemoval = mint },
+                            onTransfer = { onTransfer(mint.url) }.takeIf { canTransfer },
                         )
                     }
                 }
 
-                item("cards-gap") {
+                item(key = "cards-gap", contentType = "spacer") {
                     Spacer(Modifier.height(CashuTheme.spacing.section))
                 }
             }
 
-            item("add-row") {
+            if (canTransfer) {
+                item(key = "transfer-row", contentType = "action-row") {
+                    ListEntryRow(
+                        shape = groupItemShape(0, actionCount, MaterialTheme.shapes.medium),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.SwapHoriz,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(CashuTheme.spacing.loose),
+                            )
+                        },
+                        title = "Transfer",
+                        onClick = { onTransfer(null) },
+                        modifier = Modifier.testTag(UiTestTags.MintsTransfer),
+                    )
+                }
+            }
+
+            item(key = "add-row", contentType = "action-row") {
                 ListEntryRow(
-                    shape = groupItemShape(0, 2, MaterialTheme.shapes.medium),
+                    shape = groupItemShape(actionOffset, actionCount, MaterialTheme.shapes.medium),
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Add,
@@ -198,10 +252,10 @@ fun MintsScreen(
                 )
             }
 
-            item("discover-row") {
+            item(key = "discover-row", contentType = "action-row") {
                 // Quiet nav-row weight: plain monochrome glyph, no filled circle.
                 ListEntryRow(
-                    shape = groupItemShape(1, 2, MaterialTheme.shapes.medium),
+                    shape = groupItemShape(actionOffset + 1, actionCount, MaterialTheme.shapes.medium),
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Search,
@@ -213,6 +267,7 @@ fun MintsScreen(
                     title = "Discover mints",
                     onClick = { discoveryOpen = true },
                 )
+            }
             }
         }
     }
@@ -231,6 +286,7 @@ fun MintsScreen(
         ModalBottomSheet(
             onDismissRequest = { discoveryOpen = false },
             sheetState = sheetState,
+            scrimColor = CashuTheme.colors.sheetScrim,
             containerColor = MaterialTheme.colorScheme.background,
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -255,7 +311,10 @@ fun MintsScreen(
     pendingRemoval?.let { mint ->
         ActionConfirmationSheet(
             title = "Remove mint?",
-            message = "Remove ${mint.name} from your wallet? Any unspent ecash on this mint will need to be restored from your seed phrase.",
+            message = mintRemovalConfirmationMessage(
+                mintName = mint.name,
+                hasUnfinishedTransfer = remember(mint.url) { walletManager.hasUnfinishedMintTransfer(mint.url) },
+            ),
             actionLabel = "Remove",
             destructive = true,
             onConfirm = {
@@ -286,6 +345,7 @@ private fun SwipeableMintRow(
     onOpen: () -> Unit,
     onSetActive: () -> Unit,
     onRequestRemove: () -> Unit,
+    onTransfer: (() -> Unit)? = null,
 ) {
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
@@ -364,6 +424,7 @@ private fun SwipeableMintRow(
             onClick = onOpen,
             onSetActiveLongPress = onSetActive,
             onRemoveLongPress = onRequestRemove,
+            onTransferLongPress = onTransfer,
         )
     }
 }
@@ -377,6 +438,7 @@ private fun MintRow(
     onClick: () -> Unit,
     onSetActiveLongPress: () -> Unit = {},
     onRemoveLongPress: () -> Unit = {},
+    onTransferLongPress: (() -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box(
@@ -460,6 +522,16 @@ private fun MintRow(
             onDismissRequest = { menuOpen = false },
             shape = MaterialTheme.shapes.large,
         ) {
+            // Transfer leads, matching the iOS context menu.
+            if (onTransferLongPress != null) {
+                DropdownMenuItem(
+                    text = { Text("Transfer") },
+                    onClick = {
+                        menuOpen = false
+                        onTransferLongPress()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Set as Default") },
                 onClick = {

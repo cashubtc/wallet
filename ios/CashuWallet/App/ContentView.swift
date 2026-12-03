@@ -151,7 +151,10 @@ struct MainTabView: View {
     
     var body: some View {
         TabView(selection: $selectedTab) {
-            MainWalletView(onViewAllHistory: { selectedTab = .history })
+            MainWalletView(
+                onViewAllHistory: { selectedTab = .history },
+                isHistoryTabSelected: selectedTab == .history
+            )
                 .tabItem {
                     Label("Wallet", systemImage: "creditcard.fill")
                 }
@@ -254,6 +257,10 @@ final class AppLockManager: ObservableObject {
     /// Runtime unlocking may still recover when device authentication disappears.
     func authenticateForAppLockEnablement() async -> Bool {
         await authenticate(reason: "Confirm to enable App Lock", succeedWhenUnavailable: false)
+    }
+
+    func authenticateContactless(reason: String) async -> Bool {
+        await authenticate(reason: reason, succeedWhenUnavailable: false)
     }
 
     #if DEBUG

@@ -22,6 +22,10 @@ class TransactionService: ObservableObject {
     /// Pending tokens that have been received but not yet claimed by user
     @Published var pendingReceiveTokens: [PendingReceiveToken] = []
 
+    /// False until the first load publishes `transactions`, and again after a
+    /// reset, so an empty list can be told apart from one not read yet.
+    @Published private(set) var hasLoadedTransactions = false
+
     // MARK: - Private Properties
 
     private let walletRepository: () -> WalletRepository?
@@ -61,13 +65,17 @@ class TransactionService: ObservableObject {
         guard let repo = walletRepository(), let database = walletDatabase() else { return }
 
         loadPendingReceiveTokens()
-        var mintQuoteTimestamps = loadMintQuoteTimestamps()
+        let initialMintQuoteTimestamps = loadMintQuoteTimestamps()
+        var mintQuoteTimestamps = initialMintQuoteTimestamps
 
         // Get transactions from tracked wallets. CDK persists every send,
         // receive, mint, and melt with a stable saga-derived id and a native
         // lifecycle status. BOLT11 retries project to one receipt below;
         // CDK retains the individual attempts for recovery and diagnostics.
         var allTransactions: [WalletTransaction] = []
+        var savedTokens = walletStore.loadSavedTokens()
+        var savedTokensDirty = false
+        let mintTransfers = walletStore.loadMintTransfers()
         let retryStates = onchainRetryStates()
         let trackedMintUrls = Set(getTrackedMintUrls().filter { !$0.isEmpty }.map(MintURLIdentity.normalized))
         let previous = transactions.filter {
@@ -111,7 +119,7 @@ class TransactionService: ObservableObject {
                             kind = tx.paymentRequest != nil ? .lightning : .ecash
                         }
 
-                        let storedToken = kind == .ecash ? self.getToken(txId: tx.id.hex) : nil
+                        let storedToken = kind == .ecash ? savedTokens[tx.id.hex] : nil
 
                         var walletTransaction = WalletTransaction(
                             id: tx.id.hex,
@@ -140,13 +148,15 @@ class TransactionService: ObservableObject {
                         if kind == .onchain, walletTransaction.type == .incoming,
                            walletTransaction.status == .pending {
                             let retryState = tx.quoteId.flatMap { retryStates[$0] } ?? .none
-                            walletTransaction.statusNote = OnchainDepositStatus.resolve(
+                            let deposit = OnchainDepositStatus.resolve(
                                 amountPaid: tx.amount.value,
                                 amountIssued: 0,
                                 observation: nil,
                                 retryState: retryState,
                                 isPastExpiry: false
-                            ).historyText
+                            )
+                            walletTransaction.onchainDeposit = deposit
+                            walletTransaction.statusNote = deposit.historyText
                         }
                         return walletTransaction
                     }
@@ -162,7 +172,8 @@ class TransactionService: ObservableObject {
                         guard let sagaId = walletTxs[index].sagaId,
                               let token = await self.sendTokenFromSaga(operationId: sagaId) else { continue }
                         walletTxs[index].token = token
-                        self.saveToken(txId: walletTxs[index].id, token: token)
+                        savedTokens[walletTxs[index].id] = token
+                        savedTokensDirty = true
                     }
                     allTransactions.append(contentsOf: walletTxs)
                 } catch is CancellationError {
@@ -177,6 +188,9 @@ class TransactionService: ObservableObject {
                     )
                 }
         }
+        if savedTokensDirty {
+            walletStore.saveSavedTokens(savedTokens)
+        }
 
         // A custom receipt covers one installment. Keep its remaining quote,
         // unless CDK already has an in-flight mint to monitor.
@@ -189,14 +203,19 @@ class TransactionService: ObservableObject {
                 // any transaction for it (that happens once minting starts), so
                 // unpaid and paid-not-yet-minted quotes still get synthesized
                 // rows, including the remainder of a custom deposit.
+                // A transfer's destination quote is paid by the wallet itself,
+                // so it is never an invoice the user is waiting on.
+                let transferQuoteIDs = mintTransfers.ownedMintQuoteIDs
                 let pendingMintQuotes = try await walletDatabase.getRecoverableMintQuotes()
+                    .filter { !transferQuoteIDs.contains($0.id) }
                 let pendingQuoteTransactions = await pendingTransactions(
                     from: pendingMintQuotes,
                     trackedMintUrls: trackedMintUrls,
                     quoteIdsWithTransactions: quoteIdsWithTransactions,
                     timestamps: &mintQuoteTimestamps,
                     includeRemoteObservations: includeRemoteObservations,
-                    observingQuoteID: observingQuoteID
+                    observingQuoteID: observingQuoteID,
+                    retryStates: retryStates
                 )
                 allTransactions.append(contentsOf: pendingQuoteTransactions)
             } catch is CancellationError {
@@ -233,12 +252,29 @@ class TransactionService: ObservableObject {
         })
 
         guard !Task.isCancelled else { return }
-        persistMintQuoteTimestamps(for: allTransactions, using: mintQuoteTimestamps)
+        persistMintQuoteTimestamps(
+            for: allTransactions,
+            using: mintQuoteTimestamps,
+            initial: initialMintQuoteTimestamps
+        )
 
         // Restore from durable request metadata each load, even after payment/relaunch.
         let requests = walletStore.loadCashuRequests()
-        transactions = MintReceiptProjection.project(allTransactions).map { $0.restoringDescription(from: requests) }
+        // Deduplicate before receipt and transfer projection, so every consumer
+        // (including request totals) sees the same unique history.
+        var seenIDs = Set<String>()
+        let uniqueTransactions = allTransactions.filter { seenIDs.insert($0.id).inserted }
+        let rows = MintReceiptProjection.project(uniqueTransactions).map { $0.restoringDescription(from: requests) }
             .sorted { $0.date > $1.date }
+        // Rows retained from a failed read may already be folded. The
+        // projection leaves those as they are, so nothing is folded twice.
+        let mints = walletStore.loadMints()
+        transactions = MintTransferProjection.project(
+            rows,
+            records: mintTransfers,
+            mintName: { MintInfo.displayName(for: $0, in: mints) }
+        )
+        if !hasLoadedTransactions { hasLoadedTransactions = true }
 
         // Post notification that transactions were updated
         NotificationCenter.default.post(name: .cashuTransactionsUpdated, object: nil)
@@ -251,6 +287,7 @@ class TransactionService: ObservableObject {
     func clearState() {
         transactions = []
         pendingReceiveTokens = []
+        hasLoadedTransactions = false
         NotificationCenter.default.post(name: .cashuTransactionsUpdated, object: nil)
     }
 
@@ -361,11 +398,14 @@ class TransactionService: ObservableObject {
         quoteIdsWithTransactions: Set<String>,
         timestamps: inout [String: TimeInterval],
         includeRemoteObservations: Bool,
-        observingQuoteID: String? = nil
+        observingQuoteID: String? = nil,
+        retryStates: [String: MintQuoteRetryState]? = nil
     ) async -> [WalletTransaction] {
         var transactions: [WalletTransaction] = []
         let savedObservations = walletStore.loadOnchainPaymentObservations()
-        let retryStates = onchainRetryStates()
+        let retryStates = retryStates ?? onchainRetryStates()
+        var savedPreimages = walletStore.loadPaymentPreimages()
+        var savedPreimagesDirty = false
         let onchainQuoteIDs = Set(quotes.filter {
             PaymentMethodKind.from($0.paymentMethod) == .onchain
         }.map(\.id))
@@ -464,23 +504,25 @@ class TransactionService: ObservableObject {
                 : isIssued ? .completed
                 : .pending
 
-            var storedPaymentProof = lastOnchainObservation?.txid ?? getPreimage(quoteId: quote.id)
+            var storedPaymentProof = lastOnchainObservation?.txid ?? savedPreimages[quote.id]
             if let observation {
                 storedPaymentProof = observation.txid
-                if getPreimage(quoteId: quote.id) != observation.txid {
-                    savePreimage(quoteId: quote.id, preimage: observation.txid)
+                if savedPreimages[quote.id] != observation.txid {
+                    savedPreimages[quote.id] = observation.txid
+                    savedPreimagesDirty = true
                 }
             }
             // One vocabulary with the receive sheet and the receipt.
-            let statusNote = paymentMethod == .onchain
+            let deposit = paymentMethod == .onchain
                 ? OnchainDepositStatus.resolve(
                     amountPaid: quote.amountPaid.value,
                     amountIssued: quote.amountIssued.value,
                     observation: lastOnchainObservation,
                     retryState: retryStates[quote.id] ?? .none,
                     isPastExpiry: isPastExpiry
-                ).historyText
+                )
                 : nil
+            let statusNote = deposit?.historyText
 
             var transaction = WalletTransaction(
                 id: quote.id,
@@ -504,11 +546,15 @@ class TransactionService: ObservableObject {
             )
             transaction.isUnpaidInvoice = isUnpaidBolt11
             transaction.isUnfundedAddress = isUnfundedAddress
+            transaction.onchainDeposit = deposit
             transactions.append(transaction)
         }
 
         if retainedObservations != savedObservations {
             walletStore.saveOnchainPaymentObservations(retainedObservations)
+        }
+        if savedPreimagesDirty {
+            walletStore.savePaymentPreimages(savedPreimages)
         }
         return transactions
     }
@@ -554,7 +600,8 @@ class TransactionService: ObservableObject {
 
     private func persistMintQuoteTimestamps(
         for transactions: [WalletTransaction],
-        using timestamps: [String: TimeInterval]
+        using timestamps: [String: TimeInterval],
+        initial: [String: TimeInterval]
     ) {
         let pendingQuoteIDs = Set(
             transactions
@@ -564,7 +611,9 @@ class TransactionService: ObservableObject {
 
         let prunedTimestamps = timestamps.filter { pendingQuoteIDs.contains($0.key) }
 
-        walletStore.saveMintQuoteTimestamps(prunedTimestamps)
+        if prunedTimestamps != initial {
+            walletStore.saveMintQuoteTimestamps(prunedTimestamps)
+        }
     }
 }
 

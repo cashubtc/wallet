@@ -123,7 +123,9 @@ class CDKNostrInboxInteropTest {
         private fun serve(socket: Socket) {
             socket.soTimeout = 30_000
             val input = DataInputStream(socket.getInputStream())
-            // Flush complete handshakes and frames instead of writing their headers byte by byte.
+            // Buffered so the handshake leaves in one write. Unbuffered writeBytes
+            // sends one byte per write, and tungstenite rejects a handshake read in
+            // many tiny chunks ("Attack attempt detected"), adding a 7-13 s retry.
             val output = DataOutputStream(socket.getOutputStream().buffered())
             val header = StringBuilder()
             while (!header.endsWith("\r\n\r\n")) header.append(input.readUnsignedByte().toChar())

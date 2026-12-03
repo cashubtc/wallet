@@ -1,5 +1,9 @@
 package com.cashu.me.Core.Wallet
 
+import com.cashu.me.Core.PendingSendRecovery
+import com.cashu.me.Core.MintTransferEligibility
+import com.cashu.me.Models.MintTransferException
+
 /** Severity tier the UI should render a wallet message at (iOS ErrorSeverity). */
 enum class WalletMessageSeverity { Error, Caution, Info }
 
@@ -23,6 +27,16 @@ data class WalletMessage(
     val awaitsMintConfirmation: Boolean = false,
 ) {
     val isRetryable: Boolean get() = !isTerminal
+
+    /**
+     * The {what broke} sentence alone, for a slot that holds one line. The
+     * whole text when there is no second sentence.
+     */
+    val headline: String
+        get() {
+            val end = text.indexOf(". ")
+            return if (end < 0) text else text.substring(0, end) + "."
+        }
 }
 
 /** Resolve any thrown error to its user-facing message, severity, and recoverability. */
@@ -48,6 +62,12 @@ object WalletErrorMessages {
         "The wallet couldn't finish that action. Try again in a moment."
 
     fun classify(error: Throwable): WalletMessage {
+        if (error is com.cashu.me.Core.CashuRequestDeliveryReturned) return WalletMessage(error.message.orEmpty())
+        if (error is PendingSendRecovery) return WalletMessage(error.message.orEmpty(), WalletMessageSeverity.Caution, isTerminal = true)
+        if (error is org.cashudevkit.FfiException.PaymentRequestDeliveryFailed) {
+            return WalletMessage("The delivery outcome is uncertain. Check the pending send before paying again.", WalletMessageSeverity.Caution, isTerminal = true)
+        }
+        if (error is MintTransferException) return transferMessage(error)
         if (error is com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
             return WalletMessage(
                 text = checkNotNull(error.message),
@@ -83,6 +103,29 @@ object WalletErrorMessages {
             return WalletMessage(extracted)
         }
         return WalletMessage(GENERIC_FALLBACK)
+    }
+
+    private fun transferMessage(failure: MintTransferException): WalletMessage = when (failure) {
+        is MintTransferException.NotEligible -> when (failure.blocker) {
+            MintTransferEligibility.Blocker.SameMint ->
+                caution("Choose two different mints.")
+            MintTransferEligibility.Blocker.SourceCannotSend ->
+                caution("This mint can't send over Lightning. Choose another mint.")
+            MintTransferEligibility.Blocker.DestinationCannotReceive ->
+                caution("This mint can't receive over Lightning. Choose another mint.")
+        }
+        is MintTransferException.InsufficientBalance ->
+            error("Not enough balance.")
+        is MintTransferException.NothingToTransfer ->
+            caution("Nothing left to transfer after fees.")
+        is MintTransferException.QuoteMismatch ->
+            error("The mint returned an unexpected quote. Try again or use another mint.")
+        is MintTransferException.PlanExpired ->
+            caution("This quote expired. Review the transfer again.")
+        is MintTransferException.PlanStale ->
+            caution("The transfer changed. Review it again.")
+        is MintTransferException.PaymentReturned ->
+            error("The transfer didn't go through. Your funds were not moved.")
     }
 
     // Substring table ported from iOS WalletErrors.swift `classified(forRawMessage:)`.
@@ -196,10 +239,11 @@ object WalletErrorMessages {
             has("amount out", "outside of allowed", "amount is outside", "amount must be between") ->
                 caution("This amount is outside the mint's limits. Try a different amount.")
 
-            has("minting disabled") ->
+            // CDK words these "Minting is disabled" / "Melting is disabled".
+            has("minting disabled", "minting is disabled") ->
                 caution("This mint has paused deposits. Choose another mint.")
 
-            has("melting disabled") ->
+            has("melting disabled", "melting is disabled") ->
                 caution("This mint has paused payments. Choose another mint.")
 
             has("clear auth required") ->
@@ -290,4 +334,33 @@ object WalletErrorMessages {
     private fun error(text: String) = WalletMessage(text, WalletMessageSeverity.Error)
     private fun caution(text: String) = WalletMessage(text, WalletMessageSeverity.Caution)
     private fun terminal(text: String) = WalletMessage(text, WalletMessageSeverity.Error, isTerminal = true)
+}
+
+/** Receive preview failures keep an unknown fee distinct from a free receive. */
+internal enum class ReceiveFeeFailure(val title: String, val message: String) {
+    MintUnavailable("Mint unreachable", "This mint may be offline. Check your connection and try again later."),
+    Unavailable("Fee unavailable", "Couldn't calculate the receive fee. Try again.");
+
+    companion object {
+        fun classify(error: Throwable): ReceiveFeeFailure {
+            val raw = when (error) {
+                is org.cashudevkit.FfiException.Cdk -> error.errorMessage
+                is org.cashudevkit.FfiException.Internal -> error.errorMessage
+                else -> error.toString()
+            }.lowercase()
+            // Client/protocol rejections do not imply that the mint is offline.
+            if (Regex("(?:http|status|response)[^\\n]{0,40}\\b4\\d{2}\\b").containsMatchIn(raw)) return Unavailable
+            val serverFailure = Regex("(?:http|status|response)[^\\n]{0,40}\\b5\\d{2}\\b").containsMatchIn(raw)
+            val transportFailure = error is java.net.ConnectException ||
+                error is java.net.UnknownHostException || error is java.net.SocketTimeoutException ||
+                error is javax.net.ssl.SSLException || listOf(
+                    "timeout", "timed out", "connection", "connect error", "cannot connect",
+                    "error sending request", "dns", "failed to lookup address", "failed to resolve",
+                    "network is unreachable", "network unreachable", "offline", "tls", "ssl",
+                    "certificate", "couldn't reach", "could not reach", "http transport error",
+                    "bad gateway", "service unavailable", "gateway timeout",
+                ).any(raw::contains)
+            return if (serverFailure || transportFailure) MintUnavailable else Unavailable
+        }
+    }
 }

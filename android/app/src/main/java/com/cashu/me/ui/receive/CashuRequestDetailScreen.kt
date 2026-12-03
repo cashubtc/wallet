@@ -1,10 +1,7 @@
 package com.cashu.me.ui.receive
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -26,11 +23,13 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.cashu.me.ui.theme.statusSwap
 import java.text.DateFormat
 import java.util.Date
 import java.net.URI
@@ -128,6 +128,11 @@ fun CashuRequestDetailScreen(
 
     var displayedRequestId by rememberSaveable(requestId) { mutableStateOf(requestId) }
     val request = storeState.requests.firstOrNull { it.id == displayedRequestId }
+    // This screen confirms the request's payments, so home stays quiet.
+    DisposableEffect(cashuRequestStore, displayedRequestId) {
+        cashuRequestStore.beginWatching(displayedRequestId)
+        onDispose { cashuRequestStore.endWatching(displayedRequestId) }
+    }
     val requestReadiness = remember(settings, nostrState) {
         CashuRequestNostrReadiness.current(nostrService, settingsManager)
     }
@@ -142,6 +147,9 @@ fun CashuRequestDetailScreen(
     val offerNfcReceive = request?.shouldOfferNfcReceive() == true
     val keepNfcSessionMounted = shouldKeepNfcSessionMounted(offerNfcReceive, nfcState.phase)
     val nfcTransferActive = keepNfcSessionMounted && nfcState.phase.isNfcTransferActive()
+
+    // Block back dismissal in the full-screen host while an NFC exchange is in flight.
+    BackHandler(enabled = nfcTransferActive) {}
 
     // Edits share an identity within one currency. A unit change preserves the
     // old intent and displays the new one, including after a mint changes unit.
@@ -247,7 +255,7 @@ fun CashuRequestDetailScreen(
     // .animation(.smooth(duration: 0.3)) on the same beat).
     AnimatedContent(
         targetState = showSuccessTerminal,
-        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+        transitionSpec = { statusSwap() },
         label = "creq-detail-terminal",
     ) { terminal ->
         if (terminal && request != null && successPayment != null) {
@@ -289,6 +297,7 @@ fun CashuRequestDetailScreen(
                 { context.shareText(current.encoded, subject = current.displayTitle) }
             },
             asActivitySheet = asActivitySheet,
+            dismissLocked = nfcTransferActive,
             onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         ) { padding ->
             if (request == null) {
@@ -553,21 +562,29 @@ private fun CashuRequestDetailContainer(
     onClose: () -> Unit,
     onShare: (() -> Unit)?,
     asActivitySheet: Boolean,
+    dismissLocked: Boolean = false,
     onBackdropVisibilityChanged: (Boolean) -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     if (asActivitySheet) {
         ActivityDetailSheet(
             title = title,
-            onDismissRequest = onClose,
+            onDismissRequest = { if (!dismissLocked) onClose() },
             onShare = onShare,
+            sheetGesturesEnabled = !dismissLocked,
+            properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !dismissLocked),
             onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         ) {
             content(PaddingValues())
         }
     } else {
         Scaffold(topBar = {
-            CashuRequestDetailTopBar(title = title, onClose = onClose, onShare = onShare)
+            CashuRequestDetailTopBar(
+                title = title,
+                onClose = { if (!dismissLocked) onClose() },
+                closeEnabled = !dismissLocked,
+                onShare = onShare,
+            )
         }, content = content)
     }
 }
@@ -585,7 +602,7 @@ internal fun shouldKeepNfcSessionMounted(
     NfcReceivePhase.Failure,
 )
 
-private fun NfcReceivePhase.isNfcTransferActive(): Boolean = this in setOf(
+internal fun NfcReceivePhase.isNfcTransferActive(): Boolean = this in setOf(
     NfcReceivePhase.Connected,
     NfcReceivePhase.Receiving,
     NfcReceivePhase.Validating,
@@ -613,6 +630,7 @@ private fun CashuRequestAmountEditSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        scrimColor = CashuTheme.colors.sheetScrim,
         containerColor = MaterialTheme.colorScheme.background,
     ) {
         Column(
@@ -673,6 +691,7 @@ internal fun CashuRequestSuccessTerminal(
 private fun CashuRequestDetailTopBar(
     title: String,
     onClose: () -> Unit,
+    closeEnabled: Boolean = true,
     onShare: (() -> Unit)?,
 ) {
     CenterAlignedTopAppBar(
@@ -683,7 +702,7 @@ private fun CashuRequestDetailTopBar(
             )
         },
         navigationIcon = {
-            IconButton(onClick = onClose) {
+            IconButton(onClick = onClose, enabled = closeEnabled) {
                 ToolbarIcon(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = "Close",

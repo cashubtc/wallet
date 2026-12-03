@@ -1,6 +1,5 @@
 package com.cashu.me.Core
 
-import java.security.SecureRandom
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,7 +52,6 @@ data class SettingsState(
     val bitcoinPriceCurrency: String = "USD",
     val checkPendingOnStartup: Boolean = true,
     val checkSentTokens: Boolean = true,
-    val autoPasteEcashReceive: Boolean = true,
     val useWebsockets: Boolean = true,
     val enablePaymentRequests: Boolean = true,
     val receivePaymentRequestsAutomatically: Boolean = true,
@@ -61,6 +59,7 @@ data class SettingsState(
     val amountDisplayPrimary: String = "fiat",
     val homeBalancePrimary: String = "sats",
     val homeBalanceUnit: String = "sat",
+    val hideBalances: Boolean = false,
     val sentryEnabled: Boolean = false,
     val appLockEnabled: Boolean = false,
     val checkIncomingInvoices: Boolean = true,
@@ -156,7 +155,6 @@ class SettingsManager internal constructor(
     private val secureStorage: SecureStorage,
     private val p2pkStore: P2PKMetadataStore,
 ) : MintDiscoverySettings {
-    private val secureRandom = SecureRandom()
     private val pendingLegacyP2PKSecrets = mutableMapOf<String, String>()
 
     constructor(settingsStore: SettingsStore, secureStorage: SecureStorage) : this(
@@ -255,7 +253,6 @@ class SettingsManager internal constructor(
         settingsStore.periodicallyCheckIncomingInvoices = value
     }
     fun setCheckSentTokens(value: Boolean) = update { settingsStore.checkSentTokens = value }
-    fun setAutoPasteEcashReceive(value: Boolean) = update { settingsStore.autoPasteEcashReceive = value }
     fun setEnablePaymentRequests(value: Boolean) = update { settingsStore.enablePaymentRequests = value }
     fun setReceivePaymentRequestsAutomatically(value: Boolean) {
         val previous = state.value.receivePaymentRequestsAutomatically
@@ -292,6 +289,20 @@ class SettingsManager internal constructor(
     fun setHomeBalanceUnit(unit: String) = update { settingsStore.homeBalanceUnit = unit }
 
     /**
+     * Lands the home balance tap cycle on [step]. Primary and private mode are
+     * written in one update, so leaving private never emits a fiat frame on
+     * the way back to bitcoin.
+     */
+    fun applyHomeBalanceStep(step: HomeBalanceStep) = update {
+        val target = HomeBalanceCycle.settings(
+            step,
+            keeping = AmountDisplayPrimary.fromRaw(settingsStore.homeBalancePrimary),
+        )
+        settingsStore.homeBalancePrimary = target.primary.rawValue
+        settingsStore.hideBalances = target.hidden
+    }
+
+    /**
      * Adds a relay, reporting why it was rejected instead of silently no-opping.
      * Null means the input was blank and nothing happened.
      */
@@ -325,7 +336,8 @@ class SettingsManager internal constructor(
         persistP2PKMetadata(p2pkStore.keys + key)
     }
 
-    fun generateP2PKKey(): P2PKKeyInfo = addP2PKPrivateKey(generateRandomPrivateKey())
+    fun generateP2PKKey(): P2PKKeyInfo =
+        addP2PKPrivateKey(NostrService.hexToBytes(CdkNostrKeys.generateSecretKeyHex()))
 
     fun importP2PKNsec(nsec: String) {
         val trimmed = nsec.trim()
@@ -510,7 +522,6 @@ class SettingsManager internal constructor(
             bitcoinPriceCurrency = settingsStore.bitcoinPriceCurrency,
             checkPendingOnStartup = settingsStore.checkPendingOnStartup,
             checkSentTokens = settingsStore.checkSentTokens,
-            autoPasteEcashReceive = settingsStore.autoPasteEcashReceive,
             useWebsockets = settingsStore.useWebsockets,
             enablePaymentRequests = settingsStore.enablePaymentRequests,
             receivePaymentRequestsAutomatically = settingsStore.receivePaymentRequestsAutomatically,
@@ -518,6 +529,7 @@ class SettingsManager internal constructor(
             amountDisplayPrimary = AmountDisplayPrimary.fromRaw(settingsStore.amountDisplayPrimary).rawValue,
             homeBalancePrimary = AmountDisplayPrimary.fromRaw(settingsStore.homeBalancePrimary).rawValue,
             homeBalanceUnit = settingsStore.homeBalanceUnit,
+            hideBalances = settingsStore.hideBalances,
             sentryEnabled = settingsStore.sentryEnabled,
             appLockEnabled = settingsStore.appLockEnabled,
             checkIncomingInvoices = settingsStore.checkIncomingInvoices,
@@ -660,16 +672,6 @@ class SettingsManager internal constructor(
         if (unresolvedIds != pendingIds) {
             runCatching { p2pkStore.pendingDeletionIds = unresolvedIds }
         }
-    }
-
-    private fun generateRandomPrivateKey(): ByteArray {
-        repeat(10) {
-            val key = ByteArray(32).also(secureRandom::nextBytes)
-            if (runCatching { NostrService.schnorrSign(ByteArray(32), key) }.isSuccess) {
-                return key
-            }
-        }
-        error("Failed to generate secure key.")
     }
 
     private fun secureP2PKPrivateKey(id: String): String =

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,10 +23,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
@@ -43,6 +47,12 @@ data class TransactionRowModel(
     val timestamp: String,
     val primaryAmount: String,
     val secondaryAmount: String?,
+    /**
+     * Private mode: the amount becomes fixed asterisks with no sign (the colour
+     * stays) and reads "Amount hidden", so the real strings never reach the
+     * screen or the semantics tree.
+     */
+    val amountHidden: Boolean = false,
 )
 
 /**
@@ -63,6 +73,7 @@ fun TransactionRow(
 ) {
     val tx = model.transaction
     val incoming = tx.type == TransactionType.Incoming
+    val isTransfer = tx.transfer != null
     val unsettled = tx.isUnsettled
     val amountColor = when {
         unsettled || tx.status == TransactionStatus.Failed -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -70,17 +81,23 @@ fun TransactionRow(
         incoming -> CashuTheme.colors.received
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val amountText = if (tx.status == TransactionStatus.Completed && incoming) "+${model.primaryAmount}" else model.primaryAmount
+    val hidden = model.amountHidden
+    val amountText = when {
+        hidden -> AmountFormatter.HiddenDigits
+        tx.status == TransactionStatus.Completed && incoming -> "+${model.primaryAmount}"
+        else -> model.primaryAmount
+    }
     // An unfunded deposit address has no amount yet: no trailing element, like
     // an any-amount Cashu Request that is still waiting.
     val showsAmount = !tx.isUnfundedAddress
-    val semanticAmount = amountText.takeIf { showsAmount }
+    val semanticAmount = (if (hidden) AmountFormatter.HiddenAmountLabel else amountText).takeIf { showsAmount }
     val semanticParts = listOfNotNull(
         model.title,
-        if (incoming) "Incoming" else "Outgoing",
+        // A transfer is neither; its title already says what it is.
+        if (isTransfer) null else if (incoming) "Incoming" else "Outgoing",
         tx.displayStatusText,
         semanticAmount,
-        model.secondaryAmount?.takeIf { showsAmount },
+        model.secondaryAmount?.takeIf { showsAmount && !hidden },
         model.timestamp,
     )
     Row(
@@ -100,7 +117,7 @@ fun TransactionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
-        DirectionIcon(incoming = incoming, isFailed = tx.status == TransactionStatus.Failed)
+        DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.status == TransactionStatus.Failed)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = model.title,
@@ -110,27 +127,38 @@ fun TransactionRow(
                 maxLines = 1,
             )
             Text(
-                text = model.timestamp,
+                // A deposit still on its way says so where its time sits; the time
+                // stays in the spoken label (iOS `TransactionRowView` parity).
+                text = TransactionDisplay.rowSubtitle(tx, model.timestamp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (showsAmount) Column(horizontalAlignment = Alignment.End) {
+        if (showsAmount) Column(
+            horizontalAlignment = Alignment.End,
+            // The row's own description already says "Amount hidden"; keep the
+            // fading-out digits from being read alongside it.
+            modifier = if (hidden) Modifier.clearAndSetSemantics {} else Modifier,
+        ) {
             AmountText(
                 text = amountText,
                 style = MaterialTheme.typography.bodyLarge
                     .copy(fontWeight = FontWeight.Medium)
                     .withMonoDigits(),
                 color = amountColor,
+                animated = false,
                 maxLines = 1,
             )
             if (model.secondaryAmount != null) {
                 AmountText(
-                    text = model.secondaryAmount,
+                    // A no-break space, not nothing: the line keeps its height
+                    // and the fiat value fades out rather than snapping away.
+                    text = if (hidden) "\u00A0" else model.secondaryAmount,
                     style = MaterialTheme.typography.bodyMedium
                         .copy(fontWeight = FontWeight.Normal)
                         .withMonoDigits(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    animated = false,
                     maxLines = 1,
                 )
             }
@@ -138,9 +166,21 @@ fun TransactionRow(
     }
 }
 
-/** Muted directional arrow, or failure X, on a soft neutral circle (iOS TransactionIcon). */
+/**
+ * Muted directional arrow, or failure X, on a soft neutral circle (iOS
+ * TransactionIcon). A transfer between the user's own mints is neither
+ * received nor sent, so it takes a two-way arrow.
+ */
 @Composable
-internal fun DirectionIcon(incoming: Boolean, isFailed: Boolean = false) {
+internal fun DirectionIcon(incoming: Boolean, isTransfer: Boolean = false, isFailed: Boolean = false) {
+    val (glyph, description) = when {
+        // The row already announces failure; keep the X decorative.
+        isFailed -> Icons.Filled.Close to null
+        // The title already opens with "Transfer"; the glyph adds nothing to hear.
+        isTransfer -> Icons.Filled.SwapHoriz to null
+        incoming -> Icons.Filled.ArrowDownward to "Incoming"
+        else -> Icons.Filled.ArrowUpward to "Outgoing"
+    }
     Box(
         modifier = Modifier
             .size(DirectionIconCircle)
@@ -151,13 +191,8 @@ internal fun DirectionIcon(incoming: Boolean, isFailed: Boolean = false) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = when {
-                isFailed -> Icons.Filled.Close
-                incoming -> Icons.Filled.ArrowDownward
-                else -> Icons.Filled.ArrowUpward
-            },
-            // The row already announces failure; keep the X decorative.
-            contentDescription = if (isFailed) null else if (incoming) "Incoming" else "Outgoing",
+            imageVector = glyph,
+            contentDescription = description,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(DirectionIconSize)
                 .then(if (isFailed) Modifier.testTag("transaction-failure-icon") else Modifier),

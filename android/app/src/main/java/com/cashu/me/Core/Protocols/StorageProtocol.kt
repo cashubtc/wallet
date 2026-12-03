@@ -56,6 +56,7 @@ object StorageKeys {
     const val walletPaymentPreimages = "wallet.paymentPreimages"
     const val walletMintQuoteTimestamps = "wallet.mintQuoteTimestamps"
     const val walletMintQuoteSchedules = "wallet.mintQuoteSchedules.v1"
+    const val walletMintTransfers = "wallet.mintTransfers.v1"
     const val walletProcessedNPCQuotes = "wallet.processedNPCQuotes"
     const val walletProcessedCashuRequests = "wallet.processedCashuRequests"
     const val walletProcessedNip17GiftWraps = "wallet.processedNip17GiftWraps"
@@ -77,7 +78,6 @@ object StorageKeys {
     const val settingsBitcoinPriceCurrency = "settings.bitcoinPriceCurrency"
     const val settingsCheckPendingOnStartup = "settings.checkPendingOnStartup"
     const val settingsCheckSentTokens = "settings.checkSentTokens"
-    const val settingsAutoPasteEcashReceive = "settings.autoPasteEcashReceive"
     const val settingsUseWebsockets = "settings.useWebsockets"
     const val settingsEnablePaymentRequests = "settings.enablePaymentRequests"
     const val settingsReceivePaymentRequestsAutomatically = "settings.receivePaymentRequestsAutomatically"
@@ -93,6 +93,7 @@ object StorageKeys {
     const val settingsAmountDisplayPrimary = "settings.amountDisplayPrimary"
     const val settingsHomeBalancePrimary = "settings.homeBalancePrimary"
     const val settingsHomeBalanceUnit = "settings.homeBalanceUnit"
+    const val settingsHideBalances = "settings.hideBalances"
     const val settingsSentryEnabled = "settings.sentryEnabled"
     const val settingsAppLockEnabled = "settings.appLockEnabled"
 
@@ -149,6 +150,7 @@ object StorageKeys {
         walletPaymentPreimages,
         walletMintQuoteTimestamps,
         walletMintQuoteSchedules,
+        walletMintTransfers,
         walletProcessedNPCQuotes,
         walletProcessedCashuRequests,
         walletProcessedNip17GiftWraps,

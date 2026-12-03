@@ -27,6 +27,20 @@ final class QRContextAccessibilityTests: XCTestCase {
         XCTAssertTrue(shared)
     }
 
+    @MainActor
+    func testPaymentCodeCardLoadingDefaultsOffAndCanIndicateRegeneration() {
+        let idle = PaymentCodeCard(content: "lno1offer", size: 240, onCopy: {}, onShare: {})
+        XCTAssertFalse(idle.isLoading)
+        let regenerating = PaymentCodeCard(
+            content: "lno1offer",
+            size: 240,
+            isLoading: true,
+            onCopy: {},
+            onShare: {}
+        )
+        XCTAssertTrue(regenerating.isLoading)
+    }
+
     func testHistoryPaymentCodeAvailabilityAcrossDirectionsAndStates() {
         for kind in [WalletTransaction.TransactionKind.ecash, .lightning, .onchain] {
             for direction in [WalletTransaction.TransactionType.incoming, .outgoing] {
@@ -40,6 +54,8 @@ final class QRContextAccessibilityTests: XCTestCase {
                     // unfunded (covered below); a funded one is never reused.
                     let expected = status == .pending &&
                         (kind == .lightning || direction == .outgoing)
+                    XCTAssertEqual(transaction.liveReceiveQuoteID,
+                                   expected && direction == .incoming && kind != .ecash ? "receipt" : nil)
                     XCTAssertEqual(transaction.hasActionablePaymentCode, expected,
                                    "Unexpected QR availability for \(kind), \(direction), \(status)")
                 }
@@ -69,21 +85,33 @@ final class QRContextAccessibilityTests: XCTestCase {
         )
         address.isUnfundedAddress = true
         address.quoteId = "address"
+        XCTAssertEqual(address.liveReceiveQuoteID, "address")
         XCTAssertTrue(address.hasActionablePaymentCode)
         XCTAssertTrue(address.monitorsMintQuoteWhileOpen)
 
         var inMempool = WalletTransaction(
             id: "address", amount: 2_317, type: .incoming, kind: .onchain, date: .now,
-            status: .pending, statusNote: "In mempool", preimage: "txid", invoice: "bc1qdeposit"
+            status: .pending, statusNote: "Pending", preimage: "txid", invoice: "bc1qdeposit"
         )
         inMempool.quoteId = "address"
+        XCTAssertNil(inMempool.liveReceiveQuoteID)
         XCTAssertFalse(inMempool.hasActionablePaymentCode)
         XCTAssertTrue(inMempool.monitorsMintQuoteWhileOpen, "A deposit on its way keeps being checked")
 
         var expired = address
         expired.status = .expired
+        XCTAssertNil(expired.liveReceiveQuoteID)
         XCTAssertFalse(expired.hasActionablePaymentCode)
         XCTAssertFalse(expired.monitorsMintQuoteWhileOpen)
     }
 
+    func testQRImageRendersAtNativeModuleDimensions() throws {
+        XCTAssertNil(QRCodeView.generateQRImage(from: ""))
+
+        let image = try XCTUnwrap(QRCodeView.generateQRImage(from: "lnbc2500n1deterministicpreviewrequest"))
+        let cgImage = try XCTUnwrap(image.cgImage)
+        XCTAssertEqual(cgImage.width, cgImage.height)
+        XCTAssertGreaterThanOrEqual(cgImage.width, 21)
+        XCTAssertLessThan(cgImage.width, 100, "Expected 1 px per QR module without CPU upscaling")
+    }
 }

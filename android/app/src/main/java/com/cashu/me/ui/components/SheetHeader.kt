@@ -1,11 +1,9 @@
 package com.cashu.me.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -16,6 +14,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -25,6 +27,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.quietFade
+import com.cashu.me.ui.theme.quietSpec
 
 // Chrome under the system drag handle. Fixed height, not a minimum: a leading
 // back arrow is a 48dp target, so a `heightIn(40.dp)` header grew by 8dp the
@@ -70,8 +74,7 @@ fun SheetHeader(
         AnimatedContent(
             targetState = title,
             transitionSpec = {
-                fadeIn(spring(stiffness = Spring.StiffnessMedium))
-                    .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMedium)))
+                quietFade()
             },
             label = "sheet-header-title",
             modifier = Modifier
@@ -91,15 +94,26 @@ fun SheetHeader(
                     .semantics { heading() },
             )
         }
-        if (navigationIcon != null && onNavigationClick != null) {
-            IconButton(
-                onClick = onNavigationClick,
-                modifier = Modifier.align(Alignment.CenterStart),
-            ) {
-                ToolbarIcon(
-                    imageVector = navigationIcon,
-                    contentDescription = navigationContentDescription,
-                )
+        // The leading control fades in and out rather than popping: a sheet
+        // that grows a back chevron on a later step (Send's amount face) used
+        // to switch it on in the same frame the body swapped.
+        var lastNavigationIcon by remember { mutableStateOf(navigationIcon) }
+        if (navigationIcon != null) lastNavigationIcon = navigationIcon
+        val shownIcon = navigationIcon ?: lastNavigationIcon
+        AnimatedVisibility(
+            visible = navigationIcon != null && onNavigationClick != null,
+            modifier = Modifier.align(Alignment.CenterStart),
+            enter = fadeIn(quietSpec()),
+            exit = fadeOut(quietSpec()),
+            label = "sheet-header-navigation",
+        ) {
+            if (shownIcon != null) {
+                IconButton(onClick = { onNavigationClick?.invoke() }) {
+                    ToolbarIcon(
+                        imageVector = shownIcon,
+                        contentDescription = navigationContentDescription,
+                    )
+                }
             }
         }
         Row(

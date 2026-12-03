@@ -48,6 +48,22 @@ struct PaymentStatusView: View {
     /// still happening.
     var settlementPending: Bool = false
 
+    /// What is still happening while `settlementPending`, when it is something
+    /// other than a payment the mint is settling.
+    var settlementMessage: String? = nil
+
+    /// What is happening right now while `.processing`, for a flow with more
+    /// than one step to report. Changes are announced.
+    var processingMessage: String? = nil
+
+    /// Keep the detail rows up while `.processing`, for a flow whose facts
+    /// (which mints, how much) are what the user is waiting on.
+    var showsDetailsWhileProcessing: Bool = false
+
+    /// Try Again in the quiet secondary style, for a flow whose own actions are
+    /// tonal (Transfer: moving between your own mints is no payment).
+    var quietRetry: Bool = false
+
     /// The payment left the wallet but the mint hasn't confirmed its outcome, so
     /// the funds are held, not lost. The failure face then must not claim
     /// failure: the glyph becomes the same pending clock, the title names what
@@ -56,6 +72,11 @@ struct PaymentStatusView: View {
 
     /// Optional custom failure CTA (overrides the default Done / Try Again button).
     var failureCTA: FailureCTA? = nil
+
+    /// An action above Done on a completed success (Transfer's Pay invoice,
+    /// when a payment waits on it). Its footprint is held from the first
+    /// frame, so nothing moves when it appears.
+    var successCTA: FailureCTA? = nil
 
     /// Opens History from the awaiting-mint face. When nil, that face offers Done.
     var onViewHistory: (() -> Void)? = nil
@@ -86,8 +107,13 @@ struct PaymentStatusView: View {
         successTitle: String = "Payment Sent!",
         failureTitle: String = "Payment Failed",
         settlementPending: Bool = false,
+        settlementMessage: String? = nil,
+        processingMessage: String? = nil,
+        showsDetailsWhileProcessing: Bool = false,
+        quietRetry: Bool = false,
         awaitingMint: Bool = false,
         failureCTA: FailureCTA? = nil,
+        successCTA: FailureCTA? = nil,
         onViewHistory: (() -> Void)? = nil,
         onDone: @escaping () -> Void,
         onRetry: @escaping () -> Void
@@ -98,8 +124,13 @@ struct PaymentStatusView: View {
         self.successTitle = successTitle
         self.failureTitle = failureTitle
         self.settlementPending = settlementPending
+        self.settlementMessage = settlementMessage
+        self.processingMessage = processingMessage
+        self.showsDetailsWhileProcessing = showsDetailsWhileProcessing
+        self.quietRetry = quietRetry
         self.awaitingMint = awaitingMint
         self.failureCTA = failureCTA
+        self.successCTA = successCTA
         self.onViewHistory = onViewHistory
         self.onDone = onDone
         self.onRetry = onRetry
@@ -132,7 +163,8 @@ struct PaymentStatusView: View {
     private var statusMessage: String? {
         if case .failure(let message, _, _) = phase, !message.isEmpty { return message }
         if case .success = phase, settlementPending {
-            return "The mint accepted this payment and is settling it. Your balance will update automatically."
+            return settlementMessage
+                ?? "The mint accepted this payment and is settling it. Your balance will update automatically."
         }
         return nil
     }
@@ -164,16 +196,18 @@ struct PaymentStatusView: View {
                 // landed. Inert (opacity 1, offset 0) outside a celebration
                 // mount, so the morph path renders byte-identically.
                 VStack(spacing: 8) {
-                    // Keep both titles centered during the crossfade. A Text
+                    // Keep both titles centered during the swap. A Text
                     // content transition interpolates their different widths,
                     // sliding the outgoing title sideways as the amount arrives.
+                    // Faded through, not crossed: "Processing…" is gone before
+                    // "Payment Sent!" comes in.
                     ZStack {
                         Text(statusTitle)
                             .font(.title2.weight(.semibold))
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                             .id(statusTitle)
-                            .transition(.opacity)
+                            .transition(SharedAxis.fadeThrough)
                     }
 
                     if let amount = successAmount {
@@ -184,6 +218,25 @@ struct PaymentStatusView: View {
                         )
                         .padding(.horizontal, 24)
                         .padding(.top, 16)
+                    } else if phase == .processing, let processingMessage {
+                        // Same slot as the message below. Each step replaces
+                        // the last in place, faded through so two steps never
+                        // read at once.
+                        ZStack {
+                            Text(processingMessage)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(3)
+                                .frame(maxWidth: .infinity)
+                                .id(processingMessage)
+                                .transition(SharedAxis.fadeThrough)
+                        }
+                        .padding(.horizontal, 32)
+                        // Top-aligned so the line sits under the title, not
+                        // floated mid-slot (Android parity).
+                        .frame(minHeight: 44, alignment: .top)
+                        .animation(CashuMotion.reflow, value: processingMessage)
                     } else {
                         // Reserved slot so success ↔ failure never nudges the icon above it.
                         Text(statusMessage ?? " ")
@@ -193,18 +246,19 @@ struct PaymentStatusView: View {
                             .lineLimit(3)
                             .opacity(statusMessage == nil ? 0 : 1)
                             .padding(.horizontal, 32)
-                            .frame(minHeight: 44)
+                            .frame(minHeight: 44, alignment: .top)
                     }
                 }
                 .opacity(bandVisible ? 1 : 0)
                 .offset(y: staged && !entered ? 8 : 0)
-                .animation(.smooth(duration: 0.3).delay(0.12), value: entered)
+                .animation(CashuMotion.reflow.delay(0.12), value: entered)
             }
             .frame(minHeight: 220, alignment: .top)
         } details: {
-            // Payment facts are terminal-only: processing shows just the spinner
-            // and title, matching the claiming screen.
-            if !receiptDetails.isEmpty, phase != .processing {
+            // Payment facts are terminal-only unless the caller opts in:
+            // processing shows just the spinner and title, matching the
+            // claiming screen.
+            if !receiptDetails.isEmpty, phase != .processing || showsDetailsWhileProcessing {
                 VStack(spacing: 0) {
                     ForEach(receiptDetails) { row in
                         detailRow(row)
@@ -216,21 +270,30 @@ struct PaymentStatusView: View {
                 // never blur; these rows are money values.
                 .opacity(bandVisible ? 1 : 0)
                 .offset(y: staged && !entered ? 6 : 0)
-                .animation(.smooth(duration: 0.3).delay(0.2), value: entered)
+                .animation(CashuMotion.reflow.delay(0.2), value: entered)
             }
         } footer: {
-            actionButton
-                .padding(.horizontal)
-                .padding(.bottom, 16)
-                // Rides beat 3 as opacity only — the hit target never moves,
-                // and opacity keeps hit-testing, so Done works from frame 1.
-                .opacity(bandVisible ? 1 : 0)
-                .animation(.smooth(duration: 0.3).delay(0.2), value: entered)
+            VStack(spacing: 12) {
+                if let successCTA {
+                    successActionButton(successCTA)
+                }
+                actionButton
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 16)
+            // Rides beat 3 as opacity only — the hit target never moves,
+            // and opacity keeps hit-testing, so Done works from frame 1.
+            .opacity(bandVisible ? 1 : 0)
+            .animation(CashuMotion.reflow.delay(0.2), value: entered)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.smooth(duration: 0.3), value: phaseKey)
+        .animation(CashuMotion.reflow, value: phaseKey)
         .onChange(of: phase) { _, newPhase in
             handlePhase(newPhase, announce: true)
+        }
+        .onChange(of: processingMessage) { _, message in
+            guard phase == .processing, let message else { return }
+            AccessibilityNotification.Announcement(message).post()
         }
         .onAppear { handlePhase(phase, announce: false) }
         .task {
@@ -282,7 +345,7 @@ struct PaymentStatusView: View {
                         .opacity(bandVisible ? 1 : 0)
                         .scaleEffect(staged && !entered ? 0.92 : 1)
                         .blur(radius: staged && !entered ? 4 : 0)
-                        .animation(.spring(response: 0.5, dampingFraction: 0.7), value: entered)
+                        .animation(CashuMotion.celebration, value: entered)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.92).combined(with: .opacity).combined(with: .materializeBlur))
                 }
             case .failure(_, let isCaution, _):
@@ -299,6 +362,20 @@ struct PaymentStatusView: View {
             }
         }
         .frame(width: 72, height: 72)
+    }
+
+    /// Shown only once the outcome is complete; until then it holds its place
+    /// invisibly, like the processing face's reserved Done.
+    private func successActionButton(_ cta: FailureCTA) -> some View {
+        let shown: Bool = {
+            if case .success = phase { return !settlementPending }
+            return false
+        }()
+        return Button(action: cta.action) { Text(cta.title) }
+            .flatSheetSecondaryButton()
+            .disabled(!shown)
+            .opacity(shown ? 1 : 0)
+            .accessibilityHidden(!shown)
     }
 
     @ViewBuilder
@@ -334,6 +411,9 @@ struct PaymentStatusView: View {
             } else if isTerminal {
                 // Same demotion as success — there is nothing left to do here.
                 Button(action: onDone) { Text("Done") }
+                    .flatSheetSecondaryButton()
+            } else if quietRetry {
+                Button(action: onRetry) { Text("Try Again") }
                     .flatSheetSecondaryButton()
             } else {
                 Button(action: onRetry) { Text("Try Again") }
@@ -510,6 +590,39 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
             // (confirm) or absence (status) never shifts the details-block Y.
             .overlay(alignment: .top) { topAccessory }
         }
+    }
+}
+
+/// Preflight caution, in the status screens' hero anatomy — glyph, message,
+/// secondary detail — centered where the amount hero sits. Always the orange
+/// warning triangle: a quote failure or balance shortfall spends nothing, so
+/// it never wears the terminal failures' red. Shared by the pay confirm and
+/// the transfer review (Android renders the identical `ConfirmCautionFace`).
+struct ConfirmCautionFace: View {
+    let message: String
+    var detail: String?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.statusGlyph)
+                .foregroundStyle(.orange)
+
+            VStack(spacing: 8) {
+                Text(message)
+                    .font(.title2.weight(.semibold))
+                    .multilineTextAlignment(.center)
+
+                if let detail {
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .padding(.horizontal, 32)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

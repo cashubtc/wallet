@@ -121,6 +121,7 @@ internal fun CustomMeltSheet(walletManager: WalletManager, mint: MintInfo, metho
     ModalBottomSheet(
         onDismissRequest = { if (!working) onClose() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !working }),
+        scrimColor = CashuTheme.colors.sheetScrim,
     ) {
         SheetHeader(title = method.displayName, actions = {
             if (quote == null) {

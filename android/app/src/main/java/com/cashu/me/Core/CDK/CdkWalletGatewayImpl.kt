@@ -1,10 +1,22 @@
 package com.cashu.me.Core.CDK
 
+import com.cashu.me.Core.PendingSendRecovery
+import com.cashu.me.Core.performRecoverableSend
+import com.cashu.me.Core.performRecoverablePaymentRequest
 import com.cashu.me.Models.MintUrlIdentity
 import com.cashu.me.Core.toDomainUnit
+import com.cashu.me.Core.Services.ContactlessSendCallbacks
+import com.cashu.me.Core.Services.completeContactlessSend
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -20,6 +32,7 @@ import com.cashu.me.Core.mintQuoteStateForDomain
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.PaymentRequestParser
+import com.cashu.me.Models.MeltFeeAccounting
 import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MeltQuoteState
@@ -33,6 +46,7 @@ import com.cashu.me.Models.NutSupport
 import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.Models.RestoreMintResult
 import com.cashu.me.Models.SagaTransactionId
+import com.cashu.me.Models.ReceiveTokenPreview
 import com.cashu.me.Models.SendTokenResult
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
@@ -44,6 +58,7 @@ import org.cashudevkit.BitcoinNetwork as CdkBitcoinNetwork
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.FinalizedMelt as CdkFinalizedMelt
 import org.cashudevkit.KeysetLoadPolicy as CdkKeysetLoadPolicy
+import org.cashudevkit.MeltConfirmOptions as CdkMeltConfirmOptions
 import org.cashudevkit.MeltConfirmOutcome as CdkMeltConfirmOutcome
 import org.cashudevkit.MeltOptions as CdkMeltOptions
 import org.cashudevkit.MeltQuote as CdkMeltQuote
@@ -129,10 +144,20 @@ internal fun meltOptionsForLightningRequest(
     return CdkMeltOptions.Amountless(CdkAmount(amountMsat.toULong()))
 }
 
-class CdkWalletGatewayImpl : WalletGateway {
+class CdkWalletGatewayImpl internal constructor(
+    private val openDatabase: (String) -> CdkWalletSqliteDatabase,
+) : WalletGateway {
+    constructor() : this({ CdkWalletSqliteDatabase(it) })
     private var database: CdkWalletSqliteDatabase? = null
     private var repository: CdkWalletRepository? = null
+    // Admit owners before wallet services start, or after preparation has returned a failure.
+    private var abandonedOwners: Set<String> = emptySet()
     private val operationMutex = Mutex()
+
+    // Confirmations that outlived their cap. They hold the native wallet and
+    // store, so the repository must not close under them.
+    private val settlementScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val residualSettlements = ConcurrentHashMap.newKeySet<Deferred<*>>()
 
     override suspend fun initializeLogging(level: String) = cdkCall {
         initLogging(level)
@@ -147,13 +172,16 @@ class CdkWalletGatewayImpl : WalletGateway {
     }
 
     override suspend fun openWalletRepository(mnemonic: String, databasePath: String) = cdkCall {
+        residualSettlements.toList().joinAll()
         closeWalletRepositoryUnlocked()
-        val db = CdkWalletSqliteDatabase(databasePath)
+        val db = openDatabase(databasePath)
+        abandonedOwners = runCatching { abandonedReservationOwners(db) }.getOrDefault(emptySet())
         database = db
         repository = CdkWalletRepository(mnemonic, customWalletStore(db))
     }
 
     override suspend fun closeWalletRepository() = cdkCall {
+        residualSettlements.toList().joinAll()
         closeWalletRepositoryUnlocked()
     }
 
@@ -215,6 +243,7 @@ class CdkWalletGatewayImpl : WalletGateway {
         runCatching { database?.close() }
         repository = null
         database = null
+        abandonedOwners = emptySet()
     }
 
     override suspend fun ensureWallet(mintUrl: String, unit: String) = cdkCall {
@@ -250,9 +279,7 @@ class CdkWalletGatewayImpl : WalletGateway {
         val wallet = walletFor(mintUrl)
         val info = runCatching { wallet.fetchMintInfo() }.getOrNull()
         wallet.recoverIncompleteSagas()
-        check(database?.getIncompleteSagas().orEmpty().isEmpty()) {
-            "An interrupted payment is still being recovered. Retry restore after it finishes."
-        }
+        requireSafeMintRestore(checkNotNull(database), mintUrl)
         val restored = wallet.restore()
         RestoreMintResult(
             mintUrl = mintUrl,
@@ -325,13 +352,8 @@ class CdkWalletGatewayImpl : WalletGateway {
         val wallet = walletFor(quote.mintUrl.url, quote.unit)
         val method = quote.paymentMethod.toDomain()
         val fallbackAmount = quote.amount?.value?.toLong()
-        val checkedQuote = refreshPersistedMintQuote(
-            check = {
-                if (method == PaymentMethodKind.Onchain) wallet.checkMintQuoteStatus(quoteId)
-                else wallet.checkMintQuote(quoteId)
-            },
-            reload = { database?.getMintQuote(quoteId) },
-        )
+        val checkedQuote = if (method == PaymentMethodKind.Onchain) wallet.checkMintQuoteStatus(quoteId)
+        else wallet.checkMintQuote(quoteId)
         val refreshed = persistMintQuoteLocalMetadataIfNeeded(checkedQuote, method, fallbackAmount)
         refreshed.toDomain(
             fallbackAmount = fallbackAmount,
@@ -351,8 +373,8 @@ class CdkWalletGatewayImpl : WalletGateway {
         }
         ensureWalletUnlocked(input.mintUrl, unit)
         val wallet = walletFor(input.mintUrl, unit)
-        // Resynchronize lost proof-output counters before importing a quote
-        // that automatic recovery could issue after a restart.
+        // Resynchronize counters without overwriting another operation's inputs.
+        requireSafeMintRestore(checkNotNull(database), input.mintUrl)
         wallet.restore()
         val quote = wallet.fetchMintQuoteWithKeySearch(input.quoteId, method, input.searchLimit)
         if (!mintRemovalUrlsMatch(quote.mintUrl.url, input.mintUrl) || quote.unit != unit || quote.paymentMethod != method) {
@@ -428,10 +450,7 @@ class CdkWalletGatewayImpl : WalletGateway {
         val method = quote.paymentMethod.toDomain()
         val fallbackAmount = quote.amount?.value?.toLong()
         val currentQuote = if (method == PaymentMethodKind.Onchain) {
-            refreshPersistedMintQuote(
-                check = { walletFor(quote.mintUrl.url, quote.unit).checkMintQuoteStatus(quoteId) },
-                reload = { database?.getMintQuote(quoteId) },
-            )
+            walletFor(quote.mintUrl.url, quote.unit).checkMintQuoteStatus(quoteId)
         } else {
             quote
         }
@@ -457,7 +476,9 @@ class CdkWalletGatewayImpl : WalletGateway {
                     "The wallet will retry automatically.",
             )
         }
-        val proofs = walletFor(normalizedQuote.mintUrl.url, normalizedQuote.unit).mintUnified(
+        val wallet = walletFor(normalizedQuote.mintUrl.url, normalizedQuote.unit)
+        prepareEmptyMintAccount(checkNotNull(database), wallet, normalizedQuote.mintUrl.url)
+        val proofs = wallet.mintUnified(
             quoteId = quoteId,
             amountSplitTarget = CdkSplitTarget.None,
             spendingConditions = null,
@@ -472,7 +493,7 @@ class CdkWalletGatewayImpl : WalletGateway {
         // Import only once. A retry must retain CDK's newer counters and saga
         // reservation instead of replacing them with an external quote snapshot.
         if (database?.getMintQuote(quote.id) == null) {
-            replaceStoredMintQuote(quote.toCdkMintQuote(mintUrl))
+            replaceStoredMintQuote(npcMintQuote(quote, mintUrl))
         }
         val proofs = walletFor(mintUrl).mintUnified(
             quoteId = quote.id,
@@ -574,8 +595,11 @@ class CdkWalletGatewayImpl : WalletGateway {
             val stored = try { checkNotNull(database).getMeltQuote(quoteId) }
                 catch (_: Exception) { throw MeltPaymentRecoveryException(quoteId, null, unresolved = true) }
             val operation = stored?.usedByOperation ?: throw failure
+            recoverFailedPreparation(wallet, operation)
             return@cdkCall resolveMeltFailure(wallet, quoteId, operation)
         }
+        val swapFee = prepared.swapFee().value.toLong()
+        val preparationFee = prepared.totalFee().value.toLong()
         try {
             // `respond-async` lets the mint accept the payment and pay out in the
             // background (NUT-05) instead of holding the request open — the usual
@@ -587,7 +611,7 @@ class CdkWalletGatewayImpl : WalletGateway {
                         result = MeltPaymentResult(
                             preimage = finalized.preimage,
                             amount = finalized.amount.value.toLong(),
-                            feePaid = finalized.feePaid.value.toLong(),
+                            feePaid = MeltFeeAccounting.adding(finalized.feePaid.value.toLong(), swapFee),
                             mintUrl = wallet.mintUrl().url,
                             paymentMethod = quote?.paymentMethod?.toDomain(),
                             request = quote?.request,
@@ -616,7 +640,7 @@ class CdkWalletGatewayImpl : WalletGateway {
                                 result = MeltPaymentResult(
                                     preimage = finalized.preimage,
                                     amount = finalized.amount.value.toLong(),
-                                    feePaid = finalized.feePaid.value.toLong(),
+                                    feePaid = MeltFeeAccounting.adding(finalized.feePaid.value.toLong(), swapFee),
                                     mintUrl = wallet.mintUrl().url,
                                     paymentMethod = quote?.paymentMethod?.toDomain(),
                                     request = quote?.request,
@@ -627,15 +651,14 @@ class CdkWalletGatewayImpl : WalletGateway {
                         finalized != null ->
                             // A non-paid result still needs reservation checks before
                             // the UI may describe the funds as returned.
-                            resolveMeltFailure(wallet, quoteId, prepared.operationId())
+                            resolveMeltFailure(wallet, quoteId, prepared.operationId(), swapFee, preparationFee)
                         else -> MeltConfirmation(
-                            // Amount and fee aren't final until the payment settles;
-                            // report the quote's numbers (fee = reserve upper bound)
-                            // so the UI has facts to show.
+                            // The bound includes both the reserve and preparation
+                            // costs; the quote reserve alone excludes mint fees.
                             result = MeltPaymentResult(
                                 preimage = null,
                                 amount = quote?.amount?.value?.toLong() ?: 0,
-                                feePaid = quote?.feeReserve?.value?.toLong() ?: 0,
+                                feePaid = MeltFeeAccounting.adding(quote?.feeReserve?.value?.toLong(), preparationFee),
                                 mintUrl = wallet.mintUrl().url,
                                 paymentMethod = quote?.paymentMethod?.toDomain(),
                                 request = quote?.request,
@@ -651,11 +674,17 @@ class CdkWalletGatewayImpl : WalletGateway {
         } catch (recovery: MeltPaymentRecoveryException) {
             throw recovery
         } catch (_: Exception) {
-            resolveMeltFailure(wallet, quoteId, prepared.operationId())
+            resolveMeltFailure(wallet, quoteId, prepared.operationId(), swapFee, preparationFee)
         }
     }
 
-    private suspend fun resolveMeltFailure(wallet: CdkWallet, quoteId: String, operationId: String): MeltConfirmation {
+    private suspend fun resolveMeltFailure(
+        wallet: CdkWallet,
+        quoteId: String,
+        operationId: String,
+        swapFee: Long? = null,
+        preparationFee: Long? = null,
+    ): MeltConfirmation {
         val checked = resolveAmbiguousMelt(
             quoteId = quoteId,
             operationId = operationId,
@@ -671,13 +700,16 @@ class CdkWalletGatewayImpl : WalletGateway {
         )
         val settled = checked.state == CdkQuoteState.PAID || checked.state == CdkQuoteState.ISSUED
         val transaction = if (settled) runCatching {
-            wallet.listTransactions(CdkTransactionDirection.OUTGOING).lastOrNull { it.quoteId == quoteId }
+            wallet.listTransactions(CdkTransactionDirection.OUTGOING).lastOrNull {
+                it.quoteId == quoteId && it.status == CdkTransactionStatus.COMPLETED
+            }
         }.getOrNull() else null
         return MeltConfirmation(
             result = MeltPaymentResult(
                 preimage = transaction?.paymentProof ?: checked.paymentProof,
                 amount = transaction?.amount?.value?.toLong() ?: checked.amount.value.toLong(),
-                feePaid = transaction?.fee?.value?.toLong() ?: checked.feeReserve.value.toLong(),
+                feePaid = if (settled) MeltFeeAccounting.adding(transaction?.fee?.value?.toLong(), swapFee)
+                    else MeltFeeAccounting.adding(checked.feeReserve.value.toLong(), preparationFee),
                 mintUrl = wallet.mintUrl().url,
                 paymentMethod = checked.paymentMethod.toDomain(),
                 request = checked.request,
@@ -685,6 +717,139 @@ class CdkWalletGatewayImpl : WalletGateway {
             ),
             pendingMelt = null,
         )
+    }
+
+    override suspend fun createMaxCrossMintQuotes(sourceMintUrl: String, destinationMintUrl: String): CrossMintQuotes = cdkCall {
+        val quotes = walletFor(sourceMintUrl).crossMintTransferQuoteMax(walletFor(destinationMintUrl))
+        CrossMintQuotes(
+            mintQuote = quotes.mintQuote.toDomain(fallbackAmount = null, fallbackMethod = PaymentMethodKind.Bolt11),
+            meltQuote = quotes.meltQuote.toDomain(fallbackMethod = PaymentMethodKind.Bolt11),
+            inputFee = quotes.inputFee.value.toLong(),
+        )
+    }
+
+    override suspend fun meltAllUnspentSkippingSwap(quoteId: String, mintUrl: String, expectedInputFee: Long): MeltConfirmation = cdkCall {
+        val quote = database?.getMeltQuote(quoteId)
+        val wallet = walletFor(mintUrl)
+        val prepared = try {
+            wallet.prepareMeltProofs(quoteId, wallet.getProofsByStates(listOf(org.cashudevkit.ProofState.UNSPENT)))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val stored = try { checkNotNull(database).getMeltQuote(quoteId) }
+                catch (_: Exception) { throw MeltPaymentRecoveryException(quoteId, null, unresolved = true) }
+            val operation = stored?.usedByOperation ?: throw failure
+            recoverFailedPreparation(wallet, operation)
+            return@cdkCall resolveMeltFailure(wallet, quoteId, operation)
+        }
+        val inputFee = prepared.inputFeeWithoutSwap().value.toLong()
+        if (inputFee != expectedInputFee) {
+            try {
+                withContext(NonCancellable) { prepared.cancel() }
+            } catch (_: Exception) {
+                // The reservation outlived a failed cancel, so the quote is not
+                // reusable until recovery has released it.
+                return@cdkCall resolveMeltFailure(wallet, quoteId, prepared.operationId(), 0, inputFee)
+            }
+            throw MeltInputFeeChangedException(expected = expectedInputFee, actual = inputFee)
+        }
+        // No respond-async confirmation takes options, so the confirmation
+        // itself is the bounded wait. It runs outside this call's scope: if the
+        // cap fires, or the caller goes away, the native call keeps running as
+        // the settlement watcher and is never cancelled mid-payment.
+        val confirmation = settlementScope.async {
+            prepared.confirmWithOptions(CdkMeltConfirmOptions(skipSwap = true))
+        }
+        residualSettlements += confirmation
+        confirmation.invokeOnCompletion { residualSettlements -= confirmation }
+        try {
+            val finalized = withTimeoutOrNull(LIGHTNING_SETTLEMENT_WAIT_MS) { confirmation.await() }
+            when {
+                finalized == null -> MeltConfirmation(
+                    result = MeltPaymentResult(
+                        preimage = null,
+                        amount = quote?.amount?.value?.toLong() ?: 0,
+                        feePaid = MeltFeeAccounting.adding(quote?.feeReserve?.value?.toLong(), expectedInputFee),
+                        mintUrl = wallet.mintUrl().url,
+                        paymentMethod = quote?.paymentMethod?.toDomain(),
+                        request = quote?.request,
+                        settlement = MeltSettlement.Pending,
+                    ),
+                    pendingMelt = null,
+                    residualSettlement = confirmation,
+                )
+                finalized.state == CdkQuoteState.PAID || finalized.state == CdkQuoteState.ISSUED -> MeltConfirmation(
+                    result = MeltPaymentResult(
+                        preimage = finalized.preimage,
+                        amount = finalized.amount.value.toLong(),
+                        feePaid = finalized.feePaid.value.toLong(),
+                        mintUrl = wallet.mintUrl().url,
+                        paymentMethod = quote?.paymentMethod?.toDomain(),
+                        request = quote?.request,
+                        settlement = MeltSettlement.Settled,
+                    ),
+                    pendingMelt = null,
+                )
+                else -> resolveMeltFailure(wallet, quoteId, prepared.operationId(), 0, inputFee)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (recovery: MeltPaymentRecoveryException) {
+            throw recovery
+        } catch (_: Exception) {
+            resolveMeltFailure(wallet, quoteId, prepared.operationId(), 0, inputFee)
+        }
+    }
+
+    override suspend fun removeUnusedQuotes(mintQuoteId: String, meltQuoteId: String?): Boolean = cdkCall {
+        val db = database ?: return@cdkCall false
+        try {
+            if (meltQuoteId != null) {
+                val meltQuote = db.getMeltQuote(meltQuoteId)
+                if (meltQuote != null &&
+                    (meltQuote.state != CdkQuoteState.UNPAID || meltQuote.usedByOperation != null)
+                ) {
+                    return@cdkCall false
+                }
+                val attempts = db.listTransactions(null, CdkTransactionDirection.OUTGOING, null)
+                if (attempts.any { it.quoteId == meltQuoteId }) return@cdkCall false
+            }
+            val mintQuote = db.getMintQuote(mintQuoteId)
+            if (mintQuote != null) {
+                if (mintQuote.amountPaid.value > 0uL ||
+                    mintQuote.amountIssued.value > 0uL ||
+                    mintQuote.usedByOperation != null
+                ) {
+                    return@cdkCall false
+                }
+                db.removeMintQuote(mintQuoteId)
+            }
+            if (meltQuoteId != null) db.removeMeltQuote(meltQuoteId)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override suspend fun meltEndedUnpaid(meltQuoteId: String?): Boolean = cdkCall {
+        val db = database
+        if (meltQuoteId == null || db == null) return@cdkCall false
+        try {
+            val quote = db.getMeltQuote(meltQuoteId)
+            if (quote == null || quote.state != CdkQuoteState.UNPAID || quote.usedByOperation != null) {
+                return@cdkCall false
+            }
+            val mint = quote.mintUrl ?: return@cdkCall false
+            if (db.getProofs(mint, quote.unit, listOf(org.cashudevkit.ProofState.RESERVED), null).isNotEmpty()) return@cdkCall false
+            val attempts = db.listTransactions(null, CdkTransactionDirection.OUTGOING, null)
+            attempts.none { it.quoteId == meltQuoteId && it.status == CdkTransactionStatus.PENDING }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override suspend fun checkMeltQuoteStatus(quoteId: String, mintUrl: String?): MeltQuoteInfo = cdkCall {
@@ -715,25 +880,44 @@ class CdkWalletGatewayImpl : WalletGateway {
         SagaRecoveryReport(report.recovered.toLong(), report.compensated.toLong(), report.skipped.toLong(), report.failed.toLong())
     }
 
+    private suspend fun recoverFailedPreparation(wallet: CdkWallet, operation: String) {
+        abandonedOwners = abandonedOwners + operation
+        if (residualSettlements.isNotEmpty()) return
+        try {
+            val returned = abandonedReservationRecovery(checkNotNull(database), abandonedOwners).recover(wallet.mintUrl().url, wallet.unit().toDomainUnit())
+            abandonedOwners = abandonedOwners - returned
+        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+    }
+
     override suspend fun recoverIncompleteSagas(mintUrl: String): SagaRecoveryReport = cdkCall {
-        val reports = storedAccountsUnlocked()
-            .filter { mintRemovalUrlsMatch(it.mintUrl, mintUrl) }
-            .map { walletFor(it.mintUrl, cdkUnit(it.unit)).recoverIncompleteSagas() }
+        val accounts = storedAccountsUnlocked().filter { mintRemovalUrlsMatch(it.mintUrl, mintUrl) }
+        val reports = accounts.map { walletFor(it.mintUrl, cdkUnit(it.unit)).recoverIncompleteSagas() }
+        val returned = if (residualSettlements.isEmpty()) {
+            val recovery = abandonedReservationRecovery(checkNotNull(database), abandonedOwners)
+            accounts.flatMapTo(mutableSetOf()) { recovery.recover(it.mintUrl, it.unit) }
+        } else emptySet()
+        abandonedOwners = abandonedOwners - returned
         SagaRecoveryReport(
             recovered = reports.sumOf { it.recovered.toLong() },
-            compensated = reports.sumOf { it.compensated.toLong() },
+            compensated = reports.sumOf { it.compensated.toLong() } + returned.size,
             skipped = reports.sumOf { it.skipped.toLong() },
             failed = reports.sumOf { it.failed.toLong() },
         )
     }
 
-    override suspend fun sendEcashToken(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String, unit: String, p2pkSigningKeys: List<String>): SendTokenResult = cdkCall {
+    override suspend fun sendEcashToken(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String, unit: String, p2pkSigningKeys: List<String>): SendTokenResult =
+        sendPreparedEcash(amount, memo, p2pkPubkey, mintUrl, unit, p2pkSigningKeys, null)
+
+    override suspend fun sendContactlessToken(amount: Long, mintUrl: String, p2pkSigningKeys: List<String>, callbacks: ContactlessSendCallbacks): SendTokenResult =
+        sendPreparedEcash(amount, null, null, mintUrl, "sat", p2pkSigningKeys, callbacks)
+
+    private suspend fun sendPreparedEcash(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String, unit: String, p2pkSigningKeys: List<String>, contactless: ContactlessSendCallbacks?): SendTokenResult = cdkCall {
         val cdkUnit = cdkUnit(unit)
         if (!unit.equals("sat", ignoreCase = true)) ensureWalletUnlocked(mintUrl, cdkUnit)
         val conditions = p2pkPubkey?.let { CdkSpendingConditions.P2pk(it, null) }
         // includeFee = false — the token carries exactly the requested amount;
         // the redeem fee is the recipient's cost and their wallet shows it
-        // (see ReceiveFeeEstimator). Crucially this lets Send Max move the
+        // (see the receive preview). Crucially this lets Send Max move the
         // whole balance: all proofs go out as-is, no swap, no fee — also on
         // fee-charging mints. The fee returned below is only the sender-side
         // change-swap fee (zero for a max send). Payment requests stay
@@ -754,16 +938,28 @@ class CdkWalletGatewayImpl : WalletGateway {
             p2pkSigningKeys = p2pkSigningKeys.map(::CdkSecretKey),
             p2pkLockedProofSendMode = CdkP2pkLockedProofSendMode.SWAP,
         )
-        val prepared = walletFor(mintUrl, cdkUnit).prepareSend(amount.toCdkAmount(), sendOptions)
-        val fee = prepared.fee().value.toLong()
-        val token = prepared.confirm(memo)
-        // CDK 0.18 records the send as a Pending transaction whose id derives
-        // from the send saga's operation id, computable without a store read.
-        SendTokenResult(
-            token = token.encode(),
-            fee = fee,
-            transactionId = SagaTransactionId.transactionIdHex(prepared.operationId()),
-        )
+        val wallet = walletFor(mintUrl, cdkUnit)
+        val context = PendingSendRecovery(mintUrl, cdkUnit.toDomainUnit())
+        performRecoverableSend(
+            context = context,
+            inspect = { sendRecoverySnapshot(wallet, context, it) },
+            recover = { wallet.recoverIncompleteSagas(); Unit },
+        ) { remember ->
+            val prepared = wallet.prepareSend(amount.toCdkAmount(), sendOptions)
+            remember(prepared.operationId())
+            val fee = prepared.fee().value.toLong()
+            val token = if (contactless == null) prepared.confirm(memo) else completeContactlessSend(
+                approve = { contactless.approve(Math.addExact(amount, fee)) },
+                confirm = { prepared.confirm(memo) },
+                cancel = { prepared.cancel() },
+                reclaim = { wallet.revokeSend(prepared.operationId()); Unit },
+                deliver = { contactless.deliver(it.encode()) },
+            )
+            SendTokenResult(
+                token = token.encode(), fee = fee,
+                transactionId = SagaTransactionId.transactionIdHex(prepared.operationId()),
+            )
+        }
     }
 
     override suspend fun receiveEcashToken(tokenString: String, p2pkSigningKeys: List<String>): Long = cdkCall {
@@ -820,31 +1016,12 @@ class CdkWalletGatewayImpl : WalletGateway {
         settleForeignNfcTokenWithCdk(requireRepository(), checkNotNull(database), tokenString, settlementMintUrl)
     }
 
-    override suspend fun calculateReceiveFee(tokenString: String): Long = cdkCall {
+    override suspend fun previewReceiveToken(tokenString: String): ReceiveTokenPreview = cdkCall {
         val token = CdkToken.decode(tokenString)
-        val tokenUnit = token.unit() ?: CdkCurrencyUnit.Sat
-        ensureWalletUnlocked(token.mintUrl().url, tokenUnit)
-        val wallet = walletFor(token.mintUrl().url, tokenUnit)
-        // Resolve proofs with their FULL keyset ids: proofsSimple() can carry a
-        // short/legacy IDv2 keyset id that getKeysetFeesById below can't look
-        // up, which would fail the whole preview to 0 — the review screen then
-        // shows the token's gross value as if the redeem were free.
-        val proofs = runCatching {
-            token.proofs(wallet.keysets(null).map { it.toKeySetInfo() })
-        }.getOrElse { token.proofsSimple() }
-        if (proofs.isEmpty()) return@cdkCall 0
-        // NUT-02 fee: sum each input's fee_ppk, then one ceil over the total.
-        // Don't use wallet.calculateFee here — the 0.17.x FFI helper floor-
-        // divides (ppk * count / 1000), reporting 0 where the mint charges 1.
-        runCatching {
-            val ppkByKeyset = mutableMapOf<String, Long>()
-            val totalPpk = proofs.sumOf { proof ->
-                ppkByKeyset.getOrPut(proof.keysetId) {
-                    wallet.getKeysetFeesById(proof.keysetId).toLong()
-                }
-            }
-            (totalPpk + 999) / 1000
-        }.getOrDefault(0L)
+        // CDK needs the token's per-unit wallet; app-level mint approval and
+        // visible mint tracking remain the caller's responsibility.
+        ensureWalletUnlocked(token.mintUrl().url, token.unit() ?: CdkCurrencyUnit.Sat)
+        requireRepository().getTokenData(token).toReceiveTokenPreview()
     }
 
     override suspend fun activeMintInputFeePpk(mintUrl: String): Long? = cdkCall {
@@ -924,13 +1101,35 @@ class CdkWalletGatewayImpl : WalletGateway {
         val mintUrl = preferredMint
             ?: candidateMints.firstOrNull()
             ?: firstWallet().mintUrl().url
-        // CDK rc.1 splits atomic pay_request into prepare + confirm: prepare
-        // resolves method/fees and reserves proofs, confirm delivers. On
-        // delivery failure the pending operation stays reclaimable via
-        // revokeSend instead of paying twice.
-        walletFor(mintUrl)
-            .preparePayRequest(request, if (request.amount() == null) amount else null)
-            .confirm()
+        val wallet = walletFor(mintUrl)
+        val context = PendingSendRecovery(mintUrl, "sat")
+        performRecoverablePaymentRequest(
+            context = context,
+            inspect = { sendRecoverySnapshot(wallet, context, it) },
+            recover = { wallet.recoverIncompleteSagas(); Unit },
+            prepare = { wallet.preparePayRequest(request, if (request.amount() == null) amount else null) },
+            reclaim = { wallet.revokeSend(it); Unit },
+        )
+    }
+
+    private suspend fun sendRecoverySnapshot(
+        wallet: CdkWallet,
+        context: PendingSendRecovery,
+        operationIds: List<String> = context.operationIds,
+    ): PendingSendRecovery {
+        val pending = wallet.getPendingSends()
+        val sagas = checkNotNull(database).getIncompleteSagas()
+        val transactions = wallet.listTransactions(CdkTransactionDirection.OUTGOING)
+        return com.cashu.me.Core.resolvePendingSendRecovery(
+            context, wallet.mintUrl().url, sagas, pending, operationIds,
+            transactions.associate { it.id.hex to it.status.toDomain() },
+        )
+    }
+
+    override suspend fun checkSendRecovery(context: PendingSendRecovery): PendingSendRecovery = cdkCall {
+        val wallet = walletFor(context.mintUrl, cdkUnit(context.unit))
+        wallet.recoverIncompleteSagas()
+        sendRecoverySnapshot(wallet, context)
     }
 
     override suspend fun listPendingSendOperationIds(mintUrl: String, unit: String): List<String> = cdkCall {
@@ -1068,6 +1267,7 @@ class CdkWalletGatewayImpl : WalletGateway {
             supportedMeltMethods = meltMethods,
             supportsBolt12MintDescription = nuts.reportsBolt12MintDescription(),
             supportsAmountlessBolt11Melt = nuts.reportsAmountlessBolt11Melt(),
+            bolt11Sat = nuts.reportedBolt11SatCapability(),
             contacts = contact.orEmpty().map { MintContact(method = it.method, info = it.info) },
             tosUrl = tosUrl,
             software = version?.let { MintSoftware(name = it.name, version = it.version) },
@@ -1109,35 +1309,6 @@ class CdkWalletGatewayImpl : WalletGateway {
             updatedAtEpochSeconds = updatedAt.toLong(),
             unit = unit.toDomainUnit(),
         )
-    }
-
-    private fun NPCQuote.toCdkMintQuote(mintUrl: String): CdkMintQuote {
-        val amountValue = amount.takeIf { it > 0 }?.toCdkAmount()
-        val state = toCdkQuoteState()
-        return CdkMintQuote(
-            id = id,
-            amount = amountValue,
-            unit = CdkCurrencyUnit.Sat,
-            request = request.orEmpty(),
-            state = state,
-            expiry = expiryEpochSeconds?.takeIf { it > 0 }?.toULong() ?: 0uL,
-            mintUrl = CdkMintUrl(mintUrl),
-            amountIssued = if (state == CdkQuoteState.ISSUED) amountValue ?: CdkAmount(0uL) else CdkAmount(0uL),
-            amountPaid = if (isPaid || state == CdkQuoteState.ISSUED) amountValue ?: CdkAmount(0uL) else CdkAmount(0uL),
-            updatedAt = 0uL,
-            estimatedBlocks = null,
-            paymentMethod = CdkPaymentMethod.Bolt11,
-            secretKey = null,
-            usedByOperation = null,
-            version = 0u,
-        )
-    }
-
-    private fun NPCQuote.toCdkQuoteState(): CdkQuoteState = when (state?.uppercase()) {
-        "PAID" -> CdkQuoteState.PAID
-        "PENDING" -> CdkQuoteState.PENDING
-        "ISSUED" -> CdkQuoteState.ISSUED
-        else -> CdkQuoteState.UNPAID
     }
 
     private suspend fun replaceStoredMintQuote(quote: CdkMintQuote) {

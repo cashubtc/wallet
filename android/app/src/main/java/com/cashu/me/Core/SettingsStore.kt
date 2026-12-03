@@ -57,10 +57,6 @@ class SettingsStore(
         get() = store.boolean(StorageKeys.settingsCheckSentTokens, true)
         set(value) = store.putBoolean(StorageKeys.settingsCheckSentTokens, value)
 
-    var autoPasteEcashReceive: Boolean
-        get() = store.boolean(StorageKeys.settingsAutoPasteEcashReceive, true)
-        set(value) = store.putBoolean(StorageKeys.settingsAutoPasteEcashReceive, value)
-
     var useWebsockets: Boolean
         get() = store.boolean(StorageKeys.settingsUseWebsockets, true)
         set(value) = store.putBoolean(StorageKeys.settingsUseWebsockets, value)
@@ -88,6 +84,14 @@ class SettingsStore(
     var homeBalanceUnit: String
         get() = store.string(StorageKeys.settingsHomeBalanceUnit) ?: "sat"
         set(value) = store.putString(StorageKeys.settingsHomeBalanceUnit, value)
+
+    /**
+     * Private mode for the home balance and the History list. A device
+     * preference like [homeBalancePrimary], so it is not wallet-scoped.
+     */
+    var hideBalances: Boolean
+        get() = store.boolean(StorageKeys.settingsHideBalances, false)
+        set(value) = store.putBoolean(StorageKeys.settingsHideBalances, value)
 
     var sentryEnabled: Boolean
         get() = store.boolean(StorageKeys.settingsSentryEnabled, false)

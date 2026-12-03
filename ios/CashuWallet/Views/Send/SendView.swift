@@ -13,12 +13,9 @@ struct SendView: View {
     @State private var tokenFee: UInt64 = 0
     @State private var isGenerating = false
     @State private var errorMessage: String?
+    @State private var sendRecovery: PendingSendRecovery?
     @State private var tokenCreationFailure: String?
     @State private var errorSeverity: ErrorSeverity = .error
-    @State private var errorShowsMintAction = false
-    // Optional second line under the error notice (e.g. the change-fee hint);
-    // overrides the generic insufficient-balance detail when set.
-    @State private var errorDetail: String?
     @State private var showMintPicker = false
     @State private var selectedSendMint: MintInfo?
 
@@ -51,8 +48,14 @@ struct SendView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let failure = tokenCreationFailure {
+            // A real container, not a Group: under a Group the faces were the
+            // stack's root content, which never runs insertion or removal
+            // transitions, so every swap below fell back to a plain cross-fade
+            // (the keypad's amount over the token's QR).
+            ZStack {
+                if let sendRecovery {
+                    PendingSendRecoveryView(recovery: sendRecovery, onDone: { dismiss() }, onWorkingChanged: { isGenerating = $0 })
+                } else if let failure = tokenCreationFailure {
                     tokenCreationFailureView(failure)
                         .transition(.opacity)
                 } else if let token = generatedToken {
@@ -63,26 +66,28 @@ struct SendView: View {
                             .transition(.opacity)
                     } else {
                         tokenDisplayView(token: token)
-                            .transition(reduceMotion ? .opacity : .asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
+                            .transition(.asymmetric(
+                                // The keypad face hands over with the shared
+                                // axis (Android's TwoFaceScreen): staged fades,
+                                // so the outgoing amount never lies over the QR.
+                                insertion: reduceMotion ? SharedAxis.fadeThrough
+                                    : SharedAxis.transition(forward: true, reduceMotion: false),
                                 // Fast opacity exit (DESIGN.md's subtler-exits
                                 // rule): when the claim lands, the QR clears
                                 // quickly so the success terminal's staged
                                 // check owns the moment.
-                                removal: .opacity.animation(.easeInOut(duration: 0.2))
+                                removal: .opacity.animation(CashuMotion.crossFade)
                             ))
                     }
                 } else {
                     sendInputView
-                        .transition(reduceMotion ? .opacity : .asymmetric(
-                            insertion: .move(edge: .leading).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)
-                        ))
+                        .transition(reduceMotion ? SharedAxis.fadeThrough
+                            : SharedAxis.transition(forward: true, reduceMotion: false))
                 }
             }
-            .animation(.smooth(duration: 0.3), value: generatedToken != nil)
-            .animation(.smooth(duration: 0.3), value: tokenClaimed)
-            .animation(.smooth(duration: 0.3), value: tokenCreationFailure != nil)
+            .animation(CashuMotion.reflow, value: generatedToken != nil)
+            .animation(CashuMotion.reflow, value: tokenClaimed)
+            .animation(CashuMotion.reflow, value: tokenCreationFailure != nil)
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(generatedToken != nil ? "Pending Ecash" : "Send Ecash")
             // Match the Lightning Invoice screen: float the title + chrome
@@ -98,7 +103,7 @@ struct SendView: View {
                         .disabled(isGenerating)
                 }
 
-                if generatedToken == nil && tokenCreationFailure == nil {
+                if generatedToken == nil && tokenCreationFailure == nil && sendRecovery == nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             HapticFeedback.selection()
@@ -114,7 +119,7 @@ struct SendView: View {
 
                 // Unit selector — only when the active mint offers more than one
                 // unit. Declared after the lock so it sits to the lock's right.
-                if generatedToken == nil, tokenCreationFailure == nil,
+                if generatedToken == nil, tokenCreationFailure == nil, sendRecovery == nil,
                    let mint = unitContextMint, mint.supportsMultipleUnits {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -170,6 +175,8 @@ struct SendView: View {
             }
             .onDisappear {
                 checkingTask?.cancel()
+                checkingTask = nil
+                isCheckingClaim = false
             }
             .onChange(of: entryUnit) { oldUnit, newUnit in
                 // Only the sats↔fiat display flip re-expresses the typed string.
@@ -209,56 +216,51 @@ struct SendView: View {
                     .padding(.top, 10)
             }
 
-            // Flexible cell between mint row and keypad: amount centered (Android
-            // InputFace weight spacers), notice pinned to the bottom of the same cell.
-            ZStack {
-                Group {
-                    if isSatSend {
-                        CurrencyAmountDisplay(
-                            sats: amountSats,
-                            primary: $settings.amountDisplayPrimary,
-                            entryRaw: amountString,
-                            isDimmed: isInsufficientBalance
-                        )
-                    } else {
+            // Flexible cell between mint row and keypad, the amount centered in
+            // it (Android InputFace weight spacers). A note takes the
+            // conversion line under the amount.
+            Group {
+                if isSatSend {
+                    CurrencyAmountDisplay(
+                        sats: amountSats,
+                        primary: $settings.amountDisplayPrimary,
+                        entryRaw: amountString,
+                        isDimmed: isInsufficientBalance,
+                        note: sendInputNote,
+                        holdsNoteLine: true
+                    )
+                } else {
+                    // A unit with no conversion keeps the line for its notes.
+                    VStack(spacing: AmountPairMetrics.spacing) {
                         AmountLockup(
                             parts: AmountParts.parse(sendUnitEntryDisplay),
                             role: .amountHero,
                             value: Double(amountBaseUnits),
                             isDimmed: isInsufficientBalance
                         )
-                        .animation(.snappy, value: isInsufficientBalance)
-                    }
-                }
-
-                VStack {
-                    Spacer(minLength: 0)
-                    if isInsufficientBalance {
-                        // The mint selector states the available balance, so
-                        // repeating it in this notice would add visual noise.
-                        sendInputNotice(
-                            message: "Insufficient balance",
-                            detail: nil,
-                            severity: .caution
-                        )
-                    } else if let error = errorMessage {
-                        sendInputNotice(
-                            message: error,
-                            detail: errorDetail ?? (errorShowsMintAction ? insufficientBalanceDetail : nil),
-                            severity: errorSeverity
-                        )
+                        .animation(CashuMotion.settle, value: isInsufficientBalance)
+                        if let sendInputNote {
+                            AmountNoteLine(note: sendInputNote)
+                                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        } else {
+                            AmountNoteLine.placeholder
+                        }
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.25), value: isInsufficientBalance)
-            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.25), value: errorMessage)
+            .animation(reduceMotion ? CashuMotion.crossFade : CashuMotion.flip, value: sendInputNote)
 
             // The selector sits under the amount and over the keypad, not under
             // the toolbar: it qualifies the amount, so it reads as a setting on
             // the way to the action rather than a second header.
-            if !isGenerating, let mint = displaySendMint {
+            // Stays mounted while the token is generated, as Receive's does
+            // while it creates: removing it re-centred the hero amount 27pt
+            // lower in a single frame. Disabled rather than stripped of Max and
+            // the picker, which would re-centre the row itself.
+            if let mint = displaySendMint {
                 mintSelector(mint: mint)
+                    .disabled(isGenerating)
                     // Aligned to the number pad below, not the CTA: the pad is
                     // the block this row reads against.
                     .padding(.horizontal, NumberPadMetrics.gutter)
@@ -297,18 +299,14 @@ struct SendView: View {
         .animation(.snappy(duration: 0.3), value: lockWithP2PK)
     }
 
-    /// The send amount face's notice. Positioning only — the rendering belongs
-    /// to `InlineNotice`, which also supplies the VoiceOver severity prefix this
-    /// used to drop back when it was a hand-rolled copy of that component.
-    private func sendInputNotice(
-        message: String,
-        detail: String?,
-        severity: ErrorSeverity
-    ) -> some View {
-        InlineNotice(message: message, severity: severity, detail: detail, isCentered: true)
-            .padding(.horizontal)
-            .padding(.bottom, 8)
-            .transition(.opacity)
+    /// The send amount face's note, said in the conversion line's place.
+    private var sendInputNote: AmountNote? {
+        if isInsufficientBalance {
+            // The mint selector states the available balance, so repeating it
+            // here would add visual noise.
+            return AmountNote(text: "Insufficient balance", severity: .caution)
+        }
+        return errorMessage.map { AmountNote(text: $0, severity: errorSeverity) }
     }
 
     // MARK: - Mint Selector
@@ -449,20 +447,11 @@ struct SendView: View {
     }
 
     /// Writes a base-unit amount into the keypad string in the current entry
-    /// mode. Fiat entry is coarser than sats, so the cents round-trip can land
-    /// above the target — which would leave a Send Max fill unsendable — and
-    /// gets trimmed a cent at a time until it fits.
+    /// mode. Fiat entry is coarser than sats, so the cents round-trip is
+    /// trimmed via `AmountFormatter.maxEntryString` until it fits `baseUnits`.
     private func fillAmount(baseUnits: UInt64) {
         if isSatSend {
-            // Balance is sats; express it in the current entry unit so the keypad
-            // string keeps its meaning.
-            amountString = AmountFormatter.entryConverted(raw: String(baseUnits), from: .sats, to: entryUnit)
-            guard entryUnit == .fiat else { return }
-            var cents = AmountFormatter.entryBaseUnits(raw: amountString, decimals: 2)
-            while cents > 0, AmountFormatter.entrySats(raw: amountString, unit: .fiat) > baseUnits {
-                cents -= 1
-                amountString = AmountFormatter.entryString(baseUnits: cents, decimals: 2)
-            }
+            amountString = AmountFormatter.maxEntryString(maxSats: baseUnits, unit: entryUnit)
         } else {
             amountString = AmountFormatter.entryString(baseUnits: baseUnits, decimals: sendUnitDecimals)
         }
@@ -676,8 +665,8 @@ struct SendView: View {
                             .transition(.opacity)
                         }
                     }
-                    .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.7), value: tokenClaimed)
-                    .animation(.easeInOut(duration: 0.2), value: isCheckingClaim)
+                    .animation(reduceMotion ? CashuMotion.crossFade : CashuMotion.celebration, value: tokenClaimed)
+                    .animation(CashuMotion.crossFade, value: isCheckingClaim)
 
                     if !settings.checkSentTokens {
                         switch manualClaimCheckResult {
@@ -756,6 +745,11 @@ struct SendView: View {
                   let mintUrl = generatedTokenMintURL else { return }
             startClaimPolling(token: token, mintUrl: mintUrl)
         }
+        .onDisappear {
+            checkingTask?.cancel()
+            checkingTask = nil
+            isCheckingClaim = false
+        }
     }
 
     /// Full-screen success shown once the recipient claims the token — the exact
@@ -812,17 +806,9 @@ struct SendView: View {
         AmountFormatter.sats(sats, useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
-    /// Secondary line under an insufficient-balance notice: what's actually here.
-    private var insufficientBalanceDetail: String? {
-        guard let mint = displaySendMint else { return nil }
-        return "You have \(sendBalanceText) in \(mint.name)."
-    }
-
-    private func presentError(_ message: String, severity: ErrorSeverity = .error, showsMintAction: Bool = false, detail: String? = nil) {
+    private func presentError(_ message: String, severity: ErrorSeverity = .error) {
         errorMessage = message
         errorSeverity = severity
-        errorShowsMintAction = showsMintAction
-        errorDetail = detail
     }
 
     private func extractMintHost(_ url: String) -> String {
@@ -858,26 +844,47 @@ struct SendView: View {
                     mintUrl: mint.url,
                     unit: unit
                 )
-                generatedToken = result.token
-                generatedTokenMintURL = mint.url
-                generatedTokenUnit = unit
-                generatedAmount = amount
-                tokenFee = result.fee
+                // `sendTokens` refreshes the balance and history (published,
+                // unanimated) right before it returns. Landing in that same
+                // run-loop pass folds this animated write into the unanimated
+                // update and the keypad → token swap renders as a one-frame
+                // cut, so give the landing a pass of its own first.
+                try? await Task.sleep(for: .milliseconds(1))
+                // Every body-read change of the landing goes inside one
+                // animation. `isGenerating` cleared after the do/catch landed
+                // outside it in the same update and cut the swap as well.
+                withAnimation(CashuMotion.reflow) {
+                    generatedToken = result.token
+                    generatedTokenMintURL = mint.url
+                    generatedTokenUnit = unit
+                    generatedAmount = amount
+                    tokenFee = result.fee
+                    isGenerating = false
+                }
                 HapticFeedback.notification(.success)
+            } catch let recovery as PendingSendRecovery {
+                withAnimation(CashuMotion.reflow) {
+                    sendRecovery = recovery
+                    isGenerating = false
+                }
             } catch {
                 let walletMessage = error.walletMessage
+                let failure: String
                 if error.isInsufficientBalanceError, amount <= effectiveSendBalance {
                     // The balance covers the amount, but the swap that makes
                     // change for it carries a fee the remainder can't absorb —
                     // the plain "Not enough balance." reads as a wallet bug when
                     // the user typed exactly what the screen says they hold.
-                    tokenCreationFailure = "Not enough balance to cover the mint fee. Try Send Max."
+                    failure = "Not enough balance to cover the mint fee. Try Send Max."
                 } else {
-                    tokenCreationFailure = walletMessage.text
+                    failure = walletMessage.text
                 }
-                errorMessage = nil
+                withAnimation(CashuMotion.reflow) {
+                    tokenCreationFailure = failure
+                    errorMessage = nil
+                    isGenerating = false
+                }
             }
-            isGenerating = false
         }
     }
 
@@ -909,14 +916,32 @@ struct SendView: View {
     }
 
     private func lockQuickFills() -> [ScannerWrapperView.ScannerQuickFill] {
+        Self.makeLockQuickFills(
+            showQuickLockToMyKey: settings.showP2PKButtonInDrawer,
+            primaryPublicKey: settings.primaryP2PKPublicKey,
+            hasClipboardStrings: UIPasteboard.general.hasStrings,
+            readClipboard: { UIPasteboard.general.string }
+        )
+    }
+
+    /// Builds lock-scanner quick-fill chips without reading clipboard text on
+    /// scanner open. Checking `UIPasteboard.general.hasStrings` avoids triggering
+    /// iOS's system paste permission sheet until the user explicitly taps Paste.
+    static func makeLockQuickFills(
+        showQuickLockToMyKey: Bool,
+        primaryPublicKey: String?,
+        hasClipboardStrings: Bool,
+        readClipboard: @escaping () -> String?
+    ) -> [ScannerWrapperView.ScannerQuickFill] {
         var fills: [ScannerWrapperView.ScannerQuickFill] = []
         // "Lock to my key" is opt-in via Settings → Locked Ecash → Quick lock to my key.
-        if settings.showP2PKButtonInDrawer, let myKey = settings.primaryP2PKPublicKey {
+        if showQuickLockToMyKey, let myKey = primaryPublicKey {
             fills.append(.init(title: "Lock to my key", systemImage: "key.fill", value: myKey))
         }
-        if let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-           Self.normalizeP2PKPubkey(clip) != nil {
-            fills.append(.init(title: "Paste key", systemImage: "doc.on.clipboard", value: clip))
+        if hasClipboardStrings {
+            fills.append(.init(title: "Paste key", systemImage: "doc.on.clipboard") {
+                readClipboard()?.trimmingCharacters(in: .whitespacesAndNewlines)
+            })
         }
         return fills
     }
@@ -935,13 +960,11 @@ struct SendView: View {
 
         isCheckingClaim = true
 
-        checkingTask = Task {
-            let maxChecks = 10
+        checkingTask = Task { @MainActor in
             let maxInterval = 15
-            var checkCount = 0
             var interval = 5
 
-            while !Task.isCancelled && !tokenClaimed && checkCount < maxChecks {
+            while !Task.isCancelled && !tokenClaimed {
                 do {
                     try await Task.sleep(for: .seconds(interval))
                 } catch {
@@ -960,17 +983,25 @@ struct SendView: View {
                 if case .claimed = outcome {
                     // Flipping `tokenClaimed` swaps the body to the full-screen
                     // success (owns its own success haptic on appear, so don't
-                    // buzz here). It stays until the user taps Done.
-                    tokenClaimed = true
-                    isCheckingClaim = false
+                    // buzz here). It stays until the user taps Done. Both flags
+                    // change inside one animation, on a run-loop pass of their
+                    // own (the claim check publishes wallet state as it returns),
+                    // or the swap renders as a cut.
+                    try? await Task.sleep(for: .milliseconds(1))
+                    guard !Task.isCancelled else { break }
+                    withAnimation(CashuMotion.reflow) {
+                        tokenClaimed = true
+                        isCheckingClaim = false
+                    }
                     break
                 }
 
-                checkCount += 1
                 interval = min(interval + 1, maxInterval)
             }
 
-            isCheckingClaim = false
+            if !Task.isCancelled {
+                isCheckingClaim = false
+            }
         }
     }
 
@@ -986,22 +1017,37 @@ struct SendView: View {
         checkingTask = Task {
             isCheckingClaim = true
             manualClaimCheckResult = nil
-            defer { isCheckingClaim = false }
 
             do {
                 let outcome = try await runPendingTokenClaimCheck {
                     try await checkGeneratedTokenClaim(token: token, mintUrl: mintUrl)
                 }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else {
+                    isCheckingClaim = false
+                    return
+                }
 
-                manualClaimCheckResult = outcome
-                if case .claimed = outcome {
-                    tokenClaimed = true
+                // The checking flag clears inside the same animation as the
+                // claimed swap; a `defer` would clear it outside and cut the swap.
+                // Same run-loop hop as the polling path above.
+                try? await Task.sleep(for: .milliseconds(1))
+                guard !Task.isCancelled else {
+                    isCheckingClaim = false
+                    return
+                }
+                withAnimation(CashuMotion.reflow) {
+                    manualClaimCheckResult = outcome
+                    if case .claimed = outcome {
+                        tokenClaimed = true
+                    }
+                    isCheckingClaim = false
                 }
                 announceClaimCheckResult(outcome)
             } catch is CancellationError {
+                isCheckingClaim = false
                 return
             } catch {
+                isCheckingClaim = false
                 return
             }
         }
@@ -1105,6 +1151,9 @@ struct UnifiedSendView: View {
     let onRoutePayment: (SendAmountDestination, CashuRequestRouteExplanation?) -> Void
     /// Present only when this instance started as the routed amount sheet.
     private let onEditDestination: (() -> Void)?
+    /// Opens Transfer toward the mint (by URL) that can pay this destination
+    /// once funded, carrying the destination so Transfer can hand it back.
+    private let onTransferToMint: ((String, SendAmountDestination) -> Void)?
     /// Closes the sheet on the History tab, where an unconfirmed payment resolves.
     private let onViewHistory: (() -> Void)?
     /// True for the routed payment sheet (`initialAmountDestination != nil`):
@@ -1129,11 +1178,16 @@ struct UnifiedSendView: View {
     // Amount + melt quote
     @State private var amountString = ""
     @State private var meltQuote: MeltQuoteInfo?
+    @State private var cachedMaxMeltQuote: CachedMaxMeltQuote?
     @State private var meltQuoteTask: Task<Void, Never>?
+    /// Fee-aware Max for melts quotes the mint before filling the keypad.
+    @State private var maxTask: Task<Void, Never>?
+    @State private var isFindingMax = false
+    @State private var maxFeedback: String?
     @State private var selectedMint: MintInfo?
-    /// True when the mint accepted the melt for asynchronous (NUT-05) settlement —
-    /// typical for on-chain — so the success screen says "processing", not "sent".
-    @State private var meltSettlementPending = false
+    @State private var meltResult: MeltPaymentResult?
+    /// An asynchronously accepted melt is still processing after the sheet returns.
+    private var meltSettlementPending: Bool { meltResult?.settlement == .pending }
 
     // Cashu-request live fee (ported from CashuPaymentRequestPayView)
     @State private var feeState: FeeState = .idle
@@ -1146,6 +1200,7 @@ struct UnifiedSendView: View {
     @State private var topUpContext: TopUpContext?
 
     // Flow control
+    @State private var sendRecovery: PendingSendRecovery?
     @State private var isWorking = false
     @State private var errorMessage: String?
     @State private var errorSeverity: ErrorSeverity = .error
@@ -1179,6 +1234,7 @@ struct UnifiedSendView: View {
     }
 
     private func presentError(from error: Error) {
+        sendRecovery = error as? PendingSendRecovery
         let walletMessage = error.walletMessage
         errorMessage = walletMessage.text
         errorSeverity = walletMessage.severity
@@ -1257,6 +1313,7 @@ struct UnifiedSendView: View {
         onSendEcash: @escaping () -> Void,
         onRoutePayment: @escaping (SendAmountDestination, CashuRequestRouteExplanation?) -> Void,
         onEditDestination: (() -> Void)? = nil,
+        onTransferToMint: ((String, SendAmountDestination) -> Void)? = nil,
         onViewHistory: (() -> Void)? = nil,
         initialRouteExplanation: CashuRequestRouteExplanation? = nil
     ) {
@@ -1269,6 +1326,7 @@ struct UnifiedSendView: View {
         self.onSendEcash = onSendEcash
         self.onRoutePayment = onRoutePayment
         self.onEditDestination = onEditDestination
+        self.onTransferToMint = onTransferToMint
         self.onViewHistory = onViewHistory
 
         routedPresentation = initialAmountDestination != nil
@@ -1342,11 +1400,16 @@ struct UnifiedSendView: View {
                 }
 
                 Group {
-                    if let statusPhase = statusPhase ?? (isLoadingMeltQuote ? .processing : nil) {
+                    if let sendRecovery {
+                        PendingSendRecoveryView(recovery: sendRecovery, onDone: onClose, onWorkingChanged: { isWorking = $0 })
+                    } else if let statusPhase = statusPhase ?? (isLoadingMeltQuote ? .processing : nil) {
                         // Single branch keeps the status screen's identity stable across
                         // processing → sent → failed, so PaymentStatusView owns the morph.
+                        // It and the amount/confirm faces fade through each other:
+                        // crossed, "Processing…" sat over the amount as the quote
+                        // landed and again as Pay was tapped.
                         statusView(statusPhase)
-                            .transition(.opacity)
+                            .transition(SharedAxis.fadeThrough)
                     } else if let connectMintRoute {
                         // Swapped in place rather than pushed: the sheet resizes
                         // with the step, and a push lays the arriving page out at
@@ -1360,8 +1423,15 @@ struct UnifiedSendView: View {
                     } else {
                         switch step {
                         case .input: inputContent
-                        case .amount: amountStep
-                        case .confirm: confirmStep
+                        case .amount:
+                            if let block = amountlessMeltBlock {
+                                amountlessBlockedStep(block)
+                                    .transition(SharedAxis.fadeThrough)
+                            } else {
+                                amountStep
+                                    .transition(SharedAxis.fadeThrough)
+                            }
+                        case .confirm: confirmStep.transition(SharedAxis.fadeThrough)
                         case .sending, .sent, .failed: EmptyView()
                         }
                     }
@@ -1373,8 +1443,9 @@ struct UnifiedSendView: View {
             }
             .frame(maxWidth: .infinity, alignment: .top)
             .frame(maxHeight: prefersCompactSheet ? nil : .infinity, alignment: .top)
-            .animation(.smooth(duration: 0.3), value: step)
-            .animation(.smooth(duration: 0.3), value: locked != nil)
+            .animation(CashuMotion.reflow, value: step)
+            .animation(CashuMotion.reflow, value: locked != nil)
+            .animation(CashuMotion.reflow, value: amountlessMeltBlock)
             .navigationTitle(connectMintRoute?.navigationTitle ?? "Send")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1396,6 +1467,7 @@ struct UnifiedSendView: View {
                             ConnectMintBackButton { backToAmount() }
                         } else {
                             SheetCloseButton(action: onClose)
+                                .disabled(isWorking)
                         }
                     }
                 }
@@ -1419,7 +1491,20 @@ struct UnifiedSendView: View {
                 .flatBottomSheetSurface()
             }
             .onChange(of: destination) { handleDestinationChange() }
+            .onChange(of: currentAmountMint?.id) { _, _ in
+                cancelMax()
+                cachedMaxMeltQuote = nil
+                maxFeedback = nil
+                if step == .amount { errorMessage = nil }
+            }
+            .onChange(of: step) { _, _ in
+                cancelMax()
+                maxFeedback = nil
+            }
             .onChange(of: entryUnit) { oldUnit, newUnit in
+                cancelMax()
+                maxFeedback = nil
+                errorMessage = nil
                 amountString = AmountFormatter.entryConverted(raw: amountString, from: oldUnit, to: newUnit)
             }
             .onAppear {
@@ -1447,6 +1532,7 @@ struct UnifiedSendView: View {
             .onDisappear {
                 autoAdvanceTask?.cancel()
                 feeTask?.cancel()
+                maxTask?.cancel()
                 cancelMeltQuote()
             }
         }
@@ -1649,6 +1735,7 @@ struct UnifiedSendView: View {
 
     private func editRecipient() {
         cancelMeltQuote()
+        cachedMaxMeltQuote = nil
         HapticFeedback.selection()
         if let onEditDestination {
             onEditDestination()
@@ -1659,7 +1746,7 @@ struct UnifiedSendView: View {
         feeTask?.cancel()
         feeState = .idle
         errorMessage = nil
-        withAnimation(.smooth(duration: 0.3)) { step = .input }
+        withAnimation(CashuMotion.reflow) { step = .input }
     }
 
     // MARK: Auto-advance
@@ -1706,12 +1793,9 @@ struct UnifiedSendView: View {
     ) {
         switch result {
         case .bolt11, .bolt12:
-            if let notice = result.amountlessMeltCaution(payableBy: availableMeltMints) {
-                // No held mint can pay an amountless invoice: stay on input with
-                // a clean caution instead of an amount step that can't quote.
-                inputHint = notice
-                return
-            }
+            // An amountless invoice no mint can pay as it stands still routes:
+            // the payment sheet says why in place of the keypad, so this
+            // compact sheet never grows a hint (its detent can't animate).
             let request = PaymentRequestDecoder.encodedLightningRequest(from: raw)
                 ?? PaymentRequestParser.normalizeLightningRequest(raw)
             lockMelt(request: request, mode: .lightning, decoded: result)
@@ -1761,6 +1845,7 @@ struct UnifiedSendView: View {
         activeRouteExplanation = routeExplanation
         selectedMint = nil
         meltQuote = nil
+        cachedMaxMeltQuote = nil
         errorMessage = nil
     }
 
@@ -1783,17 +1868,16 @@ struct UnifiedSendView: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
 
+                    // A note takes the conversion line under the amount.
                     CurrencyAmountDisplay(
                         sats: amountSats,
                         primary: $settings.amountDisplayPrimary,
-                        entryRaw: amountString
+                        entryRaw: amountString,
+                        isDimmed: amountExceedsMintBalance,
+                        note: amountStepNote,
+                        holdsNoteLine: true
                     )
-
-                    if let errorMessage {
-                        errorNotice(errorMessage)
-                            .padding(.horizontal)
-                            .padding(.top, 12)
-                    }
+                    .animation(reduceMotion ? CashuMotion.crossFade : CashuMotion.flip, value: amountStepNote)
 
                     Spacer(minLength: 0)
 
@@ -1805,7 +1889,16 @@ struct UnifiedSendView: View {
                             .padding(.bottom, 8)
                     }
 
-                    NumberPadAmountInput(amountString: $amountString, unit: entryUnit)
+                    NumberPadAmountInput(amountString: Binding(
+                        get: { amountString },
+                        set: { value in
+                            cancelMax()
+                            cachedMaxMeltQuote = nil
+                            errorMessage = nil
+                            maxFeedback = nil
+                            amountString = value
+                        }
+                    ), unit: entryUnit)
                         .padding(.horizontal, NumberPadMetrics.gutter)
 
                     Button(action: continueFromAmount) {
@@ -1814,7 +1907,7 @@ struct UnifiedSendView: View {
                     // Quiet tonal fill, matching Android's gray keypad CTA —
                     // the white ink stays reserved for the pay-confirm commit.
                     .flatSheetSecondaryButton()
-                    .disabled(amountSats == 0)
+                    .disabled(amountSats == 0 || amountExceedsMintBalance || isFindingMax)
                     .padding(.horizontal)
                     .padding(.top, 12)
                     .padding(.bottom, 16)
@@ -1830,13 +1923,18 @@ struct UnifiedSendView: View {
     }
 
     private func amountMintRow(_ mint: MintInfo) -> some View {
-        AmountEntryMintSelector(
+        let isMelt: Bool = { if case .melt = locked { return true }; return false }()
+        return AmountEntryMintSelector(
             direction: .source,
             mint: mint,
             balanceText: AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol),
             // Gated on a spendable balance, matching Send Ecash — this row
             // offered a Max on an empty mint that filled in zero.
             onUseMax: mint.balance > 0 ? useMax : nil,
+            isFindingMax: isFindingMax,
+            maxHint: isMelt
+                ? "Fill the amount with the most this mint can pay after the network fee"
+                : AmountEntryMintSelector.grossMaxHint,
             onChooseMint: canChangeMint ? {
                 HapticFeedback.selection()
                 showingMintPicker = true
@@ -1844,22 +1942,91 @@ struct UnifiedSendView: View {
         )
     }
 
+    /// Lightning and on-chain payments also spend the mint's fee reserve, so
+    /// Max asks the mint what fits instead of filling the gross balance (which
+    /// the confirm step would then reject). Cashu requests pay ecash: gross.
     private func useMax() {
         guard let mint = currentAmountMint else { return }
         HapticFeedback.selection()
-        amountString = AmountFormatter.entryConverted(raw: String(mint.balance), from: .sats, to: entryUnit)
+        maxTask?.cancel()
+        cachedMaxMeltQuote = nil
+        guard case let .melt(request, mode, decoded) = locked else {
+            fillAmount(sats: mint.balance)
+            return
+        }
+        errorMessage = nil
+        maxFeedback = nil
+        isFindingMax = true
+        let entryBeforeMax = amountString
+        maxTask = Task { @MainActor in
+            defer { if !Task.isCancelled { isFindingMax = false } }
+            do {
+                let payable = try await largestPayableMeltAmount(balance: mint.balance) { amount in
+                    do {
+                        let quote = try await requestMeltQuote(
+                            request: request, mode: mode, decoded: decoded,
+                            amount: amount, mintURL: mint.url
+                        )
+                        return .quote(quote)
+                    } catch NFCPaymentError.insufficientBalance(let required, _) where required > mint.balance {
+                        // The quote didn't fit; its required total is what we need.
+                        return .insufficientBalance(requiredTotal: required)
+                    }
+                }
+                // Typing or leaving the keypad meanwhile wins over a late result.
+                guard !Task.isCancelled, step == .amount, amountString == entryBeforeMax,
+                      currentAmountMint?.id == mint.id else { return }
+                if let payable {
+                    fillAmount(sats: payable.amount)
+                    cachedMaxMeltQuote = CachedMaxMeltQuote(
+                        request: request,
+                        amount: payable.amount,
+                        mintURL: mint.url,
+                        quote: payable.quote
+                    )
+                    if payable.amount < mint.balance {
+                        maxFeedback = "Amount adjusted for the network fee."
+                    }
+                } else {
+                    presentError("This mint's balance can't cover the network fee for this payment." + (canChangeMint ? " Choose another mint." : ""), severity: .caution)
+                }
+            } catch {
+                guard !Task.isCancelled, step == .amount, amountString == entryBeforeMax,
+                      currentAmountMint?.id == mint.id else { return }
+                presentError(from: error)
+            }
+        }
+    }
+
+    private func cancelMax() {
+        maxTask?.cancel()
+        maxTask = nil
+        isFindingMax = false
+    }
+
+    private func fillAmount(sats: UInt64) {
+        amountString = AmountFormatter.maxEntryString(maxSats: sats, unit: entryUnit)
     }
 
     private func continueFromAmount() {
-        guard amountSats > 0 else { return }
+        guard amountSats > 0, !amountExceedsMintBalance, !isFindingMax else { return }
+        maxTask?.cancel()
+        isFindingMax = false
         HapticFeedback.selection()
+        // The preflight's first state changes ride in the step's animation: a
+        // change made outside it in the same update turns the cross-fade into
+        // a cut.
         switch locked {
         case .melt:
-            withAnimation(.smooth(duration: 0.3)) { step = .confirm }
-            fetchMeltQuote()
+            withAnimation(CashuMotion.reflow) {
+                step = .confirm
+                fetchMeltQuote(allowCachedMaxQuote: true)
+            }
         case .cashuRequest:
-            withAnimation(.smooth(duration: 0.3)) { step = .confirm }
-            recomputeFee()
+            withAnimation(CashuMotion.reflow) {
+                step = .confirm
+                recomputeFee()
+            }
         case nil:
             break
         }
@@ -1869,13 +2036,84 @@ struct UnifiedSendView: View {
     /// face, so it is dropped on the way out — Continue re-runs it against
     /// whatever amount the user settles on.
     private func backToAmount() {
-        cancelMeltQuote()
         HapticFeedback.selection()
         feeTask?.cancel()
-        feeState = .idle
-        meltQuote = nil
-        errorMessage = nil
-        withAnimation(.smooth(duration: 0.3)) { step = .amount }
+        // Everything this tap changes rides in the one animation: a change made
+        // outside it in the same update turns the cross-fade into a cut. The
+        // error goes now, since the amount screen says it too; the quote and
+        // fee are cleared once the confirm face has faded out as it was.
+        withAnimation(CashuMotion.reflow) {
+            cancelMeltQuote()
+            errorMessage = nil
+            step = .amount
+        } completion: {
+            guard step == .amount else { return }
+            feeState = .idle
+            meltQuote = nil
+        }
+    }
+
+    /// Live over-balance on a melt's keypad: dims the amount, says so in the
+    /// conversion line and holds Continue (Send Ecash and Android parity). Fees
+    /// are settled on confirm. A Cashu Request can top up the mint it pays
+    /// from, so its keypad never blocks on balance.
+    private var amountExceedsMintBalance: Bool {
+        guard case .melt = locked, let mint = currentAmountMint else { return false }
+        return amountSats > 0 && amountSats > mint.balance
+    }
+
+    private var amountStepNote: AmountNote? {
+        if amountExceedsMintBalance {
+            // The mint row states the available balance, so repeating it
+            // here would add visual noise.
+            return AmountNote(text: "Insufficient balance", severity: .caution)
+        }
+        return errorMessage.map { AmountNote(text: $0, severity: errorSeverity) }
+            ?? maxFeedback.map { AmountNote(text: $0, severity: .info) }
+    }
+
+    // MARK: Can't-pay step
+
+    /// Set when this amountless invoice can't be paid from the mints held.
+    /// The amount step then says why instead of a keypad that can't quote;
+    /// read live, so funding a mint that can pay brings the keypad back.
+    private var amountlessMeltBlock: AmountlessMeltBlock? {
+        guard case .melt(_, _, let decoded) = locked else { return nil }
+        return decoded.amountlessMeltBlock(payableBy: availableMeltMints)
+    }
+
+    /// Confirm's shortfall face in the amount step's place, with the Transfer
+    /// that funds a mint able to pay, when one can.
+    private func amountlessBlockedStep(_ block: AmountlessMeltBlock) -> some View {
+        VStack(spacing: 0) {
+            PayFlowScaffold {
+                ConfirmCautionFace(
+                    message: AmountlessMeltBlock.headline,
+                    detail: block.detail(zero: AmountFormatter.sats(0, useBitcoinSymbol: settings.useBitcoinSymbol))
+                )
+            } details: {
+                EmptyView()
+            } footer: {
+                EmptyView()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let title = block.transferActionTitle,
+               case .capableMintsEmpty(_, let mintURL?) = block,
+               let locked, let onTransferToMint {
+                // Quiet tonal, like confirm's Choose Another Mint.
+                Button {
+                    HapticFeedback.selection()
+                    onTransferToMint(mintURL, locked)
+                } label: {
+                    Text(title)
+                }
+                .flatSheetSecondaryButton()
+                .accessibilityIdentifier("cashu.send.amountless.transfer")
+                .padding(.horizontal)
+                .padding(.bottom, 16)
+            }
+        }
     }
 
     // MARK: Confirm step
@@ -1899,6 +2137,7 @@ struct UnifiedSendView: View {
     /// notice), and the amount over its fee/total rows once the quote lands.
     private var meltConfirmBody: some View {
         let displayAmount = meltQuote?.amount ?? knownMeltAmount ?? 0
+        let payButtonTitle = "Pay \(AmountFormatter.sats(displayAmount, useBitcoinSymbol: settings.useBitcoinSymbol))"
         let canPay = meltQuote.map { hasSufficientBalance(for: $0) } ?? false
         let quotePending = meltQuote == nil && errorMessage == nil
         // A quote that landed but exceeds the mint's balance is the same user
@@ -1914,7 +2153,7 @@ struct UnifiedSendView: View {
             PayFlowScaffold {
                 VStack(spacing: 8) {
                     if let quote = shortQuote {
-                        confirmCautionFace(
+                        ConfirmCautionFace(
                             message: "Not enough balance.",
                             detail: mintInfo(for: quote).map { mint in
                                 "This mint holds \(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)); the payment reserves up to \(AmountFormatter.sats(quote.totalAmount, useBitcoinSymbol: settings.useBitcoinSymbol))."
@@ -1925,7 +2164,7 @@ struct UnifiedSendView: View {
                         CurrencyAmountDisplay(sats: quote.amount, primary: $settings.amountDisplayPrimary)
                             .transition(.opacity)
                     } else if let errorMessage {
-                        confirmCautionFace(
+                        ConfirmCautionFace(
                             message: errorMessage,
                             detail: errorShowsMintAction ? meltInsufficientDetail : nil
                         )
@@ -1962,7 +2201,7 @@ struct UnifiedSendView: View {
                     // wait (PaymentStatusView.processing parity) — no second
                     // spinner in the button.
                     Button(action: {}) { Text(verbatim: " ") }
-                        .glassButton()
+                        .flatSheetSecondaryButton()
                         .disabled(true)
                         .opacity(0)
                         .accessibilityHidden(true)
@@ -1984,54 +2223,28 @@ struct UnifiedSendView: View {
                     } else {
                         // Nothing actionable — the X closes; the ask stays
                         // visible on the disabled commit.
-                        Button(action: payMelt) { Text("Pay \(displayAmount) sat") }
-                            .glassButton()
+                        Button(action: payMelt) { Text(payButtonTitle) }
+                            .flatSheetSecondaryButton()
                             .disabled(true)
                     }
                 } else if meltQuote == nil {
                     // Quiet secondary, kept only for transient failures
                     // (network, mint down) where retrying can actually work.
-                    Button(action: fetchMeltQuote) { Text("Retry Quote") }
+                    Button(action: { fetchMeltQuote() }) { Text("Retry Quote") }
                         .flatSheetSecondaryButton()
                 } else {
-                    Button(action: payMelt) { Text("Pay \(displayAmount) sat") }
-                        .glassButton()
+                    // Quiet tonal, like the Cashu request's Pay and Transfer's
+                    // commit; Android's neutral fill is the same.
+                    Button(action: payMelt) { Text(payButtonTitle) }
+                        .flatSheetSecondaryButton()
                         .disabled(isWorking || !canPay)
                 }
             }
             .padding(.horizontal)
             .padding(.bottom, 16)
         }
-        .animation(.smooth(duration: 0.3), value: meltQuote != nil)
-        .animation(.smooth(duration: 0.3), value: errorMessage != nil)
-    }
-
-    /// Preflight caution, in the status screens' hero anatomy — glyph, message,
-    /// secondary detail — centered where the amount hero sits. Always the
-    /// orange warning triangle: a quote failure or balance shortfall spends
-    /// nothing, so it never wears the terminal failures' red (Android renders
-    /// the identical face).
-    private func confirmCautionFace(message: String, detail: String?) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.statusGlyph)
-                .foregroundStyle(.orange)
-
-            VStack(spacing: 8) {
-                Text(message)
-                    .font(.title2.weight(.semibold))
-                    .multilineTextAlignment(.center)
-
-                if let detail {
-                    Text(detail)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .padding(.horizontal, 32)
-        }
-        .accessibilityElement(children: .combine)
+        .animation(CashuMotion.reflow, value: meltQuote != nil)
+        .animation(CashuMotion.reflow, value: errorMessage != nil)
     }
 
     private var meltCompatibleMints: [MintInfo] {
@@ -2044,20 +2257,21 @@ struct UnifiedSendView: View {
     /// state is the hero spinner, never skeleton rows.
     private func meltConfirmRows(_ quote: MeltQuoteInfo) -> some View {
         let isOnchain: Bool = { if case .melt(_, .onchain, _) = locked { return true } else { return false } }()
+        let summary = MeltPaymentSummary(quote: quote)
         return VStack(spacing: 0) {
             if isOnchain, case let .melt(request, _, _) = locked {
-                creqDetailRow(label: "To", value: request)
+                PaymentDetailTextRow(label: "To", value: request)
             }
             if let explanation = activeRouteExplanation {
                 CashuRequestRouteExplanationRow(explanation: explanation)
             }
-            creqDetailRow(
+            PaymentDetailTextRow(
                 label: "Network fee",
-                value: AmountFormatter.sats(quote.feeReserve, useBitcoinSymbol: settings.useBitcoinSymbol)
+                value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
             )
-            creqDetailRow(
-                label: "Total",
-                value: AmountFormatter.sats(quote.totalAmount, useBitcoinSymbol: settings.useBitcoinSymbol)
+            PaymentDetailTextRow(
+                label: summary.totalLabel,
+                value: summary.totalText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
             )
         }
         .padding(.top, 16)
@@ -2129,8 +2343,9 @@ struct UnifiedSendView: View {
         switch locked {
         case .melt(let request, _, _):
             if let quote = meltQuote {
+                let summary = MeltPaymentSummary(quote: quote, result: meltResult)
                 // Status rows run Method → To → Amount →
-                // fee → Mint) so both Lightning/on-chain pay screens read alike and the
+                // fee → total → Mint) so both Lightning/on-chain pay screens read alike and the
                 // rows stay stable through processing.
                 rows.append(.init(label: "Method", value: meltPaymentMethod.displayName))
                 if quote.paymentMethod == .onchain {
@@ -2139,7 +2354,7 @@ struct UnifiedSendView: View {
                 rows.append(.init(
                     label: "Amount",
                     isAmount: true,
-                    value: AmountFormatter.sats(quote.amount, useBitcoinSymbol: settings.useBitcoinSymbol)
+                    value: AmountFormatter.sats(summary.amount, useBitcoinSymbol: settings.useBitcoinSymbol)
                 ))
                 if let explanation = activeRouteExplanation {
                     rows.append(.init(
@@ -2149,7 +2364,11 @@ struct UnifiedSendView: View {
                 }
                 rows.append(.init(
                     label: "Network fee",
-                    value: AmountFormatter.sats(quote.feeReserve, useBitcoinSymbol: settings.useBitcoinSymbol)
+                    value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
+                ))
+                rows.append(.init(
+                    label: summary.totalLabel,
+                    value: summary.totalText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
                 ))
                 if let mint = mintInfo(for: quote) ?? activeMeltMint {
                     rows.append(.init(label: "Mint", value: mint.name))
@@ -2201,7 +2420,7 @@ struct UnifiedSendView: View {
             onViewHistory: onViewHistory,
             onDone: onClose,
             onRetry: {
-                withAnimation(.smooth(duration: 0.3)) { step = .confirm }
+                withAnimation(CashuMotion.reflow) { step = .confirm }
                 if meltRetryNeedsFreshQuote {
                     // CDK confirmed compensation, so the prior quote is no
                     // longer reused. Fetching a new quote is part of retry.
@@ -2214,50 +2433,94 @@ struct UnifiedSendView: View {
 
     // MARK: Melt quote + pay
 
-    private func fetchMeltQuote() {
-        cancelMeltQuote()
-        guard case let .melt(request, mode, decoded) = locked else { return }
+    private func fetchMeltQuote(allowCachedMaxQuote: Bool = false) {
+        guard case let .melt(request, mode, decoded) = locked else {
+            cancelMeltQuote()
+            return
+        }
         guard let mint = activeMeltMint else {
+            cancelMeltQuote()
             presentError("No mint supports \(meltPaymentMethod.displayName) payments.")
             return
         }
-        isWorking = true
-        errorMessage = nil
-        meltQuote = nil
         let amount = amountSats
+        if allowCachedMaxQuote,
+           let cached = cachedMaxMeltQuote,
+           cached.matches(request: request, amount: amount, mintURL: mint.url) {
+            cancelMeltQuote()
+            errorMessage = nil
+            meltQuote = cached.quote
+            if let resolved = mintInfo(for: cached.quote) { selectedMint = resolved }
+            return
+        }
+        cachedMaxMeltQuote = nil
+        // Retry Quote swaps the face too, so these animate wherever they run.
+        withAnimation(CashuMotion.reflow) {
+            cancelMeltQuote()
+            isWorking = true
+            errorMessage = nil
+            meltQuote = nil
+        }
         meltQuoteTask = Task { @MainActor in
             defer { if !Task.isCancelled { isWorking = false } }
             do {
-                let quote: MeltQuoteInfo
-                switch mode {
-                case .onchain:
-                    guard amount > 0 else { return }
-                    quote = try await walletManager.createOnchainMeltQuote(
-                        address: request, amount: amount, preferredMintURL: mint.url
-                    )
-                case .lightning:
-                    if case .lightningAddress = decoded {
-                        guard amount > 0 else { return }
-                        quote = try await walletManager.createHumanReadableMeltQuote(
-                            address: request, amount: amount, preferredMintURL: mint.url
-                        )
-                    } else {
-                        quote = try await walletManager.createMeltQuote(
-                            request: request,
-                            amount: amountSats > 0 ? amountSats : nil,
-                            preferredMintURL: mint.url
-                        )
-                    }
-                }
+                // Addresses have no amount of their own; invoices and offers may.
+                let isAddress: Bool = {
+                    if mode == .onchain { return true }
+                    if case .lightningAddress = decoded { return true }
+                    return false
+                }()
+                guard amount > 0 || !isAddress else { return }
+                let quote = try await requestMeltQuote(
+                    request: request, mode: mode, decoded: decoded,
+                    amount: amount, mintURL: mint.url
+                )
                 guard !Task.isCancelled, step == .confirm else { return }
-                meltQuote = quote
-                if let resolved = mintInfo(for: quote) { selectedMint = resolved }
+                // The quote landing swaps the waiting face for confirm. The
+                // working flag clears in the same animation; left to the
+                // `defer` it would land outside it and cut the swap.
+                withAnimation(CashuMotion.reflow) {
+                    isWorking = false
+                    meltQuote = quote
+                    if let resolved = mintInfo(for: quote) { selectedMint = resolved }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 // Quote creation is a preflight, not a payment. Keep its failure inline
                 // on confirm so it can never be presented as a failed melt.
-                withAnimation(.smooth(duration: 0.3)) { presentError(from: error) }
+                withAnimation(CashuMotion.reflow) {
+                    isWorking = false
+                    presentError(from: error)
+                }
             }
+        }
+    }
+
+    /// One melt quote for the locked destination at `amount` (0 lets an
+    /// invoice or offer that carries its own amount use it).
+    private func requestMeltQuote(
+        request: String,
+        mode: MeltMode,
+        decoded: PaymentRequestDecodeResult,
+        amount: UInt64,
+        mintURL: String
+    ) async throws -> MeltQuoteInfo {
+        switch mode {
+        case .onchain:
+            return try await walletManager.createOnchainMeltQuote(
+                address: request, amount: amount, preferredMintURL: mintURL
+            )
+        case .lightning:
+            if case .lightningAddress = decoded {
+                return try await walletManager.createHumanReadableMeltQuote(
+                    address: request, amount: amount, preferredMintURL: mintURL
+                )
+            }
+            return try await walletManager.createMeltQuote(
+                request: request,
+                amount: amount > 0 ? amount : nil,
+                preferredMintURL: mintURL
+            )
         }
     }
 
@@ -2270,20 +2533,22 @@ struct UnifiedSendView: View {
     private func payMelt() {
         guard step == .confirm, !isWorking, let quote = meltQuote else { return }
         HapticFeedback.impact(.medium)
+        cachedMaxMeltQuote = nil
         errorMessage = nil
         meltRetryNeedsFreshQuote = false
-        withAnimation(.smooth(duration: 0.3)) { step = .sending }
+        meltResult = nil
+        withAnimation(CashuMotion.reflow) { step = .sending }
         Task { @MainActor in
             do {
                 let result = try await walletManager.meltTokens(quoteId: quote.id, mintUrl: quote.mintUrl)
-                meltSettlementPending = result.settlement == .pending
-                withAnimation(.smooth(duration: 0.3)) { step = .sent }
+                meltResult = result
+                withAnimation(CashuMotion.reflow) { step = .sent }
             } catch {
                 // Keep errorMessage set so the confirm screen's notice + switch-mint
                 // CTA reappear when the user taps Try Again.
                 presentError(from: error)
                 meltRetryNeedsFreshQuote = error.meltRetryRequiresFreshQuote
-                withAnimation(.smooth(duration: 0.3)) { step = .failed }
+                withAnimation(CashuMotion.reflow) { step = .failed }
             }
         }
     }
@@ -2396,6 +2661,7 @@ struct UnifiedSendView: View {
                 minimumAmount: meltMinAmount,
                 onSelect: { mint in
                     selectedMint = mint
+                    cachedMaxMeltQuote = nil
                     errorMessage = nil
                     if step == .confirm { fetchMeltQuote() }
                 }
@@ -2489,7 +2755,7 @@ struct UnifiedSendView: View {
         activeRouteExplanation = creqRouteExplanation
         HapticFeedback.impact(.medium)
         errorMessage = nil
-        withAnimation(.smooth(duration: 0.3)) { step = .sending }
+        withAnimation(CashuMotion.reflow) { step = .sending }
         Task { @MainActor in
             do {
                 try await walletManager.payCashuPaymentRequest(
@@ -2497,10 +2763,10 @@ struct UnifiedSendView: View {
                     customAmountSats: creq.amount == nil ? paymentAmountForCreq : nil,
                     preferredMintURL: mint.url
                 )
-                withAnimation(.smooth(duration: 0.3)) { step = .sent }
+                withAnimation(CashuMotion.reflow) { step = .sent }
             } catch {
                 presentError(from: error)
-                withAnimation(.smooth(duration: 0.3)) { step = .failed }
+                withAnimation(CashuMotion.reflow) { step = .failed }
             }
         }
     }
@@ -2512,7 +2778,7 @@ struct UnifiedSendView: View {
         activeRouteExplanation = creqRouteExplanation
         HapticFeedback.impact(.medium)
         errorMessage = nil
-        withAnimation(.smooth(duration: 0.3)) { step = .sending }
+        withAnimation(CashuMotion.reflow) { step = .sending }
         Task { @MainActor in
             do {
                 try await walletManager.addMintAndPayCashuRequest(
@@ -2521,10 +2787,10 @@ struct UnifiedSendView: View {
                     targetMintURL: targetMintURL,
                     onStage: { _ in }
                 )
-                withAnimation(.smooth(duration: 0.3)) { step = .sent }
+                withAnimation(CashuMotion.reflow) { step = .sent }
             } catch let topUp as NeedsExternalTopUp {
                 // No held mint can fund it — return to confirm, then show the top-up QR.
-                withAnimation(.smooth(duration: 0.3)) { step = .confirm }
+                withAnimation(CashuMotion.reflow) { step = .confirm }
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 topUpContext = TopUpContext(
                     summary: creq,
@@ -2537,10 +2803,10 @@ struct UnifiedSendView: View {
                     "Still settling — your balance will update shortly. Try again in a moment.",
                     severity: .caution
                 )
-                withAnimation(.smooth(duration: 0.3)) { step = .failed }
+                withAnimation(CashuMotion.reflow) { step = .failed }
             } catch {
                 presentError(from: error)
-                withAnimation(.smooth(duration: 0.3)) { step = .failed }
+                withAnimation(CashuMotion.reflow) { step = .failed }
             }
         }
     }
@@ -2749,7 +3015,7 @@ struct UnifiedSendView: View {
                     CashuRequestRouteExplanationRow(explanation: explanation)
                 }
                 if let memo = creqMemo(creq) {
-                    creqDetailRow(label: "Memo", value: memo)
+                    PaymentDetailTextRow(label: "Memo", value: memo)
                 }
                 creqFeesRow
             }
@@ -2841,16 +3107,6 @@ struct UnifiedSendView: View {
                 Text("—").foregroundStyle(.secondary)
             }
         }
-    }
-
-    private func creqDetailRow(label: String, value: String) -> some View {
-        PaymentDetailPair(label: label) {
-            Text(value)
-                .fontWeight(.regular)
-                .truncationMode(.tail)
-        }
-        .paymentDetailRow()
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Input actions
@@ -3048,6 +3304,11 @@ struct MintSelectorSheet: View {
     private let paymentMethod: PaymentMethodKind?
     private let amountlessBolt11: Bool
     private let minimumAmount: UInt64?
+    private let title: LocalizedStringKey
+    /// Why a listed mint cannot be chosen, or nil when it can. Such a mint
+    /// stays in the list, dimmed, with the reason in place of its balance, so
+    /// the user can see why it is not on offer.
+    private let unavailableReason: ((MintInfo) -> String?)?
     private let onSelect: ((MintInfo) -> Void)?
 
     /// A stable viewport for the title and roughly four mint rows. Additional
@@ -3060,6 +3321,8 @@ struct MintSelectorSheet: View {
         paymentMethod: PaymentMethodKind? = nil,
         amountlessBolt11: Bool = false,
         minimumAmount: UInt64? = nil,
+        title: LocalizedStringKey = "Choose mint",
+        unavailableReason: ((MintInfo) -> String?)? = nil,
         onSelect: ((MintInfo) -> Void)? = nil
     ) {
         _selectedMint = selectedMint
@@ -3067,6 +3330,8 @@ struct MintSelectorSheet: View {
         self.paymentMethod = paymentMethod
         self.amountlessBolt11 = amountlessBolt11
         self.minimumAmount = minimumAmount
+        self.title = title
+        self.unavailableReason = unavailableReason
         self.onSelect = onSelect
     }
 
@@ -3075,13 +3340,11 @@ struct MintSelectorSheet: View {
             Group {
                 if sourceMints.isEmpty {
                     emptyStateView
-                } else if displayMints.isEmpty {
-                    noCompatibleMintsView
                 } else {
                     mintListView
                 }
             }
-            .navigationTitle("Choose mint")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.height(Self.pickerHeight)])
@@ -3097,27 +3360,24 @@ struct MintSelectorSheet: View {
         )
     }
 
-    private var noCompatibleMintsView: some View {
-        NativeEmptyState(
-            title: "No Compatible Mints",
-            systemImage: "exclamationmark.triangle",
-            description: amountlessBolt11
-                ? "None of your mints can pay invoices without an amount."
-                : paymentMethod.map { "None of your mints support \($0.displayName) payments." }
-        )
+    /// A mint that can't pay with `paymentMethod` stays listed, dimmed, with
+    /// the reason in place of its balance, so the user sees why it is not on
+    /// offer rather than finding it missing.
+    private func reason(for mint: MintInfo) -> String? {
+        if let reason = unavailableReason?(mint) { return reason }
+        guard let paymentMethod, !mint.canMelt(paymentMethod, amountless: amountlessBolt11) else { return nil }
+        return paymentMethod.meltUnavailableReason(amountless: amountlessBolt11)
     }
 
     private var displayMints: [MintInfo] {
-        let filteredMints: [MintInfo]
-        if let paymentMethod {
-            filteredMints = sourceMints.filter {
-                $0.canMelt(paymentMethod, amountless: amountlessBolt11)
-            }
-        } else {
-            filteredMints = sourceMints
-        }
-
-        return MintSelection.sorted(filteredMints, selectedID: selectedMint?.id, minimumAmount: minimumAmount)
+        MintSelection.sorted(
+            sourceMints,
+            selectedID: selectedMint?.id,
+            isAvailable: unavailableReason != nil || paymentMethod != nil
+                ? { reason(for: $0) == nil }
+                : nil,
+            minimumAmount: minimumAmount
+        )
     }
 
     private var sourceMints: [MintInfo] {
@@ -3128,13 +3388,16 @@ struct MintSelectorSheet: View {
         ScrollView {
             VStack(spacing: 0) {
                 ForEach(displayMints) { mint in
+                    let reason = reason(for: mint)
                     Button(action: { selectMint(mint) }) {
-                        MintPickerRow(mint: mint, subtitle: mintSubtitle(for: mint), isSelected: selectedMint?.id == mint.id, showsSelectionBadge: true)
+                        MintPickerRow(mint: mint, subtitle: reason ?? mintSubtitle(for: mint), isSelected: selectedMint?.id == mint.id, showsSelectionBadge: true)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 12)
                         .contentShape(Rectangle())
+                        .opacity(reason == nil ? 1 : DisabledControlOpacity.content)
                     }
                     .buttonStyle(.plain)
+                    .disabled(reason != nil)
                 }
             }
         }
@@ -3203,6 +3466,7 @@ struct AddMintToPaySheet: View {
     /// CDK mint-info previews keyed by mint URL. Rows show host + monogram
     /// immediately and upgrade to real name + icon as these land.
     @State private var previews: [String: MintPreview] = [:]
+    @State private var previewTask: Task<Void, Never>?
 
     private struct MintPreview {
         let name: String?
@@ -3231,6 +3495,7 @@ struct AddMintToPaySheet: View {
                 VStack(spacing: 0) {
                     ForEach(mints, id: \.self) { url in
                         Button {
+                            cancelPreviews()
                             dismiss()
                             onSelect(url)
                         } label: {
@@ -3253,6 +3518,7 @@ struct AddMintToPaySheet: View {
         .presentationDragIndicator(.visible)
         .compactBottomSheetSurface()
         .onAppear(perform: loadPreviews)
+        .onDisappear(perform: cancelPreviews)
     }
 
     @ViewBuilder
@@ -3297,12 +3563,22 @@ struct AddMintToPaySheet: View {
     private func mintHost(_ url: String) -> String { URL(string: url)?.host ?? url }
 
     private func loadPreviews() {
-        for url in mints where previews[url] == nil {
-            Task { @MainActor in
-                guard let info = await walletManager.fetchMintPreviewInfo(url: url) else { return }
+        cancelPreviews()
+        let pendingURLs = mints.filter { previews[$0] == nil }
+        guard !pendingURLs.isEmpty else { return }
+        previewTask = Task { @MainActor in
+            for url in pendingURLs {
+                guard !Task.isCancelled else { return }
+                guard let info = await walletManager.fetchMintPreviewInfo(url: url) else { continue }
+                guard !Task.isCancelled else { return }
                 previews[url] = MintPreview(name: info.name, iconUrl: info.iconUrl)
             }
         }
+    }
+
+    private func cancelPreviews() {
+        previewTask?.cancel()
+        previewTask = nil
     }
 }
 

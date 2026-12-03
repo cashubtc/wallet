@@ -9,7 +9,8 @@ extension WalletManager {
         memo: String? = nil,
         p2pkPubkey: String? = nil,
         mintUrl preferredMintURL: String? = nil,
-        unit: String = "sat"
+        unit: String = "sat",
+        contactless: ContactlessSendCallbacks? = nil
     ) async throws -> SendTokenResult {
         let currencyUnit = PaymentRequestDecoder.currencyUnit(from: unit)
         let recoveryMintURL = preferredMintURL ?? activeMint?.url
@@ -19,24 +20,30 @@ extension WalletManager {
             protectsBackgroundExecution: true,
             defaultFailureOutcome: .ambiguousFailure
         ) {
-            do {
-                return try await self.tokenService.sendTokens(
-                    amount: amount,
-                    memo: memo,
-                    p2pkPubkey: p2pkPubkey,
-                    mintUrl: preferredMintURL,
-                    unit: currencyUnit
-                )
-            } catch {
-                await self.captureWalletFailureDiagnostics(kind: .send)
-                await self.recoverWalletStateAfterFailureAssumingWalletOperationLease(
-                    kind: .send,
-                    preferredMintURL: recoveryMintURL,
-                    unit: currencyUnit
-                )
-                await self.captureWalletFailureDiagnostics(kind: .send)
-                throw error
+            guard let recoveryMintURL, let repository = self.walletRepository else { throw WalletError.notInitialized }
+            if PaymentRequestDecoder.unitDescription(currencyUnit) != "sat" {
+                try await repository.createWallet(mintUrl: MintUrl(url: recoveryMintURL), unit: currencyUnit, targetProofCount: nil)
             }
+            let wallet = try await repository.getWallet(
+                mintUrl: MintUrl(url: recoveryMintURL), unit: currencyUnit
+            )
+            let context = PendingSendRecovery(mintURL: recoveryMintURL, unit: PaymentRequestDecoder.unitDescription(currencyUnit))
+            return try await performRecoverableSend(
+                context: context,
+                inspect: { ids in
+                    var current = context
+                    current.operationIDs = ids
+                    return try await self.sendRecoverySnapshot(wallet: wallet, context: current)
+                },
+                recover: { _ = try await wallet.recoverIncompleteSagas() },
+                send: { remember in
+                    try await self.tokenService.sendTokens(
+                        amount: amount, memo: memo, p2pkPubkey: p2pkPubkey,
+                        mintUrl: preferredMintURL, unit: currencyUnit, onPrepared: remember,
+                        contactless: contactless
+                    )
+                }
+            )
         }
         let tokenMintURL = recoveryMintURL ?? ""
 
@@ -50,7 +57,7 @@ extension WalletManager {
         }
 
         await refreshBalance()
-        await loadTransactions()
+        await loadTransactions(includeRemoteObservations: false)
         SentryService.breadcrumb("Token sent", category: "wallet.token")
         return result
     }
@@ -100,7 +107,7 @@ extension WalletManager {
         }
 
         await refreshBalance()
-        await loadTransactions()
+        await loadTransactions(includeRemoteObservations: false)
         SentryService.breadcrumb("Token received", category: "wallet.token")
         return outcome.amount
     }
@@ -163,9 +170,15 @@ extension WalletManager {
     /// the payment to a specific request in CashuRequestStore.
     /// Identifies the CDK transaction id by diffing wallet.listTransactions() before
     /// and after the receive, then links it to the request so History can suppress
-    /// the duplicate "Received ecash" row.
+    /// the duplicate "Received ecash" row. `homeHaptic` marks a payment no
+    /// visible surface confirms (an auto-claim while no detail screen shows the
+    /// request), so home buzzes and announces.
     @discardableResult
-    func receiveCashuRequestPayment(tokenString: String, requestId: String?) async throws -> UInt64 {
+    func receiveCashuRequestPayment(
+        tokenString: String,
+        requestId: String?,
+        homeHaptic: Bool = false
+    ) async throws -> UInt64 {
         let outcome = try await performTokenReceive(tokenString: tokenString)
         if let transactionID = outcome.transactionID {
             transactionService.saveToken(txId: transactionID, token: tokenString)
@@ -180,10 +193,14 @@ extension WalletManager {
         }
 
         await refreshBalance()
-        await loadTransactions()
+        await loadTransactions(includeRemoteObservations: false)
         SentryService.breadcrumb("Token received", category: "wallet.token")
 
-        var userInfo: [String: Any] = ["amount": outcome.amount, "source": "cashu-request"]
+        var userInfo: [String: Any] = [
+            "amount": outcome.amount,
+            "source": "cashu-request",
+            "homeHaptic": homeHaptic
+        ]
         if let requestId { userInfo["requestId"] = requestId }
         NotificationCenter.default.post(
             name: .cashuTokenReceived,
@@ -219,16 +236,16 @@ extension WalletManager {
         return try tokenService.decodeToken(tokenString: tokenString)
     }
 
-    func calculateReceiveFee(tokenString: String) async throws -> UInt64 {
+    func previewReceiveToken(tokenString: String) async throws -> ReceiveTokenPreview {
         // Fee preview must not track/enrich the mint: doing so adds it to the
         // visible mint list (hiding the "new mint" badge on a later scan) and
         // disturbs the keyset counter before the receive. tokenService creates
         // the throwaway CDK wallet entry it needs for the calculation itself.
         return try await operationCoordinator.perform(
             kind: .receiveFee,
-            priority: .maintenance
+            priority: .userInitiated
         ) {
-            try await self.tokenService.calculateReceiveFee(tokenString: tokenString)
+            try await self.tokenService.previewReceiveToken(tokenString: tokenString)
         }
     }
 
@@ -262,7 +279,7 @@ extension WalletManager {
             amount = try await receiveTokens(tokenString: token.token)
         }
         transactionService.removePendingReceiveToken(tokenId: token.tokenId)
-        await loadTransactions()
+        await loadTransactions(includeRemoteObservations: false)
         return amount
     }
 
@@ -313,7 +330,7 @@ extension WalletManager {
             return try await wallet.checkSendStatus(operationId: sagaId)
         }
         if claimed {
-            await loadTransactions()
+            await loadTransactions(includeRemoteObservations: false)
         }
         return claimed
     }
@@ -345,22 +362,7 @@ extension WalletManager {
             throw WalletError.notInitialized
         }
         let mintUrl = transaction.mintUrl ?? activeMint?.url ?? ""
-        let amount = try await operationCoordinator.perform(
-            kind: .send,
-            resourceID: mintUrl,
-            protectsBackgroundExecution: true
-        ) {
-            let unit = PaymentRequestDecoder.currencyUnit(from: transaction.unit)
-            let wallet = try await self.walletRepository?.getWallet(
-                mintUrl: MintUrl(url: mintUrl),
-                unit: unit
-            )
-            guard let wallet else { throw WalletError.notInitialized }
-            return try await wallet.revokeSend(operationId: sagaId).value
-        }
-        await refreshBalance()
-        await loadTransactions()
-        return amount
+        return try await reclaimPendingSend(operationID: sagaId, mintURL: mintUrl, unit: transaction.unit)
     }
 
     func checkAllPendingTokens() async {
@@ -401,9 +403,9 @@ extension WalletManager {
                 // No local rows to merge anymore: only a claim changes history.
                 if claimedAny {
                     await self.refreshBalanceAssumingWalletOperationLease()
-                    await self.loadTransactionsAssumingWalletOperationLease()
+                    await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
                 } else if foundPending {
-                    await self.loadTransactionsAssumingWalletOperationLease()
+                    await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
                 }
             }
         } catch is CancellationError {

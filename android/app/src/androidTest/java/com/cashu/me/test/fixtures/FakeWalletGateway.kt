@@ -1,5 +1,6 @@
 package com.cashu.me.test.fixtures
 
+import com.cashu.me.Core.CDK.CrossMintQuotes
 import com.cashu.me.Core.CDK.ForeignNfcSettlement
 import com.cashu.me.Core.CDK.MeltConfirmation
 import com.cashu.me.Core.CDK.NfcReceiveReceipt
@@ -18,6 +19,7 @@ import com.cashu.me.Models.NutSupport
 import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.Models.RestoreMintResult
 import com.cashu.me.Models.SendTokenResult
+import com.cashu.me.Models.TokenInfo
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
@@ -55,6 +57,8 @@ class FakeWalletGateway(
     var beforeMeltQuote: suspend () -> Unit = {}
     var lastMeltQuoteAmountSats: Long? = null
     var beforeMeltPayment: suspend () -> Unit = {}
+    /** Override the settled fee to exercise refunds of the quote reserve. */
+    var meltFeePaidOverride: Long? = null
     var pendingSendClaimed = false
     private val transactions = initialTransactions.toMutableList()
     private val mintQuotes = linkedMapOf<String, MutableStateFlow<MintQuoteInfo>>()
@@ -296,7 +300,9 @@ class FakeWalletGateway(
         val quote = MeltQuoteInfo(
             id = "melt-quote-${sequence.getAndIncrement()}",
             mintUrl = mintUrl,
-            amount = amountSats ?: 21,
+            // An invoice this fake issued carries that quote's amount, as a
+            // real one would.
+            amount = amountSats ?: unpaidMintQuote(request)?.value?.amount ?: 21,
             feeReserve = 2,
             paymentMethod = if (request.startsWith("bitcoin", ignoreCase = true)) {
                 PaymentMethodKind.Onchain
@@ -317,10 +323,15 @@ class FakeWalletGateway(
         beforeMeltPayment()
         failIfRequested()
         val quote = checkNotNull(meltQuotes[quoteId]) { "Unknown fake melt quote $quoteId" }
-        val total = quote.amount + quote.feeReserve
+        val feePaid = meltFeePaidOverride ?: quote.feeReserve
+        check(feePaid in 0..quote.feeReserve) { "Settled fee must fit the quote reserve." }
+        val total = quote.amount + feePaid
         check((balances[quote.mintUrl] ?: 0) >= total) { "Insufficient balance." }
         balances[quote.mintUrl] = checkNotNull(balances[quote.mintUrl]) - total
         meltQuotes[quoteId] = quote.copy(state = MeltQuoteState.Paid)
+        // Paying an invoice this fake issued settles that quote, which is what
+        // moves ecash between two held mints.
+        quote.request?.let(::unpaidMintQuote)?.let { markMintQuotePaid(it.value.id) }
         transactions += WalletTransaction(
             id = "melt-payment-${sequence.getAndIncrement()}",
             quoteId = quote.id,
@@ -334,14 +345,14 @@ class FakeWalletGateway(
             dateEpochMillis = System.currentTimeMillis(),
             status = TransactionStatus.Completed,
             mintUrl = quote.mintUrl,
-            fee = quote.feeReserve,
+            fee = feePaid,
             invoice = quote.request,
         )
         return MeltConfirmation(
             result = MeltPaymentResult(
                 preimage = "deterministic-preimage",
                 amount = quote.amount,
-                feePaid = quote.feeReserve,
+                feePaid = feePaid,
                 mintUrl = quote.mintUrl,
                 paymentMethod = quote.paymentMethod,
                 request = quote.request,
@@ -353,6 +364,37 @@ class FakeWalletGateway(
 
     override suspend fun checkMeltQuoteStatus(quoteId: String, mintUrl: String?): MeltQuoteInfo =
         checkNotNull(meltQuotes[quoteId]) { "Unknown fake melt quote $quoteId" }
+
+    override suspend fun createMaxCrossMintQuotes(sourceMintUrl: String, destinationMintUrl: String): CrossMintQuotes {
+        failIfRequested()
+        val amount = totalBalance(sourceMintUrl) - 2
+        check(amount > 0) { "Insufficient balance." }
+        val mintQuote = createMintQuote(amount, PaymentMethodKind.Bolt11, destinationMintUrl, "sat", null)
+        return CrossMintQuotes(
+            mintQuote = mintQuote,
+            meltQuote = createMeltQuote(mintQuote.request, null, sourceMintUrl),
+            inputFee = 0,
+        )
+    }
+
+    override suspend fun meltAllUnspentSkippingSwap(quoteId: String, mintUrl: String, expectedInputFee: Long): MeltConfirmation =
+        meltTokens(quoteId, mintUrl)
+
+    override suspend fun removeUnusedQuotes(mintQuoteId: String, meltQuoteId: String?): Boolean {
+        if (meltQuoteId != null && meltQuotes[meltQuoteId]?.state == MeltQuoteState.Paid) return false
+        mintQuotes -= mintQuoteId
+        if (meltQuoteId != null) meltQuotes -= meltQuoteId
+        return true
+    }
+
+    // This fake settles a melt within the call, so a quote still unpaid was
+    // never attempted.
+    override suspend fun meltEndedUnpaid(meltQuoteId: String?): Boolean =
+        meltQuoteId != null && meltQuotes[meltQuoteId]?.state == MeltQuoteState.Unpaid
+
+    private fun unpaidMintQuote(request: String) = mintQuotes.values.lastOrNull {
+        it.value.request == request && it.value.state == MintQuoteState.Unpaid
+    }
 
     override suspend fun receiveRecoveryCandidates() = receiveCandidates
     override suspend fun recoverReceiveAccount(candidate: com.cashu.me.Core.CDK.ReceiveRecoveryCandidate): SagaRecoveryReport {
@@ -430,7 +472,10 @@ class FakeWalletGateway(
         settlementMintUrl = normalize(settlementMintUrl),
     )
 
-    override suspend fun calculateReceiveFee(tokenString: String): Long = 0
+    override suspend fun previewReceiveToken(tokenString: String): com.cashu.me.Models.ReceiveTokenPreview =
+        com.cashu.me.Models.ReceiveTokenPreview(
+            checkNotNull(TokenInfo.parse(tokenString)), 0,
+        )
 
     override suspend fun activeMintInputFeePpk(mintUrl: String): Long? = 0
 

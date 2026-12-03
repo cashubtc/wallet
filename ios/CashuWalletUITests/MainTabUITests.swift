@@ -7,6 +7,33 @@ final class MainTabUITests: UITestBase {
 
     // MARK: - Tests
 
+    /// Without a fiat line the balance still taps: bitcoin → hidden → bitcoin.
+    /// Hidden survives a relaunch, and nothing below the hero moves.
+    func testBalanceTapHidesAndShowsWithoutMovingTheHome() {
+        waitForMainTab()
+        let balance = app.buttons["wallet-balance-sat"]
+        XCTAssertTrue(balance.waitForExistence(timeout: 10), "The home balance should be a button")
+        XCTAssertTrue(balance.label.hasPrefix("Balance: "), "Unexpected label: \(balance.label)")
+        let receive = app.buttons["wallet-action-receive"]
+        XCTAssertTrue(receive.waitForExistence(timeout: 5))
+        let receiveY = receive.frame.minY
+        let balanceHeight = balance.frame.height
+
+        tapWhenReady(balance)
+        assertLabel(of: balance, becomes: "Balance hidden")
+        XCTAssertEqual(receive.frame.minY, receiveY, accuracy: 0.5, "Hiding must not move the actions")
+        XCTAssertEqual(balance.frame.height, balanceHeight, accuracy: 0.5, "Hiding must not resize the hero")
+
+        relaunchPreservingWallet()
+        let relaunched = app.buttons["wallet-balance-sat"]
+        XCTAssertTrue(relaunched.waitForExistence(timeout: 10))
+        assertLabel(of: relaunched, becomes: "Balance hidden")
+
+        tapWhenReady(relaunched)
+        let shown = expectation(for: NSPredicate(format: "label BEGINSWITH %@", "Balance: "), evaluatedWith: relaunched)
+        wait(for: [shown], timeout: 5)
+    }
+
     func testWalletNoMintEmptyStateOpensConnectMintPicker() throws {
         waitForMainTab()
 
@@ -65,10 +92,12 @@ final class MainTabUITests: UITestBase {
         )
         XCTAssertTrue(app.textFields["mints-add-url-field"].waitForExistence(timeout: 5))
 
-        app.navigationBars["Add by URL"].buttons.element(boundBy: 0).tap()
+        // Tap back once the push has settled: a bare tap mid-transition can
+        // land on nothing and leave the sheet on "Add by URL".
+        tapWhenReady(app.navigationBars["Add by URL"].buttons.element(boundBy: 0))
 
         XCTAssertTrue(
-            app.staticTexts["Add a mint first"].waitForExistence(timeout: 5),
+            app.staticTexts["Add a mint first"].waitForExistence(timeout: 10),
             "Back should return to the picker, not dismiss the sheet"
         )
     }
@@ -111,6 +140,18 @@ final class MainTabUITests: UITestBase {
 
         tapTab("Wallet")
     }
+
+    private func assertLabel(
+        of element: XCUIElement,
+        becomes label: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+        if XCTWaiter.wait(for: [changed], timeout: 5) != .completed {
+            XCTFail("Expected label \"\(label)\", got \"\(element.label)\"", file: file, line: line)
+        }
+    }
 }
 
 
@@ -125,14 +166,14 @@ final class ActivityDetailUITests: XCTestCase {
 
     private func dismissReceipt(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let title = app.navigationBars.firstMatch
-        let grabber = app.buttons["Sheet Grabber"]
-        XCTAssertTrue(grabber.waitForExistence(timeout: 5), file: file, line: line)
-        // Drag the system handle, outside the receipt's scroll view. A slow
-        // title drag can leave a compact sheet open instead of dismissing it.
-        grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.1,
-                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
-                   withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(title.waitUntilEnabledAndHittable(timeout: 5), file: file, line: line)
+        // Start inside the navigation bar, below the system grabber's narrow
+        // hit region and outside the scrolling payment content. Release with
+        // enough velocity to dismiss both compact and full-height sheets.
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05,
+                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)),
+                   withVelocity: XCUIGestureVelocity(rawValue: 1_500), thenHoldForDuration: 0)
         XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Receipt should dismiss", file: file, line: line)
     }
 
@@ -224,6 +265,40 @@ final class ActivityDetailUITests: XCTestCase {
         attachment.name = "cashu-request-large-text"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    func testLargeTextKeepsReceiveCopyPinnedAndDetailsCompact() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "activity", "CI_INTEGRATION_TEST": "1",
+                                 "UITEST_RECEIVE_QUOTE": "1", "UITEST_DISABLE_ANIMATIONS": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        defer { app.terminate() }
+        let address = app.buttons["unfunded-bitcoin"]
+        XCTAssertTrue(address.waitForExistence(timeout: 10))
+        address.tap()
+        let copy = app.buttons["Copy Address"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertTrue(copy.isHittable, "Copy must be visible without scrolling")
+        let copyFrame = copy.frame
+        app.scrollViews.firstMatch.swipeUp()
+        XCTAssertTrue(copy.isHittable)
+        XCTAssertEqual(copy.frame.minY, copyFrame.minY, accuracy: 1, "Copy must stay pinned while metadata scrolls")
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "receive-large-text-pinned-copy"; capture.lifetime = .keepAlways; add(capture)
+        dismissReceipt(in: app)
+
+        app.buttons["sent-lightning"].tap()
+        let details = app.buttons["cashu.history.details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertEqual(details.staticTexts["Details"].frame.midY, details.images["chevron.right"].frame.midY,
+                       accuracy: 1, "The disclosure icon must stay beside the label at accessibility sizes")
+        let receipt = XCTAttachment(screenshot: app.screenshot())
+        receipt.name = "receipt-large-text-inline-disclosure"; receipt.lifetime = .keepAlways; add(receipt)
+        details.tap()
+        XCTAssertTrue(app.navigationBars["Details"].waitForExistence(timeout: 5))
     }
 
     func testOnchainStatusRowKeepsItsSizeAcrossEveryStage() {
@@ -319,7 +394,13 @@ final class ActivityDetailUITests: XCTestCase {
         let mempool = app.buttons["mempool-bitcoin"]
         XCTAssertTrue(mempool.waitForExistence(timeout: 10))
         mempool.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(statusRow("In mempool").waitForExistence(timeout: 5))
+        let progress = app.descendants(matching: .any)["cashu.history.onchain-deposit"].firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertEqual(progress.label, "Pending")
+        XCTAssertEqual(app.navigationBars.staticTexts["Receiving Bitcoin"].exists, true)
+        XCTAssertFalse(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'Status'")).firstMatch.exists,
+                       "A seen deposit's stage sits under its amount, not in a Status row")
         XCTAssertFalse(app.descendants(matching: .any)["cashu.history.payment-code"].firstMatch.exists,
                        "A funded address is not handed out again")
         XCTAssertFalse(app.buttons["Share"].exists)
@@ -329,7 +410,8 @@ final class ActivityDetailUITests: XCTestCase {
     func testReceiptLayoutAndVisiblePaymentCode() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "activity", "CI_INTEGRATION_TEST": "1"]
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "activity", "CI_INTEGRATION_TEST": "1",
+                                 "UITEST_DISABLE_ANIMATIONS": "1"]
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         defer { app.terminate() }
@@ -337,6 +419,9 @@ final class ActivityDetailUITests: XCTestCase {
         for id in ["pending-lightning", "paid-lightning", "sent-lightning", "received-ecash", "received-bitcoin", "failed-lightning", "reusable-invoice", "cashu-request", "cashu-request-received", "cashu-request-usd"] {
             let row = app.buttons[id]
             XCTAssertTrue(row.waitForExistence(timeout: 10))
+            // Catalogue rows still exist behind a dismissing sheet. Wait for
+            // the previous presentation to release touches before opening the next.
+            XCTAssertTrue(row.waitUntilEnabledAndHittable(timeout: 5))
             row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let isRequest = id == "reusable-invoice" || id.hasPrefix("cashu-request")
             XCTAssertTrue(app.staticTexts[isRequest ? "Created" : "Status"].waitForExistence(timeout: 5))
@@ -449,7 +534,8 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Details"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Quote ID"].exists)
         let payment = app.buttons["cashu.history.details.payment.fixture-payment"]
-        let scroll = app.scrollViews.firstMatch
+        // Swipe the inspector, not the receipt scroll view underneath its sheet.
+        let scroll = app.scrollViews.containing(.button, identifier: "cashu.history.details.payment.fixture-payment").firstMatch
         for _ in 0..<8 {
             if payment.exists && scroll.frame.contains(payment.frame) { break }
             scroll.swipeUp()
@@ -467,6 +553,137 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(payment.waitForExistence(timeout: 5))
     }
 
+    /// A transfer is one receipt naming both mints, not a Lightning payment
+    /// with a proof to copy.
+    func testTransferReceiptNamesBothMints() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "activity", "CI_INTEGRATION_TEST": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        for (id, status) in [("transfer", "Completed"), ("arriving-transfer", "Arriving at other.example")] {
+            let row = app.buttons[id]
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(app.staticTexts["From"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["To"].exists)
+            XCTAssertTrue(app.staticTexts[status].exists)
+            XCTAssertFalse(app.staticTexts["Mint"].exists)
+            XCTAssertFalse(app.staticTexts["Payment Proof"].exists)
+            XCTAssertFalse(app.descendants(matching: .any)["cashu.history.payment-code"].firstMatch.exists)
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = id
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let title = app.navigationBars.firstMatch
+            title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        }
+    }
+}
+
+/// The transfer sheet over deterministic catalog mints, without a live mint.
+final class MintTransferUITests: XCTestCase {
+    private func launch(contentSize: String? = nil) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "transfer", "CI_INTEGRATION_TEST": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if let contentSize {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
+        }
+        app.launch()
+        return app
+    }
+
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// A row of the shared mint picker, whose label is the mint's name and
+    /// then its balance. The route's own buttons start with From or To.
+    private func pickerRow(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    }
+
+    func testAmountSurvivesASwapAndIsCheckedAgainstTheNewSource() {
+        continueAfterFailure = false
+        let app = launch()
+        defer { app.terminate() }
+
+        let proceed = app.buttons["mints-transfer-continue"]
+        XCTAssertTrue(proceed.waitForExistence(timeout: 10))
+        XCTAssertFalse(proceed.isEnabled)
+        // The largest balance leaves first; the arrow is one tap from the other way.
+        XCTAssertTrue(app.buttons["From Alpine Mint"].exists)
+        XCTAssertTrue(app.buttons["To Harbor Mint"].exists)
+        XCTAssertTrue(app.buttons["mints-transfer-max"].exists)
+        capture(app, "transfer-empty")
+
+        for key in ["5", "0", "0", "0"] { app.buttons[key].tap() }
+        XCTAssertTrue(proceed.isEnabled)
+        capture(app, "transfer-amount")
+
+        app.buttons["Swap mints"].tap()
+        XCTAssertTrue(app.buttons["From Harbor Mint"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["To Alpine Mint"].exists)
+        // 5,000 typed, 2,100 held: the amount is kept and now exceeds the source.
+        XCTAssertTrue(app.staticTexts["Insufficient balance"].waitForExistence(timeout: 5))
+        XCTAssertFalse(proceed.isEnabled)
+        capture(app, "transfer-swapped-over-balance")
+
+        app.buttons["Swap mints"].tap()
+        XCTAssertTrue(app.buttons["From Alpine Mint"].waitForExistence(timeout: 5))
+        XCTAssertTrue(proceed.isEnabled)
+    }
+
+    func testChoosingTheOtherEndsMintSwapsAndAnEmptyMintOffersNoMaximum() {
+        continueAfterFailure = false
+        let app = launch()
+        defer { app.terminate() }
+
+        let source = app.buttons["From Alpine Mint"]
+        XCTAssertTrue(source.waitForExistence(timeout: 10))
+        source.tap()
+        XCTAssertTrue(app.navigationBars["Transfer from"].waitForExistence(timeout: 5))
+        capture(app, "transfer-source-picker")
+        pickerRow(app, "Harbor Mint").tap()
+        XCTAssertTrue(app.buttons["From Harbor Mint"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["To Alpine Mint"].exists)
+
+        app.buttons["From Harbor Mint"].tap()
+        XCTAssertTrue(app.navigationBars["Transfer from"].waitForExistence(timeout: 5))
+        pickerRow(app, "Meadow Mint").tap()
+        XCTAssertTrue(app.buttons["From Meadow Mint"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["mints-transfer-max"].exists)
+        capture(app, "transfer-empty-source")
+    }
+
+    func testLargeTextKeepsTheRouteAndThePadReachable() {
+        continueAfterFailure = false
+        let app = launch(contentSize: "UICTContentSizeCategoryAccessibilityL")
+        defer { app.terminate() }
+
+        let proceed = app.buttons["mints-transfer-continue"]
+        XCTAssertTrue(proceed.waitForExistence(timeout: 10))
+        // The pad takes most of the screen at this size, so the mints scroll
+        // above it. Nothing may overlap, and the pad stays put.
+        let source = app.buttons["From Alpine Mint"]
+        let swap = app.buttons["Swap mints"]
+        let destination = app.buttons["To Harbor Mint"]
+        XCTAssertTrue(source.isHittable)
+        XCTAssertTrue(app.buttons["mints-transfer-max"].exists)
+        XCTAssertGreaterThanOrEqual(swap.frame.minY, source.frame.maxY)
+        XCTAssertGreaterThanOrEqual(destination.frame.minY, swap.frame.maxY - 1)
+        XCTAssertTrue(app.buttons["5"].isHittable)
+        XCTAssertTrue(proceed.isHittable)
+        capture(app, "transfer-large-text")
+    }
 }
 
 

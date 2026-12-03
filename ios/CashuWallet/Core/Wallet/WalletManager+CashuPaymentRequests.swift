@@ -182,33 +182,34 @@ extension WalletManager {
             protectsBackgroundExecution: true,
             defaultFailureOutcome: .ambiguousFailure
         ) {
+            let wallet = try await walletRepository.getWallet(
+                mintUrl: MintUrl(url: selectedMint.url), unit: .sat
+            )
+            let context = PendingSendRecovery(mintURL: selectedMint.url, unit: "sat")
             do {
-                let wallet = try await walletRepository.getWallet(
-                    mintUrl: MintUrl(url: selectedMint.url),
-                    unit: .sat
+                try await performRecoverablePaymentRequest(
+                    context: context,
+                    inspect: { ids in
+                        var current = context
+                        current.operationIDs = ids
+                        return try await self.sendRecoverySnapshot(wallet: wallet, context: current)
+                    },
+                    recover: { _ = try await wallet.recoverIncompleteSagas() },
+                    prepare: {
+                        try await wallet.preparePayRequest(
+                            paymentRequest: request,
+                            customAmount: request.amount() == nil ? Amount(value: amount) : nil
+                        )
+                    },
+                    reclaim: { _ = try await wallet.revokeSend(operationId: $0) }
                 )
-                let customAmount = request.amount() == nil ? Amount(value: amount) : nil
-
-                // CDK rc.1 splits atomic pay_request into prepare + confirm:
-                // prepare resolves method/fees and reserves proofs, confirm
-                // delivers. On delivery failure the pending operation stays
-                // reclaimable via revokeSend instead of paying twice.
-                let prepared = try await wallet.preparePayRequest(
-                    paymentRequest: request,
-                    customAmount: customAmount
-                )
-                try await prepared.confirm()
-                await self.refreshBalanceAssumingWalletOperationLease()
-                await self.loadTransactionsAssumingWalletOperationLease()
             } catch {
-                await self.captureWalletFailureDiagnostics(kind: .send)
-                await self.recoverWalletStateAfterFailureAssumingWalletOperationLease(
-                    kind: .send,
-                    preferredMintURL: selectedMint.url
-                )
-                await self.captureWalletFailureDiagnostics(kind: .send)
+                await self.refreshBalanceAssumingWalletOperationLease()
+                await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
                 throw error
             }
+            await self.refreshBalanceAssumingWalletOperationLease()
+            await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
         }
     }
 

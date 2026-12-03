@@ -19,6 +19,13 @@ struct WalletMessage {
     /// the funds are held rather than lost. The UI shows a waiting face, not a failure.
     var awaitsMintConfirmation = false
 
+    /// The {what broke} sentence alone, for a slot that holds one line. The
+    /// whole text when there is no second sentence.
+    var headline: String {
+        guard let end = text.range(of: ". ") else { return text }
+        return String(text[..<end.lowerBound]) + "."
+    }
+
     static func error(_ text: String) -> WalletMessage { .init(text: text, severity: .error) }
     static func caution(_ text: String) -> WalletMessage { .init(text: text, severity: .caution) }
     static func info(_ text: String) -> WalletMessage { .init(text: text, severity: .info) }
@@ -38,11 +45,64 @@ struct WalletMessage {
     }
 }
 
+/// Receive preview failures must not turn an unknown fee into a free receive.
+enum ReceiveFeeFailure: Equatable {
+    case mintUnavailable
+    case unavailable
+
+    var title: String { self == .mintUnavailable ? "Mint unreachable" : "Fee unavailable" }
+    var message: String {
+        self == .mintUnavailable
+            ? "This mint may be offline. Check your connection and try again later."
+            : "Couldn't calculate the receive fee. Try again."
+    }
+
+    static func classify(_ error: Error) -> Self {
+        if let urlError = error as? URLError,
+           [.timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+            .dnsLookupFailed, .notConnectedToInternet, .secureConnectionFailed,
+            .serverCertificateUntrusted, .serverCertificateHasBadDate,
+            .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid].contains(urlError.code) {
+            return .mintUnavailable
+        }
+        let raw: String
+        switch error {
+        case let ffi as Cdk.FfiError:
+            switch ffi {
+            case .Cdk(_, let message), .Internal(let message): raw = message
+            default: return .unavailable
+            }
+        case WalletError.networkError(let message): raw = message
+        default: raw = String(describing: error)
+        }
+        let normalized = raw.lowercased()
+        // A protocol/client rejection is not evidence that the mint is offline.
+        if normalized.range(of: #"(?:http|status|response)[^\n]{0,40}\b4\d{2}\b"#, options: .regularExpression) != nil {
+            return .unavailable
+        }
+        let serverFailure = normalized.range(of: #"(?:http|status|response)[^\n]{0,40}\b5\d{2}\b"#, options: .regularExpression) != nil
+        let transportFailure = [
+            "timeout", "timed out", "connection", "connect error", "cannot connect",
+            "error sending request", "dns", "failed to lookup address", "failed to resolve",
+            "network is unreachable", "network unreachable", "offline", "tls", "ssl",
+            "certificate", "couldn't reach", "could not reach", "http transport error",
+            "bad gateway", "service unavailable", "gateway timeout",
+        ].contains { normalized.contains($0) }
+        return serverFailure || transportFailure ? .mintUnavailable : .unavailable
+    }
+}
+
 // MARK: - Error Types
 
 enum WalletErrorMessage {
     /// Resolve an error to its user-facing message **and** severity.
     static func classified(for error: Error) -> WalletMessage {
+        if let returned = error as? CashuRequestDeliveryReturned {
+            return .error(returned.localizedDescription)
+        }
+        if let recovery = error as? PendingSendRecovery {
+            return .caution(recovery.localizedDescription).terminal()
+        }
         if let checkpointError = error as? WalletCheckpointError {
             return .error(checkpointError.localizedDescription)
         }
@@ -54,6 +114,29 @@ enum WalletErrorMessage {
                 return .caution("The mint hasn't confirmed this payment yet. Your funds are held until it's paid or refunded.")
                     .terminal()
                     .awaitingMintConfirmation()
+            }
+        }
+
+        if let transferError = error as? MintTransferError {
+            switch transferError {
+            case .notEligible(.sameMint):
+                return .caution("Choose two different mints.")
+            case .notEligible(.sourceCannotSend):
+                return .caution("This mint can't send over Lightning. Choose another mint.")
+            case .notEligible(.destinationCannotReceive):
+                return .caution("This mint can't receive over Lightning. Choose another mint.")
+            case .insufficientBalance:
+                return .error("Not enough balance.")
+            case .nothingToTransfer:
+                return .caution("Nothing left to transfer after fees.")
+            case .quoteMismatch:
+                return .error("The mint returned an unexpected quote. Try again or use another mint.")
+            case .planExpired:
+                return .caution("This quote expired. Review the transfer again.")
+            case .planStale:
+                return .caution("The transfer changed. Review it again.")
+            case .paymentReturned:
+                return .error("The transfer didn't go through. Your funds were not moved.")
             }
         }
 
@@ -137,7 +220,7 @@ enum WalletErrorMessage {
         case .PaymentRequestDeliveryFailed:
             // The token was created but transport delivery failed; the send
             // stays pending and is reclaimed via revokeSend if unclaimed.
-            return .error("The payment couldn't be delivered. Any reserved funds stay pending and are reclaimed if unclaimed.")
+            return .caution("The delivery outcome is uncertain. Check the pending send before paying again.").terminal()
         }
     }
 
@@ -335,11 +418,12 @@ enum WalletErrorMessage {
             return .caution("This amount is outside the mint's limits. Try a different amount.")
         }
 
-        if normalized.contains("minting disabled") {
+        // CDK words these "Minting is disabled" / "Melting is disabled".
+        if normalized.contains("minting disabled") || normalized.contains("minting is disabled") {
             return .caution("This mint has paused deposits. Choose another mint.")
         }
 
-        if normalized.contains("melting disabled") {
+        if normalized.contains("melting disabled") || normalized.contains("melting is disabled") {
             return .caution("This mint has paused payments. Choose another mint.")
         }
 

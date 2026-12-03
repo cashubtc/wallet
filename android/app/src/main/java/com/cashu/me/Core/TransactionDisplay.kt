@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
 import java.net.URI
+import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
@@ -18,54 +19,88 @@ data class TransactionDetailField(
 
 object TransactionDisplay {
     // Kind-first, capitalized kind, lowercase verb — single source of truth for
-    // rows AND the detail title, so a row and the sheet it opens read identically.
-    fun title(transaction: WalletTransaction): String = if (transaction.isPendingReceiveToken) "Ecash to claim" else when (transaction.kind) {
-        TransactionKind.Custom -> {
-            val label = transaction.paymentMethodLabel ?: transaction.paymentMethod?.displayName ?: "Payment"
-            val action = if (transaction.status == TransactionStatus.Pending) "pending"
-                else if (transaction.status == TransactionStatus.Failed) "failed"
-                else if (transaction.status == TransactionStatus.Expired) "expired"
-                else if (transaction.type == TransactionType.Incoming) "received" else "paid"
-            "$label $action"
+    // rows, the detail title AND title search, so a row and the sheet it opens
+    // read identically. [mints] names a transfer's destination; a mint the
+    // wallet no longer holds is named by its host (iOS `displayTitle(mints:)`).
+    fun title(transaction: WalletTransaction, mints: List<MintInfo> = emptyList()): String = when {
+        // Neither received nor sent: both ends are the user's own mints, so
+        // the row says where the ecash went.
+        transaction.transfer != null -> transaction.transfer.destinationMintUrl.let { url ->
+            "Transfer to ${heldMintName(url, mints) ?: mintHost(url.trim())}"
         }
-        TransactionKind.Lightning -> when {
-            transaction.type != TransactionType.Incoming -> "Lightning paid"
-            // Nothing has been received while the invoice awaits payment.
-            transaction.isUnpaidInvoice -> "Lightning invoice"
-            else -> "Lightning received"
-        }
-        TransactionKind.Onchain -> when {
-            transaction.type != TransactionType.Incoming -> "Bitcoin sent"
-            transaction.isUnfundedAddress -> "Bitcoin address"
-            else -> "Bitcoin received"
-        }
-        TransactionKind.Ecash -> if (transaction.type == TransactionType.Incoming) {
-            "Ecash received"
-        } else {
-            "Ecash sent"
+        transaction.isPendingReceiveToken -> "Ecash to claim"
+        else -> when (transaction.kind) {
+            TransactionKind.Custom -> {
+                val label = transaction.paymentMethodLabel ?: transaction.paymentMethod?.displayName ?: "Payment"
+                val action = when (transaction.status) {
+                    TransactionStatus.Pending -> "pending"
+                    TransactionStatus.Failed -> "failed"
+                    TransactionStatus.Expired -> "expired"
+                    TransactionStatus.Completed -> if (transaction.type == TransactionType.Incoming) "received" else "paid"
+                }
+                "$label $action"
+            }
+            TransactionKind.Lightning -> when {
+                transaction.type != TransactionType.Incoming -> "Lightning paid"
+                // Nothing has been received while the invoice awaits payment.
+                transaction.isUnpaidInvoice -> "Lightning invoice"
+                else -> "Lightning received"
+            }
+            TransactionKind.Onchain -> when {
+                transaction.type != TransactionType.Incoming -> "Bitcoin sent"
+                transaction.isUnfundedAddress -> "Bitcoin address"
+                // Not received until the ecash is in the wallet, whatever a
+                // block explorer says about the transaction.
+                transaction.isPendingOnchainDeposit -> "Receiving Bitcoin"
+                else -> "Bitcoin received"
+            }
+            TransactionKind.Ecash -> if (transaction.type == TransactionType.Incoming) {
+                "Ecash received"
+            } else {
+                "Ecash sent"
+            }
         }
     }
 
+    /**
+     * The line under a row's title. A deposit still on its way says so in
+     * place of its time, because its muted amount alone was being missed.
+     */
+    fun rowSubtitle(transaction: WalletTransaction, relativeTime: String): String =
+        if (transaction.isPendingOnchainDeposit) transaction.statusNote ?: "Pending" else relativeTime
+
     // Explicit, monochrome lifecycle text in the shared receipt inspector.
-    fun statusText(transaction: WalletTransaction): String = when (transaction.status) {
-        TransactionStatus.Completed -> when (transaction.kind) {
-            TransactionKind.Ecash -> "Claimed"
-            TransactionKind.Lightning -> "Paid"
-            TransactionKind.Onchain -> "Confirmed"
-            TransactionKind.Custom -> "Paid"
+    fun statusText(transaction: WalletTransaction): String = when {
+        // Says which leg is outstanding while the transfer is in flight.
+        transaction.transfer != null ->
+            if (transaction.status == TransactionStatus.Completed) "Completed" else transaction.displayStatusText
+        else -> when (transaction.status) {
+            TransactionStatus.Completed -> when (transaction.kind) {
+                TransactionKind.Ecash -> "Claimed"
+                TransactionKind.Lightning, TransactionKind.Custom -> "Paid"
+                TransactionKind.Onchain -> "Confirmed"
+            }
+            // An incoming deposit names its stage — the same words its History
+            // row and the receive sheet use (DESIGN.md → On-chain receive status).
+            TransactionStatus.Pending ->
+                transaction.statusNote?.takeIf {
+                    transaction.kind == TransactionKind.Onchain && transaction.type == TransactionType.Incoming
+                } ?: "Pending"
+            TransactionStatus.Failed -> "Failed"
+            TransactionStatus.Expired -> "Expired"
         }
-        // An incoming deposit names its stage — the same words its History
-        // row and the receive sheet use (DESIGN.md → On-chain receive status).
-        TransactionStatus.Pending ->
-            transaction.statusNote?.takeIf {
-                transaction.kind == TransactionKind.Onchain && transaction.type == TransactionType.Incoming
-            } ?: "Pending"
-        TransactionStatus.Failed -> "Failed"
-        TransactionStatus.Expired -> "Expired"
     }
 
     fun qrContent(transaction: WalletTransaction): String? =
         if (transaction.kind == TransactionKind.Custom) transaction.quoteId else transaction.token ?: transaction.invoice
+
+    /** Live incoming requests share Receive; funded addresses and payments retain receipts. */
+    fun liveReceiveQuoteId(transaction: WalletTransaction): String? =
+        (transaction.quoteId ?: transaction.id).takeIf {
+            transaction.transfer == null && transaction.type == TransactionType.Incoming &&
+                transaction.kind != TransactionKind.Ecash && transaction.status == TransactionStatus.Pending &&
+                showsQr(transaction)
+        }
 
     /** Pending artifacts retain their QR. Settled offers live in request details, not receipts. */
     fun showsQr(transaction: WalletTransaction): Boolean = when (transaction.kind) {
@@ -113,13 +148,25 @@ object TransactionDisplay {
     // Detail rows follow the iOS canon: Status first (monochrome), Date, then
     // conditional essentials — Fee when > 0, Mint, Lightning payment proof,
     // or on-chain Address/Transaction ID. Type/Direction/Unit rows stay dropped;
-    // amounts and fees already carry their native unit.
-    fun detailFields(transaction: WalletTransaction): List<TransactionDetailField> =
+    // amounts and fees already carry their native unit. A transfer names its
+    // two mints as From and To instead. [mintName] resolves a mint URL to the
+    // name the wallet knows it by; the host is the fallback.
+    fun detailFields(
+        transaction: WalletTransaction,
+        mintName: (String) -> String = ::mintHost,
+    ): List<TransactionDetailField> =
         buildList {
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
             if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit)))
-            transaction.mintUrl?.let { add(TransactionDetailField("Mint", mintHost(it))) }
+            transaction.transfer?.let { transfer ->
+                // Both ends are the user's own mints; the Lightning payment
+                // between them is plumbing, so its proof is not shown.
+                add(TransactionDetailField("From", mintName(transfer.sourceMintUrl)))
+                add(TransactionDetailField("To", mintName(transfer.destinationMintUrl)))
+                return@buildList
+            }
+            transaction.mintUrl?.let { add(TransactionDetailField("Mint", mintName(it))) }
             val descriptionHash = transaction.descriptionHash
             if (descriptionHash != null) {
                 add(TransactionDetailField("Hash", middleTruncated(descriptionHash), copyValue = descriptionHash))

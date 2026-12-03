@@ -42,14 +42,48 @@ extension WalletManager {
                 if result.newlyIssued > 0 || result.hasSettledPayment {
                     await self.refreshBalanceAssumingWalletOperationLease()
                 }
-                await self.loadTransactionsAssumingWalletOperationLease(
-                    observingQuoteID: observingQuoteID
-                )
+                if self.shouldReloadTransactionsAfterMintQuoteRefresh(
+                    quoteId: quoteId,
+                    result: result
+                ) {
+                    await self.loadTransactionsAssumingWalletOperationLease(
+                        observingQuoteID: observingQuoteID
+                    )
+                }
                 return result
             }
         } catch {
             return nil
         }
+    }
+
+    /// Skip full SQLite + UserDefaults history rebuilds on unchanged unpaid
+    /// Lightning ticks while a receive sheet polls every 2 seconds. On-chain
+    /// quotes still reload so scoped explorer observations keep updating.
+    private func shouldReloadTransactionsAfterMintQuoteRefresh(
+        quoteId: String,
+        result: MintQuoteReconciliationResult
+    ) -> Bool {
+        let hasExistingHistoryRow = transactionService.transactions.contains {
+            $0.quoteId == quoteId || $0.id == quoteId
+        }
+        return Self.shouldReloadHistoryAfterMintQuoteRefresh(
+            result: result,
+            hasExistingHistoryRow: hasExistingHistoryRow
+        )
+    }
+
+    nonisolated static func shouldReloadHistoryAfterMintQuoteRefresh(
+        result: MintQuoteReconciliationResult,
+        hasExistingHistoryRow: Bool
+    ) -> Bool {
+        if result.quote.paymentMethod == .onchain { return true }
+        if result.newlyIssued > 0 || result.hasSettledPayment || result.hadOutstandingPayment { return true }
+        if result.quote.state != .pending || result.retryStatus.state != .none || result.quote.isExpired {
+            return true
+        }
+        if result.quote.paymentMethod == .bolt11 && !hasExistingHistoryRow { return true }
+        return false
     }
 
     /// Restore the last honest paid-but-unissued state when a receive screen is
@@ -78,7 +112,7 @@ extension WalletManager {
             let result = await self.refreshPendingMintQuote(
                 quoteId: quoteID, observingQuoteID: quoteID
             )
-            if let result, result.newlyIssued > 0 {
+            if let result, result.newlyIssued > 0, !self.isMintTransferQuote(quoteID) {
                 self.postReceivedMintNotification(
                     amount: result.newlyIssued, unit: result.quote.unit, homeHaptic: homeHaptic
                 )
@@ -146,17 +180,21 @@ extension WalletManager {
         guard force || !focusedMintQuoteMonitor.isActive else { return }
         lastMintQuoteSyncAt = Date()
 
+        await failEndedMintTransfersAssumingWalletOperationLease()
+        let transfers = walletStore.loadMintTransfers()
+        let transferQuoteIDs = transfers.ownedMintQuoteIDs
+
         // The CDK database is the durable ledger. Union it with app-level
         // receive intents so an older/migrated BOLT12 row is still explicitly
         // checked and produces a useful missing-quote diagnostic instead of
         // silently disappearing from maintenance.
         var quoteIDs = Set(CashuRequestStore.shared.requests.compactMap(\.quoteId))
-        var unsettledOnchainQuoteIDs = Set<String>()
+        var reopenedQuoteIDs = Set<String>()
         if let db {
             do {
                 let quotes = try await db.getRecoverableMintQuotes()
                 quoteIDs.formUnion(quotes.map(\.id))
-                unsettledOnchainQuoteIDs.formUnion(quotes.filter {
+                reopenedQuoteIDs.formUnion(quotes.filter {
                     PaymentMethodKind.from($0.paymentMethod) == .onchain && $0.amountIssued.value == 0
                 }.map(\.id))
             } catch {
@@ -166,13 +204,24 @@ extension WalletManager {
             }
         }
 
+        // CDK drops a quote from its unissued list the moment it issues, which
+        // saga recovery can do without passing through this sweep. A committed
+        // transfer's quote stays listed until it is seen issued — and past its
+        // invoice's expiry, because the payment can still settle after that.
+        let awaitingIssuance = transfers.awaitingIssuanceMintQuoteIDs
+        quoteIDs.formUnion(awaitingIssuance)
+        reopenedQuoteIDs.formUnion(awaitingIssuance)
+        // A transfer still under review has an invoice nothing will pay until
+        // the user confirms.
+        quoteIDs.subtract(transfers.draftMintQuoteIDs)
+
         guard force || !focusedMintQuoteMonitor.isActive else { return }
         let selection = MintQuoteSchedulePolicy.select(
             quoteIDs: quoteIDs,
             existing: walletStore.loadMintQuoteSchedules(),
             now: Date(),
             force: force,
-            unsettledOnchainQuoteIDs: unsettledOnchainQuoteIDs
+            reopenedQuoteIDs: reopenedQuoteIDs
         )
         walletStore.saveMintQuoteSchedules(selection.records)
         guard !selection.quoteIDs.isEmpty else { return }
@@ -184,11 +233,15 @@ extension WalletManager {
             guard let result = await reconcileMintQuoteAssumingLease(quoteId: quoteID, force: force) else { continue }
             if result.newlyIssued > 0 {
                 mintedAny = true
-                postReceivedMintNotification(
-                    amount: result.newlyIssued,
-                    unit: result.quote.unit,
-                    homeHaptic: true
-                )
+                // A transfer finishing late is the user's own money arriving,
+                // not a payment received.
+                if !transferQuoteIDs.contains(quoteID) {
+                    postReceivedMintNotification(
+                        amount: result.newlyIssued,
+                        unit: result.quote.unit,
+                        homeHaptic: true
+                    )
+                }
             }
             if await operationCoordinator.hasWaitingUserOperation() { break }
         }
@@ -221,7 +274,11 @@ extension WalletManager {
                 )
             }
         )
-        return await reconciler.reconcile(quoteID: quoteId, force: force)
+        let result = await reconciler.reconcile(quoteID: quoteId, force: force)
+        if let result, result.hasSettledPayment {
+            noteMintTransferIssued(quoteID: quoteId)
+        }
+        return result
     }
 
     /// Register a newly-created/discovered quote without postponing an already

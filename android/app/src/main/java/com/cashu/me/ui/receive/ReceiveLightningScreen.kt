@@ -1,9 +1,11 @@
 package com.cashu.me.ui.receive
 
+import com.cashu.me.Models.MintUrlIdentity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -80,8 +81,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.theme.CashuMotion
+import com.cashu.me.ui.theme.statusSwap
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -143,6 +148,10 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
 import com.cashu.me.ui.testing.UiTestTags
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.SideEffect
+import com.cashu.me.ui.components.OnchainDepositProgress
+import com.cashu.me.ui.components.onchainDepositSpoken
+import com.cashu.me.ui.theme.rememberReducedMotion
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -164,6 +173,49 @@ import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.ui.components.paymentDetailWidth
+
+/**
+ * Serializes superseding async request creations (e.g. editing a BOLT12
+ * amount/description or requesting a new on-chain address) so cancellation is
+ * always rethrown and a superseded job never overwrites or clears loading
+ * state for a newer request.
+ */
+internal class LatestRequestRunner(
+    private val scope: CoroutineScope,
+    private val onLoadingChanged: (Boolean) -> Unit,
+) {
+    private var activeJob: Job? = null
+    private var generation: Long = 0L
+
+    fun <T> launch(
+        block: suspend () -> T,
+        onSuccess: (T) -> Unit,
+        onFailure: (Throwable) -> Unit,
+    ): Job {
+        val myGeneration = ++generation
+        onLoadingChanged(true)
+        activeJob?.cancel()
+        val job = scope.launch {
+            try {
+                val value = block()
+                if (generation == myGeneration) {
+                    onSuccess(value)
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (generation == myGeneration) {
+                    onFailure(t)
+                }
+            } finally {
+                if (generation == myGeneration) {
+                    onLoadingChanged(false)
+                }
+            }
+        }
+        activeJob = job
+        return job
+    }
+}
 
 private sealed interface ReceiveLnFace {
     data object Input : ReceiveLnFace
@@ -217,6 +269,8 @@ fun ReceiveLightningScreen(
     settingsManager: SettingsManager,
     priceService: PriceService,
     onClose: () -> Unit,
+    initialQuote: MintQuoteInfo? = null,
+    onCompactSheetChanged: (Boolean) -> Unit = {},
 ) {
     val walletState by walletManager.state.collectAsState()
     val npcState by npcService.state.collectAsState()
@@ -229,9 +283,9 @@ fun ReceiveLightningScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
-    var face: ReceiveLnFace by remember { mutableStateOf(ReceiveLnFace.Input) }
+    var face: ReceiveLnFace by remember { mutableStateOf(initialQuote?.let { ReceiveLnFace.Display(it) } ?: ReceiveLnFace.Input) }
     var amount by remember { mutableStateOf("") }
-    var method by remember { mutableStateOf(PaymentMethodKind.Bolt11) }
+    var method by remember { mutableStateOf(initialQuote?.paymentMethod ?: PaymentMethodKind.Bolt11) }
     var creating by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     // When a payment lands the body crossfades to the shared receipt while the
@@ -260,19 +314,45 @@ fun ReceiveLightningScreen(
     // only record). A mint or unit switch resets and re-restores.
     var reusableOfferDescription by remember { mutableStateOf<String?>(null) }
     var reusableOfferDescriptionLoadedFor by remember { mutableStateOf<String?>(null) }
-    // Quote creation is serialized through this handle — a new create cancels
-    // the in-flight one so the slowest job can't clobber the freshest offer.
-    var createJob by remember { mutableStateOf<Job?>(null) }
+    // Quote creation is serialized through this runner — a new create cancels
+    // the in-flight one so the slowest job can't clobber the freshest offer
+    // or clear loading state for its successor.
+    val createRunner = remember(scope) { LatestRequestRunner(scope) { creating = it } }
     var displayActionsOpen by remember { mutableStateOf(false) }
+    // An on-chain deposit, once seen, takes the QR's place. The header reads
+    // it for its title and menu; "Show QR Code" brings the address back.
+    val displayedQuoteId = (face as? ReceiveLnFace.Display)?.quote?.id
+    var onchainDeposit by remember(displayedQuoteId) { mutableStateOf<OnchainDepositStatus?>(null) }
+    var onchainShowsQr by remember(displayedQuoteId) { mutableStateOf(false) }
+    val onchainShowsPayment = onchainDeposit?.isSeen == true && !onchainShowsQr
     var methodPickerOpen by remember { mutableStateOf(false) }
 
-    val activeMint = walletState.activeMint
+    var technicalDetailsOpen by remember(displayedQuote?.id) { mutableStateOf(false) }
+    val detailRequest = cashuRequestState.requests.firstOrNull { it.quoteId == displayedQuote?.id }
+    val detailTransaction = displayedQuote?.let { quote ->
+        walletState.transactions.firstOrNull { it.quoteId == quote.id || it.id == quote.id }
+    }
+    if (technicalDetailsOpen) {
+        if (detailRequest != null) {
+            com.cashu.me.ui.history.RequestTechnicalDetailsSheet(detailRequest, walletManager) {
+                technicalDetailsOpen = false
+            }
+        } else if (detailTransaction != null) {
+            com.cashu.me.ui.history.TransactionTechnicalDetailsSheet(detailTransaction, walletManager) {
+                technicalDetailsOpen = false
+            }
+        }
+    }
+
+    val activeMint = if (displayedQuote != null) {
+        walletState.mints.firstOrNull { it.url == displayedQuote.mintUrl }
+    } else walletState.activeMint
     // Fail closed: only mints that advertised NUT-04 bolt12 description=true
     // get a Description row / description minting.
     val mintSupportsBolt12Description = activeMint?.supportsBolt12MintDescription == true
 
     // Mint unit: NUT-04 mintable units only; on-chain always mints sat.
-    val effectiveUnit = if (method == PaymentMethodKind.Onchain) {
+    val effectiveUnit = displayedQuote?.unit ?: if (method == PaymentMethodKind.Onchain) {
         "sat"
     } else {
         activeMint?.resolvedMintUnit(selectedReceiveUnit) ?: "sat"
@@ -303,8 +383,10 @@ fun ReceiveLightningScreen(
             return@LaunchedEffect
         }
         if (reusableOfferDescriptionLoadedFor == null && activeMint != null) {
-            reusableOfferDescription = cashuRequestStore
-                .lastPresentedAmountlessOffer(activeMint.url, effectiveUnit)?.memo
+            reusableOfferDescription = if (displayedQuote != null) {
+                cashuRequestState.requests.firstOrNull { it.quoteId == displayedQuote.id }?.memo
+                    ?: displayedQuote.description
+            } else cashuRequestStore.lastPresentedAmountlessOffer(activeMint.url, effectiveUnit)?.memo
             reusableOfferDescriptionLoadedFor = descriptionContext
         }
     }
@@ -351,31 +433,31 @@ fun ReceiveLightningScreen(
         // After validation, amountless rails mint with a null amount; everything
         // else uses the typed base units.
         val requestAmount = if (amountless) null else explicit
-        creating = true
         errorText = null
-        createJob?.cancel()
-        createJob = scope.launch {
-            try {
-                val requestUnit = if (requestMethod == PaymentMethodKind.Onchain) {
-                    "sat"
-                } else {
-                    amountEntryContext.quoteUnit
-                }
-                // Offers are immutable: reuse only matches an offer carrying
-                // this exact description, so a changed description mints fresh.
-                val offerDescription = reusableOfferDescription
-                    .takeIf {
-                        requestMethod == PaymentMethodKind.Bolt12 &&
-                            mintSupportsBolt12Description
-                    }
-                val quote = if (requestMethod == PaymentMethodKind.Onchain && !forceNew) {
+        val requestUnit = if (requestMethod == PaymentMethodKind.Onchain) {
+            "sat"
+        } else {
+            amountEntryContext.quoteUnit
+        }
+        // Offers are immutable: reuse only matches an offer carrying
+        // this exact description, so a changed description mints fresh.
+        val offerDescription = reusableOfferDescription
+            .takeIf {
+                requestMethod == PaymentMethodKind.Bolt12 &&
+                    mintSupportsBolt12Description
+            }
+        val targetMintUrl = activeMint.url
+        createRunner.launch(
+            block = {
+                if (requestMethod == PaymentMethodKind.Onchain && !forceNew) {
                     // Hand the same address out until the mint credits it
                     // (iOS `existingOnchainMintQuote` parity).
-                    walletManager.existingOnchainMintQuote() ?: walletManager.createMintQuote(
+                    walletManager.existingOnchainMintQuote(targetMintUrl = targetMintUrl) ?: walletManager.createMintQuote(
                         amount = null,
                         method = requestMethod,
                         unit = requestUnit,
                         description = null,
+                        targetMintUrl = targetMintUrl,
                     )
                 } else if (
                     requestMethod == PaymentMethodKind.Bolt12 &&
@@ -385,11 +467,13 @@ fun ReceiveLightningScreen(
                     walletManager.existingAmountlessBolt12Offer(
                         unit = requestUnit,
                         description = offerDescription,
+                        targetMintUrl = targetMintUrl,
                     ) ?: walletManager.createMintQuote(
                         amount = null,
                         method = requestMethod,
                         unit = requestUnit,
                         description = offerDescription,
+                        targetMintUrl = targetMintUrl,
                     )
                 } else {
                     walletManager.createMintQuote(
@@ -397,12 +481,16 @@ fun ReceiveLightningScreen(
                         method = requestMethod,
                         unit = requestUnit,
                         description = offerDescription,
+                        targetMintUrl = targetMintUrl,
                     )
                 }
+            },
+            onSuccess = { quote ->
                 // createMintQuote (and the reuse path) already carry the
                 // description on the returned quote; no face-level copy.
                 face = ReceiveLnFace.Display(quote)
-            } catch (t: Throwable) {
+            },
+            onFailure = { t ->
                 face = ReceiveLnFace.Failure(
                     title = receiveRequestFailureTitle(requestMethod),
                     detail = t.userFacingWalletMessage,
@@ -413,10 +501,8 @@ fun ReceiveLightningScreen(
                         amountOverride = amountOverride,
                     ),
                 )
-            } finally {
-                creating = false
-            }
-        }
+            },
+        )
     }
 
     fun createNewReusableInvoice() {
@@ -525,8 +611,12 @@ fun ReceiveLightningScreen(
         }
     }
 
-    LaunchedEffect(activeMint?.url) { selectedReceiveUnit = null }
+    LaunchedEffect(activeMint?.url) {
+        if (displayedQuote != null) return@LaunchedEffect
+        selectedReceiveUnit = null
+    }
     LaunchedEffect(supportedMethods) {
+        if (displayedQuote != null) return@LaunchedEffect
         if (method !in supportedMethods) {
             val fallback = supportedMethods.firstOrNull() ?: return@LaunchedEffect
             // BOLT12-only (or on-chain-only) mints must land on the amountless
@@ -559,13 +649,15 @@ fun ReceiveLightningScreen(
     LaunchedEffect(abandonedOnchainQuoteIds.isNotEmpty()) {
         while (abandonedOnchainQuoteIds.isNotEmpty() && successInfo == null) {
             for (quoteId in abandonedOnchainQuoteIds) {
-                val reconciliation = runCatching {
+                val reconciliation = try {
                     walletManager.refreshPendingMintQuote(
                         quoteId,
                         confirmationOwner = ReceiveConfirmationOwner.InFlow,
                     )
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    null
                 }
-                    .getOrNull()
                 if (reconciliation?.hasSettledPayment != true) continue
                 abandonedOnchainQuoteIds = abandonedOnchainQuoteIds - quoteId
                 // Refetch for the credited amount (on-chain always mints sat).
@@ -587,6 +679,9 @@ fun ReceiveLightningScreen(
         }
     }
 
+    val compactRequest = face is ReceiveLnFace.Display && successInfo == null
+    LaunchedEffect(compactRequest) { onCompactSheetChanged(compactRequest) }
+
     // The paid terminal replaces the sheet body while retaining the same header
     // and explicit Done action as iOS. Standard swap pair (not a bare
     // Crossfade, whose slower symmetric tween buried the terminal's staged
@@ -594,7 +689,7 @@ fun ReceiveLightningScreen(
     // its own entrance stages the check → title → rows.
     AnimatedContent(
         targetState = successInfo,
-        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+        transitionSpec = { statusSwap() },
         contentKey = { it != null },
         label = "receive-ln-terminal",
     ) { terminal ->
@@ -625,33 +720,37 @@ fun ReceiveLightningScreen(
       } else {
         Column(
             modifier = Modifier
-                .fillMaxHeight()
+                .then(if (compactRequest) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
                 .testTag(UiTestTags.ReceiveLightningScreen),
         ) {
         SheetHeader(
             title = when (val current = face) {
                 ReceiveLnFace.Input -> if (method.isCustom) activeMint?.methodName(method, effectiveUnit) ?: method.displayName else "Receive"
-                is ReceiveLnFace.Display -> if (current.quote.paymentMethod.isCustom)
-                    walletState.mints.firstOrNull { it.url == current.quote.mintUrl }
-                        ?.methodName(current.quote.paymentMethod, current.quote.unit) ?: current.quote.paymentMethod.displayName
-                    else receiveRequestHeaderTitle(current.quote.paymentMethod)
+                // Not received until the ecash is in the wallet.
+                is ReceiveLnFace.Display -> when {
+                    onchainDeposit?.isSeen == true -> "Receiving Bitcoin"
+                    current.quote.paymentMethod.isCustom ->
+                        walletState.mints.firstOrNull { it.url == current.quote.mintUrl }
+                            ?.methodName(current.quote.paymentMethod, current.quote.unit) ?: current.quote.paymentMethod.displayName
+                    else -> receiveRequestHeaderTitle(current.quote.paymentMethod)
+                }
                 is ReceiveLnFace.Failure -> receiveRequestHeaderTitle(current.retry.method)
             },
-            // Input: close X (same as Receive Ecash / Cashu Request). Display:
-            // back chevron returns to the amount pad.
+            // Existing requests use the same dismissible sheet from Receive and History.
+            // A back-to-input control would expose a different flow from History.
             navigationIcon = when (face) {
                 ReceiveLnFace.Input -> Icons.Outlined.Close
-                is ReceiveLnFace.Display -> Icons.AutoMirrored.Outlined.ArrowBack
+                is ReceiveLnFace.Display -> null
                 is ReceiveLnFace.Failure -> Icons.Outlined.Close
             },
             navigationContentDescription = when (face) {
                 ReceiveLnFace.Input -> "Close"
-                is ReceiveLnFace.Display -> "Back"
+                is ReceiveLnFace.Display -> "Close"
                 is ReceiveLnFace.Failure -> "Close"
             },
             onNavigationClick = when (face) {
                 ReceiveLnFace.Input -> onClose
-                is ReceiveLnFace.Display -> { { face = ReceiveLnFace.Input } }
+                is ReceiveLnFace.Display -> onClose
                 is ReceiveLnFace.Failure -> onClose
             },
             actions = {
@@ -679,6 +778,7 @@ fun ReceiveLightningScreen(
                                 leadingIcon = {
                                     Icon(Icons.Outlined.IosShare, contentDescription = null)
                                 },
+                                enabled = !creating,
                                 onClick = {
                                     displayActionsOpen = false
                                     context.shareText(
@@ -713,11 +813,32 @@ fun ReceiveLightningScreen(
                                     }
                                 },
                             )
+                            if (isOnchainMenu && onchainDeposit?.isSeen == true) {
+                                DropdownMenuItem(
+                                    text = { Text(if (onchainShowsPayment) "Show QR Code" else "Show Payment") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (onchainShowsPayment) Icons.Outlined.QrCode else Icons.Outlined.CurrencyBitcoin,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        displayActionsOpen = false
+                                        onchainShowsQr = onchainShowsPayment
+                                    },
+                                )
+                            }
                         }
                     } else {
-                        IconButton(onClick = {
-                            context.shareText(if (current.quote.paymentMethod.isCustom) current.quote.id else current.quote.request, subject = "Payment request")
-                        }) {
+                        IconButton(
+                            enabled = !creating,
+                            onClick = {
+                                context.shareText(
+                                    if (current.quote.paymentMethod.isCustom) current.quote.id else current.quote.request,
+                                    subject = "Payment request",
+                                )
+                            },
+                        ) {
                             ToolbarIcon(Icons.Outlined.IosShare, contentDescription = "Share")
                         }
                     }
@@ -750,7 +871,7 @@ fun ReceiveLightningScreen(
         TwoFaceScreen(
             targetState = face,
             modifier = Modifier
-                .weight(1f)
+                .weight(1f, fill = !compactRequest)
                 .fillMaxWidth(),
             // Display → Display (fresh on-chain address) also slides forward.
             forward = { _, target ->
@@ -818,6 +939,7 @@ fun ReceiveLightningScreen(
                     var isIssuingEcash by remember(current.quote.id) { mutableStateOf(false) }
                     LaunchedEffect(current.quote.id) {
                         persistReusableOffer(current.quote)
+                        walletManager.loadTransactions(includeRemoteObservations = false)
                     }
                     // Websocket push is a preference-gated accelerator; the
                     // polling loop below is the always-on fallback that also
@@ -844,8 +966,12 @@ fun ReceiveLightningScreen(
                         while (true) {
                             delay(intervalMs)
                             if (!walletManager.shouldAttemptMintQuote(current.quote.id)) continue
-                            val refreshed = runCatching { walletManager.pollMintQuote(current.quote.id) }
-                                .getOrNull()
+                            val refreshed = try {
+                                walletManager.pollMintQuote(current.quote.id)
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                null
+                            }
                                 ?: continue // transient failure — keep monitoring
                             liveQuote = refreshed
                             mintRetryStatus = walletManager.mintQuoteRetryStatus(refreshed.id)
@@ -879,9 +1005,8 @@ fun ReceiveLightningScreen(
                                 it.quoteId == current.quote.id && it.kind == TransactionKind.Onchain &&
                                     !it.preimage.isNullOrEmpty() && !it.isUnfundedAddress
                             }?.let {
-                                val confirmations = it.statusNote
-                                    ?.let { note -> Regex("^(\\d+) confirmations?$").find(note) }
-                                    ?.groupValues?.get(1)?.toIntOrNull()
+                                val confirmations = (it.onchainDeposit as? OnchainDepositStatus.Confirming)
+                                    ?.confirmations
                                 OnchainPaymentObservation(
                                     txid = it.preimage.orEmpty(),
                                     amount = it.amount,
@@ -906,20 +1031,26 @@ fun ReceiveLightningScreen(
                     LaunchedEffect(current.quote.id) {
                         if (current.quote.paymentMethod != PaymentMethodKind.Onchain) return@LaunchedEffect
                         while (liveQuote.amountPaid == 0L) {
-                            val observed = runCatching { walletManager.observeOnchainDeposit(liveQuote) }
-                                .getOrNull()
+                            val observed = try {
+                                walletManager.observeOnchainDeposit(liveQuote)
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                null
+                            }
                             if (observed != null && observed != onchainObservation) {
                                 onchainObservation = observed
                                 // Mint on the wallet's app-lifetime scope so a
                                 // dismissal never cancels a mint mid-flight.
                                 walletManager.launch {
-                                    runCatching {
+                                    try {
                                         walletManager.refreshPendingMintQuote(
                                             current.quote.id,
                                             confirmationOwner = ReceiveConfirmationOwner.InFlow,
                                             observingQuoteId = current.quote.id,
-                                        )
-                                    }.getOrNull()?.quote?.let { liveQuote = it }
+                                        ).quote?.let { liveQuote = it }
+                                    } catch (t: Throwable) {
+                                        if (t is CancellationException) throw t
+                                    }
                                 }
                             }
                             delay(30_000)
@@ -1061,30 +1192,68 @@ fun ReceiveLightningScreen(
                     }
                     val quoteIntent = cashuRequestState.requests
                         .firstOrNull { it.quoteId == liveQuote.id }
+                    val liveSettlementState = when {
+                        isOnchain -> null
+                        isIssuingEcash -> MintQuoteSettlementState.Issuing
+                        liveQuote.mintableAmount > 0 &&
+                            mintRetryStatus.state == MintQuoteRetryState.NeedsAttention ->
+                            MintQuoteSettlementState.NeedsAttention
+                        liveQuote.mintableAmount > 0 &&
+                            mintRetryStatus.state == MintQuoteRetryState.RetryScheduled ->
+                            MintQuoteSettlementState.RetryScheduled
+                        liveQuote.mintableAmount > 0 -> MintQuoteSettlementState.PaymentDetected
+                        liveQuote.paymentMethod == PaymentMethodKind.Bolt12 &&
+                            liveQuote.amountIssued > 0 -> MintQuoteSettlementState.Ready
+                        liveQuote.paymentMethod == PaymentMethodKind.Bolt12 ->
+                            MintQuoteSettlementState.Waiting
+                        else -> null
+                    }
+                    // Once a one-shot invoice has shown "Adding to wallet…", keep
+                    // showing it until the success face takes over. Issuance
+                    // clears `isIssuingEcash` and `mintableAmount` a frame before
+                    // the paid swap lands, and that frame used to fall back to
+                    // the expiry countdown — a one-frame flicker of "Expires in".
+                    var settlementLatched by remember(liveQuote.id) { mutableStateOf(false) }
+                    LaunchedEffect(liveSettlementState) {
+                        if (liveSettlementState == MintQuoteSettlementState.Issuing ||
+                            liveSettlementState == MintQuoteSettlementState.PaymentDetected
+                        ) {
+                            settlementLatched = true
+                        }
+                    }
+                    val settlementState = if (
+                        liveSettlementState == null && settlementLatched &&
+                        liveQuote.paymentMethod == PaymentMethodKind.Bolt11
+                    ) {
+                        MintQuoteSettlementState.Issuing
+                    } else {
+                        liveSettlementState
+                    }
+                    val depositStatus = if (isOnchain) {
+                        OnchainDepositStatus.resolve(
+                            amountPaid = liveQuote.amountPaid,
+                            amountIssued = liveQuote.amountIssued,
+                            observation = observation,
+                            retryState = if (isIssuingEcash) MintQuoteRetryState.None else mintRetryStatus.state,
+                            isPastExpiry = liveQuote.isExpired,
+                        )
+                    } else {
+                        null
+                    }
+                    SideEffect { onchainDeposit = depositStatus }
+                    LaunchedEffect(liveQuote.mintUrl, depositStatus?.isSeen) {
+                        if (depositStatus?.isSeen == true) liveQuote.mintUrl?.let(walletManager::refreshOnchainConfirmations)
+                    }
                     DisplayFace(
                         quote = liveQuote,
+                        creating = creating,
                         // On-chain carries its amount inside the Status row.
                         amountLabel = amountLabel.takeUnless {
                             (liveQuote.paymentMethod == PaymentMethodKind.Bolt12 && liveQuote.isAmountless) ||
                                 isOnchain
                         },
                         receivedAmountLabel = receivedAmountLabel,
-                        settlementState = when {
-                            isOnchain -> null
-                            isIssuingEcash -> MintQuoteSettlementState.Issuing
-                            liveQuote.mintableAmount > 0 &&
-                                mintRetryStatus.state == MintQuoteRetryState.NeedsAttention ->
-                                MintQuoteSettlementState.NeedsAttention
-                            liveQuote.mintableAmount > 0 &&
-                                mintRetryStatus.state == MintQuoteRetryState.RetryScheduled ->
-                                MintQuoteSettlementState.RetryScheduled
-                            liveQuote.mintableAmount > 0 -> MintQuoteSettlementState.PaymentDetected
-                            liveQuote.paymentMethod == PaymentMethodKind.Bolt12 &&
-                                liveQuote.amountIssued > 0 -> MintQuoteSettlementState.Ready
-                            liveQuote.paymentMethod == PaymentMethodKind.Bolt12 ->
-                                MintQuoteSettlementState.Waiting
-                            else -> null
-                        },
+                        settlementState = settlementState,
                         mintName = walletState.mints.firstOrNull { it.url == liveQuote.mintUrl }?.name
                             ?: liveQuote.mintUrl?.let { android.net.Uri.parse(it).host }
                             ?: activeMint?.name,
@@ -1103,17 +1272,12 @@ fun ReceiveLightningScreen(
                         },
                         fiatCurrencyCode = settings.bitcoinPriceCurrency,
                         useBitcoinSymbol = settings.useBitcoinSymbol,
-                        depositStatus = if (isOnchain) {
-                            OnchainDepositStatus.resolve(
-                                amountPaid = liveQuote.amountPaid,
-                                amountIssued = liveQuote.amountIssued,
-                                observation = observation,
-                                retryState = if (isIssuingEcash) MintQuoteRetryState.None else mintRetryStatus.state,
-                                isPastExpiry = liveQuote.isExpired,
-                            )
-                        } else {
-                            null
-                        },
+                        depositStatus = depositStatus,
+                        requiredConfirmations = walletState.mints
+                            .firstOrNull { m -> liveQuote.mintUrl?.let { MintUrlIdentity.normalized(it) } == MintUrlIdentity.normalized(m.url) }
+                            ?.onchainMintConfirmations,
+                        showsPayment = onchainShowsPayment,
+                        onDone = onClose,
                         explorerLabel = if (observation == null) {
                             "View address in block explorer"
                         } else {
@@ -1137,6 +1301,9 @@ fun ReceiveLightningScreen(
                             null
                         },
                         onOpenExplorer = explorerUrl?.let { url -> { context.openInBrowser(url) } },
+                        onDetails = if (detailRequest != null || detailTransaction != null) {
+                            { technicalDetailsOpen = true }
+                        } else null,
                     )
                 }
 
@@ -1367,11 +1534,14 @@ internal fun InputFace(
                 InlineNotice(text = errorText, severity = NoticeSeverity.Error)
             }
         }, details = {
-            if (!creating && mint != null) {
+            // Stays mounted while the request is being created so the hero
+            // amount does not jump vertically; goes inert instead.
+            if (mint != null) {
                 AmountEntryMintSelector(
                     direction = MintSelectorDirection.Destination,
                     mint = mint,
                     onPickMint = onPickMint,
+                    enabled = !creating,
                 )
                 Spacer(Modifier.height(CashuTheme.spacing.snug))
             }
@@ -1408,6 +1578,7 @@ private val PaymentMethodKind.copyActionTitle: String
 @Composable
 private fun DisplayFace(
     quote: MintQuoteInfo,
+    creating: Boolean,
     amountLabel: String?,
     receivedAmountLabel: String?,
     settlementState: MintQuoteSettlementState?,
@@ -1421,12 +1592,16 @@ private fun DisplayFace(
     fiatCurrencyCode: String,
     useBitcoinSymbol: Boolean,
     depositStatus: OnchainDepositStatus?,
+    requiredConfirmations: Int?,
+    showsPayment: Boolean,
+    onDone: () -> Unit,
     explorerLabel: String,
     onCopy: () -> Unit,
     onRetryPendingMint: () -> Unit,
     onEditReusableAmount: (() -> Unit)?,
     onEditReusableDescription: (() -> Unit)?,
     onOpenExplorer: (() -> Unit)?,
+    onDetails: (() -> Unit)?,
 ) {
     val confirmationToastController = LocalConfirmationToastController.current
     val haptics = rememberWalletHaptics()
@@ -1445,22 +1620,55 @@ private fun DisplayFace(
     val isExpired = receiveInvoiceIsExpired(
         quote.paymentMethod, quote.expiryEpochSeconds, nowSeconds, settlementState,
     )
-    Column(modifier = Modifier.fillMaxSize()) {
+    val reduceMotion = rememberReducedMotion()
+    val depositAmountFormatter = remember { AmountFormatter() }
+    Column(modifier = Modifier.fillMaxWidth()) {
         PaymentDetailContent(
-            modifier = Modifier.weight(1f),
-            stableSizeKey = quote.id,
+            modifier = Modifier.weight(1f, fill = false),
+            fitsContent = true,
             hero = { qrSize ->
-                QrCard(
-                    content = if (quote.paymentMethod.isCustom) quote.id else quote.request,
-                    size = qrSize,
-                    shareSubject = "Payment request",
-                    staticOnly = true,
-                    confirmationMessage = if (quote.paymentMethod == PaymentMethodKind.Onchain) {
-                        "Copied Bitcoin address"
+                // Once a deposit is seen its amount stands in the QR's square,
+                // so the sheet keeps its height (see On-chain receive status in DESIGN.md).
+                Crossfade(
+                    targetState = showsPayment && depositStatus != null,
+                    animationSpec = if (reduceMotion) snap() else tween(200),
+                    label = "onchain-hero",
+                ) { payment ->
+                    if (payment && depositStatus != null) {
+                        val spoken = onchainDepositSpoken(depositStatus, requiredConfirmations, useBitcoinSymbol)
+                        Box(
+                            modifier = Modifier
+                                .size(qrSize + CashuTheme.spacing.comfortable * 2)
+                                .testTag(UiTestTags.ReceiveOnchainStatus)
+                                .clearAndSetSemantics {
+                                    contentDescription = spoken
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            OnchainDepositProgress(
+                                status = depositStatus,
+                                requiredConfirmations = requiredConfirmations,
+                                amountLabel = depositStatus.seenAmount?.let {
+                                    depositAmountFormatter.satsParts(it, useBitcoinSymbol).joined
+                                },
+                            )
+                        }
                     } else {
-                        "Copied payment request"
-                    },
-                )
+                        QrCard(
+                            content = if (quote.paymentMethod.isCustom) quote.id else quote.request,
+                            size = qrSize,
+                            shareSubject = "Payment request",
+                            staticOnly = true,
+                            loading = creating,
+                            confirmationMessage = when {
+                                quote.paymentMethod == PaymentMethodKind.Onchain -> "Copied Bitcoin address"
+                                quote.paymentMethod.isCustom -> "Copied quote ID"
+                                else -> "Copied payment request"
+                            },
+                        )
+                    }
+                }
             },
         ) {
             if (quote.paymentMethod.isCustom) {
@@ -1483,8 +1691,8 @@ private fun DisplayFace(
                     useBitcoinSymbol = useBitcoinSymbol,
                 )
             }
-            // On-chain keeps nothing above its rows: progress lives in the
-            // Status row, so no line appears or disappears there.
+            // On-chain keeps nothing above its rows: progress lives with the
+            // amount in the QR's place, so no line appears or disappears here.
             if (depositStatus == null) {
                 if (settlementState != null && settlementState != MintQuoteSettlementState.Waiting) {
                     MintQuoteSettlementStatus(
@@ -1501,17 +1709,22 @@ private fun DisplayFace(
             }
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (depositStatus != null) {
-                    OnchainDepositStatusRow(
-                        status = depositStatus,
-                        useBitcoinSymbol = useBitcoinSymbol,
-                        onRetry = onRetryPendingMint,
-                    )
+                    // An address that expired with nothing sent has no amount to
+                    // show, so it keeps a Status row to say so.
+                    if (depositStatus == OnchainDepositStatus.Expired) {
+                        OnchainDepositStatusRow(
+                            status = depositStatus,
+                            useBitcoinSymbol = useBitcoinSymbol,
+                            onRetry = onRetryPendingMint,
+                        )
+                    }
                     // The address as text, in the standard 8…6 cut, so it can be
                     // checked against the sender's screen; tapping copies it.
                     InspectorRow(
                         label = "Address",
                         value = TransactionDisplay.middleTruncated(quote.request),
                         valueMonospaced = true,
+                        enabled = !creating,
                         onClick = {
                             haptics.perform(WalletHaptic.Success)
                             onCopy()
@@ -1528,6 +1741,7 @@ private fun DisplayFace(
                         label = "Description",
                         value = descriptionLabel ?: "None",
                         editable = true,
+                        enabled = !creating,
                         onClick = onEditReusableDescription,
                     )
                 } else if (!descriptionLabel.isNullOrBlank()) {
@@ -1539,6 +1753,7 @@ private fun DisplayFace(
                         value = amountLabel ?: "Any",
                         valueMonospaced = amountLabel != null,
                         editable = onEditReusableAmount != null,
+                        enabled = !creating,
                         onClick = onEditReusableAmount,
                     )
                     if (receivedAmountLabel != null) {
@@ -1552,6 +1767,13 @@ private fun DisplayFace(
                 if (onOpenExplorer != null) {
                     ExplorerLinkRow(label = explorerLabel, onClick = onOpenExplorer)
                 }
+                if (onDetails != null) {
+                    com.cashu.me.ui.components.DisclosureRow(
+                        label = "Details",
+                        onClick = onDetails,
+                        modifier = Modifier.paymentDetailWidth().testTag(UiTestTags.HistoryTransactionDetails),
+                    )
+                }
             }
         }
         Column(
@@ -1560,20 +1782,30 @@ private fun DisplayFace(
         ) {
             // Copy is a secondary convenience, not a primary action — quiet
             // neutral tonal fill (iOS gray .glassButton() parity on every rail).
-            PrimaryButton(
-                text = quote.paymentMethod.copyActionTitle,
-                onClick = {
-                    onCopy()
-                    confirmationToastController?.show(
-                        if (quote.paymentMethod == PaymentMethodKind.Onchain) {
-                            "Copied Bitcoin address"
-                        } else {
-                            "Copied payment request"
-                        },
-                    )
-                },
-                colors = neutralActionButtonColors(),
-            )
+            if (showsPayment && depositStatus != null) {
+                // Nothing to copy once the money is on its way.
+                PrimaryButton(
+                    text = if (depositStatus.needsAttention) "Retry Now" else "Done",
+                    onClick = if (depositStatus.needsAttention) onRetryPendingMint else onDone,
+                    colors = neutralActionButtonColors(),
+                )
+            } else {
+                PrimaryButton(
+                    text = quote.paymentMethod.copyActionTitle,
+                    enabled = !creating,
+                    onClick = {
+                        onCopy()
+                        confirmationToastController?.show(
+                            if (quote.paymentMethod == PaymentMethodKind.Onchain) {
+                                "Copied Bitcoin address"
+                            } else {
+                                "Copied payment request"
+                            },
+                        )
+                    },
+                    colors = neutralActionButtonColors(),
+                )
+            }
         }
         Spacer(Modifier.navigationBarsPadding())
     }
@@ -1640,14 +1872,14 @@ private fun MintQuoteSettlementStatus(
         targetState = state,
         transitionSpec = {
             (
-                fadeIn(tween(200)) + scaleIn(
+                fadeIn(tween(CashuMotion.StatusFadeInMs)) + scaleIn(
                     animationSpec = spring(
                         dampingRatio = 0.7f,
                         stiffness = Spring.StiffnessMediumLow,
                     ),
                     initialScale = 0.9f,
                 )
-                ) togetherWith fadeOut(tween(150))
+                ) togetherWith fadeOut(tween(CashuMotion.StatusFadeOutMs))
         },
         label = "mint-quote-settlement-status",
     ) { current ->
@@ -1847,6 +2079,7 @@ private fun ReusableAmountEditSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        scrimColor = CashuTheme.colors.sheetScrim,
     ) {
         Column(
             modifier = Modifier
@@ -1919,6 +2152,7 @@ internal fun ReusableDescriptionEditSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        scrimColor = CashuTheme.colors.sheetScrim,
         containerColor = CashuTheme.colors.compactSheetContainer,
     ) {
         CompactSheetContent {
@@ -2001,6 +2235,7 @@ private fun ReceiveMethodPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        scrimColor = CashuTheme.colors.sheetScrim,
     ) {
         Column(
             modifier = Modifier

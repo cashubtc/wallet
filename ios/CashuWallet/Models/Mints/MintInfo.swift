@@ -51,9 +51,51 @@ struct MintInfo: Identifiable, Equatable, Codable {
 
     /// Required on-chain confirmations for minting, if advertised by the mint
     var onchainMintConfirmations: Int? = nil
-    
+
+    /// What the mint advertises for BOLT11 in sat. Nil until a live NUT-06
+    /// fetch reports it, so records persisted before this landed stay unknown
+    /// rather than reading as "unsupported".
+    var bolt11Sat: Bolt11SatCapability? = nil
+
     /// Last updated timestamp
     var lastUpdated: Date = Date()
+}
+
+/// The (bolt11, sat) pair as advertised under NUT-04 and NUT-05 — the rail a
+/// transfer between two held mints runs on. The method lists on `MintInfo`
+/// cannot answer this: mint methods are not unit-filtered and neither list
+/// carries the NUT's `disabled` flag or its amount limits.
+struct Bolt11SatCapability: Equatable, Codable {
+    /// NUT-04 lists (bolt11, sat) and minting is not disabled.
+    var canMint: Bool
+    /// NUT-05 lists (bolt11, sat) and melting is not disabled.
+    var canMelt: Bool
+    var mintMin: UInt64?
+    var mintMax: UInt64?
+    var meltMin: UInt64?
+    var meltMax: UInt64?
+
+    typealias Advertised = (method: PaymentMethodKind?, isSat: Bool, min: UInt64?, max: UInt64?)
+
+    /// A disabled NUT turns the direction off even when the method is listed.
+    /// Limits are kept either way so the capability records what was reported.
+    static func reported(
+        mint: [Advertised],
+        mintingDisabled: Bool,
+        melt: [Advertised],
+        meltingDisabled: Bool
+    ) -> Bolt11SatCapability {
+        let mintMethod = mint.first { $0.method == .bolt11 && $0.isSat }
+        let meltMethod = melt.first { $0.method == .bolt11 && $0.isSat }
+        return Bolt11SatCapability(
+            canMint: mintMethod != nil && !mintingDisabled,
+            canMelt: meltMethod != nil && !meltingDisabled,
+            mintMin: mintMethod?.min,
+            mintMax: mintMethod?.max,
+            meltMin: meltMethod?.min,
+            meltMax: meltMethod?.max
+        )
+    }
 }
 
 /// Lightweight identity + capability preview fetched for discovery / staging
@@ -65,6 +107,14 @@ struct MintPreviewInfo {
 }
 
 extension MintInfo {
+    /// Compares every persisted field except `lastUpdated`, so an unchanged
+    /// NUT-06 refresh does not rewrite storage or re-emit UI state.
+    func hasSameMetadata(as other: MintInfo) -> Bool {
+        var comparable = self
+        comparable.lastUpdated = other.lastUpdated
+        return comparable == other
+    }
+
     static func displayName(for url: String, in mints: [MintInfo]) -> String {
         func normalized(_ value: String) -> String {
             MintURLIdentity.normalized(value)
@@ -125,6 +175,34 @@ extension MintInfo {
     ) -> Bool {
         methods.contains { $0.method == .bolt11 && $0.isSatUnit && $0.amountless == true }
     }
+
+    /// The confirmations a mint waits for before it credits an on-chain
+    /// deposit, read from its raw `/v1/info` (NUT-04 on-chain `options`).
+    /// The CDK bindings do not carry the field. nil when not advertised.
+    static func onchainMintConfirmations(fromInfoJSON data: Data) -> Int? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let nuts = root["nuts"] as? [String: Any],
+              let nut04 = nuts["4"] as? [String: Any],
+              let methods = nut04["methods"] as? [[String: Any]] else { return nil }
+        let onchain = methods.filter { ($0["method"] as? String)?.lowercased() == "onchain" }
+        let preferred = onchain.first { ($0["unit"] as? String)?.lowercased() == "sat" } ?? onchain.first
+        guard let method = preferred else { return nil }
+        let value = (method["options"] as? [String: Any])?["confirmations"] ?? method["confirmations"]
+        guard let count = (value as? NSNumber)?.intValue, count > 0 else { return nil }
+        return count
+    }
+
+    /// Fetches `onchainMintConfirmations` for a mint. Failure returns nil so
+    /// the caller keeps what it had.
+    static func fetchOnchainMintConfirmations(mintURL: String) async -> Int? {
+        let base = mintURL.hasSuffix("/") ? String(mintURL.dropLast()) : mintURL
+        guard let url = URL(string: base + "/v1/info") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return onchainMintConfirmations(fromInfoJSON: data)
+    }
 }
 
 extension MintInfo {
@@ -143,6 +221,7 @@ extension MintInfo {
         case supportsBolt12MintDescription
         case supportsAmountlessBolt11Melt
         case onchainMintConfirmations
+        case bolt11Sat
         case lastUpdated
     }
 
@@ -165,6 +244,7 @@ extension MintInfo {
         supportsBolt12MintDescription = try container.decodeIfPresent(Bool.self, forKey: .supportsBolt12MintDescription) ?? false
         supportsAmountlessBolt11Melt = try container.decodeIfPresent(Bool.self, forKey: .supportsAmountlessBolt11Melt)
         onchainMintConfirmations = try container.decodeIfPresent(Int.self, forKey: .onchainMintConfirmations)
+        bolt11Sat = try container.decodeIfPresent(Bolt11SatCapability.self, forKey: .bolt11Sat)
         lastUpdated = try container.decodeIfPresent(Date.self, forKey: .lastUpdated) ?? Date()
     }
 
@@ -185,6 +265,7 @@ extension MintInfo {
         try container.encode(supportsBolt12MintDescription, forKey: .supportsBolt12MintDescription)
         try container.encodeIfPresent(supportsAmountlessBolt11Melt, forKey: .supportsAmountlessBolt11Melt)
         try container.encodeIfPresent(onchainMintConfirmations, forKey: .onchainMintConfirmations)
+        try container.encodeIfPresent(bolt11Sat, forKey: .bolt11Sat)
         try container.encode(lastUpdated, forKey: .lastUpdated)
     }
 }
@@ -240,11 +321,21 @@ enum MintSelection {
         return mint
     }
 
-    static func sorted(_ mints: [MintInfo], selectedID: String? = nil, minimumAmount: UInt64? = nil) -> [MintInfo] {
+    /// Selected first, then mints `isAvailable` accepts, then those that cover
+    /// `minimumAmount`, then by balance and name.
+    static func sorted(
+        _ mints: [MintInfo], selectedID: String? = nil,
+        isAvailable: ((MintInfo) -> Bool)? = nil, minimumAmount: UInt64? = nil
+    ) -> [MintInfo] {
         mints.sorted { lhs, rhs in
             let lhsSelected = lhs.id == selectedID
             let rhsSelected = rhs.id == selectedID
             if lhsSelected != rhsSelected { return lhsSelected }
+            if let isAvailable {
+                let lhsAvailable = isAvailable(lhs)
+                let rhsAvailable = isAvailable(rhs)
+                if lhsAvailable != rhsAvailable { return lhsAvailable }
+            }
             if let minimumAmount {
                 let lhsCanPay = lhs.balance >= minimumAmount
                 let rhsCanPay = rhs.balance >= minimumAmount

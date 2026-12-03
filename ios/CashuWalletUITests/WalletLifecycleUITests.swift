@@ -32,8 +32,13 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["mints-add-clear-button"])
         app.textFields["mints-add-url-field"].typeText(cdkMintURL)
         tapWhenReady(app.buttons["mints-add-submit-button"])
+        // Adding a new mint can queue behind startup/recovery and fetch its
+        // keysets. CI can still show "Adding mint" after the row's old 30s
+        // deadline, so wait for successful addition before navigating.
+        XCTAssertTrue(app.textFields["mints-add-url-field"].waitForNonExistence(timeout: 90),
+                      "Adding the second mint should finish and dismiss the URL form")
         let second = mintRow(url: cdkMintURL)
-        tapWhenReady(second, timeout: 30)
+        tapWhenReady(second, timeout: 10)
         scrollTo("Set as Default")
         let setDefault = app.buttons["Set as Default"]
         tapWhenReady(setDefault)
@@ -54,9 +59,7 @@ final class WalletLifecycleUITests: UITestBase {
         XCTAssertTrue(app.buttons["Remove mint"].exists)
         tapWhenReady(app.buttons["Remove mint"])
         tapWhenReady(app.buttons["Remove"])
-        // The CDK mint registers more than one unit; removal must still finish
-        // and dismiss the detail screen before the process is killed.
-        XCTAssertTrue(app.buttons["Remove mint"].waitForNonExistence(timeout: 30))
+        waitForMintListAfterRemoval()
         XCTAssertTrue(second.waitForNonExistence(timeout: 15))
         assertDefaultMint(mintRow(url: mintURL))
         relaunchPreservingWallet()
@@ -79,6 +82,18 @@ final class WalletLifecycleUITests: UITestBase {
                        "The mint row should identify the persisted default mint", file: file, line: line)
     }
 
+    private func waitForMintListAfterRemoval(
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        // An empty accessibility snapshot can make disappearance checks pass
+        // while removal is still running. Require the destination list instead.
+        // Like adding a mint, removal can queue behind startup/recovery work.
+        XCTAssertTrue(app.buttons["mints-add-button"].waitForExistence(timeout: 90),
+                      "Mint removal should finish and return to the list before checking state or relaunching",
+                      file: file, line: line)
+    }
+
     func testRemovingLastMintReturnsToEmptyWalletAfterRelaunch() {
         createWalletWithMint()
         tapTab("Mints")
@@ -87,15 +102,70 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["Remove mint"])
         XCTAssertTrue(app.staticTexts["Remove mint?"].waitForExistence(timeout: 5))
         tapWhenReady(app.buttons["Remove"])
-        // The list row is already absent while its detail screen is open.
-        // Wait for successful removal to dismiss that screen before killing
-        // the process; otherwise the pending operation can be interrupted.
-        XCTAssertTrue(app.buttons["Remove mint"].waitForNonExistence(timeout: 30))
+        waitForMintListAfterRemoval()
         XCTAssertTrue(mintRow(url: mintURL).waitForNonExistence(timeout: 15))
         relaunchPreservingWallet()
         XCTAssertTrue(app.staticTexts["Add a mint to get started"].waitForExistence(timeout: 10))
         tapWhenReady(app.buttons["wallet-action-send"])
         XCTAssertTrue(app.staticTexts["Add a mint first"].waitForExistence(timeout: 5))
+    }
+
+    /// The full balance cycle with fiat on: bitcoin → fiat → hidden → bitcoin.
+    /// Hidden masks History's row amount; opening the payment still shows it.
+    func testBalanceCyclesThroughFiatAndPrivate() {
+        createWalletWithMint()
+        receive(sats: "100")
+        assertBalance("100")
+
+        tapWhenReady(app.buttons["wallet-settings-button"])
+        let currency = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Currency")).firstMatch
+        tapWhenReady(currency)
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "USD, ")).firstMatch)
+        XCTAssertTrue(screen("settings-screen").waitForExistence(timeout: 5))
+        // UI tests don't auto-refresh the price; fetch the deterministic one.
+        tapWhenReady(currency)
+        tapWhenReady(app.buttons["Refresh price"])
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Updated")).firstMatch
+                .waitForExistence(timeout: 10)
+        )
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "USD, ")).firstMatch)
+        XCTAssertTrue(screen("settings-screen").waitForExistence(timeout: 5))
+        tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
+
+        let balance = app.buttons["wallet-balance-sat"]
+        XCTAssertTrue(balance.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["$0.10"].waitForExistence(timeout: 10), "The fiat line should appear")
+        tapWhenReady(balance)
+        waitForLabel(of: balance, matching: "label == %@", "Balance: $0.10")
+        tapWhenReady(balance)
+        waitForLabel(of: balance, matching: "label == %@", "Balance hidden")
+
+        tapTab("History")
+        let row = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Lightning received, amount hidden")
+        ).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "History rows must not read the amount while hidden")
+        tapWhenReady(row)
+        XCTAssertTrue(
+            app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", "100"))
+                .firstMatch
+                .waitForExistence(timeout: 10),
+            "The transaction detail keeps the real amount"
+        )
+        // The receipt has no close button; drag its system grabber away.
+        let grabber = app.buttons["Sheet Grabber"]
+        XCTAssertTrue(grabber.waitForExistence(timeout: 5))
+        grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1,
+                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
+                   withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(grabber.waitForNonExistence(timeout: 5), "The receipt should dismiss")
+
+        tapTab("Wallet")
+        tapWhenReady(balance)
+        waitForLabel(of: balance, matching: "label BEGINSWITH %@", "Balance: 100")
     }
 
     func testReceiveLightningPersistsBalanceAndHistory() {
@@ -143,17 +213,21 @@ final class WalletLifecycleUITests: UITestBase {
     func testAmountClearAndInsufficientBalanceCannotSpend() {
         createWalletWithMint()
         receive(sats: "100")
+        // Send Ecash checks the amount against the mint's cached balance, so
+        // let the received sats settle before typing against them.
+        assertBalance("100")
         openSendEcash()
-        XCTAssertFalse(app.buttons["cashu.send.ecash.submit"].isEnabled)
+        let submit = app.buttons["cashu.send.ecash.submit"]
+        XCTAssertFalse(submit.isEnabled)
         tapWhenReady(app.buttons["2"])
         tapWhenReady(app.buttons["5"])
         tapWhenReady(app.buttons["Delete"])
-        XCTAssertTrue(app.buttons["cashu.send.ecash.submit"].isEnabled)
+        XCTAssertTrue(submit.waitUntilEnabled(true, timeout: 5), "2 sat fits the balance")
         app.buttons["Delete"].press(forDuration: 0.6)
-        XCTAssertFalse(app.buttons["cashu.send.ecash.submit"].isEnabled)
+        XCTAssertTrue(submit.waitUntilEnabled(false, timeout: 5), "A cleared amount can't be sent")
         for _ in 0..<3 { tapWhenReady(app.buttons["9"]) }
         XCTAssertTrue(app.staticTexts["Insufficient balance"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["cashu.send.ecash.submit"].isEnabled)
+        XCTAssertFalse(submit.isEnabled)
         tapWhenReady(app.buttons["Close"])
         assertBalance("100")
     }
@@ -184,7 +258,9 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["Copy"])
         tapWhenReady(app.buttons["Close"])
         assertBalance("75")
-        tapWhenReady(app.buttons["wallet-action-receive"])
+        // The balance reads through the closing sheet; Receive is tappable only
+        // once the sheet has gone, which can take longer than 5 s on CI.
+        tapWhenReady(app.buttons["wallet-action-receive"], timeout: 15)
         tapWhenReady(app.buttons["Paste from clipboard"])
         let receive = app.buttons["receive-token-confirm"]
         tapWhenReady(receive)
@@ -229,6 +305,7 @@ final class WalletLifecycleUITests: UITestBase {
         app.launch()
         createWalletWithMint()
         receive(sats: "100")
+        assertBalance("100")
         tapWhenReady(app.buttons["wallet-settings-button"])
         tapWhenReady(app.buttons["Backup & Restore"])
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Backup seed phrase")).firstMatch)
@@ -316,9 +393,17 @@ final class WalletLifecycleUITests: UITestBase {
         XCTAssertTrue(app.buttons["cashu.send.ecash.submit"].waitForExistence(timeout: 10))
     }
 
+    private func waitForLabel(of element: XCUIElement, matching format: String, _ value: String) {
+        let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, value), object: element)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [match], timeout: 10), .completed,
+            "Expected a label matching \(format) \(value), got \"\(element.label)\""
+        )
+    }
+
     private func assertBalance(_ amount: String) {
         let balance = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label MATCHES %@", "Balance: .*\\b" + amount + "\\b.*")
+            NSPredicate(format: "label MATCHES %@", "Balance: [^0-9]*" + NSRegularExpression.escapedPattern(for: amount) + "[^0-9.,]*")
         ).firstMatch
         XCTAssertTrue(balance.waitForExistence(timeout: 15), "Wallet must display the settled balance")
     }

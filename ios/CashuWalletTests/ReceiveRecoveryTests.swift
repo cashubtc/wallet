@@ -10,7 +10,7 @@ final class ReceiveRecoveryTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let db = try LifecycleSafeWalletDatabase(filePath: directory.appendingPathComponent("wallet.sqlite").path)
+        let db = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("wallet.sqlite").path)
         let repo = try WalletRepository(mnemonic: generateMnemonic(), store: customWalletStore(db: db))
         let url = "https://mint.example/Mint"
         try await repo.createWallet(mintUrl: MintUrl(url: url), unit: .sat, targetProofCount: nil)
@@ -36,6 +36,44 @@ final class ReceiveRecoveryTests: XCTestCase {
         XCTAssertFalse(reloadedStore.isMintRemoved(url: url))
         XCTAssertEqual(reloaded.mints.count, 1)
         XCTAssertEqual(Set(reloaded.mints[0].units), ["sat", "usd"])
+    }
+
+    /// Removal is reversible, so an unfinished transfer no longer blocks it.
+    /// The record stays so adding the mint again picks the transfer back up.
+    func testRemovalProceedsPastAnUnfinishedTransferAndKeepsItsRecord() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let db = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("wallet.sqlite").path)
+        let repo = try WalletRepository(mnemonic: generateMnemonic(), store: customWalletStore(db: db))
+        let source = "https://source.example"
+        let destination = "https://destination.example"
+        try await repo.createWallet(mintUrl: MintUrl(url: source), unit: .sat, targetProofCount: nil)
+        let store = WalletStore(storage: InMemoryStorage())
+        store.saveMints([
+            MintInfo(url: source, name: "Source", isActive: true, balance: 0),
+            MintInfo(url: destination, name: "Destination", isActive: false, balance: 0),
+        ])
+        let transfer = MintTransferRecord(
+            id: "transfer", sourceMintURL: source, destinationMintURL: destination,
+            mintQuoteID: "mint-quote", meltQuoteID: "melt-quote", amount: 21,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000), state: .committed
+        )
+        store.saveMintTransfers([transfer])
+        let manager = WalletManager(walletStore: store)
+        manager.walletRepository = repo
+        manager.isRuntimeReady = true
+        manager.mintService.loadCachedMints()
+        XCTAssertTrue(manager.hasUnfinishedMintTransfer(mintURL: source))
+
+        let removed = await manager.removeMint(try XCTUnwrap(manager.mints.first { $0.url == source }))
+
+        XCTAssertTrue(removed)
+        XCTAssertNil(manager.errorMessage)
+        XCTAssertEqual(manager.mints.map(\.url), [destination])
+        XCTAssertTrue(store.isMintRemoved(url: source))
+        XCTAssertEqual(store.loadMintTransfers(), [transfer])
+        XCTAssertTrue(manager.hasUnfinishedMintTransfer(mintURL: destination))
     }
 
     func testRemovalBeforeMetadataCommitSurvivesReloadAndClearsWithTheWallet() {
@@ -83,7 +121,7 @@ final class ReceiveRecoveryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = try generateMnemonic()
         let path = directory.appendingPathComponent("receiver.sqlite").path
-        let senderDB = try LifecycleSafeWalletDatabase(filePath: directory.appendingPathComponent("sender.sqlite").path)
+        let senderDB = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("sender.sqlite").path)
         let sender = try WalletRepository(mnemonic: generateMnemonic(), store: customWalletStore(db: senderDB))
         let mint = MintUrl(url: mintURL)
         try await sender.createWallet(mintUrl: mint, unit: .sat, targetProofCount: nil)
@@ -97,7 +135,7 @@ final class ReceiveRecoveryTests: XCTestCase {
         let token = try await TokenService(walletRepository: { sender }, getActiveMint: { nil })
             .sendTokens(amount: 16, mintUrl: mintURL).token
         do {
-            let db = try LifecycleSafeWalletDatabase(filePath: path)
+            let db = try WalletSqliteDatabase(filePath: path)
             let repo = try WalletRepository(mnemonic: seed, store: customWalletStore(db: db))
             try await repo.createWallet(mintUrl: mint, unit: .sat, targetProofCount: nil)
             let previewCandidates = try await ReceiveRecoveryCandidate.discover(database: db)
@@ -111,7 +149,7 @@ final class ReceiveRecoveryTests: XCTestCase {
             }
         }
         try await control("offline")
-        let db = try LifecycleSafeWalletDatabase(filePath: path)
+        let db = try WalletSqliteDatabase(filePath: path)
         let repo = try WalletRepository(mnemonic: seed, store: customWalletStore(db: db))
         let candidates = try await ReceiveRecoveryCandidate.discover(database: db)
         XCTAssertEqual(candidates, [ReceiveRecoveryCandidate(mintURL: mintURL, unit: .sat)])

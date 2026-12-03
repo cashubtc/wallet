@@ -1,10 +1,24 @@
 import Cdk
+import SwiftUI
 import XCTest
 import SQLite3
 @testable import CashuWallet
 
 @MainActor
 final class WalletAuditRegressionTests: XCTestCase {
+    func testRestoreIgnoresOtherMintsButPreservesSameMintReservations() {
+        let mint = "https://mint.example"
+        let otherSend = #"{"kind":"send","mint_url":"https://other.example"}"#
+        let issue = #"{"kind":"mint","mint_url":"https://mint.example"}"#
+        XCTAssertTrue(MintRestoreSafety.allows(sagas: [otherSend, issue], mintURL: mint, hasProtectedProofs: false))
+        for kind in ["send", "melt", "swap", "receive", "unknown"] {
+            let saga = "{\"kind\":\"\(kind)\",\"mint_url\":\"https://MINT.example/\"}"
+            XCTAssertFalse(MintRestoreSafety.allows(sagas: [saga], mintURL: mint, hasProtectedProofs: false))
+        }
+        XCTAssertFalse(MintRestoreSafety.allows(sagas: [issue], mintURL: mint, hasProtectedProofs: true))
+        XCTAssertFalse(MintRestoreSafety.allows(sagas: ["invalid"], mintURL: mint, hasProtectedProofs: false))
+    }
+
     private enum Failure: Error { case offline }
 
     func testSharedBech32FramingAcceptsBothChecksumsAndRejectsCorruption() throws {
@@ -233,7 +247,7 @@ final class WalletAuditRegressionTests: XCTestCase {
         for index in 0..<10 {
             let databaseURL = directory.appendingPathComponent("wallet-\(index).db")
             try autoreleasepool {
-                let database = try LifecycleSafeWalletDatabase(filePath: databaseURL.path)
+                let database = try WalletSqliteDatabase(filePath: databaseURL.path)
                 let repository = try WalletRepository(mnemonic: generateMnemonic(), store: customWalletStore(db: database))
                 withExtendedLifetime(repository) {}
             }
@@ -363,14 +377,50 @@ final class WalletAuditRegressionTests: XCTestCase {
         XCTAssertEqual(quote.totalAmount, .max)
     }
 
+    func testSeedOnlyAccountScansHistoricalOutputsBeforeNewIssuance() async throws {
+        let mintURL = ProcessInfo.processInfo.environment["NUTSHELL_MINT_URL"] ?? "http://localhost:3338"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = try generateMnemonic()
+        let originalDB = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("original.sqlite").path)
+        let original = try WalletRepository(mnemonic: seed, store: customWalletStore(db: originalDB))
+        let url = MintUrl(url: mintURL)
+        let active = MintInfo(url: mintURL, name: "Test mint", isActive: true, balance: 0)
+        try await original.createWallet(mintUrl: url, unit: .sat, targetProofCount: nil)
+        let firstService = LightningService(walletRepository: { original }, walletDatabase: { originalDB }, getActiveMint: { active })
+        var first = try await firstService.createMintQuote(amount: 16, targetMintURL: mintURL)
+        for _ in 0..<50 where first.state == .pending {
+            try await Task.sleep(for: .milliseconds(100))
+            first = try await firstService.checkMintQuote(quoteId: first.id)
+        }
+        _ = try await firstService.mintTokens(quoteId: first.id)
+
+        // Same seed, fresh ledger: counters and proofs have not been restored.
+        let restoredDB = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("restored.sqlite").path)
+        let restored = try WalletRepository(mnemonic: seed, store: customWalletStore(db: restoredDB))
+        try await restored.createWallet(mintUrl: url, unit: .sat, targetProofCount: nil)
+        let service = LightningService(walletRepository: { restored }, walletDatabase: { restoredDB }, getActiveMint: { active })
+        var next = try await service.createMintQuote(amount: 100, targetMintURL: mintURL)
+        for _ in 0..<50 where next.state == .pending {
+            try await Task.sleep(for: .milliseconds(100))
+            next = try await service.checkMintQuote(quoteId: next.id)
+        }
+        let received = try await service.mintTokens(quoteId: next.id)
+        XCTAssertEqual(received, 100)
+        let wallet = try await restored.getWallet(mintUrl: url, unit: .sat)
+        let balance = try await wallet.totalBalance().value
+        XCTAssertEqual(balance, 116, "Historical proofs and the new payment must both survive")
+    }
+
     func testLightningServiceMintsIntoTheQuotesWalletAfterActiveMintChanges() async throws {
         let mintURL = ProcessInfo.processInfo.environment["NUTSHELL_MINT_URL"] ?? "http://localhost:3338"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        weak var releasedDatabase: LifecycleSafeWalletDatabase?
+        weak var releasedDatabase: WalletSqliteDatabase?
         do {
-            let database = try LifecycleSafeWalletDatabase(filePath: directory.appendingPathComponent("wallet.sqlite").path)
+            let database = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("wallet.sqlite").path)
             releasedDatabase = database
             let repository = try WalletRepository(mnemonic: generateMnemonic(), store: customWalletStore(db: database))
             try await repository.createWallet(mintUrl: MintUrl(url: mintURL), unit: .sat, targetProofCount: nil)
@@ -412,34 +462,6 @@ final class WalletAuditRegressionTests: XCTestCase {
         XCTAssertNotEqual(MintURLIdentity.normalized("https://mint.example/A"), MintURLIdentity.normalized("https://mint.example/a"))
         XCTAssertNotEqual(MintURLIdentity.normalized("http://mint.example"), MintURLIdentity.normalized("https://mint.example"))
         XCTAssertEqual(MintURLIdentity.normalized(" HTTPS://MINT.EXAMPLE:443/a/ "), "https://mint.example/a")
-    }
-
-    func testReceiveFeeRoundsOnceAcrossKeysetsAndCachesLookups() async throws {
-        var lookedUp: [String] = []
-        let fee = try await TokenService.receiveFee(keysetIDs: ["a", "b", "a"]) { key in
-            lookedUp.append(key)
-            return key == "a" ? 100 : 800
-        }
-        XCTAssertEqual(fee, 1)
-        XCTAssertEqual(lookedUp, ["a", "b"])
-        let rounded = try await TokenService.receiveFee(keysetIDs: ["a"]) { _ in 1001 }
-        XCTAssertEqual(rounded, 2)
-    }
-
-    func testUnknownReceiveFeePropagatesFailureInsteadOfReportingZero() async {
-        do {
-            _ = try await TokenService.receiveFee(keysetIDs: ["missing"]) { _ in throw Failure.offline }
-            XCTFail("Unknown fees must not be presented as free")
-        } catch { XCTAssertTrue(error is Failure) }
-    }
-
-    func testExcessiveReceiveFeeCannotOverflow() async throws {
-        let single = try await TokenService.receiveFee(keysetIDs: ["a"]) { _ in UInt64.max }
-        XCTAssertEqual(single, UInt64.max / 1000 + 1)
-        do {
-            _ = try await TokenService.receiveFee(keysetIDs: ["a", "a"]) { _ in UInt64.max }
-            XCTFail("An invalid fee must fail without trapping")
-        } catch { }
     }
 
     func testUnresolvedMintRecoveryBlocksAnotherMintAttempt() async {
@@ -489,29 +511,41 @@ final class WalletAuditRegressionTests: XCTestCase {
         XCTAssertEqual(stored?.request, original.request)
     }
 
-    func testPaidOnchainStatusReloadAllowsRepeatedMetadataWrites() async throws {
+    func testCheckedQuoteMetadataWritePreservesCurrentReservation() async throws {
         let database = try WalletSqliteDatabase.newInMemory()
         let original = onchainQuote()
         try await database.addMintQuote(quote: original)
+        let operation = UUID().uuidString.lowercased()
+        try await database.reserveMintQuote(quoteId: original.id, operationId: operation)
+        let checked = try await database.getMintQuote(quoteId: original.id)!
         let service = LightningService(walletRepository: { nil }, walletDatabase: { database }, getActiveMint: { nil })
+        let written = try await service.persistCheckedMintQuoteMetadata(
+            checked, paymentMethod: .onchain, fallbackAmount: nil
+        )
+        XCTAssertEqual(written.version, checked.version + 1)
+        XCTAssertEqual(written.usedByOperation, operation)
+        XCTAssertEqual(written.amountPaid.value, 1_000)
+        XCTAssertEqual(written.amountIssued.value, 0)
+        XCTAssertEqual(written.amount?.value, 1_000)
+    }
 
-        for _ in 0..<3 {
-            let before = try await database.getMintQuote(quoteId: original.id)!
-            let refreshed = try await MintQuoteRecovery.refresh(
-                check: {
-                    // CDK 0.18 persists the update, then returns its pre-write version.
-                    try await database.addMintQuote(quote: before)
-                    return before
-                },
-                reload: { try await database.getMintQuote(quoteId: original.id) }
-            )
-            XCTAssertGreaterThan(refreshed.version, before.version)
-            XCTAssertEqual(refreshed.amountPaid.value, 1_000)
-            XCTAssertEqual(refreshed.amountIssued.value, 0)
-            // The original status result is rejected by this same guard.
-            // Using the reloaded result lets reconciliation proceed to issuance.
-            try await service.replaceStoredMintQuote(refreshed, in: database)
-        }
+    func testEmptyRestoredAccountCannotIssueIfCounterScanFails() async throws {
+        let database = try WalletSqliteDatabase.newInMemory()
+        let original = onchainQuote()
+        try await database.addMintQuote(quote: original)
+        let wallet = try OnchainStatusWallet(database: database)
+        wallet.failRestore = true
+        let repository = try OnchainStatusRepository(wallet: wallet, database: database)
+        let service = LightningService(walletRepository: { repository }, walletDatabase: { database }, getActiveMint: { nil })
+        do {
+            _ = try await service.mintTokens(quoteId: original.id)
+            XCTFail("Must scan before allocating outputs")
+        } catch { }
+        XCTAssertEqual(wallet.restoreCalls, 1)
+        XCTAssertEqual(wallet.mintCalls, 0)
+        let retained = try await database.getMintQuote(quoteId: original.id)
+        XCTAssertEqual(retained?.amountPaid.value, 1_000)
+        XCTAssertEqual(retained?.amountIssued.value, 0)
     }
 
     func testConfirmedOnchainReceiveReachesMintingAndIssuedState() async throws {
@@ -530,44 +564,24 @@ final class WalletAuditRegressionTests: XCTestCase {
         let received = try await service.mintTokens(quoteId: original.id)
         XCTAssertEqual(received, 1_000)
         XCTAssertEqual(wallet.mintCalls, 1)
+        XCTAssertEqual(wallet.restoreCalls, 1)
         let settled = try await service.checkMintQuote(quoteId: original.id)
         XCTAssertEqual(settled.state, .issued)
         XCTAssertEqual(settled.mintableAmount, 0)
     }
 
-    func testOnchainStatusReloadKeepsCdkRecoveryReservationChanges() async throws {
+    func testOnchainStatusCheckPropagatesFailure() async throws {
         let database = try WalletSqliteDatabase.newInMemory()
         let original = onchainQuote()
         try await database.addMintQuote(quote: original)
-        let operationID = UUID().uuidString.lowercased()
-        try await database.reserveMintQuote(quoteId: original.id, operationId: operationID)
-        let reserved = try await database.getMintQuote(quoteId: original.id)!
-        let refreshed = try await MintQuoteRecovery.refresh(
-            check: {
-                try await database.releaseMintQuote(operationId: operationID)
-                return reserved
-            },
-            reload: { try await database.getMintQuote(quoteId: original.id) }
-        )
-        XCTAssertNil(refreshed.usedByOperation)
-        XCTAssertEqual(refreshed.secretKey, original.secretKey)
-        XCTAssertEqual(refreshed.amountPaid.value, 1_000)
-    }
-
-    func testOnchainStatusReloadFailsClosedWhenStoredQuoteIsMissing() async {
+        let wallet = try OnchainStatusWallet(database: database)
+        wallet.failStatus = true
+        let repository = try OnchainStatusRepository(wallet: wallet, database: database)
+        let service = LightningService(walletRepository: { repository }, walletDatabase: { database }, getActiveMint: { nil })
         do {
-            _ = try await MintQuoteRecovery.refresh(check: { self.onchainQuote() }, reload: { nil })
-            XCTFail("Must not fall back to the stale status result")
-        } catch { }
-    }
-
-    func testOnchainStatusReloadPropagatesDatabaseFailure() async {
-        do {
-            _ = try await MintQuoteRecovery.refresh(
-                check: { self.onchainQuote() }, reload: { throw Failure.offline }
-            )
-            XCTFail("Must not continue with stale quote ownership")
-        } catch { XCTAssertTrue(error is Failure) }
+            _ = try await service.checkMintQuote(quoteId: original.id)
+            XCTFail("Status failures must propagate")
+        } catch { XCTAssertTrue(error is URLError) }
     }
 
     private func onchainQuote() -> MintQuote {
@@ -586,29 +600,20 @@ final class WalletAuditRegressionTests: XCTestCase {
         try await database.addMintQuote(quote: onchainQuote(request: address, paid: 0, version: 0))
         let beforeCheckRow = try await database.getMintQuote(quoteId: "onchain-quote")
         let beforeCheck = try XCTUnwrap(beforeCheckRow)
-        // CDK's status check stores the mint's counters, then returns its
-        // pre-write copy, which is one version behind the stored row.
         let checked = onchainQuote(request: address, paid: 300_000, version: beforeCheck.version)
         try await database.addMintQuote(quote: checked)
+        let returned = try await database.getMintQuote(quoteId: checked.id)!
         let service = LightningService(walletRepository: { nil }, walletDatabase: { database }, getActiveMint: { nil })
-
-        do {
-            try await service.replaceStoredMintQuote(checked, in: database)
-            XCTFail("The stale copy must still be rejected by the version guard")
-        } catch { }
-
-        let refreshed = try await service.storedMintQuoteAfterStatusCheck(
-            quoteId: checked.id, paymentMethod: .onchain, fallbackAmount: nil
+        let refreshed = try await service.persistCheckedMintQuoteMetadata(
+            returned, paymentMethod: .onchain, fallbackAmount: nil
         )
         XCTAssertEqual(refreshed.amountPaid.value, 300_000)
         XCTAssertEqual(refreshed.amountIssued.value, 0)
         XCTAssertEqual(refreshed.amount?.value, 300_000)
         XCTAssertEqual(refreshed.request, address)
-        let storedRow = try await database.getMintQuote(quoteId: "onchain-quote")
-        let stored = try XCTUnwrap(storedRow)
-        XCTAssertEqual(stored.amountPaid.value, 300_000)
-        XCTAssertEqual(stored.amount?.value, 300_000)
-        XCTAssertGreaterThan(stored.version, checked.version)
+        XCTAssertEqual(refreshed.version, returned.version + 1)
+        let stored = try await database.getMintQuote(quoteId: checked.id)!
+        XCTAssertEqual(stored.version, refreshed.version)
     }
 
     func testStatusCheckWithoutLocalNormalizationLeavesCdkRowUntouched() async throws {
@@ -618,8 +623,8 @@ final class WalletAuditRegressionTests: XCTestCase {
         let beforeCheck = try XCTUnwrap(beforeCheckRow)
         let service = LightningService(walletRepository: { nil }, walletDatabase: { database }, getActiveMint: { nil })
 
-        let refreshed = try await service.storedMintQuoteAfterStatusCheck(
-            quoteId: beforeCheck.id, paymentMethod: .onchain, fallbackAmount: nil
+        let refreshed = try await service.persistCheckedMintQuoteMetadata(
+            beforeCheck, paymentMethod: .onchain, fallbackAmount: nil
         )
         XCTAssertNil(refreshed.amount)
         let storedRow = try await database.getMintQuote(quoteId: "onchain-quote")
@@ -640,8 +645,8 @@ final class WalletAuditRegressionTests: XCTestCase {
         try await database.addMintQuote(quote: checked)
         let before = try await database.getMintQuote(quoteId: checked.id)!
         let service = LightningService(walletRepository: { nil }, walletDatabase: { database }, getActiveMint: { nil })
-        let refreshed = try await service.storedMintQuoteAfterStatusCheck(
-            quoteId: checked.id, paymentMethod: .bolt11, fallbackAmount: 21
+        let refreshed = try await service.persistCheckedMintQuoteMetadata(
+            before, paymentMethod: .bolt11, fallbackAmount: 21
         )
         let after = try await database.getMintQuote(quoteId: checked.id)!
         XCTAssertEqual(refreshed.version, before.version)
@@ -656,28 +661,17 @@ final class WalletAuditRegressionTests: XCTestCase {
         try await database.addMintQuote(quote: checked)
         let before = try await database.getMintQuote(quoteId: checked.id)!
         let service = LightningService(walletRepository: { nil }, walletDatabase: { database }, getActiveMint: { nil })
-        let refreshed = try await service.storedMintQuoteAfterStatusCheck(
-            quoteId: checked.id, paymentMethod: .bolt12, fallbackAmount: nil
+        let refreshed = try await service.persistCheckedMintQuoteMetadata(
+            before, paymentMethod: .bolt12, fallbackAmount: nil
         )
         XCTAssertEqual(refreshed.expiry, 253_402_300_799)
         XCTAssertEqual(refreshed.version, before.version + 1)
-        let repeated = try await service.storedMintQuoteAfterStatusCheck(
-            quoteId: checked.id, paymentMethod: .bolt12, fallbackAmount: nil
+        let repeated = try await service.persistCheckedMintQuoteMetadata(
+            refreshed, paymentMethod: .bolt12, fallbackAmount: nil
         )
         XCTAssertEqual(repeated.version, refreshed.version)
         XCTAssertEqual(repeated.amountPaid, refreshed.amountPaid)
         XCTAssertEqual(repeated.usedByOperation, refreshed.usedByOperation)
-    }
-
-    func testLightningStatusCheckRejectsMissingStoredQuote() async throws {
-        let database = try WalletSqliteDatabase.newInMemory()
-        let service = LightningService(walletRepository: { nil }, walletDatabase: { database }, getActiveMint: { nil })
-        do {
-            _ = try await service.storedMintQuoteAfterStatusCheck(
-                quoteId: "missing", paymentMethod: .bolt11, fallbackAmount: 21
-            )
-            XCTFail("Must not continue with a stale status result")
-        } catch { }
     }
 
     func testNWCRejectsLimitThatWouldOverflowMillisatoshis() throws {
@@ -741,6 +735,78 @@ final class WalletAuditRegressionTests: XCTestCase {
         try await coordinator.perform(kind: .balance) {}
     }
 
+    func testSceneForegroundResumeGateIgnoresColdLaunchAndTransientInactiveTransitions() {
+        var gate = SceneForegroundResumeGate()
+
+        // Cold launch: inactive -> active must not fire foreground resume.
+        XCTAssertFalse(gate.handleTransition(from: .inactive, to: .active))
+
+        // Face ID / Share Sheet / Control Center: active -> inactive -> active.
+        XCTAssertFalse(gate.handleTransition(from: .active, to: .inactive))
+        XCTAssertFalse(gate.handleTransition(from: .inactive, to: .active))
+
+        // True background -> foreground (standard iOS path passes through .inactive).
+        XCTAssertFalse(gate.handleTransition(from: .active, to: .inactive))
+        XCTAssertFalse(gate.handleTransition(from: .inactive, to: .background))
+        XCTAssertFalse(gate.handleTransition(from: .background, to: .inactive))
+        XCTAssertTrue(gate.handleTransition(from: .inactive, to: .active))
+
+        // Subsequent transient inactive transition does not re-trigger resume.
+        XCTAssertFalse(gate.handleTransition(from: .active, to: .inactive))
+        XCTAssertFalse(gate.handleTransition(from: .inactive, to: .active))
+
+        // Direct background -> active transition also triggers resume once.
+        XCTAssertTrue(gate.handleTransition(from: .background, to: .active))
+        XCTAssertFalse(gate.handleTransition(from: .inactive, to: .active))
+    }
+
+    func testCoordinatorPrioritizesUserInitiatedOverMaintenanceAndSignalsWaiter() async throws {
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0)
+        let holderEntered = expectation(description: "Maintenance holds the lane")
+        var releaseHolder: CheckedContinuation<Void, Never>?
+        var executionOrder: [String] = []
+
+        let holder = Task {
+            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) {
+                await withCheckedContinuation {
+                    releaseHolder = $0
+                    holderEntered.fulfill()
+                }
+                let waitingUser = await coordinator.hasWaitingUserOperation()
+                XCTAssertTrue(waitingUser)
+                executionOrder.append("holder")
+            }
+        }
+        await fulfillment(of: [holderEntered], timeout: 3)
+
+        let queuedMaintenance = Task {
+            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) {
+                executionOrder.append("maintenance")
+            }
+        }
+        let deadline1 = Date().addingTimeInterval(3)
+        while await coordinator.snapshot().waitingCount < 1, Date() < deadline1 {
+            await Task.yield()
+        }
+
+        let queuedUser = Task {
+            try await coordinator.perform(kind: .receiveFee, priority: .userInitiated) {
+                executionOrder.append("userInitiated")
+            }
+        }
+        let deadline2 = Date().addingTimeInterval(3)
+        while await coordinator.snapshot().waitingUserOperationCount < 1, Date() < deadline2 {
+            await Task.yield()
+        }
+
+        releaseHolder?.resume()
+        try await holder.value
+        try await queuedUser.value
+        try await queuedMaintenance.value
+
+        XCTAssertEqual(executionOrder, ["holder", "userInitiated", "maintenance"])
+    }
+
     private func quote(reservation: String?, issued: UInt64 = 0) -> MintQuote {
         MintQuote(
             id: "quote", amount: nil, unit: .sat, request: "receive-request", state: .paid,
@@ -761,11 +827,13 @@ final class WalletAuditRegressionTests: XCTestCase {
     }
 }
 
-/// Emulates CDK 0.18's status contract over its real SQLite backend: save the
-/// updated quote, then return the object with the pre-write version.
+/// Emulates CDK's persisted status result over its real SQLite backend.
 private final class OnchainStatusWallet: Wallet, @unchecked Sendable {
     private let database: WalletSqliteDatabase
     private(set) var mintCalls = 0
+    private(set) var restoreCalls = 0
+    var failRestore = false
+    var failStatus = false
 
     init(database: WalletSqliteDatabase) throws {
         self.database = database
@@ -779,7 +847,14 @@ private final class OnchainStatusWallet: Wallet, @unchecked Sendable {
 
     required init(unsafeFromHandle handle: UInt64) { fatalError("Test double only") }
 
+    override func restore() async throws -> Restored {
+        restoreCalls += 1
+        if failRestore { throw URLError(.notConnectedToInternet) }
+        return Restored(spent: Amount(value: 0), unspent: Amount(value: 0), pending: Amount(value: 0))
+    }
+
     override func checkMintQuoteStatus(quoteId: String) async throws -> MintQuote {
+        if failStatus { throw URLError(.notConnectedToInternet) }
         let current = try await database.getMintQuote(quoteId: quoteId)!
         let checked = MintQuote(
             id: current.id, amount: current.amount, unit: current.unit, request: current.request,
@@ -790,7 +865,7 @@ private final class OnchainStatusWallet: Wallet, @unchecked Sendable {
             secretKey: current.secretKey, usedByOperation: current.usedByOperation, version: current.version
         )
         try await database.addMintQuote(quote: checked)
-        return checked
+        return try await database.getMintQuote(quoteId: quoteId)!
     }
 
     override func mintUnified(
@@ -829,4 +904,193 @@ private final class ReplacementJournalStorage: SecureStorageProtocol {
     func loadSecret(forKey key: String) throws -> String? { values[key] }
     func deleteSecret(forKey key: String) throws { values.removeValue(forKey: key) }
     func hasSecret(forKey key: String) -> Bool { values[key] != nil }
+}
+
+/// Fee-aware Max for Lightning and on-chain sends. Mirrors Android's
+/// `MeltMaxAmountTest`.
+final class SendMaxMeltAmountTests: XCTestCase {
+    private static let mintURL = "https://mint.example"
+
+    private func makeQuote(
+        id: String,
+        amount: UInt64,
+        feeReserve: UInt64,
+        mintURL: String = SendMaxMeltAmountTests.mintURL,
+        state: MeltQuoteState = .unpaid,
+        expiry: UInt64? = 2_000
+    ) -> MeltQuoteInfo {
+        MeltQuoteInfo(
+            id: id,
+            mintUrl: mintURL,
+            amount: amount,
+            feeReserve: feeReserve,
+            paymentMethod: .bolt11,
+            state: state,
+            expiry: expiry
+        )
+    }
+
+    private func largest(
+        balance: UInt64,
+        reserve: @escaping (UInt64) -> UInt64,
+        quotes: inout Int
+    ) async throws -> PayableMeltQuote? {
+        var count = 0
+        let result = try await largestPayableMeltAmount(balance: balance) { amount in
+            count += 1
+            let fee = reserve(amount)
+            let total = amount + fee
+            if total > balance {
+                return .insufficientBalance(requiredTotal: total)
+            }
+            return .quote(self.makeQuote(id: "quote-\(count)-\(amount)", amount: amount, feeReserve: fee))
+        }
+        quotes = count
+        return result
+    }
+
+    func testFlatReserveSettlesOnTheSecondQuoteAndReturnsWinningQuote() async throws {
+        var quotes = 0
+        let payable = try await largest(balance: 1_314, reserve: { _ in 13 }, quotes: &quotes)
+        let winner = try XCTUnwrap(payable)
+        XCTAssertEqual(winner.amount, 1_301)
+        XCTAssertEqual(winner.quote.id, "quote-2-1301")
+        XCTAssertEqual(winner.quote.amount, 1_301)
+        XCTAssertEqual(winner.quote.feeReserve, 13)
+        XCTAssertEqual(winner.quote.mintUrl, Self.mintURL)
+        XCTAssertEqual(quotes, 2)
+    }
+
+    func testPercentageReserveWithFloorFitsTheBalanceAndReturnsWinningQuote() async throws {
+        var quotes = 0
+        // 1% rounded up, at least 2 sat — a common Lightning backend shape.
+        let reserve: (UInt64) -> UInt64 = { max(2, ($0 + 99) / 100) }
+        let payable = try await largest(balance: 1_314, reserve: reserve, quotes: &quotes)
+        let winner = try XCTUnwrap(payable)
+        XCTAssertEqual(winner.amount, 1_300)
+        XCTAssertEqual(winner.quote.amount, 1_300)
+        XCTAssertEqual(winner.quote.feeReserve, reserve(1_300))
+        XCTAssertLessThanOrEqual(1_300 + reserve(1_300), 1_314)
+        XCTAssertGreaterThan(1_301 + reserve(1_301), 1_314, "1,300 is the largest amount that fits")
+    }
+
+    func testOvershootingQuoteProbeStepsDownAndReturnsWinningQuote() async throws {
+        var count = 0
+        let payable = try await largestPayableMeltAmount(balance: 500) { amount in
+            count += 1
+            return .quote(self.makeQuote(id: "quote-\(count)-\(amount)", amount: amount, feeReserve: 2))
+        }
+        let winner = try XCTUnwrap(payable)
+        XCTAssertEqual(winner.amount, 498)
+        XCTAssertEqual(winner.quote.id, "quote-2-498")
+        XCTAssertEqual(winner.quote.amount, 498)
+        XCTAssertEqual(winner.quote.feeReserve, 2)
+        XCTAssertEqual(count, 2)
+    }
+
+    func testNoReserveKeepsTheWholeBalanceWithOneQuote() async throws {
+        var quotes = 0
+        let payable = try await largest(balance: 500, reserve: { _ in 0 }, quotes: &quotes)
+        let winner = try XCTUnwrap(payable)
+        XCTAssertEqual(winner.amount, 500)
+        XCTAssertEqual(winner.quote.id, "quote-1-500")
+        XCTAssertEqual(quotes, 1)
+    }
+
+    func testBalanceBelowTheReserveFloorPaysNothing() async throws {
+        var quotes = 0
+        let payable = try await largest(balance: 1, reserve: { _ in 2 }, quotes: &quotes)
+        XCTAssertNil(payable)
+    }
+
+    func testInconclusiveQuotesDoNotReportAnEmptyBalance() async {
+        do {
+            _ = try await largestPayableMeltAmount(balance: 100, rounds: 1) {
+                .insufficientBalance(requiredTotal: $0 + 2)
+            }
+            XCTFail("Expected an inconclusive calculation error")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Try again or enter an amount"))
+        }
+    }
+
+    func testQuoteFailuresReachTheCaller() async {
+        struct MintDown: Error {}
+        do {
+            _ = try await largestPayableMeltAmount(balance: 100) { _ in throw MintDown() }
+            XCTFail("expected the quote error")
+        } catch {
+            XCTAssertTrue(error is MintDown)
+        }
+    }
+
+    func testCachedMaxMeltQuoteMatchesOnlyFreshMatchingSelection() {
+        let quote = makeQuote(id: "q-498", amount: 498, feeReserve: 2, expiry: 2_000)
+        let cached = CachedMaxMeltQuote(
+            request: "alice@example.com",
+            amount: 498,
+            mintURL: "https://mint.example/",
+            quote: quote
+        )
+
+        XCTAssertTrue(
+            cached.matches(
+                request: "alice@example.com",
+                amount: 498,
+                mintURL: "https://mint.example",
+                now: Date(timeIntervalSince1970: 1_999)
+            )
+        )
+        XCTAssertFalse(
+            cached.matches(
+                request: "alice@example.com",
+                amount: 498,
+                mintURL: "https://mint.example",
+                now: Date(timeIntervalSince1970: 2_001)
+            ),
+            "Expired quote must not be reused"
+        )
+        XCTAssertFalse(
+            cached.matches(
+                request: "alice@example.com",
+                amount: 490,
+                mintURL: "https://mint.example",
+                now: Date(timeIntervalSince1970: 1_999)
+            ),
+            "Edited or fiat-rounded amount must not reuse a quote for a different amount"
+        )
+        XCTAssertFalse(
+            cached.matches(
+                request: "alice@example.com",
+                amount: 498,
+                mintURL: "https://other-mint.example",
+                now: Date(timeIntervalSince1970: 1_999)
+            ),
+            "Switched mint must not reuse the previous mint's quote"
+        )
+        XCTAssertFalse(
+            cached.matches(
+                request: "bob@example.com",
+                amount: 498,
+                mintURL: "https://mint.example",
+                now: Date(timeIntervalSince1970: 1_999)
+            ),
+            "Different recipient must not reuse the previous quote"
+        )
+        let paidCached = CachedMaxMeltQuote(
+            request: "alice@example.com",
+            amount: 498,
+            mintURL: "https://mint.example",
+            quote: makeQuote(id: "q-paid", amount: 498, feeReserve: 2, state: .paid, expiry: 2_000)
+        )
+        XCTAssertFalse(
+            paidCached.matches(
+                request: "alice@example.com",
+                amount: 498,
+                mintURL: "https://mint.example",
+                now: Date(timeIntervalSince1970: 1_999)
+            ),
+            "Only unpaid quotes may be reused"
+        )
+    }
 }

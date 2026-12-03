@@ -1,6 +1,7 @@
 package com.cashu.me.Models
 
 import kotlinx.serialization.Serializable
+import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.PaymentRequestDecoder
 
 @Serializable
@@ -13,6 +14,8 @@ data class WalletTransaction(
     val memo: String? = null,
     val status: TransactionStatus,
     val statusNote: String? = null,
+    /** An incoming on-chain deposit's stage, which [statusNote] words for the row. */
+    val onchainDeposit: OnchainDepositStatus? = null,
     val mintUrl: String? = null,
     val preimage: String? = null,
     val token: String? = null,
@@ -39,6 +42,11 @@ data class WalletTransaction(
     val isUnfundedAddress: Boolean = false,
     /** Explicit CDK method; absent in older cached history. */
     val paymentMethod: PaymentMethodKind? = null,
+    /**
+     * Set when this row stands for a whole transfer between two held mints
+     * rather than for the Lightning payment that carried it.
+     */
+    val transfer: MintTransferLeg? = null,
 ) {
     val displayDescription: String?
         get() = memo?.takeIf(String::isNotBlank) ?: PaymentRequestDecoder.description(invoice)
@@ -57,6 +65,11 @@ data class WalletTransaction(
     val displayStatusText: String
         get() = if (status == TransactionStatus.Pending) statusNote ?: status.displayText else status.displayText
 
+    /** Bitcoin has arrived, but the mint has not issued its ecash yet. */
+    val isPendingOnchainDeposit: Boolean
+        get() = kind == TransactionKind.Onchain && type == TransactionType.Incoming &&
+            status == TransactionStatus.Pending && !isUnfundedAddress
+
     /** Quiet Pending rule: expired never credited the balance, so it keeps the bare muted amount. */
     val isUnsettled: Boolean
         get() = status == TransactionStatus.Pending || status == TransactionStatus.Expired
@@ -69,6 +82,10 @@ data class WalletTransaction(
      */
     val mintQuoteIdForStatusRefresh: String?
         get() {
+            // A transfer still arriving is waiting on its destination quote.
+            if (transfer != null) {
+                return if (status == TransactionStatus.Pending) transfer.destinationQuoteId else null
+            }
             if (type != TransactionType.Incoming) return null
             if (kind == TransactionKind.Custom) return quoteId
             if (kind != TransactionKind.Lightning && kind != TransactionKind.Onchain) return null
@@ -79,6 +96,19 @@ data class WalletTransaction(
             return quoteId ?: id
         }
 }
+
+/**
+ * The two ends of a transfer between held mints, carried by the one row that
+ * represents it.
+ */
+@Serializable
+data class MintTransferLeg(
+    val recordId: String,
+    val sourceMintUrl: String,
+    val destinationMintUrl: String,
+    /** Re-checked from the row's detail while the transfer is still arriving. */
+    val destinationQuoteId: String,
+)
 
 @Serializable
 enum class TransactionType {

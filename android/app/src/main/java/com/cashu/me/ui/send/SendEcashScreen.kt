@@ -1,16 +1,16 @@
 package com.cashu.me.ui.send
 
+import android.content.ClipboardManager
 import com.cashu.me.ui.components.PendingTokenClaimNotice
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,6 +70,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -100,6 +104,9 @@ import com.cashu.me.Views.Components.ScannerQuickAction
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountFlipDisplay
+import com.cashu.me.ui.components.AmountNote
+import com.cashu.me.ui.components.AmountNoteLine
+import com.cashu.me.ui.components.AmountNoteLinePlaceholder
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
@@ -120,11 +127,19 @@ import com.cashu.me.ui.components.TwoFaceScreen
 import com.cashu.me.ui.components.UnitPickerSheet
 import com.cashu.me.ui.components.neutralActionButtonColors
 import com.cashu.me.ui.components.shareText
+import com.cashu.me.ui.components.amountHeroHeight
+import com.cashu.me.ui.components.entryNoteRoom
+import com.cashu.me.ui.components.fittingEntryScale
+import com.cashu.me.ui.components.leavingRoomAbove
 import com.cashu.me.ui.settings.P2PKKeyDisplay
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.rememberReducedMotion
+import com.cashu.me.ui.theme.quietSpec
+import com.cashu.me.ui.theme.statusSwap
 import com.cashu.me.ui.theme.withMonoDigits
+import com.cashu.me.ui.theme.AmountScale
+import com.cashu.me.Core.PendingSendRecovery
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -154,7 +169,7 @@ data class SendEcashDraft(
 private sealed interface SendFace {
     data object Input : SendFace
 
-    data class Failure(val detail: String) : SendFace
+    data class Failure(val detail: String, val recovery: PendingSendRecovery? = null) : SendFace
 
     // Unit and amount are captured at generation time so the token face keeps
     // rendering correctly after the entry state resets.
@@ -214,6 +229,7 @@ fun SendEcashScreen(
     var face: SendFace by remember { mutableStateOf(SendFace.Input) }
     var amount by remember { mutableStateOf(initialDraft?.amount ?: "") }
     var sending by remember { mutableStateOf(false) }
+    var sendGeneration by remember { mutableStateOf(0L) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var pickerOpen by remember { mutableStateOf(false) }
     var selectedMintUrl by remember { mutableStateOf(initialDraft?.mintUrl) }
@@ -340,17 +356,17 @@ fun SendEcashScreen(
                 is SendFace.Generated -> "Pending Ecash"
                 is SendFace.Failure -> "Send Ecash"
             },
-            navigationIcon = if (face is SendFace.Failure) {
+            navigationIcon = if ((face as? SendFace.Failure)?.recovery == null && face is SendFace.Failure) {
                 Icons.AutoMirrored.Outlined.ArrowBack
             } else {
                 Icons.Outlined.Close
             },
-            navigationContentDescription = if (face is SendFace.Failure) "Back" else "Close",
+            navigationContentDescription = if ((face as? SendFace.Failure)?.recovery == null && face is SendFace.Failure) "Back" else "Close",
             onNavigationClick = {
-                when (face) {
+                if (!sending) when (face) {
                     SendFace.Input -> onClose()
                     is SendFace.Generated -> onClose()
-                    is SendFace.Failure -> face = SendFace.Input
+                    is SendFace.Failure -> if ((face as SendFace.Failure).recovery != null) onClose() else { face = SendFace.Input }
                 }
             },
             actions = {
@@ -454,6 +470,8 @@ fun SendEcashScreen(
                             errorText = LockEcashCopy.InvalidRecipientKey
                             return@InputFace
                         }
+                        if (sending) return@InputFace
+                        val generation = ++sendGeneration
                         sending = true
                         scope.launch {
                             try {
@@ -465,24 +483,31 @@ fun SendEcashScreen(
                                     mintUrl = mintUrl,
                                     unit = effectiveUnit,
                                 )
-                                face = SendFace.Generated(result, mintUrl, effectiveUnit, amountValue)
-                                amount = ""
-                            } catch (t: Throwable) {
-                                val detail = if (t.isInsufficientBalance && amountValue <= mintBalance) {
-                                    // The balance covers the amount, but the
-                                    // swap that makes change for it carries a
-                                    // fee the remainder can't absorb — the
-                                    // plain "Not enough balance." reads as a
-                                    // wallet bug when the user typed exactly
-                                    // what the screen says they hold.
-                                    "Not enough balance to cover the mint fee. Try Send Max."
-                                } else {
-                                    t.userFacingWalletMessage
+                                if (sendGeneration == generation) {
+                                    face = SendFace.Generated(result, mintUrl, effectiveUnit, amountValue)
+                                    amount = ""
                                 }
-                                errorText = null
-                                face = SendFace.Failure(detail)
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                if (sendGeneration == generation) {
+                                    val detail = if (t.isInsufficientBalance && amountValue <= mintBalance) {
+                                        // The balance covers the amount, but the
+                                        // swap that makes change for it carries a
+                                        // fee the remainder can't absorb — the
+                                        // plain "Not enough balance." reads as a
+                                        // wallet bug when the user typed exactly
+                                        // what the screen says they hold.
+                                        "Not enough balance to cover the mint fee. Try Send Max."
+                                    } else {
+                                        t.userFacingWalletMessage
+                                    }
+                                    errorText = null
+                                    face = SendFace.Failure(detail, t as? PendingSendRecovery)
+                                }
                             } finally {
-                                sending = false
+                                if (sendGeneration == generation) {
+                                    sending = false
+                                }
                             }
                         }
                     },
@@ -519,7 +544,9 @@ fun SendEcashScreen(
                     onDone = onClose,
                 )
 
-                is SendFace.Failure -> PaymentStatusScreen(
+                is SendFace.Failure -> if (current.recovery != null) {
+                    PendingSendRecoveryContent(current.recovery, walletManager, settingsManager, priceService, onClose, onWorkingChanged = { sending = it })
+                } else PaymentStatusScreen(
                     phase = PaymentStatusPhase.Failure,
                     title = "Couldn't Create Ecash",
                     detail = current.detail,
@@ -600,14 +627,14 @@ private fun InputFace(
     val insufficient = !balanceLoading && amountValue > 0 && amountValue > mintBalance
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val compactHeight = maxHeight < 600.dp
+        val contentWidth = maxWidth - CashuTheme.spacing.comfortable * 2
+        val rowGap = if (compactHeight) CashuTheme.spacing.micro else CashuTheme.spacing.default
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = CashuTheme.spacing.comfortable)
                 .imePadding(),
-            verticalArrangement = Arrangement.spacedBy(
-                if (compactHeight) CashuTheme.spacing.micro else CashuTheme.spacing.default,
-            ),
+            verticalArrangement = Arrangement.spacedBy(rowGap),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         Spacer(Modifier.height(CashuTheme.spacing.micro))
@@ -618,19 +645,32 @@ private fun InputFace(
             } else {
                 MaterialTheme.colorScheme.onSurface
             },
-            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+            animationSpec = quietSpec(),
             label = "amount-color",
         )
-        val reduceMotion = rememberReducedMotion()
-        // One flexible cell between the mint row and the keypad: the amount
-        // centered in it, the notice *overlaid* at its bottom (iOS SendView's
-        // ZStack). As siblings the notice pushed the amount upward the instant
-        // it appeared — a jump you now hit on the first over-balance keystroke.
-        Box(
+        // The mint selector states the available balance, so repeating it in
+        // the note would add visual noise.
+        val note = when {
+            insufficient -> AmountNote("Insufficient balance", NoticeSeverity.Caution)
+            errorText != null -> AmountNote(errorText, NoticeSeverity.Error)
+            else -> null
+        }
+        val noteRoom = entryNoteRoom(note, contentWidth)
+        // One flexible cell between the mint row and the keypad, the amount
+        // centered in it (iOS SendView parity). A note takes the conversion
+        // line under the amount, so it never pushes the amount up. Where the
+        // cell is short the amount steps down a rung instead of squeezing that
+        // line out; a P2PK recipient under it is measured first.
+        Column(
             modifier = Modifier.weight(1f, fill = true).fillMaxWidth(),
-            contentAlignment = Alignment.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(
+                modifier = Modifier.weight(1f, fill = false),
+                contentAlignment = Alignment.Center,
+            ) {
+                val entryScale = fittingEntryScale(maxHeight, noteRoom)
                 if (isSatUnit) {
                     AmountFlipDisplay(
                         amountSats = amountSats,
@@ -640,81 +680,57 @@ private fun InputFace(
                         currencyCode = fiatCurrencyCode,
                         useBitcoinSymbol = useBitcoinSymbol,
                         entryRaw = amount,
+                        entryScale = entryScale,
                         primaryAccessibilityPrefix = "Send amount",
                         color = amountColor,
+                        note = note,
+                        holdsNoteLine = true,
                     )
                 } else {
-                    AmountEntryHero(
-                        entryRaw = amount,
-                        isSat = false,
-                        unit = unit,
-                        useBitcoinSymbol = useBitcoinSymbol,
-                        formatter = formatter,
-                        color = amountColor,
-                    )
-                }
-
-                confirmedP2pkPubkey?.let { pubkey ->
-                    P2pkRecipientConfirmation(
-                        confirmedPubkey = pubkey,
-                        recipientIsPrimaryKey = p2pkRecipientIsPrimaryKey,
-                        onEditRecipient = onEditP2pkRecipient,
-                        onRemoveRecipient = onRemoveP2pkRecipient,
-                    )
+                    // A unit with no conversion keeps the line for its notes.
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+                    ) {
+                        AmountEntryHero(
+                            entryRaw = amount,
+                            isSat = false,
+                            unit = unit,
+                            useBitcoinSymbol = useBitcoinSymbol,
+                            formatter = formatter,
+                            color = amountColor,
+                            scale = entryScale,
+                        )
+                        if (note != null) AmountNoteLine(note) else AmountNoteLinePlaceholder()
+                    }
                 }
             }
 
-            // Fade+scale warning (iOS .transition(.opacity.combined(with: .scale))),
-            // reduce-motion collapses to a plain fade.
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                AnimatedVisibility(
-                    visible = insufficient,
-                    enter = if (reduceMotion) {
-                        fadeIn(spring(stiffness = Spring.StiffnessMedium))
-                    } else {
-                        fadeIn(spring(stiffness = Spring.StiffnessMedium)) + scaleIn(
-                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                            initialScale = 0.95f,
-                        )
-                    },
-                    exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)),
-                ) {
-                    // The mint selector states the available balance, so
-                    // repeating it in this notice would add visual noise.
-                    InlineNotice(
-                        text = "Insufficient balance",
-                        detail = null,
-                        severity = NoticeSeverity.Caution,
-                        showsContainer = false,
-                        centered = true,
-                        modifier = Modifier.padding(bottom = CashuTheme.spacing.snug),
-                    )
-                }
-                if (errorText != null) {
-                    InlineNotice(
-                        text = errorText,
-                        modifier = Modifier.padding(bottom = CashuTheme.spacing.snug),
-                        severity = NoticeSeverity.Error,
-                    )
-                }
+            confirmedP2pkPubkey?.let { pubkey ->
+                P2pkRecipientConfirmation(
+                    confirmedPubkey = pubkey,
+                    recipientIsPrimaryKey = p2pkRecipientIsPrimaryKey,
+                    onEditRecipient = onEditP2pkRecipient,
+                    onRemoveRecipient = onRemoveP2pkRecipient,
+                )
             }
         }
 
         // The selector sits under the amount and over the keypad, not under the
         // toolbar: it qualifies the amount, so it reads as a setting on the way
         // to the action rather than a second header competing with the title.
-        if (!sending && activeMint != null) {
+        // Stays mounted while the token is being minted: removing both rows
+        // re-balances the column and drops the hero amount 64dp in a single
+        // frame, then pops it back when the face exits. It goes inert while
+        // sending rather than losing the picker and Max, which re-centred it.
+        if (activeMint != null) {
             AmountEntryMintSelector(
                 direction = MintSelectorDirection.Source,
                 mint = activeMint,
                 balanceText = balanceText,
                 onPickMint = onPickMint,
                 onUseMax = if (canUseMax) onUseMax else null,
+                enabled = !sending,
             )
             Spacer(Modifier.height(CashuTheme.spacing.snug))
         }
@@ -728,15 +744,70 @@ private fun InputFace(
             buttonEnabled = canSend,
             buttonLoading = sending,
             buttonModifier = Modifier.testTag(UiTestTags.SendEcashSubmit),
+            // The cell's minimum, with the row gap that follows it.
+            modifier = Modifier.leavingRoomAbove(amountHeroHeight(AmountScale.Compact) + noteRoom + rowGap),
         )
         }
+    }
+}
+
+internal enum class P2pkScannerQuickActionKind {
+    LockToMyKey,
+    PasteKey,
+}
+
+internal data class P2pkScannerQuickActionSpec(
+    val kind: P2pkScannerQuickActionKind,
+    val label: String,
+    val resolveKey: () -> String?,
+)
+
+internal fun hasClipboardText(
+    hasPrimaryClip: Boolean,
+    hasTextMimeType: Boolean,
+): Boolean = hasPrimaryClip && hasTextMimeType
+
+internal fun hasClipboardTextWithoutReading(
+    clipboardManager: ClipboardManager?,
+): Boolean {
+    if (clipboardManager == null) return false
+    val hasPrimaryClip = clipboardManager.hasPrimaryClip()
+    val hasTextMime = clipboardManager.primaryClipDescription?.hasMimeType("text/*") == true
+    return hasClipboardText(hasPrimaryClip = hasPrimaryClip, hasTextMimeType = hasTextMime)
+}
+
+internal fun p2pkScannerQuickActionSpecs(
+    showQuickLockToMyKey: Boolean,
+    primaryPublicKey: String?,
+    hasClipboardText: Boolean,
+    readClipboardText: () -> String?,
+): List<P2pkScannerQuickActionSpec> = buildList {
+    if (showQuickLockToMyKey && primaryPublicKey != null) {
+        add(
+            P2pkScannerQuickActionSpec(
+                kind = P2pkScannerQuickActionKind.LockToMyKey,
+                label = "Lock to my key",
+                resolveKey = { primaryPublicKey },
+            ),
+        )
+    }
+    if (hasClipboardText) {
+        add(
+            P2pkScannerQuickActionSpec(
+                kind = P2pkScannerQuickActionKind.PasteKey,
+                label = "Paste key",
+                resolveKey = { readClipboardText()?.trim()?.takeIf { it.isNotEmpty() } },
+            ),
+        )
     }
 }
 
 /**
  * Quick actions for the full-screen P2PK key scanner the shell opens on this
  * sheet's behalf — the key shortcuts stay colocated with the flow. A selected
- * key takes the same return path as a scanned one.
+ * key takes the same return path as a scanned one. Uses a metadata-only
+ * clipboard presence check on open and reads clipboard text lazily on tap so
+ * Android 12+ never pops a paste toast when opening the camera.
  */
 @Composable
 internal fun rememberP2pkScannerQuickActions(
@@ -744,28 +815,39 @@ internal fun rememberP2pkScannerQuickActions(
     onSelectKey: (String) -> Unit,
 ): List<ScannerQuickAction> {
     val settings by settingsManager.state.collectAsState()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val clipboard = LocalClipboardManager.current
+    val systemClipboard = remember(context) {
+        context.getSystemService(ClipboardManager::class.java)
+    }
     val haptics = rememberWalletHaptics()
     val primaryPublicKey = settingsManager.primaryP2PKKeyInfo()?.publicKey
-    val validClipboardText = clipboard.getText()?.text?.takeIf {
-        validateP2PKRecipientKey(it).normalizedKey != null
+    var clipboardHasText by remember(systemClipboard) {
+        mutableStateOf(hasClipboardTextWithoutReading(systemClipboard))
     }
-    return buildList {
-        if (settings.showP2PKButtonInDrawer && primaryPublicKey != null) {
-            add(
-                ScannerQuickAction("Lock to my key", Icons.Filled.Key) {
-                    haptics.perform(WalletHaptic.Selection)
-                    onSelectKey(primaryPublicKey)
-                },
-            )
+    DisposableEffect(lifecycleOwner, systemClipboard) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                clipboardHasText = hasClipboardTextWithoutReading(systemClipboard)
+            }
         }
-        if (validClipboardText != null) {
-            add(
-                ScannerQuickAction("Paste key", Icons.Outlined.ContentPaste) {
-                    haptics.perform(WalletHaptic.Selection)
-                    onSelectKey(validClipboardText)
-                },
-            )
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return p2pkScannerQuickActionSpecs(
+        showQuickLockToMyKey = settings.showP2PKButtonInDrawer,
+        primaryPublicKey = primaryPublicKey,
+        hasClipboardText = clipboardHasText,
+        readClipboardText = { clipboard.getText()?.text },
+    ).map { spec ->
+        val icon = when (spec.kind) {
+            P2pkScannerQuickActionKind.LockToMyKey -> Icons.Filled.Key
+            P2pkScannerQuickActionKind.PasteKey -> Icons.Outlined.ContentPaste
+        }
+        ScannerQuickAction(spec.label, icon) {
+            haptics.perform(WalletHaptic.Selection)
+            spec.resolveKey()?.let(onSelectKey)
         }
     }
 }
@@ -876,8 +958,8 @@ private fun GeneratedFace(
     }
     // Poll the mint to detect when the recipient redeems the token. Mirrors
     // iOS startClaimPolling: the spinner shows for the whole watch session
-    // (flipping Pending↔Checking per probe made the row flicker), intervals
-    // back off 5s → 15s, and after 10 checks the row rests at Pending.
+    // (flipping Pending↔Checking per probe made the row flicker), and intervals
+    // back off 5s → 15s until claimed or the screen leaves composition.
     LaunchedEffect(result.token, mintUrl, pollingEnabled) {
         if (!pollingEnabled) {
             if (claimState != ClaimState.Claimed) claimState = ClaimState.Pending
@@ -885,10 +967,10 @@ private fun GeneratedFace(
         }
         claimState = ClaimState.Checking
         var interval = 5_000L
-        repeat(10) {
+        while (true) {
             delay(interval)
             // A spent proof moves the tracked token to Claimed. Probe failures
-            // stay Pending and the automatic watcher keeps trying.
+            // keep Checking and the automatic watcher keeps trying.
             when (checkGeneratedTokenClaim(walletManager, result.token, mintUrl)) {
                 PendingTokenClaimCheckResult.Claimed -> {
                     claimState = ClaimState.Claimed
@@ -899,7 +981,6 @@ private fun GeneratedFace(
             }
             interval = (interval + 1_000L).coerceAtMost(15_000L)
         }
-        claimState = ClaimState.Pending
     }
 
     // Claimed resolves to the shared full-screen terminal (iOS parity), with
@@ -907,7 +988,7 @@ private fun GeneratedFace(
     // face fades into it instead of hard-cutting.
     AnimatedContent(
         targetState = claimState == ClaimState.Claimed,
-        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+        transitionSpec = { statusSwap() },
         label = "send-ecash-claimed-terminal",
     ) { claimed ->
         if (claimed) {
@@ -958,9 +1039,21 @@ private fun GeneratedFace(
                 shareSubject = "Cashu token",
                 confirmationMessage = "Copied ecash token",
             )
-            PaymentConfirmationAmount(presentation = amountPresentation, generatedReceipt = true)
-            if (claimState == ClaimState.Checking) {
-                ClaimStatusRow(claimState = claimState)
+            // The amount and its status line share one slot so "Checking…" can
+            // grow in and shrink away (with its own gap) when polling starts or
+            // gives up; removing it outright hopped the rows below up a line.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PaymentConfirmationAmount(presentation = amountPresentation, generatedReceipt = true)
+                AnimatedVisibility(
+                    visible = claimState == ClaimState.Checking,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(220)) + shrinkVertically(tween(220)),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spacer(Modifier.height(CashuTheme.spacing.loose))
+                        ClaimStatusRow(claimState = ClaimState.Checking)
+                    }
+                }
             }
             if (!pollingEnabled) {
                 PendingTokenClaimNotice(manualCheckResult)

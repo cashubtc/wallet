@@ -28,7 +28,7 @@ final class StoredWalletAccountTests: XCTestCase {
         let mint = MintUrl(url: "https://offline.example")
         let id = String(repeating: "a", count: 64)
         do {
-            let db = try LifecycleSafeWalletDatabase(filePath: path)
+            let db = try WalletSqliteDatabase(filePath: path)
             // No USD advertisement remains, but the historical account does.
             try await db.addMint(mintUrl: mint, mintInfo: nil)
             try await db.addTransaction(transaction: Cdk.Transaction(
@@ -38,7 +38,7 @@ final class StoredWalletAccountTests: XCTestCase {
                 paymentRequest: nil, paymentProof: nil, paymentMethod: nil, sagaId: nil, status: .completed
             ))
         }
-        let db = try LifecycleSafeWalletDatabase(filePath: path)
+        let db = try WalletSqliteDatabase(filePath: path)
         let repo = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: db))
         let wallets = await repo.getWallets()
         XCTAssertFalse(wallets.contains { $0.unit() == .usd })
@@ -208,7 +208,7 @@ final class StoredWalletAccountTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("wallet.sqlite").path
         let mnemonic = try generateMnemonic()
-        let db = try LifecycleSafeWalletDatabase(filePath: path)
+        let db = try WalletSqliteDatabase(filePath: path)
         let repo = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: db))
         try await repo.createWallet(mintUrl: mint, unit: .sat, targetProofCount: nil)
         let active = MintInfo(url: mintURL, name: "Local test mint", isActive: true, balance: 0)
@@ -252,7 +252,7 @@ final class StoredWalletAccountTests: XCTestCase {
         XCTAssertEqual(history.transactions.map(\.id), [completed.id.hex])
         XCTAssertEqual(history.transactions.first?.status, .completed)
         // A new database handle/repository must project durable real receipts too.
-        let reopenedDB = try LifecycleSafeWalletDatabase(filePath: path)
+        let reopenedDB = try WalletSqliteDatabase(filePath: path)
         let reopenedRepo = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: reopenedDB))
         let reopenedHistory = TransactionService(walletRepository: { reopenedRepo }, walletDatabase: { reopenedDB },
             getTrackedMintUrls: { [mintURL] }, walletStore: WalletStore(storage: InMemoryStorage()))
@@ -281,13 +281,39 @@ final class StoredWalletAccountTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let database = try LifecycleSafeWalletDatabase(filePath: directory.appendingPathComponent("wallet.sqlite").path)
+        let database = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("wallet.sqlite").path)
         let reader = FailingAccountHistoryDatabase(database: database)
         let repo = try WalletRepository(mnemonic: generateMnemonic(), store: customWalletStore(db: database))
         let store = WalletStore(storage: InMemoryStorage())
         let service = TransactionService(walletRepository: { repo }, walletDatabase: { reader },
             getTrackedMintUrls: { ["https://offline.example"] }, walletStore: store)
         try await body(reader, repo, service, store)
+    }
+
+    func testRepeatedAccountRowsPublishOneTransactionPerIDAndSurviveReadFailure() async throws {
+        try await withHistoryService { db, _, service, _ in
+            let mint = MintUrl(url: "https://offline.example")
+            for amount: UInt64 in [21, 34] {
+                try await db.addTransaction(transaction: Cdk.Transaction(
+                    id: TransactionId(hex: String(repeating: "a", count: 64)), mintUrl: mint,
+                    direction: .incoming, amount: Amount(value: amount), fee: Amount(value: 0),
+                    unit: .sat, ys: [], timestamp: amount, memo: nil, metadata: [:],
+                    quoteId: "quote-\(amount)", paymentRequest: "lnbc-fixture", paymentProof: nil, paymentMethod: .bolt11,
+                    sagaId: UUID().uuidString, status: .completed
+                ))
+            }
+            db.repeatAccountRows = true
+            await service.loadTransactions(includeRemoteObservations: false)
+            XCTAssertEqual(service.transactions.count, 2)
+            XCTAssertEqual(Set(service.transactions.map(\.id)).count, 2)
+            XCTAssertEqual(service.transactions.map(\.amount), [34, 21])
+            XCTAssertEqual(HomeActivity.recentTransactions(from: service.transactions, limit: 5).count, 2)
+
+            db.failAccountReads = true
+            await service.loadTransactions(includeRemoteObservations: false)
+            XCTAssertEqual(service.transactions.map(\.amount), [34, 21])
+            XCTAssertEqual(Set(service.transactions.map(\.id)).count, 2)
+        }
     }
 
     func testOnchainHistoryPreservesDirectionsStatesAndLegacyMethodAfterRelaunch() async throws {
@@ -318,7 +344,8 @@ final class StoredWalletAccountTests: XCTestCase {
                     XCTAssertEqual(row.amount, 2_100)
                     XCTAssertEqual(row.invoice, address)
                     XCTAssertEqual(row.preimage, txid)
-                    XCTAssertEqual(row.displayTitle, row.type == .incoming ? "Bitcoin received" : "Bitcoin sent")
+                    let incomingTitle = row.status == .pending ? "Receiving Bitcoin" : "Bitcoin received"
+                    XCTAssertEqual(row.displayTitle, row.type == .incoming ? incomingTitle : "Bitcoin sent")
                     XCTAssertTrue(HistorySearch.matches(query: "bitcoin", transaction: row))
                 }
                 for status in [WalletTransaction.TransactionStatus.pending, .completed, .failed] {
@@ -336,7 +363,7 @@ final class StoredWalletAccountTests: XCTestCase {
         let mint = MintUrl(url: "https://offline.example:443")
         let mnemonic = try generateMnemonic()
         do {
-            let db = try LifecycleSafeWalletDatabase(filePath: path)
+            let db = try WalletSqliteDatabase(filePath: path)
             for direction in [Cdk.TransactionDirection.incoming, .outgoing] {
                 try await db.addTransaction(transaction: Cdk.Transaction(
                     id: TransactionId(hex: String(repeating: "a", count: 64)), mintUrl: mint,
@@ -348,7 +375,7 @@ final class StoredWalletAccountTests: XCTestCase {
             }
         }
         for _ in 0..<2 {
-            let db = try LifecycleSafeWalletDatabase(filePath: path)
+            let db = try WalletSqliteDatabase(filePath: path)
             let stored = try await db.listTransactions(mintUrl: nil, direction: nil, unit: nil)
             XCTAssertEqual(stored.count, 2)
             XCTAssertTrue(stored.allSatisfy { $0.status == .completed && $0.mintUrl.url == mint.url })
@@ -425,6 +452,7 @@ private final class FailingAccountHistoryDatabase: WalletSqliteDatabase, @unchec
     var failAccountReads = false
     var failDiscoveryReads = false
     var failQuoteReads = false
+    var repeatAccountRows = false
     required init(unsafeFromHandle handle: UInt64) { super.init(unsafeFromHandle: handle) }
     convenience init(database: WalletSqliteDatabase) {
         self.init(unsafeFromHandle: database.uniffiCloneHandle())
@@ -433,7 +461,8 @@ private final class FailingAccountHistoryDatabase: WalletSqliteDatabase, @unchec
     override func listTransactions(mintUrl: MintUrl?, direction: TransactionDirection?, unit: CurrencyUnit?) async throws -> [Cdk.Transaction] {
         if failAccountReads && unit != nil { throw NSError(domain: "TestStorage", code: 1) }
         if failDiscoveryReads && unit == nil { throw NSError(domain: "TestStorage", code: 2) }
-        return try await super.listTransactions(mintUrl: mintUrl, direction: direction, unit: unit)
+        let rows = try await super.listTransactions(mintUrl: mintUrl, direction: direction, unit: unit)
+        return repeatAccountRows && unit != nil ? rows + rows : rows
     }
     override func getMintQuotes() async throws -> [MintQuote] {
         // Quote recovery now reads all quotes so partial custom deposits survive.

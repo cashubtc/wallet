@@ -408,6 +408,7 @@ extension WalletManager {
                     )
                 }.value
 
+                await lightningService.captureAbandonedReservations(database: runtime.db)
                 installLaunchRuntime(runtime, mnemonic: storedMnemonic)
                 // The app's initial listener start may have already returned
                 // without Nostr keys after a failed launch. Recover it here too.
@@ -530,9 +531,8 @@ extension WalletManager {
 
             // Perform NUT-09 restore - this derives proofs from the seed and checks their state with the mint
             _ = try await wallet.recoverIncompleteSagas()
-            if let db = self.db, !(try await db.getIncompleteSagas()).isEmpty {
-                throw WalletError.networkError("An interrupted payment is still being recovered. Retry restore after it finishes.")
-            }
+            guard let db = self.db else { throw WalletError.notInitialized }
+            try await MintRestoreSafety.requireSafe(database: db, mintURL: normalizedUrl)
             let restored = try await wallet.restore()
 
             // Ensure mint is in our saved list
@@ -1093,7 +1093,7 @@ extension WalletManager {
         mnemonic: String,
         databaseURL: URL
     ) throws -> WalletLaunchRuntime {
-        let database = try LifecycleSafeWalletDatabase(filePath: databaseURL.path)
+        let database = try WalletSqliteDatabase(filePath: databaseURL.path)
         let repository = try WalletRepository(
             mnemonic: mnemonic,
             store: customWalletStore(db: database)
@@ -1208,12 +1208,25 @@ extension WalletManager {
             await self.refreshBalance()
             guard !Task.isCancelled else { return }
 
-            let recoveredWalletState = await self.performBestEffortWalletStartupMaintenance()
+            // Ensure returning wallets (including zero-balance wallets with no
+            // unspent proofs or pending quotes) always load local history even
+            // when Home wasn't mounted yet (e.g., under App Lock).
+            if !self.hasLoadedTransactions {
+                await self.loadTransactions(includeRemoteObservations: false)
+                guard !Task.isCancelled else { return }
+            }
+
+            let recoveredWalletState = await self.performBestEffortWalletStartupRecovery()
             guard !Task.isCancelled else { return }
 
             if recoveredWalletState {
                 await self.refreshBalance()
             }
+            guard !Task.isCancelled else { return }
+
+            // Refresh stale keysets at maintenance priority so foreground user
+            // actions never wait behind startup keyset HTTP calls.
+            await self.refreshStartupKeysetsIfNeeded()
             guard !Task.isCancelled else { return }
 
             // These passive passes acquire only if the recovery lane is now
@@ -1228,32 +1241,28 @@ extension WalletManager {
     }
 
     /// Returns true when saga recovery changed local wallet state and balances
-    /// should be read again.
-    private func performBestEffortWalletStartupMaintenance() async -> Bool {
+    /// should be read again. Runs at `.recovery` priority for local saga
+    /// reconciliation only; keyset HTTP refreshes run separately at `.maintenance`.
+    private func performBestEffortWalletStartupRecovery() async -> Bool {
         do {
             return try await operationCoordinator.perform(
                 kind: .recovery,
                 priority: .recovery,
                 protectsBackgroundExecution: true
             ) {
-                await self.performBestEffortWalletStartupMaintenanceAssumingLease()
+                await self.performBestEffortWalletStartupRecoveryAssumingLease()
             }
         } catch {
             return false
         }
     }
 
-    private func performBestEffortWalletStartupMaintenanceAssumingLease() async -> Bool {
+    private func performBestEffortWalletStartupRecoveryAssumingLease() async -> Bool {
         guard walletRepository != nil else { return false }
         let reconciledReceipts = await reconcileReceivedAccountsAssumingLease()
         let mintUrls = trackedMintUrlsForWalletAccess()
-        guard !mintUrls.isEmpty else { return false }
+        guard !mintUrls.isEmpty else { return reconciledReceipts }
 
-        let now = Date().timeIntervalSince1970
-        let storedKeysetRefreshTimestamps = walletStore.loadMintKeysetRefreshTimestamps()
-        var keysetRefreshTimestamps = storedKeysetRefreshTimestamps
-            .filter { mintUrls.contains($0.key) }
-        var timestampsChanged = keysetRefreshTimestamps != storedKeysetRefreshTimestamps
         var recoveredWalletState = reconciledReceipts
 
         let wallets = await trackedWalletsAssumingWalletOperationLease()
@@ -1262,14 +1271,83 @@ extension WalletManager {
             let mintWallets = wallets.filter {
                 MintURLIdentity.normalized($0.mintUrl().url) == MintURLIdentity.normalized(mintUrlString)
             }
+            for wallet in mintWallets {
+                guard !Task.isCancelled else { break }
+                if await recoverIncompleteSagasIfNeeded(wallet: wallet, mintUrl: mintUrlString) {
+                    recoveredWalletState = true
+                }
+            }
+        }
+
+        // After saga recovery, so a transfer interrupted mid-melt is judged on
+        // its recovered state rather than mistaken for one that never started.
+        await discardAbandonedMintTransferDraftsAssumingWalletOperationLease()
+
+        return recoveredWalletState
+    }
+
+    private func refreshStartupKeysetsIfNeeded() async {
+        guard walletRepository != nil else { return }
+        let mintUrls = trackedMintUrlsForWalletAccess()
+        guard !mintUrls.isEmpty else { return }
+
+        let now = Date().timeIntervalSince1970
+        let storedKeysetRefreshTimestamps = walletStore.loadMintKeysetRefreshTimestamps()
+        let prunedTimestamps = storedKeysetRefreshTimestamps.filter { mintUrls.contains($0.key) }
+        if prunedTimestamps != storedKeysetRefreshTimestamps {
+            walletStore.saveMintKeysetRefreshTimestamps(prunedTimestamps)
+        }
+
+        let dueMintUrls = mintUrls.filter {
+            WalletStartupPolicy.shouldRefreshKeysets(
+                lastRefresh: prunedTimestamps[$0],
+                now: now
+            )
+        }
+        guard !dueMintUrls.isEmpty else { return }
+
+        do {
+            try await operationCoordinator.perform(
+                kind: .mintInfo,
+                priority: .maintenance
+            ) {
+                await self.refreshStartupKeysetsAssumingLease(
+                    mintUrls: dueMintUrls,
+                    storedKeysetRefreshTimestamps: prunedTimestamps,
+                    now: now
+                )
+            }
+        } catch {
+            // Best-effort maintenance; remaining mints stay due for the next launch.
+        }
+    }
+
+    private func refreshStartupKeysetsAssumingLease(
+        mintUrls: [String],
+        storedKeysetRefreshTimestamps: [String: TimeInterval],
+        now: TimeInterval
+    ) async {
+        guard walletRepository != nil else { return }
+        var keysetRefreshTimestamps = storedKeysetRefreshTimestamps
+        var timestampsChanged = false
+
+        let wallets = await trackedWalletsAssumingWalletOperationLease()
+        mintLoop: for mintUrlString in mintUrls {
+            guard !Task.isCancelled else { break }
+            if await operationCoordinator.hasWaitingUserOperation() { break }
+
+            let mintWallets = wallets.filter {
+                MintURLIdentity.normalized($0.mintUrl().url) == MintURLIdentity.normalized(mintUrlString)
+            }
             var refreshedAllKeysets = !mintWallets.isEmpty
             for wallet in mintWallets {
                 guard !Task.isCancelled else {
                     refreshedAllKeysets = false
-                    break
+                    break mintLoop
                 }
-                if await recoverIncompleteSagasIfNeeded(wallet: wallet, mintUrl: mintUrlString) {
-                    recoveredWalletState = true
+                if await operationCoordinator.hasWaitingUserOperation() {
+                    refreshedAllKeysets = false
+                    break mintLoop
                 }
                 let refreshed = await refreshKeysetsIfNeeded(
                     wallet: wallet,
@@ -1288,8 +1366,6 @@ extension WalletManager {
         if timestampsChanged {
             walletStore.saveMintKeysetRefreshTimestamps(keysetRefreshTimestamps)
         }
-
-        return recoveredWalletState
     }
 
     private func recoverIncompleteSagasIfNeeded(wallet: Wallet, mintUrl: String) async -> Bool {
@@ -1297,6 +1373,7 @@ extension WalletManager {
             let beforeSagaCount = (try? await db?.getIncompleteSagas().count) ?? -1
             let beforeReservedBalance = (try? await wallet.totalReservedBalance().value) ?? UInt64.max
             let report = try await wallet.recoverIncompleteSagas()
+            let returnedFunds = try await lightningService.recoverAbandonedReservations(wallet: wallet)
             let afterSagaCount = (try? await db?.getIncompleteSagas().count) ?? -1
             let afterReservedBalance = (try? await wallet.totalReservedBalance().value) ?? UInt64.max
             if report.recovered > 0 || report.compensated > 0 || report.skipped > 0 || report.failed > 0 {
@@ -1304,7 +1381,7 @@ extension WalletManager {
                     "wallet recovery resource=\(WalletOperationCoordinator.privacySafeIdentifier(mintUrl), privacy: .public) recovered=\(report.recovered, privacy: .public) compensated=\(report.compensated, privacy: .public) skipped=\(report.skipped, privacy: .public) failed=\(report.failed, privacy: .public) sagas_before=\(beforeSagaCount, privacy: .public) sagas_after=\(afterSagaCount, privacy: .public) reserved_before=\(beforeReservedBalance, privacy: .public) reserved_after=\(afterReservedBalance, privacy: .public)"
                 )
             }
-            return report.recovered > 0 || report.compensated > 0
+            return returnedFunds || report.recovered > 0 || report.compensated > 0
         } catch {
             AppLogger.wallet.error(
                 "wallet recovery failed resource=\(WalletOperationCoordinator.privacySafeIdentifier(mintUrl), privacy: .public) error_type=\(String(reflecting: type(of: error)), privacy: .public)"

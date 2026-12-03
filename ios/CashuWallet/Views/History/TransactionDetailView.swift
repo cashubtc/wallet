@@ -3,7 +3,6 @@ import SwiftUI
 struct TransactionDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject var walletManager: WalletManager
     /// Snapshot at open; [transaction] prefers the live wallet row so a
     /// successful open-check can flip Pending → Completed without dismissing.
@@ -13,6 +12,8 @@ struct TransactionDetailView: View {
 
     @State private var contentHeight: CGFloat = 0
     @State private var claimReceiveToken: PendingReceiveToken?
+    @State private var showSendRecovery = false
+    @State private var isRecoveringSend = false
     @State private var showShareSheet = false
     @State private var showTechnicalDetails = false
     @State private var isCheckingClaim = false
@@ -97,8 +98,12 @@ struct TransactionDetailView: View {
     }
 
     var body: some View {
+        StoredReceiveView(quoteID: seed.liveReceiveQuoteID) { receipt }
+    }
+
+    private var receipt: some View {
         ActivityDetailSheet(
-            title: transaction.displayTitle,
+            title: transaction.displayTitle(mints: walletManager.mints),
             contentHeight: contentHeight,
             fitsContent: !usesAdaptiveQR,
             onShare: showsQR ? { showShareSheet = true } : nil
@@ -126,6 +131,28 @@ struct TransactionDetailView: View {
                     .padding(.horizontal)
                     .padding(.bottom, 16)
                     .contentFitMeasured { contentHeight = $0 }
+                }
+            }
+            .sheet(isPresented: $showSendRecovery) {
+                if let mintURL = seed.mintUrl, let operationID = seed.sagaId {
+                    // Send's chrome: the close button is the way out, as the
+                    // screen has no Done of its own.
+                    NavigationStack {
+                        PendingSendRecoveryView(
+                            recovery: PendingSendRecovery(mintURL: mintURL, unit: seed.unit, operationIDs: [operationID]),
+                            onDone: { showSendRecovery = false },
+                            onWorkingChanged: { isRecoveringSend = $0 }
+                        )
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                SheetCloseButton { showSendRecovery = false }
+                                    .disabled(isRecoveringSend)
+                            }
+                        }
+                    }
+                    .canvasSheetBackground()
                 }
             }
             .sheet(isPresented: $showShareSheet) {
@@ -177,41 +204,64 @@ struct TransactionDetailView: View {
             // as Home and History. The glyph above carries state colour.
             // An unfunded deposit address has no amount to show yet.
             if !transaction.isUnfundedAddress {
-                TransactionReceiptAmountPair(
-                    transaction: transaction,
-                    role: showsQR ? .amountCompact : .amountConfirm,
-                    preferredPrimary: settings.homeBalancePrimary,
-                    showFiat: settings.showFiatBalance,
-                    btcPrice: priceService.btcPriceUSD,
-                    currencyCode: settings.bitcoinPriceCurrency,
-                    useBitcoinSymbol: settings.useBitcoinSymbol
-                )
+                VStack(spacing: 4) {
+                    TransactionReceiptAmountPair(
+                        transaction: transaction,
+                        role: showsQR ? .amountCompact : .amountConfirm,
+                        preferredPrimary: settings.homeBalancePrimary,
+                        showFiat: settings.showFiatBalance,
+                        btcPrice: priceService.btcPriceUSD,
+                        currencyCode: settings.bitcoinPriceCurrency,
+                        useBitcoinSymbol: settings.useBitcoinSymbol
+                    )
+                    // A deposit on its way says what it is waiting on under its
+                    // amount, as the Receive sheet does, in place of a Status row.
+                    if let deposit = pendingDeposit {
+                        OnchainDepositProgress(
+                            status: deposit,
+                            requiredConfirmations: requiredConfirmations
+                        )
+                        .accessibilityIdentifier("cashu.history.onchain-deposit")
+                    }
+                }
+                .task(id: pendingDeposit != nil) {
+                    guard pendingDeposit != nil, let mintURL = transaction.mintUrl else { return }
+                    await walletManager.refreshOnchainConfirmations(mintURL: mintURL)
+                }
                 .padding(.top, heroSlotIsEmpty ? 16 : 0)
             }
 
             // Detail rows on canvas, led by Status + Date. Type is
             // omitted — the nav title names it.
+            let rows = detailRows
+            let visibleDescription = transaction.descriptionHash == nil ? transaction.displayDescription : nil
             VStack(spacing: 0) {
-                ForEach(Array(detailRows.enumerated()), id: \.offset) { _, row in
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     if let copyValue = row.copyValue {
-                        copyableRow(label: row.label, value: row.value, copyValue: copyValue)
+                        PaymentMetadataRow(label: row.label, value: row.value, layout: .history,
+                                           symbol: "doc.on.doc", hint: "Copies the \(row.label.lowercased()) to clipboard") {
+                            UIPasteboard.general.string = copyValue
+                            HapticFeedback.notification(.success)
+                            ConfirmationToast.show(copyConfirmationMessage(for: row.label))
+                        }
                     } else {
-                        detailRow(label: row.label, value: row.value)
+                        PaymentMetadataRow(label: row.label, value: row.value, layout: .history)
                     }
-                    if row.label == "Mint", transaction.descriptionHash == nil,
-                       let description = transaction.displayDescription {
+                    if row.label == "Mint", let description = visibleDescription {
                         DescriptionDetailRow(description: description, layout: .history)
                     }
                 }
-                if !detailRows.contains(where: { $0.label == "Mint" }),
-                   transaction.descriptionHash == nil,
-                   let description = transaction.displayDescription {
+                if !rows.contains(where: { $0.label == "Mint" }),
+                   let description = visibleDescription {
                     DescriptionDetailRow(description: description, layout: .history)
                 }
                 if let explorerURL = onchainExplorerURL {
-                    explorerLinkRow(label: "View in block explorer", url: explorerURL)
+                    PaymentExplorerLink(label: "View in block explorer", url: explorerURL, layout: .history)
                 }
-                technicalDetailsRow
+                PaymentDetailsButton(layout: .history) {
+                    HapticFeedback.selection()
+                    showTechnicalDetails = true
+                }
             }
             .padding(.horizontal, 4)
             .padding(.top, transaction.isUnfundedAddress && heroSlotIsEmpty ? 16 : 0)
@@ -238,10 +288,36 @@ struct TransactionDetailView: View {
     }
 
 
+    /// The stage of an incoming deposit that has been seen but not added yet.
+    private var pendingDeposit: OnchainDepositStatus? {
+        guard transaction.isPendingOnchainDeposit,
+              let deposit = transaction.onchainDeposit, deposit.isSeen else { return nil }
+        return deposit
+    }
+
+    private var requiredConfirmations: Int? {
+        guard let mintUrl = transaction.mintUrl else { return nil }
+        let normalized = MintURLIdentity.normalized(mintUrl)
+        return walletManager.mints.first { MintURLIdentity.normalized($0.url) == normalized }?
+            .onchainMintConfirmations
+    }
+
+    private func retryDeposit() {
+        guard let quoteID = transaction.mintQuoteIdForStatusRefresh else { return }
+        HapticFeedback.selection()
+        Task { await walletManager.refreshPendingMintQuote(quoteId: quoteID, force: true) }
+    }
+
     @ViewBuilder
     private var receiptActions: some View {
-        if offersManualClaimCheck || copyableContent != nil || pendingReceive != nil {
+        if offersManualClaimCheck || copyableContent != nil || pendingReceive != nil
+            || pendingDeposit?.needsAttention == true {
             VStack(spacing: 12) {
+                if pendingDeposit?.needsAttention == true {
+                    Button("Retry Now", action: retryDeposit)
+                        .flatSheetSecondaryButton()
+                        .accessibilityHint("Tries to add the payment to your wallet again")
+                }
                 if let pending = pendingReceive {
                     Button("Receive") { claimReceiveToken = pending }
                         .glassButton()
@@ -255,6 +331,12 @@ struct TransactionDetailView: View {
                     .accessibilityHint("Copies the \(qrContentAccessibilityLabel) to clipboard")
                 }
 
+                if transaction.kind == .ecash, transaction.type == .outgoing,
+                   transaction.status == .pending, transaction.sagaId != nil, transaction.mintUrl != nil {
+                    Button("Manage pending ecash") { showSendRecovery = true }
+                        .glassButton()
+                        .accessibilityIdentifier("cashu.history.manage-pending-send")
+                }
                 if offersManualClaimCheck {
                     Button(action: { startManualClaimCheck() }) {
                         if isCheckingClaim {
@@ -285,27 +367,12 @@ struct TransactionDetailView: View {
     @ViewBuilder
     private func heroSlot(qrSize: CGFloat) -> some View {
         if showsQR, let content = qrContent {
-            QRCodeView(
-                content: content,
-                showControls: false,
-                // Lightning invoices / Bitcoin addresses are standard QR formats;
-                // ecash tokens are long and benefit from UR-animated encoding.
-                staticOnly: transaction.kind != .ecash,
+            PaymentCodeCard(
+                content: content, size: qrSize, staticOnly: transaction.kind != .ecash,
                 onCopy: { copyContent(content) },
                 onShare: { showShareSheet = true }
             )
             .accessibilityIdentifier("cashu.history.payment-code")
-            .frame(width: qrSize, height: qrSize)
-            .padding(16)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
-            .contextMenu {
-                Button(action: { copyContent(content) }) {
-                    Label("Copy", systemImage: "doc.on.doc")
-                }
-                Button(action: { showShareSheet = true }) {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                }
-            }
         } else if transaction.status == .completed {
             // Static glyph — no `.symbolEffect(.bounce)`. This is historical review
             // (a detail screen re-opened often), not the live payment-received moment
@@ -335,6 +402,10 @@ struct TransactionDetailView: View {
     /// The lifecycle word for the Status row. Direction/rail come from the nav
     /// title, so this only names the state: completed → Claimed/Paid/Confirmed.
     private var statusFieldValue: String {
+        if transaction.transfer != nil {
+            // Says which leg is outstanding while the transfer is in flight.
+            return transaction.status == .completed ? "Completed" : transaction.displayStatusText
+        }
         switch transaction.status {
         case .completed:
             switch transaction.kind {
@@ -361,12 +432,21 @@ struct TransactionDetailView: View {
     /// the settled Request string is gone (its live form is the QR/Copy). On-chain
     /// keeps Address / Transaction ID (still actionable).
     private var detailRows: [(label: String, value: String, copyValue: String?)] {
-        var rows: [(label: String, value: String, copyValue: String?)] = [
-            ("Status", statusFieldValue, nil),
-            ("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil),
-        ]
+        var rows: [(label: String, value: String, copyValue: String?)] = []
+        // A seen deposit's stage sits under its amount instead.
+        if pendingDeposit == nil {
+            rows.append(("Status", statusFieldValue, nil))
+        }
+        rows.append(("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil))
         if transaction.fee > 0 {
             rows.append(("Fee", formattedNativeFee, nil))
+        }
+        if let transfer = transaction.transfer {
+            // Both ends are the user's own mints; the Lightning payment between
+            // them is plumbing, so its proof is not shown.
+            rows.append(("From", MintInfo.displayName(for: transfer.sourceMintURL, in: walletManager.mints), nil))
+            rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletManager.mints), nil))
+            return rows
         }
         if transaction.kind == .onchain {
             if let mintUrl = transaction.mintUrl {
@@ -406,111 +486,7 @@ struct TransactionDetailView: View {
         ).formatted()
     }
 
-    private func detailRow(label: String, value: String) -> some View {
-        HStack {
-            Text(label)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .fontWeight(.regular)
-                .multilineTextAlignment(.trailing)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }
-        .paymentDetailRow(layout: .history)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(value)
-    }
-
-    /// Same shape as `detailRow` but tap-to-copy: copies the FULL value while
-    /// leaving the affordance visually stable. The shared top toast is the one
-    /// confirmation channel; no icon morph competes with it.
-    private func copyableRow(label: String, value: String, copyValue: String) -> some View {
-        Button {
-            UIPasteboard.general.string = copyValue
-            HapticFeedback.notification(.success)
-            ConfirmationToast.show(copyConfirmationMessage(for: label))
-        } label: {
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(spacing: 8))
-            layout {
-                Text(label)
-                    .foregroundStyle(.secondary)
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Spacer()
-                }
-                HStack(spacing: 8) {
-                    Text(value)
-                        .fontWeight(.regular)
-                        .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                    Image(systemName: "doc.on.doc")
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
-            }
-            .paymentDetailRow(layout: .history, isInteractive: true)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityValue(value)
-        .accessibilityHint("Copies the \(label.lowercased()) to clipboard")
-    }
-
-    /// Last receipt row: the identifiers behind the payment (quote ID, request,
-    /// proof) open in a nested `.large` sheet, like the description reader.
-    private var technicalDetailsRow: some View {
-        Button {
-            HapticFeedback.selection()
-            showTechnicalDetails = true
-        } label: {
-            HStack {
-                Text("Details")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .paymentDetailRow(layout: .history, isInteractive: true)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Shows quote, request and proof identifiers")
-        .accessibilityIdentifier("cashu.history.details")
-    }
-
-    /// Same shape as `detailRow` but opens an external URL, with the trailing
-    /// arrow-up-right glyph settings uses for outbound links — the on-chain
-    /// block explorer row (matches the receive screen's row).
-    private func explorerLinkRow(label: String, url: URL) -> some View {
-        Link(destination: url) {
-            HStack {
-                Text(label)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .paymentDetailRow(layout: .history, isInteractive: true)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
-        .accessibilityHint("Opens the block explorer in your browser")
-    }
-
     // MARK: - Helpers
-
-    private func extractMintHost(_ url: String) -> String {
-        URL(string: url)?.host ?? url
-    }
 
     private var onchainExplorerURL: URL? {
         guard transaction.kind == .onchain else { return nil }
@@ -621,15 +597,16 @@ struct TransactionReceiptAmountPair: View {
     }
 
     var body: some View {
+        let display = amountDisplay
         VStack(spacing: AmountPairMetrics.spacing) {
             AmountLockup(
-                parts: amountDisplay.primaryParts,
+                parts: display.primaryParts,
                 role: role,
                 value: Double(transaction.amount),
                 accessibilityPrefix: "Amount"
             )
 
-            if let secondary = amountDisplay.secondary {
+            if let secondary = display.secondary {
                 Text(secondary)
                     .cashuText(.bodyEmphasis)
                     .monospacedDigit()
@@ -728,11 +705,44 @@ struct CashuRequestReceiptView: View {
     private var current: CashuRequest { store.request(withId: request.id) ?? request }
 
     var body: some View {
+        StoredReceiveView(quoteID: current.rail == .bolt12 ? current.quoteId : nil) { receipt }
+    }
+
+    private var receipt: some View {
         ActivityDetailSheet(title: current.displayTitle, onShare: { showShareSheet = true }) {
             CashuRequestDetailView(request: current, showsNavigationHeader: false)
         }
         .sheet(isPresented: $showShareSheet) {
             ShareSheet(items: [current.encoded])
+        }
+    }
+}
+
+/// Resolve a live request once on opening; settled or unavailable quotes retain their receipt.
+private struct StoredReceiveView<Receipt: View>: View {
+    let quoteID: String?
+    @ViewBuilder var receipt: () -> Receipt
+    @EnvironmentObject private var walletManager: WalletManager
+    @State private var receiveQuote: MintQuoteInfo?
+    @State private var didLoad = false
+
+    var body: some View {
+        Group {
+            if let receiveQuote {
+                ReceiveLightningView(quote: receiveQuote)
+            } else if quoteID != nil && !didLoad {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                receipt()
+            }
+        }
+        .task(id: quoteID) {
+            receiveQuote = nil
+            didLoad = false
+            let stored = await walletManager.storedReceiveQuote(quoteID: quoteID)
+            guard !Task.isCancelled else { return }
+            receiveQuote = stored
+            didLoad = true
         }
     }
 }

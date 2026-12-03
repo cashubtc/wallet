@@ -6,6 +6,7 @@ struct MintsListView: View {
     @State private var mintToRemove: MintInfo?
     @State private var showAddMintSheet = false
     @State private var showDiscoverySheet = false
+    @State private var transfer: TransferPresentation?
     @State private var removalError: String?
     @State private var actionError: String?
 
@@ -26,6 +27,16 @@ struct MintsListView: View {
                 }
 
                 Section {
+                    // A transfer needs two ends.
+                    if canTransfer {
+                        Button {
+                            transfer = TransferPresentation(mintURL: nil)
+                        } label: {
+                            actionRow(title: "Transfer", systemImage: "arrow.left.arrow.right")
+                        }
+                        .accessibilityIdentifier("mints-transfer-button")
+                    }
+
                     Button {
                         showAddMintSheet = true
                     } label: {
@@ -51,13 +62,23 @@ struct MintsListView: View {
                     .environmentObject(walletManager)
                     .walletSheetSurface(fillsScreen: true)
             }
+            .backdropSheet(item: $transfer) { presentation in
+                MintTransferView(openedFromMintURL: presentation.mintURL)
+                    .environmentObject(walletManager)
+            }
+            .refreshable {
+                await walletManager.refreshMintInfo(force: true)
+            }
             .task {
                 await walletManager.refreshMintInfo()
             }
             .backdropSheet(item: $mintToRemove) { mint in
                 ActionConfirmationSheet(
                     title: "Remove mint?",
-                    message: "Remove \(mint.name) from your wallet? Any unspent ecash on this mint will need to be restored from your seed phrase.",
+                    message: MintRemovalPolicy.confirmationMessage(
+                        mintName: mint.name,
+                        hasUnfinishedTransfer: walletManager.hasUnfinishedMintTransfer(mintURL: mint.url)
+                    ),
                     actionLabel: "Remove",
                     destructive: true
                 ) {
@@ -82,6 +103,15 @@ struct MintsListView: View {
                 .foregroundStyle(.tertiary)
         }
     }
+
+    /// One sheet item for both ways in: the list's Transfer row, or a mint's
+    /// menu, which starts the transfer on that mint.
+    private struct TransferPresentation: Identifiable {
+        let id = UUID()
+        let mintURL: String?
+    }
+
+    private var canTransfer: Bool { walletManager.mints.count >= 2 }
 
     private var isActive: (MintInfo) -> Bool {
         { mint in walletManager.activeMint?.url == mint.url }
@@ -123,6 +153,11 @@ struct MintsListView: View {
             .accessibilityValue(isActive(mint) ? "Default mint" : "")
         }
         .contextMenu {
+            if canTransfer {
+                Button { transfer = TransferPresentation(mintURL: mint.url) } label: {
+                    Label("Transfer", systemImage: "arrow.left.arrow.right")
+                }
+            }
             Button { setActive(mint) } label: {
                 Label("Set as Default", systemImage: "checkmark.circle")
             }

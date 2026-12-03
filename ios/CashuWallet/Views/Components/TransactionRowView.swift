@@ -5,23 +5,35 @@ struct TransactionRowView: View {
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     let transaction: WalletTransaction
+    /// Names a transfer's destination mint in its title, as History does.
+    var mints: [MintInfo] = []
     var horizontalPadding: CGFloat = 4
     var verticalPadding: CGFloat = 16
     var accessibilityHint: String = "Opens transaction details"
     let onSelect: () -> Void
 
     var body: some View {
+        let title = transaction.displayTitle(mints: mints)
+        let relativeDate = Self.formatRelativeDate(transaction.date)
         Button(action: onSelect) {
             HStack(spacing: 14) {
-                TransactionIcon(direction: transaction.type)
+                TransactionIcon(
+                    direction: transaction.type,
+                    isTransfer: transaction.transfer != nil,
+                    isFailed: transaction.status == .failed
+                )
                     .frame(width: 36, height: 36)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(transaction.displayTitle)
+                    Text(title)
                         .font(.body.weight(.medium))
                         .lineLimit(1)
 
-                    Text(Self.formatRelativeDate(transaction.date))
+                    // A deposit still on its way says so where the time sits:
+                    // the grey amount alone read as money already in the wallet.
+                    Text(transaction.isPendingOnchainDeposit
+                         ? transaction.displayStatusText
+                         : relativeDate)
                         .cashuText(.metadata)
                         .foregroundStyle(.secondary)
                 }
@@ -36,22 +48,27 @@ struct TransactionRowView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(rowAccessibilityLabel(for: transaction))
+        .accessibilityLabel(rowAccessibilityLabel(for: transaction, title: title, relativeDate: relativeDate))
         .accessibilityHint(accessibilityHint)
     }
 
-    private func rowAccessibilityLabel(for transaction: WalletTransaction) -> String {
+    private func rowAccessibilityLabel(
+        for transaction: WalletTransaction,
+        title: String,
+        relativeDate: String
+    ) -> String {
         [
-            transaction.displayTitle,
+            title,
             transaction.isUnfundedAddress ? nil : formatAmount(transaction),
             transaction.status == .completed ? "completed" : transaction.displayStatusText.lowercased(),
-            Self.formatRelativeDate(transaction.date),
+            relativeDate,
         ]
         .compactMap { $0 }
         .joined(separator: ", ")
     }
 
     private func formatAmount(_ transaction: WalletTransaction) -> String {
+        if settings.hideBalances { return AmountFormatter.hiddenRowAmountAccessibility }
         let value = AmountFormatter.displayMintUnitAmount(
             amount: transaction.amount,
             unit: transaction.unit,

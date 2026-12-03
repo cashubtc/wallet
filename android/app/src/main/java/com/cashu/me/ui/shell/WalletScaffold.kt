@@ -33,21 +33,26 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cashu.me.App.AppContainer
 import com.cashu.me.ui.components.CanvasDivider
+import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.navigation.CashuNavHost
 import com.cashu.me.ui.navigation.Routes
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.navigation.navigateToTab
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.quietSpec
 @Composable
 fun WalletScaffold(
     container: AppContainer,
     onScan: () -> Unit,
     onReceiveEcash: () -> Unit,
     onAddMint: () -> Unit,
+    onTransfer: (fromMintUrl: String?) -> Unit,
     onSend: () -> Unit,
     pendingMintScan: String?,
     onPendingMintScanConsumed: () -> Unit,
     onClaimReceiveToken: (String) -> Unit,
+    homeArrival: HomeArrivalCoordinator,
+    onReceiptSheetChanged: (Boolean) -> Unit,
     navController: NavHostController = rememberNavController(),
 ) {
     val backStack by navController.currentBackStackEntryAsState()
@@ -63,13 +68,13 @@ fun WalletScaffold(
                         stiffness = Spring.StiffnessMediumLow,
                         visibilityThreshold = IntOffset.VisibilityThreshold,
                     ),
-                ) { it } + fadeIn(spring(stiffness = Spring.StiffnessMedium)),
+                ) { it } + fadeIn(quietSpec()),
                 exit = slideOutVertically(
                     spring(
                         stiffness = Spring.StiffnessMediumLow,
                         visibilityThreshold = IntOffset.VisibilityThreshold,
                     ),
-                ) { it } + fadeOut(spring(stiffness = Spring.StiffnessMedium)),
+                ) { it } + fadeOut(quietSpec()),
             ) {
                 CashuNavigationBar(
                     selected = selectedTab ?: TopTab.Home,
@@ -87,10 +92,13 @@ fun WalletScaffold(
             onScan = onScan,
             onReceiveEcash = onReceiveEcash,
             onAddMint = onAddMint,
+            onTransfer = onTransfer,
             onSend = onSend,
             pendingMintScan = pendingMintScan,
             onPendingMintScanConsumed = onPendingMintScanConsumed,
             onClaimReceiveToken = onClaimReceiveToken,
+            homeArrival = homeArrival,
+            onReceiptSheetChanged = onReceiptSheetChanged,
         )
     }
 }

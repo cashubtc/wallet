@@ -152,10 +152,11 @@ class LivePaymentUITestBase: UITestBase {
 }
 
 final class LiveCdkPaymentUITests: LivePaymentUITestBase {
-    /// cashubtc/wallet#381: the hint Paste leaves must survive the field's own
-    /// change event. This CDK FakeWallet mint doesn't advertise NUT-05
-    /// `amountless`, so an amountless invoice lands on the caution instead of
-    /// the amount keypad. Android twin: `AmountlessInvoiceJourneyTest`.
+    /// cashubtc/wallet#381: this CDK FakeWallet mint doesn't advertise NUT-05
+    /// `amountless`, so an amountless invoice opens the payment sheet on its
+    /// can't-pay face, never a keypad that can't quote. The hint Paste leaves
+    /// for unrecognized text must survive the field's own change event.
+    /// Android twin: `AmountlessInvoiceJourneyTest`.
     func testPastedHintsStayVisible() throws {
         createWalletWithMint()
         receiveThroughUI()
@@ -166,15 +167,28 @@ final class LiveCdkPaymentUITests: LivePaymentUITestBase {
         tapWhenReady(app.buttons["wallet-action-send"])
 
         paste(Self.amountlessInvoice)
-        let caution = app.staticTexts["None of your mints can pay invoices without an amount. Ask for one with the amount set."]
-        XCTAssertTrue(caution.waitForExistence(timeout: 10), "An amountless invoice no mint can pay must explain why")
-        assertStillShownAfterDebounce(caution)
+        // The face combines its headline and detail into one element.
+        let blocked = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@",
+            "None of your mints can pay invoices without an amount. Ask for one with the amount set."
+        )).firstMatch
+        XCTAssertTrue(blocked.waitForExistence(timeout: 10), "An amountless invoice no mint can pay must explain why")
+        XCTAssertFalse(app.buttons["Continue"].exists, "No keypad for an invoice nothing can pay")
         let capture = XCTAttachment(screenshot: app.screenshot())
-        capture.name = "amountless-invoice-caution"
+        capture.name = "amountless-invoice-cant-pay"
         capture.lifetime = .keepAlways
         add(capture)
 
-        tapWhenReady(app.buttons["Clear"])
+        let close = app.buttons["Close"]
+        tapWhenReady(close)
+        if !blocked.waitForNonExistence(timeout: 5) {
+            // The routed sheet is still visible, so the close touch was not
+            // delivered. Retry only while its original content is present.
+            XCTAssertTrue(blocked.isHittable)
+            tapWhenReady(close)
+        }
+        XCTAssertTrue(blocked.waitForNonExistence(timeout: 10), "The payment sheet should close")
+        tapWhenReady(app.buttons["wallet-action-send"])
         paste("hello world")
         let unrecognized = app.staticTexts["Unrecognized — try a Lightning address, invoice, Bitcoin address, or Cashu Request"]
         XCTAssertTrue(unrecognized.waitForExistence(timeout: 10))
@@ -185,8 +199,18 @@ final class LiveCdkPaymentUITests: LivePaymentUITestBase {
     /// app's pasteboard content raises the system paste prompt.
     private func paste(_ text: String) {
         UIPasteboard.general.string = text
-        tapWhenReady(app.buttons["Paste from clipboard"])
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+        let pasteButton = app.buttons["Paste from clipboard"]
+        XCTAssertTrue(pasteButton.waitUntilEnabledAndHittable(timeout: 5))
+        let frame = pasteButton.frame
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // The pasteboard read waits for system consent. An app-owned tap waits
+        // for that blocked app to idle before we can dismiss the prompt. Tap
+        // the real button through the system coordinate space, then handle
+        // consent without querying the app while its read is suspended.
+        system.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+            .tap()
+        let allow = system.buttons["Allow Paste"]
         if allow.waitForExistence(timeout: 3) { allow.tap() }
     }
 
@@ -242,4 +266,202 @@ final class LiveCdkPaymentUITests: LivePaymentUITestBase {
 final class LiveNutshellPaymentUITests: LivePaymentUITestBase {
     override var backend: String { "nutshell" }
     func testReceivePayAndRelaunch() throws { try receiveThenPayAndReopenHistory() }
+}
+
+final class LiveCashuRequestRecoveryUITests: LivePaymentUITestBase {
+    override var backend: String { "controlled" }
+
+    func testFailedDeliveryReturnsBalanceWithoutManualRecovery() throws {
+        createWalletWithMint()
+        tapWhenReady(app.buttons["wallet-action-receive"])
+        tapWhenReady(app.buttons["wallet-flow-receiveLightning"])
+        for digit in ["1", "0", "0"] { tapWhenReady(app.buttons[digit]) }
+        tapWhenReady(app.buttons["receive-lightning-create-request"])
+        tapWhenReady(app.buttons["Copy Invoice"], timeout: 20)
+        // Reading the app's pasteboard can prompt for permission. Keep the
+        // test driver free to answer that system prompt while the read waits.
+        let copied = expectation(description: "Read the displayed invoice")
+        var copiedInvoice: String?
+        DispatchQueue.global().async {
+            copiedInvoice = UIPasteboard.general.string
+            copied.fulfill()
+        }
+        let allowPaste = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+        if allowPaste.waitForExistence(timeout: 3) { allowPaste.tap() }
+        wait(for: [copied], timeout: 10)
+        let invoice = try XCTUnwrap(copiedInvoice)
+        _ = try fixtureCall("/sessions/" + fixtureSession + "/pay/controlled", method: "POST", body: ["invoice": invoice])
+        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 30))
+        tapWhenReady(app.buttons["Done"])
+        waitForMainTab()
+
+        let encoded = try fixtureCall("/sessions/" + fixtureSession + "/request", method: "POST", body: [
+            "target": fixtureURL + "/sessions/" + fixtureSession + "/unavailable",
+            "amount": 21, "mints": [mintURL]
+        ])["request"] as! String
+        tapWhenReady(app.buttons["wallet-action-send"])
+        let field = app.descendants(matching: .any).matching(identifier: "Address, invoice, or Cashu Request").firstMatch
+        tapWhenReady(field)
+        field.typeText(encoded)
+        tapWhenReady(app.buttons["Pay"], timeout: 20)
+        let returned = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "Unclaimed ecash was returned to your wallet."
+        )).firstMatch
+        XCTAssertTrue(returned.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["cashu.send.reclaim"].exists)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "failed-request-automatically-returned"
+        capture.lifetime = .keepAlways
+        add(capture)
+        app.navigationBars["Send"].swipeDown()
+        waitForMainTab()
+        let balance = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", "Balance", "100"
+        )).firstMatch
+        XCTAssertTrue(balance.waitForExistence(timeout: 10))
+        relaunchPreservingWallet()
+        XCTAssertTrue(balance.waitForExistence(timeout: 10))
+        tapTab("History")
+        let failedReceipt = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS[c] %@", "Ecash sent", "failed"
+        )).firstMatch
+        XCTAssertTrue(failedReceipt.waitForExistence(timeout: 10))
+    }
+}
+
+/// A transfer between two held mints through the real UI and real CDK: the
+/// source melts, the destination issues, and History keeps one row for it.
+final class LiveMintTransferUITests: LivePaymentUITestBase {
+    // Funded through Receive, so it has to settle its own invoices.
+    override var backend: String { "nutshell" }
+    private var destinationURL: String { fixtureURL + "/sessions/" + fixtureSession + "/mint/cdk" }
+
+    private func row(titled title: String) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title))
+    }
+
+    func testTransferBetweenMintsLeavesOneHistoryRowAfterRelaunch() throws {
+        createWalletWithMint()
+        receiveThroughUI()
+
+        tapTab("Mints")
+        XCTAssertFalse(app.buttons["mints-transfer-button"].exists, "A transfer needs two mints")
+        tapWhenReady(app.buttons["mints-add-button"])
+        let field = app.textFields["mints-add-url-field"]
+        tapWhenReady(field)
+        field.typeText(destinationURL)
+        tapWhenReady(app.buttons["mints-add-submit-button"])
+        let destination = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", destinationURL)).firstMatch
+        XCTAssertTrue(destination.waitForExistence(timeout: 30))
+
+        tapWhenReady(app.buttons["mints-transfer-button"], timeout: 10)
+        XCTAssertTrue(app.buttons["Swap mints"].waitForExistence(timeout: 10))
+        for digit in ["4", "0"] { tapWhenReady(app.buttons[digit]) }
+        let entry = XCTAttachment(screenshot: app.screenshot())
+        entry.name = "transfer-entry"
+        entry.lifetime = .keepAlways
+        add(entry)
+        tapWhenReady(app.buttons["mints-transfer-continue"])
+
+        let commit = app.buttons["mints-transfer-commit"]
+        XCTAssertTrue(commit.waitForExistence(timeout: 30), "Both mints must quote before the transfer can be reviewed")
+        XCTAssertTrue(app.staticTexts["Network fee"].exists)
+        XCTAssertTrue(app.staticTexts["Total"].exists)
+        let review = XCTAttachment(screenshot: app.screenshot())
+        review.name = "transfer-review"
+        review.lifetime = .keepAlways
+        add(review)
+        // Nutshell 0.20.1 returns PENDING before its background melt task
+        // persists that state; pace the first status read past that race.
+        _ = try fixtureCall("/sessions/" + fixtureSession + "/faults", method: "POST", body: [
+            "method": "GET", "path": "/v1/melt/quote/bolt11/",
+            "action": "delay", "seconds": 1, "remaining": 1,
+        ])
+        tapWhenReady(commit)
+        XCTAssertTrue(app.staticTexts["Transfer Complete"].waitForExistence(timeout: 90),
+                      "The source must pay and the destination must issue before the transfer completes")
+        // The title is in the tree a frame before the face has drawn.
+        XCTAssertTrue(app.buttons["Done"].waitUntilEnabledAndHittable(timeout: 10))
+        let complete = XCTAttachment(screenshot: app.screenshot())
+        complete.name = "transfer-complete"
+        complete.lifetime = .keepAlways
+        add(complete)
+        tapWhenReady(app.buttons["Done"])
+
+        tapTab("History")
+        XCTAssertTrue(row(titled: "Transfer").firstMatch.waitForExistence(timeout: 10))
+        // One row for the transfer: neither leg shows as a Lightning payment,
+        // and the destination's invoice never shows as awaiting payment.
+        XCTAssertFalse(row(titled: "Lightning paid").firstMatch.exists)
+        XCTAssertFalse(row(titled: "Lightning invoice").firstMatch.exists)
+        let history = XCTAttachment(screenshot: app.screenshot())
+        history.name = "transfer-history"
+        history.lifetime = .keepAlways
+        add(history)
+
+        app.terminate()
+        app.launchEnvironment["RESET_WALLET"] = "0"
+        app.launch()
+        waitForMainTab(timeout: 30)
+        tapTab("History")
+        XCTAssertTrue(row(titled: "Transfer").firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(row(titled: "Lightning paid").firstMatch.exists)
+    }
+}
+
+/// Ecash that was sent and never claimed holds back the next send from its
+/// mint. The screen that says so has to settle it in place.
+final class LivePendingEcashUITests: LivePaymentUITestBase {
+    func testUnclaimedEcashHoldsTheNextSendUntilItIsReclaimed() throws {
+        createWalletWithMint()
+        receiveThroughUI()
+
+        createEcash(digits: ["1", "6"])
+        XCTAssertTrue(app.staticTexts["Pending Ecash"].waitForExistence(timeout: 30))
+        tapWhenReady(app.buttons["Close"])
+        waitForMainTab()
+
+        // The second send finds the first token still out.
+        createEcash(digits: ["2", "1"])
+        let reclaim = app.buttons["cashu.send.reclaim"]
+        XCTAssertTrue(reclaim.waitForExistence(timeout: 30), "The unclaimed token must hold this send back")
+        XCTAssertTrue(app.staticTexts["Pending Ecash"].exists)
+        capture("pending-ecash")
+
+        tapWhenReady(app.buttons["cashu.send.check-recovery"])
+        XCTAssertTrue(app.staticTexts["Not claimed yet"].waitForExistence(timeout: 30))
+        capture("pending-ecash-checked")
+
+        tapWhenReady(reclaim)
+        let confirm = app.buttons.matching(
+            NSPredicate(format: "label == %@ AND identifier != %@", "Reclaim", "cashu.send.reclaim")
+        ).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        capture("reclaim-confirmation")
+        tapWhenReady(confirm)
+        XCTAssertTrue(app.staticTexts["Ecash Reclaimed"].waitForExistence(timeout: 30))
+        capture("ecash-reclaimed")
+
+        tapWhenReady(app.buttons["Done"])
+        waitForMainTab()
+        let balance = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", "Balance", "100"
+        )).firstMatch
+        XCTAssertTrue(balance.waitForExistence(timeout: 10), "Reclaiming must return the whole amount")
+    }
+
+    private func createEcash(digits: [String]) {
+        tapWhenReady(app.buttons["wallet-action-send"])
+        tapWhenReady(app.buttons["Ecash. Create ecash"])
+        XCTAssertTrue(app.buttons["cashu.send.ecash.submit"].waitForExistence(timeout: 10))
+        for digit in digits { tapWhenReady(app.buttons[digit]) }
+        tapWhenReady(app.buttons["cashu.send.ecash.submit"])
+    }
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 }

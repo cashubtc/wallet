@@ -5,12 +5,20 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,17 +62,43 @@ object CashuMotion {
     const val SharedAxisOutMs = 90
     const val SharedAxisInMs = 210
     const val SharedAxisDurationMs = 300
+
+    /** A sheet body giving way to the payment status screen, and back. */
+    const val StatusFadeInMs = 200
+    const val StatusFadeOutMs = 150
 }
 
 /**
- * True when the user has disabled system animations (animator duration scale 0)
- * — the Android convention for reduce-motion. Decorative loops (waiting pulses,
- * cascades) should render their resting state instead.
- *
- * Reactive: observes [Settings.Global.ANIMATOR_DURATION_SCALE] so toggling the
- * developer/accessibility setting mid-session is respected without recreating
- * the composition.
+ * The spring behind every quiet change in place: an amount, a sheet title or a
+ * field hint cross-fading, a control dimming. Medium stiffness, no bounce, and
+ * a spring rather than a tween so a second change mid-way retargets instead of
+ * restarting. Retune the feel here, not at a call site.
  */
+fun <T> quietSpec(): FiniteAnimationSpec<T> = spring(stiffness = Spring.StiffnessMedium)
+
+/** [quietSpec] as a ready-made `AnimatedContent` cross-fade (iOS `CashuMotion.crossFade`). */
+fun quietFade(): ContentTransform =
+    fadeIn(quietSpec()) togetherWith fadeOut(quietSpec())
+
+/**
+ * A sheet body giving way to the payment status screen: the arriving face
+ * fades in a touch slower than the leaving one fades out, so the two are never
+ * equally legible at once.
+ */
+fun statusSwap(): ContentTransform =
+    fadeIn(tween(CashuMotion.StatusFadeInMs)) togetherWith fadeOut(tween(CashuMotion.StatusFadeOutMs))
+
+/**
+ * The shared axis's staged fades without the travel (iOS `SharedAxis.fadeThrough`),
+ * for faces that replace each other in place: a status face and the form it
+ * gives way to, or one status title and the next. Crossed, they shared a slot
+ * mid-swap ("Processing…" over the amount, then over "Payment Sent!"). Nothing
+ * moves, so it stays under reduced motion.
+ */
+fun fadeThrough(): ContentTransform =
+    fadeIn(tween(CashuMotion.SharedAxisInMs, delayMillis = CashuMotion.SharedAxisOutMs)) togetherWith
+        fadeOut(tween(CashuMotion.SharedAxisOutMs))
+
 /**
  * iOS onboarding entrance-stagger twin (`OnboardingView.stagger`): content
  * blocks rise 12dp into place while sharpening from a 3dp blur, 400ms,
@@ -114,8 +148,17 @@ fun rememberAppeared(): Boolean {
     return appeared
 }
 
+/**
+ * Ambient reduce-motion flag provided once by [CashuTheme] so the live tree
+ * registers a single [ContentObserver] for
+ * [Settings.Global.ANIMATOR_DURATION_SCALE]. `null` indicates no provider is in
+ * scope (for example standalone previews or tests outside [CashuTheme]), in
+ * which case [rememberReducedMotion] falls back to a local observer.
+ */
+val LocalReducedMotion = compositionLocalOf<Boolean?> { null }
+
 @Composable
-fun rememberReducedMotion(): Boolean {
+internal fun observeReducedMotion(): Boolean {
     val context = LocalContext.current
     val resolver = context.contentResolver
 
@@ -125,7 +168,7 @@ fun rememberReducedMotion(): Boolean {
         1f,
     ) == 0f
 
-    var reduced by remember { mutableStateOf(read()) }
+    var reduced by remember(resolver) { mutableStateOf(read()) }
     DisposableEffect(resolver) {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
@@ -141,3 +184,17 @@ fun rememberReducedMotion(): Boolean {
     }
     return reduced
 }
+
+/**
+ * True when the user has disabled system animations (animator duration scale 0)
+ * — the Android convention for reduce-motion. Decorative loops (waiting pulses,
+ * cascades) should render their resting state instead.
+ *
+ * Reactive: reads [LocalReducedMotion] provided once at [CashuTheme] so
+ * toggling the developer/accessibility setting mid-session is respected without
+ * registering a [ContentObserver] per call site, falling back to a local
+ * observer only when called outside [CashuTheme].
+ */
+@Composable
+fun rememberReducedMotion(): Boolean =
+    LocalReducedMotion.current ?: observeReducedMotion()

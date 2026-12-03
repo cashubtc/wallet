@@ -1,8 +1,9 @@
 package com.cashu.me.ui.receive
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,15 +38,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.theme.quietFade
+import com.cashu.me.ui.theme.quietSpec
 import kotlinx.coroutines.delay
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.CashuRequestNostrReadiness
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.createNostrCashuRequest
@@ -60,30 +64,12 @@ import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.send.SendDestinationResolution
 import com.cashu.me.ui.send.resolveSendDestination
+import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.testing.UiTestTags
 
 private const val TYPE_DEBOUNCE_MS = 400L
-
-internal fun automaticReceiveClipboardToken(
-    enabled: Boolean,
-    currentInput: String,
-    prefilledPayload: String?,
-    clipboardText: () -> String?,
-): String? {
-    if (!enabled || currentInput.isNotBlank() || !prefilledPayload.isNullOrBlank()) return null
-    return clipboardText()?.let(TokenParser::extractToken)
-}
-
-/**
- * Whether an auto-pasted clipboard token should fill the input (and thereby
- * auto-route to the claim page). Only a *confirmed-spent* token is
- * suppressed — when the spent check can't run (offline, unreachable mint,
- * undecodable token) we paste anyway and let the claim page surface its own
- * error. Mirrors iOS `UnifiedReceiveView.shouldAutoPasteClipboardToken`.
- */
-internal fun shouldAutoPasteClipboardToken(spent: Boolean?): Boolean = spent != true
 
 /**
  * The Receive surface — the mirror of [com.cashu.me.ui.send.UnifiedSendScreen]'s
@@ -112,13 +98,13 @@ fun ReceiveEcashScreen(
     onReceiveBitcoin: () -> Unit,
     prefilledPayload: String? = null,
     onPrefilledConsumed: () -> Unit = {},
-    allowAutomaticClipboardRead: Boolean = true,
     onCompactSheetChanged: (Boolean) -> Unit = {},
 ) {
     val walletState by walletManager.state.collectAsState()
     val hasCustomMethods = walletState.mints.any { mint -> mint.effectiveMintMethods.any { it.isCustom } }
-    val settings by settingsManager.state.collectAsState()
     val clipboard = LocalClipboardManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
 
     var input by remember { mutableStateOf("") }
     var inputHint by remember { mutableStateOf<String?>(null) }
@@ -162,45 +148,27 @@ fun ReceiveEcashScreen(
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || routed) return
         inputHint = null
+        // Leaving this sheet takes its keyboard along: the IME belongs to the
+        // sheet's window and otherwise hangs over the home screen until the
+        // claim page lands, then vanishes in one frame with the window.
+        fun leaveWithKeyboardDown() {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
         when (val res = resolveSendDestination(trimmed, walletState.mints)) {
             is SendDestinationResolution.EcashToken -> {
                 routed = true
+                leaveWithKeyboardDown()
                 onOpenReceiveToken(res.token)
             }
             is SendDestinationResolution.Melt,
             is SendDestinationResolution.CashuRequest -> {
                 routed = true
+                leaveWithKeyboardDown()
                 onSendPayable(trimmed)
             }
-            is SendDestinationResolution.Hint -> inputHint = res.message
             SendDestinationResolution.Unrecognized ->
                 inputHint = "That doesn't look like a Cashu token. Paste an ecash token to receive."
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        val clipboardToken = automaticReceiveClipboardToken(
-            enabled = allowAutomaticClipboardRead && settings.autoPasteEcashReceive,
-            currentInput = input,
-            prefilledPayload = prefilledPayload,
-            clipboardText = { clipboard.getText()?.text },
-        ) ?: return@LaunchedEffect
-        // Auto-pasting skips this sheet via the typed-input auto-route, so gate
-        // it on a NUT-07 spent check: a spent token would otherwise hijack
-        // every Receive tap just to fail on the claim page. Show a hint instead
-        // and leave the field empty so something else can be received.
-        val mintUrl = TokenParser.mintUrl(clipboardToken)
-        val spent: Boolean? = if (mintUrl != null) {
-            runCatching { walletManager.checkTokenSpent(clipboardToken, mintUrl) }.getOrNull()
-        } else {
-            null
-        }
-        // Don't clobber input the user typed while the check was in flight.
-        if (input.isNotBlank()) return@LaunchedEffect
-        if (shouldAutoPasteClipboardToken(spent)) {
-            input = clipboardToken
-        } else {
-            inputHint = "The token in your clipboard was already redeemed."
         }
     }
 
@@ -245,7 +213,13 @@ fun ReceiveEcashScreen(
     }
 
     Column(
+        // Outermost on purpose: the sheet re-anchors to whatever height this
+        // reports, so a wrapping token line or the keyboard padding below grows
+        // it over the shared-axis duration instead of hopping a line at a time.
         modifier = Modifier
+            .animateContentSize(
+                animationSpec = tween(CashuMotion.SharedAxisDurationMs, easing = FastOutSlowInEasing),
+            )
             .fillMaxWidth()
             .testTag(UiTestTags.ReceiveSheet),
     ) {
@@ -269,7 +243,13 @@ fun ReceiveEcashScreen(
                     inputHint = null
                     routed = false
                 },
+                // The field's own size animates (outermost), so the rows below
+                // slide as a pasted token wraps; the sheet column's animation
+                // alone only eased the sheet's bottom edge while they hopped.
                 modifier = Modifier
+                    .animateContentSize(
+                        animationSpec = tween(CashuMotion.SharedAxisDurationMs, easing = FastOutSlowInEasing),
+                    )
                     .fillMaxWidth()
                     .padding(vertical = CashuTheme.spacing.default),
                 placeholder = "Paste a Cashu token",
@@ -281,8 +261,7 @@ fun ReceiveEcashScreen(
                     AnimatedContent(
                         targetState = input.isNotBlank(),
                         transitionSpec = {
-                            fadeIn(spring(stiffness = Spring.StiffnessMedium))
-                                .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMedium)))
+                            quietFade()
                         },
                         label = "input-trailing",
                     ) { hasInput ->
@@ -311,17 +290,16 @@ fun ReceiveEcashScreen(
                 targetState = inputHint,
                 transitionSpec = {
                     if (reduceMotion) {
-                        fadeIn(spring(stiffness = Spring.StiffnessMedium)) togetherWith
-                            fadeOut(spring(stiffness = Spring.StiffnessMedium))
+                        quietFade()
                     } else {
-                        (fadeIn(spring(stiffness = Spring.StiffnessMedium)) +
+                        (fadeIn(quietSpec()) +
                             expandVertically(
-                                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                                animationSpec = quietSpec(),
                                 expandFrom = Alignment.Top,
                             )) togetherWith
-                            (fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
+                            (fadeOut(quietSpec()) +
                                 shrinkVertically(
-                                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                                    animationSpec = quietSpec(),
                                     shrinkTowards = Alignment.Top,
                                 ))
                     }

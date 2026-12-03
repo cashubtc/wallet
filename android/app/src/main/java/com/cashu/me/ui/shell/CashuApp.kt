@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,20 +31,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -53,25 +57,42 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.cashu.me.ui.theme.quietSpec
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.cashu.me.R
 import com.cashu.me.App.AppContainer
 import com.cashu.me.Core.Navigation.CashuRoute
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.TokenParser
+import com.cashu.me.Core.WalletHaptic
+import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Views.Components.ScannerView
 import com.cashu.me.Views.Components.ScannerDefaultPrompt
 import com.cashu.me.Views.Send.ContactlessPayView
+import com.cashu.me.ui.home.HomeArrivalCoordinator
+import com.cashu.me.ui.home.HomePresence
+import com.cashu.me.ui.home.HomeReceipt
+import com.cashu.me.ui.home.hasLoadedTransactions
+import com.cashu.me.ui.home.homeReceiptAnnouncement
+import com.cashu.me.ui.home.homeSnapshot
+import com.cashu.me.ui.home.liveRecentRows
 import com.cashu.me.ui.mints.ConnectMintContext
 import com.cashu.me.ui.mints.ConnectMintSheetContent
+import com.cashu.me.ui.mints.MintTransferScreen
 import com.cashu.me.ui.onboarding.OnboardingHandoffController
 import com.cashu.me.ui.onboarding.OnboardingHandoffHost
 import com.cashu.me.ui.onboarding.OnboardingScreen
 import com.cashu.me.ui.components.ConfirmationToastController
 import com.cashu.me.ui.components.ConfirmationToastHost
 import com.cashu.me.ui.components.LocalConfirmationToastController
+import com.cashu.me.ui.components.animatedBlur
 import com.cashu.me.ui.navigation.Routes
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.navigation.cashuRequestDetailRouteFor
@@ -89,6 +110,7 @@ import com.cashu.me.ui.security.AppLockGate
 import com.cashu.me.ui.security.PrivacyCover
 import com.cashu.me.ui.security.SecureWindowEffect
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.testing.UiTestTags
 
 /**
@@ -198,18 +220,25 @@ private fun CashuAppContent(container: AppContainer) {
     }
     // App-process foreground (not Activity): M3 ModalBottomSheet runs in its own
     // Dialog window and can ON_STOP the Activity while the user is still in the
-    // app. Quote detection must keep running — iOS scenePhase parity.
+    // app. Quote, price, and NPC polling must track app-process foreground — iOS
+    // scenePhase parity.
     DisposableEffect(container) {
         val processLifecycle = ProcessLifecycleOwner.get().lifecycle
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
+                    container.priceService.startAutoRefresh()
+                    if (container.runtimePolicy.startExternalListeners) {
+                        container.npcService.startBackgroundRefresh()
+                    }
                     if (container.runtimePolicy.pollQuotesInForeground && isRuntimeReadyRef) {
                         container.walletManager.onAppEnteredForeground()
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     container.walletManager.stopPendingQuoteForegroundPolling()
+                    container.priceService.stopAutoRefresh()
+                    container.npcService.stopBackgroundRefresh()
                 }
                 else -> Unit
             }
@@ -218,6 +247,8 @@ private fun CashuAppContent(container: AppContainer) {
         onDispose {
             processLifecycle.removeObserver(observer)
             container.walletManager.stopPendingQuoteForegroundPolling()
+            container.priceService.stopAutoRefresh()
+            container.npcService.stopBackgroundRefresh()
         }
     }
 
@@ -265,9 +296,9 @@ private fun CashuAppContent(container: AppContainer) {
         AnimatedContent(
             targetState = gate,
             transitionSpec = {
-                (fadeIn(spring(stiffness = Spring.StiffnessMedium)) +
-                    scaleIn(initialScale = 0.98f, animationSpec = spring(stiffness = Spring.StiffnessMedium)))
-                    .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMedium)))
+                (fadeIn(quietSpec()) +
+                    scaleIn(initialScale = 0.98f, animationSpec = quietSpec()))
+                    .togetherWith(fadeOut(quietSpec()))
             },
             label = "app-gate",
         ) { target ->
@@ -300,13 +331,14 @@ private enum class AppGate { Loading, Onboarding, Shell }
 private fun AuthenticatedShell(container: AppContainer) {
     val navController = rememberNavController()
     val walletState by container.walletManager.state.collectAsState()
+    val settings by container.settingsManager.state.collectAsState()
     val isRuntimeReadyRef by rememberUpdatedState(walletState.isRuntimeReady)
     var scannerTarget by remember { mutableStateOf<ScannerTarget?>(null) }
     // The active money flow, hosted in a modal bottom sheet (iOS WalletFlow sheets).
     var activeFlow by remember { mutableStateOf<WalletFlow?>(null) }
     var flowDismissLocked by remember { mutableStateOf(false) }
     var flowUsesCompactSheet by remember(activeFlow) {
-        mutableStateOf(activeFlow != WalletFlow.ReceiveLightning && activeFlow != WalletFlow.SendEcash)
+        mutableStateOf(activeFlow?.wrapsContent != false)
     }
     var isFlowBackdropVisible by remember { mutableStateOf(false) }
     val flowHandoff = remember { WalletFlowHandoffCoordinator() }
@@ -323,8 +355,9 @@ private fun AuthenticatedShell(container: AppContainer) {
     // its in-sheet scan.
     var receiveTokenDetail by remember { mutableStateOf<String?>(null) }
     var receiveDetailDismissLocked by remember { mutableStateOf(false) }
-    val sheetBackdropBlur by animateDpAsState(
-        targetValue = if (isFlowBackdropVisible) 2.dp else 0.dp,
+    val reducedMotion = rememberReducedMotion()
+    val sheetBackdropBlur = animateDpAsState(
+        targetValue = if (isFlowBackdropVisible && !reducedMotion) 2.dp else 0.dp,
         // Keep presentation soft, but clear depth quickly as soon as dismissal
         // begins so the backdrop does not linger after the sheet is gone.
         animationSpec = tween(
@@ -357,6 +390,59 @@ private fun AuthenticatedShell(container: AppContainer) {
     val pendingDeepLink by container.navigationManager.pendingDeepLink.collectAsState()
     val appLockState by container.appLockManager.state.collectAsState()
     val cashuRequestListenerState by container.cashuRequestListener.state.collectAsState()
+
+    // Home's arrival beat lives here, not in HomeScreen: Home leaves
+    // composition for History, Mints and pushed pages, and its arrivals must
+    // keep being held (and passive receipts must still buzz) while it's away.
+    val arrivalScope = rememberCoroutineScope()
+    val homeArrival = remember { HomeArrivalCoordinator(arrivalScope) }
+    val arrivalHaptics = rememberWalletHaptics()
+    var receiptAnnouncement by remember { mutableStateOf<List<HomeReceipt>?>(null) }
+    SideEffect {
+        homeArrival.onConfirm = { receipts ->
+            arrivalHaptics.perform(WalletHaptic.Success)
+            receiptAnnouncement = receipts
+        }
+    }
+    LaunchedEffect(receiptAnnouncement) {
+        // Clear it once spoken so the same words can be announced again.
+        if (receiptAnnouncement != null) {
+            delay(RECEIPT_ANNOUNCEMENT_CLEAR_MS)
+            receiptAnnouncement = null
+        }
+    }
+    LaunchedEffect(homeArrival) {
+        container.walletManager.state
+            .map { state ->
+                val rows = state.liveRecentRows()
+                Triple(state.homeSnapshot(rows), state.hasLoadedTransactions, rows)
+            }
+            .distinctUntilChanged { old, new -> old.first == new.first && old.second == new.second }
+            .collect { (snapshot, loaded, rows) -> homeArrival.update(snapshot, rows, loaded) }
+    }
+    LaunchedEffect(homeArrival) {
+        container.walletManager.receivedPayments.collect { event ->
+            homeArrival.receive(
+                HomeReceipt(event.amount, event.unit, homeOwned = event.homeOwnsSuccessHaptic),
+            )
+        }
+    }
+    var receiptSheetOpen by remember { mutableStateOf(false) }
+    val homeBackStack by navController.currentBackStackEntryAsState()
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val homePresence = when {
+        homeBackStack?.destination?.route == Routes.HISTORY -> HomePresence.SeenElsewhere
+        homeBackStack?.destination?.route != Routes.HOME ||
+            activeFlow != null ||
+            receiveTokenDetail != null ||
+            scannerTarget != null ||
+            receiptSheetOpen ||
+            appLockState.isLocked ||
+            appLockState.isObscured ||
+            !lifecycleState.isAtLeast(Lifecycle.State.RESUMED) -> HomePresence.Covered
+        else -> HomePresence.OnScreen
+    }
+    LaunchedEffect(homePresence) { homeArrival.setPresence(homePresence) }
 
     // Incoming payments that are not eligible for silent receipt are already
     // persisted before being surfaced. Present the normal Receive review when
@@ -464,7 +550,7 @@ private fun AuthenticatedShell(container: AppContainer) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .blur(sheetBackdropBlur),
+            .animatedBlur(sheetBackdropBlur),
     ) {
         WalletScaffold(
             container = container,
@@ -472,11 +558,26 @@ private fun AuthenticatedShell(container: AppContainer) {
             onReceiveEcash = { openPaymentFlow(WalletFlow.ReceiveEcash) },
             onSend = { openPaymentFlow(WalletFlow.Send) },
             onAddMint = { openPaymentFlow(WalletFlow.ConnectMint) },
+            onTransfer = { fromMintUrl -> openPaymentFlow(WalletFlow.Transfer(fromMintUrl)) },
             pendingMintScan = pendingMintScan,
             onPendingMintScanConsumed = { pendingMintScan = null },
             // Pending "Receive later" tokens claim on the full-screen page.
             onClaimReceiveToken = openReceiveDetail,
+            homeArrival = homeArrival,
+            onReceiptSheetChanged = { receiptSheetOpen = it },
             navController = navController,
+        )
+        // Polite spoken confirmation for receipts no visible surface confirms
+        // (iOS posts a low-priority VoiceOver announcement).
+        Box(
+            Modifier
+                .size(1.dp)
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    receiptAnnouncement?.let {
+                        contentDescription = homeReceiptAnnouncement(it, hideBalances = settings.hideBalances)
+                    }
+                },
         )
         AnimatedVisibility(
             visible = activeScannerTarget != null,
@@ -484,26 +585,31 @@ private fun AuthenticatedShell(container: AppContainer) {
             enter = overlayEnter,
             exit = overlayExit,
         ) {
-            val scanningP2pkKey = lastScannerTarget == ScannerTarget.P2pkLock
+            val scanningP2pkKey = shouldProvideP2pkQuickActions(lastScannerTarget)
             // Key shortcuts ("Lock to my key" / "Paste key") stay colocated
             // with the Send Ecash flow; a selected key takes the same return
-            // path as a scanned one.
-            val p2pkQuickActions = rememberP2pkScannerQuickActions(
-                settingsManager = container.settingsManager,
-                onSelectKey = { key ->
-                    scannerTarget = null
-                    if (isRuntimeReadyRef) {
-                        pendingP2pkScan = key
-                        openPaymentFlow(WalletFlow.SendEcash)
-                    }
-                },
-            )
+            // path as a scanned one. Gate composition on `scanningP2pkKey` so
+            // ordinary Home QR scans never touch clipboard state.
+            val p2pkQuickActions = if (scanningP2pkKey) {
+                rememberP2pkScannerQuickActions(
+                    settingsManager = container.settingsManager,
+                    onSelectKey = { key ->
+                        scannerTarget = null
+                        if (isRuntimeReadyRef) {
+                            pendingP2pkScan = key
+                            openPaymentFlow(WalletFlow.SendEcash)
+                        }
+                    },
+                )
+            } else {
+                emptyList()
+            }
             ScannerView(
                 onClose = closeScanner,
                 useDeterministicPermission =
                     container.runtimePolicy.useDeterministicCameraPermission,
                 promptText = if (scanningP2pkKey) LockEcashCopy.ScanPrompt else ScannerDefaultPrompt,
-                quickActions = if (scanningP2pkKey) p2pkQuickActions else emptyList(),
+                quickActions = p2pkQuickActions,
                 sessionId = scannerSessionId,
                 onScanned = { payload ->
                     scannerTarget = null
@@ -635,7 +741,6 @@ private fun AuthenticatedShell(container: AppContainer) {
                 },
                 // Bitcoin opens the mint's Lightning / on-chain receive dialog.
                 onReceiveBitcoin = { activeFlow = WalletFlow.ReceiveLightning },
-                allowAutomaticClipboardRead = container.runtimePolicy.allowAutomaticClipboardReads,
                 onCompactSheetChanged = { flowUsesCompactSheet = it },
             )
 
@@ -646,6 +751,7 @@ private fun AuthenticatedShell(container: AppContainer) {
                 settingsManager = container.settingsManager,
                 priceService = container.priceService,
                 onClose = close,
+                onCompactSheetChanged = { flowUsesCompactSheet = it },
             )
 
             WalletFlow.Send -> UnifiedSendScreen(
@@ -682,6 +788,11 @@ private fun AuthenticatedShell(container: AppContainer) {
                 onViewHistory = {
                     flowHandoff.request(FlowHandoffDestination.NavTab(TopTab.History), close)
                 },
+                // Funding the one mint that can pay an amountless invoice is a
+                // flow swap inside the open sheet, like Send → Send Ecash.
+                onTransferToMint = { mintUrl, invoice ->
+                    activeFlow = WalletFlow.Transfer(openedFromMintUrl = mintUrl, pendingInvoice = invoice)
+                },
             )
 
             WalletFlow.SendEcash -> SendEcashScreen(
@@ -707,6 +818,7 @@ private fun AuthenticatedShell(container: AppContainer) {
 
             WalletFlow.Contactless -> ContactlessPayView(
                 walletManager = container.walletManager,
+                appLockManager = container.appLockManager,
                 onCompactSheetChanged = { flowUsesCompactSheet = it },
                 onDone = close,
                 onLightningRequest = { invoice ->
@@ -715,6 +827,22 @@ private fun AuthenticatedShell(container: AppContainer) {
                     activeFlow = WalletFlow.Send
                 },
                 onDismissLockChanged = { flowDismissLocked = it },
+            )
+
+            is WalletFlow.Transfer -> MintTransferScreen(
+                walletManager = container.walletManager,
+                settingsManager = container.settingsManager,
+                priceService = container.priceService,
+                onClose = close,
+                openedFromMintUrl = flow.openedFromMintUrl,
+                onDismissLockChanged = { flowDismissLocked = it },
+                // Back to Send on the invoice, now that a mint can pay it.
+                onPayInvoice = flow.pendingInvoice?.let { invoice ->
+                    {
+                        pendingSendScan = invoice
+                        activeFlow = WalletFlow.Send
+                    }
+                },
             )
 
             WalletFlow.ConnectMint -> ConnectMintSheetContent(
@@ -733,6 +861,9 @@ private fun AuthenticatedShell(container: AppContainer) {
 // Deep-link destinations that present a payment surface — deferred until the
 // shell is idle. Scanner belongs here: its overlay renders in the activity
 // window and would mount underneath an open sheet's dialog window.
+// Long enough for TalkBack to pick up the live region before it clears.
+private const val RECEIPT_ANNOUNCEMENT_CLEAR_MS = 2_000L
+
 private val paymentRoutes = setOf(
     CashuRoute.Receive,
     CashuRoute.Send,
@@ -743,10 +874,10 @@ private val paymentRoutes = setOf(
 // Camera-surface overlay motion: slide up over the shell, slide back down on close.
 private val overlayEnter = slideInVertically(
     spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold),
-) { it / 5 } + fadeIn(spring(stiffness = Spring.StiffnessMedium))
+) { it / 5 } + fadeIn(quietSpec())
 private val overlayExit = slideOutVertically(
     spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold),
-) { it / 5 } + fadeOut(spring(stiffness = Spring.StiffnessMedium))
+) { it / 5 } + fadeOut(quietSpec())
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -777,6 +908,9 @@ private fun LoadingScreen() {
 }
 
 internal enum class ScannerTarget { Auto, P2pkLock }
+
+internal fun shouldProvideP2pkQuickActions(target: ScannerTarget): Boolean =
+    target == ScannerTarget.P2pkLock
 
 private fun routeScannedPayload(
     target: ScannerTarget,

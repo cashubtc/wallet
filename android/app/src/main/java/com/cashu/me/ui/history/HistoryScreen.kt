@@ -1,6 +1,7 @@
 package com.cashu.me.ui.history
 
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.Spring
@@ -70,6 +71,7 @@ import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.CashuRequest
+import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.ActionConfirmationSheet
@@ -127,13 +129,14 @@ fun HistoryScreen(
     }
 
     // Unified, filtered, searched timeline merging transactions + Cashu Requests.
-    val items by remember(walletState.transactions, requestState.requests, filter, query) {
+    val items by remember(walletState.transactions, requestState.requests, filter, query, walletState.mints) {
         derivedStateOf {
             unifiedFiltered(
                 transactions = walletState.transactions,
                 requests = requestState.requests,
                 filter = filter,
                 query = query,
+                mints = walletState.mints,
             )
         }
     }
@@ -283,6 +286,21 @@ fun HistoryScreen(
                     )
                 } else {
                     val listState = rememberLazyListState()
+                    // A payment that starts a new section (the day's first)
+                    // lands above the old first row, and a lazy list keeps its
+                    // first visible row in place, so the arrival would sit out
+                    // of view above the top. While the list rests at the top,
+                    // keep it there so the arrival pushes in like any other.
+                    val firstKey = sections.firstOrNull()?.title
+                    val previousFirstKey = remember { FirstKeyHolder(firstKey) }
+                    if (firstKey != previousFirstKey.key) {
+                        val atTop = Snapshot.withoutReadObservation {
+                            listState.firstVisibleItemIndex == 0 &&
+                                listState.firstVisibleItemScrollOffset == 0
+                        }
+                        if (atTop) listState.requestScrollToItem(0)
+                        previousFirstKey.key = firstKey
+                    }
                     // Filter switches snap the list back to the top with motion
                     // (iOS: withAnimation(.snappy) { proxy.scrollTo(first, .top) }).
                     LaunchedEffect(filter) {
@@ -301,10 +319,22 @@ fun HistoryScreen(
                         ),
                     ) {
                         sections.forEach { section ->
-                            item(key = "header-${section.title}") {
+                            item(
+                                key = "header-${section.title}",
+                                contentType = "section-header",
+                            ) {
                                 SectionHeader(section.title.uppercase())
                             }
-                            items(section.items, key = { it.key }) { item ->
+                            items(
+                                items = section.items,
+                                key = { it.key },
+                                contentType = { item ->
+                                    when (item) {
+                                        is HistoryItem.Tx -> "transaction"
+                                        is HistoryItem.Req -> "cashu-request"
+                                    }
+                                },
+                            ) { item ->
                                 // Spring-animated placement on filter/search changes.
                                 Column(modifier = Modifier.animateItem()) {
                                 when (item) {
@@ -322,10 +352,11 @@ fun HistoryScreen(
                                         TransactionRow(
                                             model = TransactionRowModel(
                                                 transaction = tx,
-                                                title = TransactionDisplay.title(tx),
+                                                title = TransactionDisplay.title(tx, walletState.mints),
                                                 timestamp = formatRelativeTimestamp(tx.dateEpochMillis),
                                                 primaryAmount = amountDisplay.primary,
                                                 secondaryAmount = amountDisplay.secondary,
+                                                amountHidden = settings.hideBalances,
                                             ),
                                             onClick = {
                                                 keyboardController?.hide()
@@ -358,7 +389,7 @@ fun HistoryScreen(
                                         )
                                         CashuRequestRow(
                                             request = item.request,
-                                            timestamp = formatRelativeTimestamp(item.request.createdAtEpochMillis),
+                                            timestamp = formatRelativeTimestamp(item.date),
                                             primaryAmountText = amountDisplay?.primary,
                                             secondaryAmountText = amountDisplay?.secondary,
                                             onClick = {
@@ -366,6 +397,7 @@ fun HistoryScreen(
                                                 onOpenCashuRequest(item.request)
                                             },
                                             onLongClick = { requestPendingDelete = item.request },
+                                            amountHidden = settings.hideBalances,
                                         )
                                     }
                                 }
@@ -440,6 +472,9 @@ private fun HistoryEmptyState(
     )
 }
 
+/** The first section seen last composition, without being state. */
+private class FirstKeyHolder(var key: String?)
+
 /** Unified History timeline item. Mirrors iOS HistoryItem enum. */
 internal sealed interface HistoryItem {
     val date: Long
@@ -448,8 +483,12 @@ internal sealed interface HistoryItem {
         override val date: Long get() = transaction.dateEpochMillis
         override val key: String get() = "tx:${transaction.id}"
     }
-    data class Req(val request: CashuRequest) : HistoryItem {
-        override val date: Long get() = request.createdAtEpochMillis
+    /**
+     * [activityEpochMillis] is the request's latest payment, or its creation
+     * while it has none, so a request that just got paid sorts to the top.
+     */
+    data class Req(val request: CashuRequest, val activityEpochMillis: Long) : HistoryItem {
+        override val date: Long get() = activityEpochMillis
         override val key: String get() = "req:${request.id}"
     }
 }
@@ -464,11 +503,15 @@ internal fun unifiedFiltered(
     requests: List<CashuRequest>,
     filter: HistoryFilter,
     query: String,
+    // Search matches the title the row shows, which names a transfer's mint.
+    mints: List<MintInfo> = emptyList(),
 ): List<HistoryItem> {
     val claimedTxIds = buildSet {
         requests.forEach { req -> req.receivedPayments.forEach { add(it.transactionId) } }
     }
     val txItems = transactions
+        // History rows are keyed by id; a repeated id would crash the list.
+        .distinctBy { it.id }
         .filterNot { it.id in claimedTxIds }
         .filter { tx ->
             when (filter) {
@@ -478,6 +521,7 @@ internal fun unifiedFiltered(
             }
         }
         .map { HistoryItem.Tx(it) as HistoryItem }
+    val transactionDates = transactions.associate { it.id to it.dateEpochMillis }
     val reqItems = requests
         .filter { req ->
             when (filter) {
@@ -486,7 +530,7 @@ internal fun unifiedFiltered(
                 HistoryFilter.Completed -> req.receivedPayments.isNotEmpty()
             }
         }
-        .map { HistoryItem.Req(it) as HistoryItem }
+        .map { HistoryItem.Req(it, it.lastActivityEpochMillis(transactionDates)) as HistoryItem }
     val all = (txItems + reqItems).sortedByDescending { it.date }
     val normalizedQuery = query.trim()
     if (normalizedQuery.isEmpty()) return all
@@ -494,7 +538,7 @@ internal fun unifiedFiltered(
         when (item) {
             is HistoryItem.Tx -> {
                 val tx = item.transaction
-                TransactionDisplay.title(tx).contains(normalizedQuery, ignoreCase = true) ||
+                TransactionDisplay.title(tx, mints).contains(normalizedQuery, ignoreCase = true) ||
                     (!tx.isUnfundedAddress && tx.amount.toString().contains(normalizedQuery)) ||
                     tx.displayDescription?.contains(normalizedQuery, ignoreCase = true) == true
             }

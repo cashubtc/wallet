@@ -20,8 +20,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.CircularProgressIndicator
+import com.cashu.me.Core.TransactionDisplay
+import com.cashu.me.Models.MintQuoteInfo
+import com.cashu.me.ui.shell.WalletFlow
+import com.cashu.me.ui.shell.WalletFlowSheetHost
+import com.cashu.me.ui.receive.ReceiveLightningScreen
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -33,9 +38,9 @@ import androidx.navigation.navArgument
 import com.cashu.me.App.AppContainer
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.WalletTransaction
-import com.cashu.me.ui.history.CashuRequestReceiptSheet
 import com.cashu.me.ui.history.HistoryScreen
 import com.cashu.me.ui.history.TransactionReceiptSheet
+import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.home.HomeScreen
 import com.cashu.me.ui.mints.MintDetailScreen
 import com.cashu.me.ui.mints.MintsScreen
@@ -52,8 +57,10 @@ import com.cashu.me.ui.settings.NwcSettingsScreen
 import com.cashu.me.ui.settings.P2PKScreen
 import com.cashu.me.ui.settings.LicensesScreen
 import com.cashu.me.ui.settings.PrivacyScreen
+import com.cashu.me.ui.components.animatedBlur
 import com.cashu.me.ui.settings.SettingsScreen
 import com.cashu.me.ui.theme.CashuMotion
+import com.cashu.me.ui.theme.rememberReducedMotion
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -73,14 +80,20 @@ fun CashuNavHost(
     onScan: () -> Unit,
     onReceiveEcash: () -> Unit,
     onAddMint: () -> Unit,
+    onTransfer: (fromMintUrl: String?) -> Unit,
     onSend: () -> Unit,
     pendingMintScan: String?,
     onPendingMintScanConsumed: () -> Unit,
     onClaimReceiveToken: (String) -> Unit,
+    homeArrival: HomeArrivalCoordinator,
+    onReceiptSheetChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var receiptTransaction by remember { mutableStateOf<WalletTransaction?>(null) }
     var receiptRequest by remember { mutableStateOf<CashuRequest?>(null) }
+    // A receipt sheet over Home holds its arrivals until the sheet is gone.
+    val receiptSheetOpen = receiptTransaction != null || receiptRequest != null
+    LaunchedEffect(receiptSheetOpen) { onReceiptSheetChanged(receiptSheetOpen) }
     var receiptBackdropVisible by remember { mutableStateOf(false) }
     fun finishNfcReceive() {
         receiptRequest = null
@@ -92,8 +105,9 @@ fun CashuNavHost(
     LaunchedEffect(receiptTransaction, receiptRequest) {
         receiptBackdropVisible = receiptTransaction != null || receiptRequest != null
     }
-    val receiptBackdropBlur by animateDpAsState(
-        targetValue = if (receiptBackdropVisible) 2.dp else 0.dp,
+    val reducedMotion = rememberReducedMotion()
+    val receiptBackdropBlur = animateDpAsState(
+        targetValue = if (receiptBackdropVisible && !reducedMotion) 2.dp else 0.dp,
         animationSpec = tween(
             durationMillis = if (receiptBackdropVisible) 180 else 30,
             easing = LinearOutSlowInEasing,
@@ -104,7 +118,7 @@ fun CashuNavHost(
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
-        modifier = modifier.blur(receiptBackdropBlur),
+        modifier = modifier.animatedBlur(receiptBackdropBlur),
         // Shared-axis X for pushed destinations, spring-driven (M3 Expressive).
         enterTransition = pushEnter,
         exitTransition = pushExit,
@@ -118,6 +132,7 @@ fun CashuNavHost(
             onScan = onScan,
             onReceiveEcash = onReceiveEcash,
             onAddMint = onAddMint,
+            onTransfer = onTransfer,
             onSend = onSend,
             pendingMintScan = pendingMintScan,
             onPendingMintScanConsumed = onPendingMintScanConsumed,
@@ -125,6 +140,7 @@ fun CashuNavHost(
             // receipt-family sheet over the originating list (iOS parity).
             onOpenTransaction = { transaction -> receiptTransaction = transaction },
             onOpenRequest = { request -> receiptRequest = request },
+            homeArrival = homeArrival,
         )
         composable(
             route = Routes.MINT_DETAIL,
@@ -170,6 +186,7 @@ fun CashuNavHost(
                 onClose = { navController.popBackStack() },
                 onOpenBackupRestore = { navController.navigate(Routes.SETTINGS_BACKUP_RESTORE) },
                 onOpenAppLock = { navController.navigate(Routes.SETTINGS_APP_LOCK) },
+                onOpenContactless = { navController.navigate(Routes.SETTINGS_CONTACTLESS) },
                 onOpenLightning = { navController.navigate(Routes.SETTINGS_LIGHTNING) },
                 onOpenLockedEcash = { navController.navigate(Routes.SETTINGS_P2PK) },
                 onOpenNostr = { navController.navigate(Routes.SETTINGS_NOSTR) },
@@ -204,6 +221,12 @@ fun CashuNavHost(
         composable(Routes.SETTINGS_APP_LOCK) {
             AppLockScreen(
                 settingsManager = container.settingsManager,
+                appLockManager = container.appLockManager,
+                onClose = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.SETTINGS_CONTACTLESS) {
+            com.cashu.me.ui.settings.ContactlessSettingsScreen(
                 appLockManager = container.appLockManager,
                 onClose = { navController.popBackStack() },
             )
@@ -282,33 +305,48 @@ fun CashuNavHost(
     }
 
     receiptRequest?.let { request ->
-        CashuRequestReceiptSheet(
-            request = request,
-            walletManager = container.walletManager,
-            settingsManager = container.settingsManager,
-            nostrService = container.nostrService,
-            nfcReceiveCoordinator = container.nfcReceiveCoordinator,
-            store = container.cashuRequestStore,
-            onDismissRequest = { receiptRequest = null },
-            onNfcSuccessDone = ::finishNfcReceive,
+        StoredReceiveSheet(
+            quoteId = request.quoteId.takeIf { request.quoteKind.equals("bolt12", ignoreCase = true) },
+            container = container,
+            onClose = { receiptRequest = null },
             onBackdropVisibilityChanged = { receiptBackdropVisible = it },
-        )
+        ) {
+            CashuRequestDetailScreen(
+                requestId = request.id,
+                walletManager = container.walletManager,
+                settingsManager = container.settingsManager,
+                nostrService = container.nostrService,
+                nfcReceiveCoordinator = container.nfcReceiveCoordinator,
+                cashuRequestStore = container.cashuRequestStore,
+                onClose = { receiptRequest = null },
+                asActivitySheet = true,
+                onNfcSuccessDone = ::finishNfcReceive,
+                onBackdropVisibilityChanged = { receiptBackdropVisible = it },
+            )
+        }
     }
 
     receiptTransaction?.let { transaction ->
-        TransactionReceiptSheet(
-            transaction = transaction,
-            walletManager = container.walletManager,
-            settingsManager = container.settingsManager,
-            priceService = container.priceService,
-            onDismissRequest = { receiptTransaction = null },
+        StoredReceiveSheet(
+            quoteId = TransactionDisplay.liveReceiveQuoteId(transaction),
+            container = container,
+            onClose = { receiptTransaction = null },
             onBackdropVisibilityChanged = { receiptBackdropVisible = it },
-            // The claim flow presents at app level; the sheet steps aside first.
-            onClaimReceiveToken = { token ->
-                receiptTransaction = null
-                onClaimReceiveToken(token)
-            },
-        )
+        ) {
+            TransactionReceiptSheet(
+                transaction = transaction,
+                walletManager = container.walletManager,
+                settingsManager = container.settingsManager,
+                priceService = container.priceService,
+                onDismissRequest = { receiptTransaction = null },
+                onBackdropVisibilityChanged = { receiptBackdropVisible = it },
+                // The claim flow presents at app level; the sheet steps aside first.
+                onClaimReceiveToken = { token ->
+                    receiptTransaction = null
+                    onClaimReceiveToken(token)
+                },
+            )
+        }
     }
 }
 
@@ -329,11 +367,13 @@ private fun NavGraphBuilder.tabDestinations(
     onScan: () -> Unit,
     onReceiveEcash: () -> Unit,
     onAddMint: () -> Unit,
+    onTransfer: (fromMintUrl: String?) -> Unit,
     onSend: () -> Unit,
     pendingMintScan: String?,
     onPendingMintScanConsumed: () -> Unit,
     onOpenTransaction: (WalletTransaction) -> Unit,
     onOpenRequest: (CashuRequest) -> Unit,
+    homeArrival: HomeArrivalCoordinator,
 ) {
     composable(
         route = Routes.HOME,
@@ -357,6 +397,7 @@ private fun NavGraphBuilder.tabDestinations(
             onOpenSettings = { navController.navigate(Routes.SETTINGS) },
             onScan = onScan,
             contentPadding = contentPadding,
+            arrival = homeArrival,
         )
     }
     composable(
@@ -388,6 +429,7 @@ private fun NavGraphBuilder.tabDestinations(
             settingsManager = container.settingsManager,
             mintDiscoveryManager = container.mintDiscoveryManager,
             onOpenMint = { mint -> navController.navigate(mintDetailRouteFor(mint.url)) },
+            onTransfer = onTransfer,
             onScan = onScan,
             contentPadding = contentPadding,
             allowCleartextLocalTestMints =
@@ -475,4 +517,50 @@ internal val tabExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> Ex
             easing = FastOutLinearInEasing,
         ),
     )
+}
+
+/** History and Receive mount the same live request screen; receipts remain the fallback. */
+@Composable
+private fun StoredReceiveSheet(
+    quoteId: String?,
+    container: AppContainer,
+    onClose: () -> Unit,
+    onBackdropVisibilityChanged: (Boolean) -> Unit,
+    receipt: @Composable () -> Unit,
+) {
+    var quote by remember(quoteId) { mutableStateOf<MintQuoteInfo?>(null) }
+    var loaded by remember(quoteId) { mutableStateOf(quoteId == null) }
+    LaunchedEffect(quoteId) {
+        quote = container.walletManager.storedReceiveQuote(quoteId)
+        loaded = true
+    }
+    val stored = quote
+    if (loaded && stored == null) {
+        receipt()
+    } else {
+        var compactRequest by remember(quoteId) { mutableStateOf(true) }
+        WalletFlowSheetHost(
+            flow = WalletFlow.ReceiveLightning,
+            dismissLocked = false,
+            compactContent = compactRequest,
+            onDismissed = onClose,
+            onBackdropVisibilityChanged = onBackdropVisibilityChanged,
+            snackbarHostState = container.snackbarHostState,
+        ) { _, close ->
+            if (stored != null) {
+                ReceiveLightningScreen(
+                    walletManager = container.walletManager,
+                    npcService = container.npcService,
+                    cashuRequestStore = container.cashuRequestStore,
+                    settingsManager = container.settingsManager,
+                    priceService = container.priceService,
+                    onClose = close,
+                    initialQuote = stored,
+                    onCompactSheetChanged = { compactRequest = it },
+                )
+            } else {
+                CircularProgressIndicator()
+            }
+        }
+    }
 }

@@ -34,11 +34,6 @@ final class SettingsStore {
         set { set(newValue, forKey: StorageKeys.checkSentTokens) }
     }
 
-    var autoPasteEcashReceive: Bool {
-        get { bool(StorageKeys.autoPasteEcashReceive, legacy: StorageKeys.Legacy.autoPasteEcashReceive, default: true) }
-        set { set(newValue, forKey: StorageKeys.autoPasteEcashReceive) }
-    }
-
     var useWebsockets: Bool {
         get { bool(StorageKeys.useWebsockets, legacy: StorageKeys.Legacy.useWebsockets, default: true) }
         set { set(newValue, forKey: StorageKeys.useWebsockets) }
@@ -156,6 +151,13 @@ final class SettingsStore {
     var homeBalancePrimary: String {
         get { value(StorageKeys.homeBalancePrimary) ?? "sats" }
         set { set(newValue, forKey: StorageKeys.homeBalancePrimary) }
+    }
+
+    /// Private mode for the home balance, History rows and Recent rows. A device
+    /// preference like `homeBalancePrimary`, so wallet resets keep it.
+    var hideBalances: Bool {
+        get { bool(StorageKeys.hideBalances, default: false) }
+        set { set(newValue, forKey: StorageKeys.hideBalances) }
     }
 
     var appLockEnabled: Bool {

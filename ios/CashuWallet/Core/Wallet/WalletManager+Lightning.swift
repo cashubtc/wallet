@@ -23,7 +23,7 @@ extension WalletManager {
                 description: description
             )
             self.rememberMintQuoteForScheduling(quote)
-            await self.loadTransactionsAssumingWalletOperationLease()
+            await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
             return quote
         }
     }
@@ -89,7 +89,7 @@ extension WalletManager {
             do {
                 let amount = try await self.lightningService.mintTokens(quoteId: quoteId)
                 await self.refreshBalanceAssumingWalletOperationLease()
-                await self.loadTransactionsAssumingWalletOperationLease()
+                await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
                 return amount
             } catch {
                 await self.captureWalletFailureDiagnostics(kind: .mint, quoteID: quoteId)
@@ -191,7 +191,11 @@ extension WalletManager {
         }
     }
 
-    func meltTokens(quoteId: String, mintUrl: String? = nil) async throws -> MeltPaymentResult {
+    func meltTokens(
+        quoteId: String,
+        mintUrl: String? = nil,
+        selection: MeltProofSelection = .automatic
+    ) async throws -> MeltPaymentResult {
         let confirmation: LightningService.MeltConfirmation
         do {
             confirmation = try await operationCoordinator.perform(
@@ -201,7 +205,11 @@ extension WalletManager {
                 defaultFailureOutcome: .ambiguousFailure
             ) {
                 do {
-                    return try await self.lightningService.meltTokens(quoteId: quoteId, mintUrl: mintUrl)
+                    return try await self.lightningService.meltTokens(
+                        quoteId: quoteId,
+                        mintUrl: mintUrl,
+                        selection: selection
+                    )
                 } catch {
                     await self.captureWalletFailureDiagnostics(
                         kind: .melt,
@@ -217,7 +225,7 @@ extension WalletManager {
             // the foreground poll reconcile it. Refresh so held funds leave the
             // balance and the pending payment shows in History (Android parity).
             await refreshBalance()
-            await loadTransactions()
+            await loadTransactions(includeRemoteObservations: false)
             throw recoveryError
         }
         let result = confirmation.result
@@ -237,14 +245,14 @@ extension WalletManager {
                 Task { [weak self] in
                     guard (try? await deferred.value) != nil else { return }
                     await self?.refreshBalance()
-                    await self?.loadTransactions()
+                    await self?.loadTransactions(includeRemoteObservations: false)
                 }
             }
         } else {
             SentryService.breadcrumb("Lightning payment sent", category: "wallet.lightning")
         }
         await refreshBalance()
-        await loadTransactions()
+        await loadTransactions(includeRemoteObservations: false)
         return result
     }
 }

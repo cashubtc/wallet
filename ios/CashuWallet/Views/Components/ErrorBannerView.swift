@@ -39,6 +39,17 @@ enum ErrorSeverity {
         }
     }
 
+    /// Ink for a note written in colour with no glyph: the line under an
+    /// amount. A problem is red whether it is an error or a caution, since
+    /// orange text fails contrast on a light background; anything else stays
+    /// secondary.
+    var noteForeground: Color {
+        switch self {
+        case .error, .caution: return Color(uiColor: .legibleRed)
+        case .info, .success:  return .secondary
+        }
+    }
+
     /// Prefix spoken by VoiceOver so the tier is announced, not just the message.
     var announcementPrefix: String {
         switch self {
@@ -47,6 +58,16 @@ enum ErrorSeverity {
         case .info:    return ""
         case .success: return ""
         }
+    }
+}
+
+private extension UIColor {
+    /// The system red, except in light mode, where it takes the red iOS uses
+    /// under Increase Contrast: the standard one falls short of 4.5:1 as text
+    /// on white. Dark mode's red already clears it.
+    static let legibleRed = UIColor { traits in
+        guard traits.userInterfaceStyle != .dark else { return .systemRed.resolvedColor(with: traits) }
+        return .systemRed.resolvedColor(with: traits.modifyingTraits { $0.accessibilityContrast = .high })
     }
 }
 
@@ -490,7 +511,7 @@ private final class ConfirmationToastPresenter: ObservableObject {
 
         let animation: Animation? = UIAccessibility.isReduceMotionEnabled
             ? nil
-            : .spring(response: 0.38, dampingFraction: 0.9)
+            : CashuMotion.toastEnter
         withAnimation(animation) {
             toast = ConfirmationToastMessage(text: message)
         }
@@ -499,7 +520,7 @@ private final class ConfirmationToastPresenter: ObservableObject {
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2.2))
             guard !Task.isCancelled, let self else { return }
-            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.14)) {
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : CashuMotion.toastExit) {
                 self.toast = nil
             }
         }
@@ -641,7 +662,7 @@ private struct ErrorBannerModifier: ViewModifier {
                         message: message,
                         severity: severity,
                         retry: retry,
-                        onDismiss: { withAnimation(.snappy) { self.message = nil } }
+                        onDismiss: { withAnimation(CashuMotion.settle) { self.message = nil } }
                     )
                     .padding(.horizontal)
                     .padding(.bottom, 8)
@@ -657,6 +678,6 @@ private struct ErrorBannerModifier: ViewModifier {
                     )
                 }
             }
-            .animation(reduceMotion ? nil : .snappy, value: message)
+            .animation(reduceMotion ? nil : CashuMotion.settle, value: message)
     }
 }

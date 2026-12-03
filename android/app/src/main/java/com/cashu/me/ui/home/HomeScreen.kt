@@ -1,6 +1,9 @@
 package com.cashu.me.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -56,24 +59,22 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.testTag as semanticsTestTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.Core.HomeBalance
+import com.cashu.me.Core.HomeBalanceCycle
+import com.cashu.me.Core.HomeBalanceStep
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.ReceivedPaymentEvent
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.displayText
-import com.cashu.me.Core.recentPaymentTransactions
 import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.BalanceDisplay
@@ -91,11 +92,6 @@ import com.cashu.me.ui.components.neutralActionButtonColors
 import com.cashu.me.ui.components.formatRelativeTimestamp
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
-
-private const val RECENT_LIMIT = 5
-
-// iOS MainWalletView: the received-delta beat auto-dismisses after 2.5s.
-private const val RECEIVED_DELTA_DISMISS_MS = 2_500L
 
 internal object HomeActionAccessibility {
     const val ReceiveClickLabel =
@@ -141,6 +137,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onScan: () -> Unit,
     contentPadding: PaddingValues,
+    arrival: HomeArrivalCoordinator,
 ) {
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
@@ -153,9 +150,14 @@ fun HomeScreen(
         isRuntimeReady = walletState.isRuntimeReady,
     )
 
-    val balanceDisplay = remember(walletState.balance, settings, priceState) {
+    // Balances and rows as home shows them: held while something covers home,
+    // then moved in one beat by the shell's HomeArrivalCoordinator.
+    val shown = arrival.shown
+    val shownBalancesByUnit = shown?.balancesByUnit ?: walletState.balancesByUnit
+    val shownSatBalance = shown?.satBalance ?: walletState.balance
+    val balanceDisplay = remember(shownSatBalance, settings, priceState) {
         formatter.displayText(
-            amountSats = walletState.balance,
+            amountSats = shownSatBalance,
             preferredPrimary = settings.homeBalancePrimary,
             showFiat = settings.showFiatBalance && priceState.btcPrice > 0,
             btcPrice = priceState.btcPrice,
@@ -163,40 +165,23 @@ fun HomeScreen(
             useBitcoinSymbol = settings.useBitcoinSymbol,
         )
     }
-    val onSatBalanceClick: (() -> Unit)? = balanceDisplay.secondary?.let {
-        {
-            haptics.perform(WalletHaptic.Selection)
-            settingsManager.setHomeBalancePrimary(
-                if (balanceDisplay.effectivePrimary == AmountDisplayPrimary.Sats) {
-                    AmountDisplayPrimary.Fiat.rawValue
-                } else {
-                    AmountDisplayPrimary.Sats.rawValue
-                },
-            )
-        }
+    // Every step of the tap cycle (bitcoin → fiat → private) gets the same
+    // selection tick, fired here rather than from a state change so a price
+    // that drops out never buzzes.
+    val onBalanceCycle: (HomeBalanceStep) -> Unit = { next ->
+        haptics.perform(WalletHaptic.Selection)
+        settingsManager.applyHomeBalanceStep(next)
     }
 
-    val recentTransactions = remember(walletState.transactions) {
-        recentPaymentTransactions(walletState.transactions, RECENT_LIMIT)
-    }
-
-    // Received-payment beat (iOS MainWalletView notification parity): collect
-    // only explicit, confirmed credits from WalletManager. Balance refreshes,
-    // restore, mint recovery, and reclaim therefore cannot trigger it.
-    //
-    // A receive flow owns its PaymentStatusScreen success haptic. Home performs
-    // the success haptic only for passive receipts with no in-flow terminal.
-    // collectLatest keeps rapid receipts last-write-wins and restarts the 2.5s
-    // dismissal timer.
-    var receivedPayment by remember { mutableStateOf<ReceivedPaymentEvent?>(null) }
-    LaunchedEffect(walletManager) {
-        walletManager.receivedPayments.collectLatest { event ->
-            receivedPayment = event
-            if (event.homeOwnsSuccessHaptic) {
-                haptics.perform(WalletHaptic.Success)
-            }
-            delay(RECEIVED_DELTA_DISMISS_MS)
-            receivedPayment = null
+    // The held rows, each rendered from the wallet's current copy of it; a
+    // row the wallet no longer lists renders from the coordinator's cache
+    // until the beat that removes it.
+    val recentTransactions = remember(shown, walletState.transactions) {
+        if (shown == null) {
+            walletState.liveRecentRows()
+        } else {
+            val live = walletState.transactions.associateBy { it.id }
+            shown.rows.mapNotNull { live[it.id] ?: arrival.cachedRow(it.id) }
         }
     }
 
@@ -242,14 +227,15 @@ fun HomeScreen(
                 balance = {
                     HomeBalanceHero(
                         showsPager = HomeBalance.showsUnitPager(
-                            balancesByUnit = walletState.balancesByUnit,
+                            balancesByUnit = shownBalancesByUnit,
                         ),
-                        balancesByUnit = walletState.balancesByUnit,
+                        balancesByUnit = shownBalancesByUnit,
                         satAmount = balanceDisplay,
+                        hidden = settings.hideBalances,
                         persistedUnit = settings.homeBalanceUnit,
                         onUnitSelected = settingsManager::setHomeBalanceUnit,
-                        onSatBalanceClick = onSatBalanceClick,
-                        receivedPayment = receivedPayment,
+                        onCycle = onBalanceCycle,
+                        receivedDeltas = arrival.receivedDeltas,
                         formatter = formatter,
                         statusMessage = PREPARING_WALLET_LABEL.takeIf {
                             paymentActions.isPreparingWallet
@@ -292,13 +278,18 @@ fun HomeScreen(
                     bottom = CashuTheme.spacing.section,
                 ),
             ) {
-                item("section-header") {
-                    if (recentTransactions.isNotEmpty()) {
+                item(key = "section-header", contentType = "section-header") {
+                    // Fades in with a wallet's first row instead of popping.
+                    AnimatedVisibility(
+                        visible = recentTransactions.isNotEmpty(),
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
                         SectionHeader(text = "Recent")
                     }
                 }
                 if (recentTransactions.isEmpty()) {
-                    item("empty") {
+                    item(key = "empty", contentType = "empty") {
                         val hasMints = walletState.mints.isNotEmpty()
                         // iOS: a single quiet tray empty state, centered in the region
                         // below the pinned header (containerRelativeFrame parity) —
@@ -312,13 +303,20 @@ fun HomeScreen(
                             else "Mints custody your ecash. Add one to begin.",
                             actionLabel = if (!hasMints) "Add mint" else null,
                             onAction = if (!hasMints) onAddMint else null,
-                            modifier = Modifier.height(emptyHeight),
+                            // Fades out as a wallet's first row fades in.
+                            modifier = Modifier.animateItem().height(emptyHeight),
                         )
                     }
                 } else {
-                    items(recentTransactions, key = { it.id }) { tx ->
-                        // Spring-animated placement when the timeline reshuffles
-                        // as completed payments land — History parity.
+                    items(
+                        items = recentTransactions,
+                        key = { it.id },
+                        contentType = { "transaction" },
+                    ) { tx ->
+                        // The system list insertion when a payment lands: rows
+                        // below glide down on a spring and the new row fades in
+                        // where it sits. The shell's HomeArrivalCoordinator
+                        // times it so it starts with the balance roll.
                         Column(modifier = Modifier.animateItem()) {
                             val amountDisplay = formatter.displayMintUnitAmount(
                                 amount = tx.amount,
@@ -332,18 +330,22 @@ fun HomeScreen(
                             TransactionRow(
                                 model = TransactionRowModel(
                                     transaction = tx,
-                                    title = TransactionDisplay.title(tx),
+                                    title = TransactionDisplay.title(tx, walletState.mints),
                                     timestamp = formatRelativeTimestamp(tx.dateEpochMillis),
                                     primaryAmount = amountDisplay.primary,
                                     secondaryAmount = amountDisplay.secondary,
+                                    amountHidden = settings.hideBalances,
                                 ),
                                 onClick = { onOpenTransaction(tx) },
                             )
                         }
                     }
-                    item("view-all") {
+                    item(key = "view-all", contentType = "view-all") {
                         Row(
                             modifier = Modifier
+                                // Glides down with the rows a new payment pushes
+                                // instead of snapping ahead of them.
+                                .animateItem()
                                 .fillMaxWidth()
                                 .padding(top = CashuTheme.spacing.snug),
                             verticalAlignment = Alignment.CenterVertically,
@@ -444,16 +446,21 @@ private fun PinnedTop(
  * Multi-unit (iOS MainWalletView.unitBalanceHero): swipeable pager, sat first
  * then held non-sat units. Sat keeps the ₿/fiat toggle + secondary/delta line;
  * non-sat pages show their own currency with no fiat conversion.
+ *
+ * Every page is tappable and advances [HomeBalanceCycle]: bitcoin → fiat →
+ * private on the sat page, unit → private elsewhere. Private mode is one switch
+ * for every page, so swiping while hidden stays hidden.
  */
 @Composable
 private fun HomeBalanceHero(
     showsPager: Boolean,
     balancesByUnit: Map<String, Long>,
     satAmount: AmountDisplayText,
+    hidden: Boolean,
     persistedUnit: String,
     onUnitSelected: (String) -> Unit,
-    onSatBalanceClick: (() -> Unit)?,
-    receivedPayment: ReceivedPaymentEvent?,
+    onCycle: (HomeBalanceStep) -> Unit,
+    receivedDeltas: Map<String, Long>,
     formatter: AmountFormatter,
     statusMessage: String?,
 ) {
@@ -494,10 +501,8 @@ private fun HomeBalanceHero(
                 ) { page ->
                     val unit = units.getOrElse(page) { "sat" }
                     val isSat = unit.equals("sat", ignoreCase = true)
-                    val receivedDelta = receivedPayment
-                        ?.takeIf { it.unit.equals(unit, ignoreCase = true) }
-                        ?.displayDelta(formatter)
-                    BalanceDisplay(
+                    UnitBalancePage(
+                        unit = unit,
                         amount = if (isSat) {
                             satAmount
                         } else {
@@ -510,21 +515,22 @@ private fun HomeBalanceHero(
                                 effectivePrimary = AmountDisplayPrimary.Sats,
                             )
                         },
-                        receivedDelta = receivedDelta,
+                        hidden = hidden,
+                        receivedDelta = receivedDeltas[unit.lowercase()],
+                        formatter = formatter,
                         statusMessage = statusMessage,
-                        onPrimaryClick = if (isSat) onSatBalanceClick else null,
-                        modifier = Modifier.fillMaxWidth(),
+                        onCycle = onCycle,
                     )
                 }
             } else {
-                BalanceDisplay(
+                UnitBalancePage(
+                    unit = "sat",
                     amount = satAmount,
-                    receivedDelta = receivedPayment
-                        ?.takeIf { it.unit.equals("sat", ignoreCase = true) }
-                        ?.displayDelta(formatter),
+                    hidden = hidden,
+                    receivedDelta = receivedDeltas["sat"],
+                    formatter = formatter,
                     statusMessage = statusMessage,
-                    onPrimaryClick = onSatBalanceClick,
-                    modifier = Modifier.fillMaxWidth(),
+                    onCycle = onCycle,
                 )
             }
         }
@@ -565,8 +571,56 @@ private fun HomeBalanceHero(
     }
 }
 
-private fun ReceivedPaymentEvent.displayDelta(formatter: AmountFormatter): String =
-    if (unit.equals("sat", ignoreCase = true)) {
+/**
+ * One unit's hero: masked in private mode, and always tappable, with the click
+ * label naming where the next tap goes.
+ */
+@Composable
+private fun UnitBalancePage(
+    unit: String,
+    amount: AmountDisplayText,
+    hidden: Boolean,
+    receivedDelta: Long?,
+    formatter: AmountFormatter,
+    statusMessage: String?,
+    onCycle: (HomeBalanceStep) -> Unit,
+) {
+    val isSat = unit.equals("sat", ignoreCase = true)
+    val current = HomeBalanceCycle.current(
+        isHidden = hidden,
+        effectivePrimary = amount.effectivePrimary,
+        isSatPage = isSat,
+    )
+    val next = HomeBalanceCycle.next(
+        after = current,
+        hasFiat = isSat && HomeBalanceCycle.hasFiat(amount),
+        isSatPage = isSat,
+    )
+    val phrase = HomeBalanceCycle.actionPhrase(
+        next = next,
+        fiatText = amount.secondary,
+        unitName = HomeBalanceCycle.unitName(unit),
+    )
+    BalanceDisplay(
+        amount = if (hidden) AmountFormatter.HiddenBalance else amount,
+        receivedDelta = receivedDelta?.let { receivedDeltaText(it, unit, formatter, hidden) },
+        statusMessage = statusMessage,
+        onPrimaryClick = { onCycle(next) },
+        primaryClickLabel = phrase.replaceFirstChar { it.uppercase() },
+        hidden = hidden,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+private fun receivedDeltaText(
+    amount: Long,
+    unit: String,
+    formatter: AmountFormatter,
+    hidden: Boolean,
+): String =
+    if (hidden) {
+        AmountFormatter.HiddenDelta
+    } else if (unit.equals("sat", ignoreCase = true)) {
         "+" + formatter.formatSats(amount, includeUnit = false)
     } else {
         "+" + CurrencyAmount(

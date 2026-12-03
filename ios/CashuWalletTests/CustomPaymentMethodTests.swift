@@ -93,7 +93,7 @@ final class CustomPaymentMethodTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let database = try LifecycleSafeWalletDatabase(filePath: directory.appendingPathComponent("wallet.sqlite").path)
+        let database = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("wallet.sqlite").path)
         func storedQuote(issued: UInt64, version: UInt32 = 0) -> Cdk.MintQuote { Cdk.MintQuote(
             id: "partial", amount: Amount(value: 100), unit: .custom(unit: "bux"),
             request: "opaque", state: .issued, expiry: 1, mintUrl: MintUrl(url: "https://mint.example"),
@@ -167,7 +167,7 @@ final class CustomPaymentMethodTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("wallet.sqlite").path
         let mnemonic = try generateMnemonic()
-        var database: LifecycleSafeWalletDatabase? = try LifecycleSafeWalletDatabase(filePath: path)
+        var database: WalletSqliteDatabase? = try WalletSqliteDatabase(filePath: path)
         var repository: WalletRepository? = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: database!))
         let mints = MintService(walletRepository: { repository }, walletStore: WalletStore(storage: InMemoryStorage()))
         let mint = try await mints.addMint(url: url)
@@ -184,7 +184,7 @@ final class CustomPaymentMethodTests: XCTestCase {
         }
         repository = nil
         database = nil
-        database = try LifecycleSafeWalletDatabase(filePath: path)
+        database = try WalletSqliteDatabase(filePath: path)
         repository = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: database!))
         let recoverable = try await database!.getRecoverableMintQuotes()
         XCTAssertTrue(recoverable.contains { $0.id == quote.id })
@@ -201,7 +201,7 @@ final class CustomPaymentMethodTests: XCTestCase {
         // Asynchronous acceptance is normal. Restart before recovering the saga.
         repository = nil
         database = nil
-        database = try LifecycleSafeWalletDatabase(filePath: path)
+        database = try WalletSqliteDatabase(filePath: path)
         repository = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: database!))
         let wallet = try await repository!.getWallet(mintUrl: MintUrl(url: url), unit: .custom(unit: "bux"))
         for _ in 0..<50 {
