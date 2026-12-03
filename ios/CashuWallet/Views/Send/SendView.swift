@@ -1286,6 +1286,7 @@ struct UnifiedSendView: View {
     // Scanner / mint picker / empty state
     @State private var showingScanner = false
     @State private var showingMintPicker = false
+    @State private var customMeltDestination: CustomMeltDestination?
     @State private var addMintError: String?
     /// Pushed connect-a-mint step, when the wallet has no mints yet.
     @State private var connectMintRoute: ConnectMintRoute?
@@ -1477,6 +1478,10 @@ struct UnifiedSendView: View {
                     .canvasSheetBackground()
             }
             .sheet(isPresented: $showingMintPicker) { mintPickerSheet }
+            .sheet(item: $customMeltDestination) { destination in
+                CustomMeltView(mint: destination.mint, method: destination.method)
+                    .environmentObject(walletManager)
+            }
             .sheet(item: $topUpContext) { context in
                 CashuTopUpInvoiceSheet(context: context, onComplete: {
                     topUpContext = nil
@@ -1589,6 +1594,15 @@ struct UnifiedSendView: View {
         let tapAvailable = NFCNDEFReaderSession.readingAvailable
 
         return VStack(spacing: 12) {
+            ForEach(walletManager.mints) { mint in
+                ForEach((mint.meltMethodSettings ?? []).filter { $0.method.isCustom }) { method in
+                    MethodActionRow(icon: method.method.navSymbol, title: method.displayName,
+                                    subtitle: "\(mint.name) · \(method.unit.uppercased())",
+                                    accessibilityLabel: "\(method.displayName). \(mint.name). \(method.unit)") {
+                        customMeltDestination = CustomMeltDestination(mint: mint, method: method)
+                    }
+                }
+            }
             MethodActionRow(
                 icon: "qrcode.viewfinder",
                 title: "Scan",
@@ -3582,6 +3596,7 @@ struct MethodPickerSheet: View {
     /// auto-create) race-free.
     let selectedOption: ReceiveMethodOption
     let options: [ReceiveMethodOption]
+    var methodName: (PaymentMethodKind) -> String = { $0.friendlyTitle }
     var onSelect: (ReceiveMethodOption) -> Void
 
     /// Measured height of the option rows, driving a content-fit detent.
@@ -3606,7 +3621,7 @@ struct MethodPickerSheet: View {
                                 optionIcon(for: option)
 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.friendlyTitle)
+                                    Text(methodName(option.method))
                                         .font(.body.weight(.medium))
                                     Text(option.friendlyDescriptor)
                                         .font(.subheadline)
@@ -3626,7 +3641,7 @@ struct MethodPickerSheet: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel("\(option.friendlyTitle). \(option.friendlyDescriptor)")
+                        .accessibilityLabel("\(methodName(option.method)). \(option.friendlyDescriptor)")
                         .accessibilityAddTraits(selectedOption == option ? .isSelected : [])
                     }
                 }
@@ -3692,4 +3707,185 @@ struct CashuTokenShareSheet: UIViewControllerRepresentable {
 #Preview {
     SendView()
         .environmentObject(WalletManager())
+}
+
+private struct CustomMeltDestination: Identifiable {
+    let mint: MintInfo
+    let method: AdvertisedPaymentMethod
+    var id: String { "\(mint.id):\(method.id)" }
+}
+
+/// Explicit method selection makes an opaque backend request unambiguous.
+private struct CustomMeltView: View {
+    let mint: MintInfo
+    let method: AdvertisedPaymentMethod
+    @EnvironmentObject private var walletManager: WalletManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var amountText = ""
+    @State private var request = ""
+    @State private var requestDraft = ""
+    @State private var showRequestEditor = false
+    @State private var showShare = false
+    @State private var quote: MeltQuoteInfo?
+    @State private var balance: UInt64?
+    @State private var working = false
+    @State private var submitted = false
+    @State private var settled = false
+    @State private var settledFee: UInt64?
+    @State private var error: String?
+
+    private var currency: any Currency { CurrencyRegistry.currency(forMintUnit: method.unit) }
+    private var amount: UInt64 { AmountFormatter.entryBaseUnits(raw: amountText, decimals: currency.decimals) }
+    private func formatted(_ value: UInt64) -> String { CurrencyAmount(value: value, currency: currency).formatted() }
+    private var amountWarning: String? {
+        guard amount > 0 else { return nil }
+        if amount > (balance ?? 0) { return "Insufficient balance." }
+        if let minimum = method.minAmount, amount < minimum { return "Minimum: \(formatted(minimum))" }
+        if let maximum = method.maxAmount, amount > maximum { return "Maximum: \(formatted(maximum))" }
+        return nil
+    }
+    private var transaction: WalletTransaction? {
+        guard let quote else { return nil }
+        return walletManager.transactions.first { $0.quoteId == quote.id && $0.mintUrl == mint.url && $0.unit == method.unit }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if settled, let quote {
+                    PaymentStatusView(details: [
+                        .init(label: "Amount", value: formatted(quote.amount)),
+                        .init(label: "Fee", value: formatted(settledFee ?? transaction?.fee ?? 0)),
+                        .init(label: "Mint", value: mint.name)
+                    ], phase: .success, onDone: { dismiss() }, onRetry: {})
+                } else if let quote {
+                    quoteDisplay(quote)
+                } else {
+                    VStack(spacing: 0) {
+                        Spacer()
+                        VStack(spacing: 12) {
+                            AmountLockup(parts: AmountParts.parse(formatted(amount)), role: .amountHero,
+                                         value: Double(amount), accessibilityPrefix: "Payment amount")
+                                .accessibilityIdentifier("custom-payment-amount")
+                            if let warning = error ?? amountWarning { InlineNotice(message: warning, severity: .caution) }
+                        }
+                        Spacer()
+                        AmountEntryMintSelector(direction: .source, mint: mint, balanceText: balance.map(formatted) ?? "…")
+                            .padding(.horizontal, NumberPadMetrics.gutter)
+                            .padding(.bottom, 8)
+                        NumberPadAmountInput(amountString: $amountText, decimals: currency.decimals)
+                            .disabled(working)
+                            .padding(.horizontal, NumberPadMetrics.gutter)
+                        Button(action: submit) {
+                            LoadingButtonLabel(title: "Create quote", isLoading: working)
+                        }
+                        .flatSheetSecondaryButton()
+                        .disabled(working || !method.accepts(amount) || amount > (balance ?? 0))
+                        .accessibilityIdentifier("custom-payment-quote")
+                        .padding(.horizontal)
+                        .padding(.vertical, 16)
+                    }
+                }
+            }
+            .navigationTitle(method.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(working) }
+                if quote == nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Payment request or memo", systemImage: request.isEmpty ? "note.text.badge.plus" : "note.text") {
+                            requestDraft = request
+                            showRequestEditor = true
+                        }
+                        .disabled(working)
+                        .accessibilityValue(request.isEmpty ? "Optional" : request)
+                    }
+                }
+            }
+            .alert("Payment request or memo", isPresented: $showRequestEditor) {
+                TextField("Optional", text: $requestDraft)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityIdentifier("custom-payment-request")
+                Button("Cancel", role: .cancel) {}
+                Button("Save") { request = requestDraft }
+            }
+        }
+        .task { balance = await walletManager.unitBalance(mintURL: mint.url, unit: method.unit) }
+        .onChange(of: transaction?.status) {
+            if submitted && transaction?.status == .completed { settled = true; error = nil }
+        }
+        .interactiveDismissDisabled(working)
+        .presentationDetents([.large])
+    }
+
+    private func quoteDisplay(_ quote: MeltQuoteInfo) -> some View {
+        let notice = error ?? (submitted ? nil
+            : quote.totalAmount > (balance ?? 0) ? "Insufficient balance, including fees."
+            : quote.isExpired ? "Quote expired. Edit the amount to request a new quote." : nil)
+        return VStack(spacing: 0) {
+            PaymentDetailContent { qrSize in
+                PaymentCodeCard(content: quote.id, size: qrSize, onCopy: {
+                    UIPasteboard.general.string = quote.id
+                    ConfirmationToast.show("Copied quote ID")
+                }, onShare: { showShare = true })
+                .accessibilityLabel("Quote ID QR code")
+                .sheet(isPresented: $showShare) { ShareSheet(items: [quote.id]) }
+            } details: {
+                VStack(spacing: 16) {
+                    AmountLockup(parts: AmountParts.parse(formatted(quote.amount)), role: .amountCompact,
+                                 value: Double(quote.amount), accessibilityPrefix: "Payment amount")
+                    if submitted && (error == nil || transaction != nil) {
+                        Label(working ? "Sending…" : transaction?.status == .failed ? "Payment failed" : "Payment pending",
+                              systemImage: transaction?.status == .failed ? "exclamationmark.circle" : "clock")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    QuoteReferenceDetails(quoteID: quote.id)
+                    if let notice { InlineNotice(message: notice, severity: .caution) }
+                    VStack(spacing: 0) {
+                        PaymentDetailTextRow(label: "Maximum fee", value: formatted(quote.feeReserve))
+                        PaymentDetailTextRow(label: "Total", value: formatted(quote.totalAmount))
+                        PaymentDetailTextRow(label: "Mint", value: mint.name)
+                        if !request.isEmpty { DescriptionDetailRow(description: request) }
+                    }
+                }
+            }
+            VStack(spacing: 8) {
+                if submitted {
+                    Button("Done") { dismiss() }.glassButton(prominent: true).disabled(working)
+                } else {
+                    Button(working ? "Sending…" : "Pay", action: submit)
+                        .glassButton(prominent: true)
+                        .disabled(working || quote.isExpired || quote.totalAmount > (balance ?? 0))
+                        .accessibilityIdentifier("custom-payment-pay")
+                    Button("Edit amount") { self.quote = nil; error = nil }
+                        .ctaStackTextLinkButton().disabled(working)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+    }
+
+    private func submit() {
+        let current = quote
+        guard !working, current != nil ? !submitted : method.accepts(amount) else { return }
+        working = true
+        error = nil
+        if current != nil { submitted = true }
+        Task { @MainActor in
+            defer { working = false }
+            do {
+                if let current {
+                    let result = try await walletManager.meltTokens(quoteId: current.id, mintUrl: current.mintUrl)
+                    settled = result.settlement == .settled
+                    if settled { settledFee = result.feePaid }
+                } else {
+                    quote = try await walletManager.createCustomMeltQuote(
+                        method: method.method, request: request, amount: amount, mintURL: mint.url, unit: method.unit
+                    )
+                }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
 }

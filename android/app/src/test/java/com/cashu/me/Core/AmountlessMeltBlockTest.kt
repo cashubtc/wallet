@@ -189,7 +189,7 @@ class AmountlessMeltBlockTest {
         assertEquals("Can't pay reusable invoices", meltUnavailableReason(bolt11Only, PaymentMethodKind.Bolt12))
         assertEquals("Can't send on-chain", meltUnavailableReason(bolt11Only, PaymentMethodKind.Onchain))
         assertEquals("Can't pay Lightning invoices", meltUnavailableReason(bolt12Only, PaymentMethodKind.Bolt11))
-        PaymentMethodKind.entries.forEach { method ->
+        listOf(PaymentMethodKind.Bolt11, PaymentMethodKind.Bolt12, PaymentMethodKind.Onchain).forEach { method ->
             assertNull(meltUnavailableReason(everything, method, amountless = true))
         }
     }

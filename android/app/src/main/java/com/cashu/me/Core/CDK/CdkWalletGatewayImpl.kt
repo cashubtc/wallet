@@ -291,11 +291,13 @@ class CdkWalletGatewayImpl internal constructor(
         )
     }
 
-    override suspend fun storedAccounts(): List<WalletAccountReference> = cdkCall {
+    override suspend fun storedAccounts(): List<WalletAccountReference> = cdkCall { storedAccountsUnlocked() }
+
+    private suspend fun storedAccountsUnlocked(): List<WalletAccountReference> {
         val db = checkNotNull(database)
         // Do not suppress discovery failures: callers must retain their last
         // complete projection instead of interpreting an incomplete scan as zero.
-        buildList {
+        return buildList {
             addAll(requireRepository().getWallets().map { WalletAccountReference(it.mintUrl().url, it.unit().toDomainUnit()) })
             addAll(db.getProofs(null, null, null, null).map { WalletAccountReference(it.mintUrl.url, it.unit.toDomainUnit()) })
             addAll(db.listTransactions(null, null, null).map { WalletAccountReference(it.mintUrl.url, it.unit.toDomainUnit()) })
@@ -320,6 +322,7 @@ class CdkWalletGatewayImpl internal constructor(
         val cdkUnit = cdkUnit(unit)
         if (!unit.equals("sat", ignoreCase = true)) ensureWalletUnlocked(mintUrl, cdkUnit)
         val wallet = walletFor(mintUrl, cdkUnit)
+        if (method.isCustom) requireCustomMethod(wallet, method, unit, amount, melt = false)
         val quote = wallet.mintQuote(
             paymentMethod = cdkPaymentMethod(method),
             amount = amount?.toCdkAmount(),
@@ -392,6 +395,7 @@ class CdkWalletGatewayImpl internal constructor(
     }
 
     override fun subscribeToMintQuote(quoteId: String, mayRefresh: () -> Boolean): Flow<MintQuoteInfo> = flow {
+        if (storedMintQuote(quoteId)?.paymentMethod?.isCustom == true) return@flow
         val subscription = cdkCall {
             val quote = database?.getMintQuote(quoteId)
                 ?: throw CdkGatewayUnavailable("No stored mint quote for $quoteId.")
@@ -420,7 +424,12 @@ class CdkWalletGatewayImpl internal constructor(
     }.flowOn(Dispatchers.IO)
 
     override suspend fun listUnissuedMintQuotes(): List<MintQuoteInfo> = cdkCall {
-        database?.getUnissuedMintQuotes().orEmpty().map { quote ->
+        // CDK's unissued query omits custom quotes after a partial issuance.
+        database?.getMintQuotes().orEmpty().filter { quote ->
+            quote.amountIssued.value == 0uL || quote.paymentMethod == CdkPaymentMethod.Bolt12 ||
+                (quote.paymentMethod.toDomain().isCustom &&
+                    (quote.amountIssued.value < (quote.amount?.value ?: ULong.MAX_VALUE) || quote.amountPaid.value > quote.amountIssued.value))
+        }.map { quote ->
             val method = quote.paymentMethod.toDomain()
             quote.withLocalMintQuoteMetadata(method).toDomain(
                 fallbackAmount = null,
@@ -545,6 +554,30 @@ class CdkWalletGatewayImpl internal constructor(
         quote.toDomain(fallbackMethod = method)
     }
 
+    override suspend fun createCustomMeltQuote(
+        method: PaymentMethodKind, request: String, amount: Long, mintUrl: String, unit: String,
+    ): MeltQuoteInfo = cdkCall {
+        val wallet = walletFor(mintUrl, cdkUnit(unit))
+        requireCustomMethod(wallet, method, unit, amount, melt = true)
+        val extra = kotlinx.serialization.json.buildJsonObject {
+            put("amount", kotlinx.serialization.json.JsonPrimitive(amount))
+        }.toString()
+        val quote = wallet.meltQuote(cdkPaymentMethod(method), request, null, extra)
+        val maximum = Long.MAX_VALUE.toULong()
+        require(quote.amount.value in 1uL..maximum && quote.feeReserve.value <= maximum - quote.amount.value) {
+            "The mint returned an invalid payment amount or fee."
+        }
+        quote.toDomain(fallbackMethod = method)
+    }
+
+    private suspend fun requireCustomMethod(wallet: CdkWallet, method: PaymentMethodKind, unit: String, amount: Long?, melt: Boolean) {
+        val nuts = wallet.fetchMintInfo()?.nuts
+        val list = if (melt) nuts?.reportedMeltSettings() else nuts?.reportedMintSettings()
+        require(method.isCustom && amount != null && list?.firstOrNull { it.method == method && it.unit == unit }?.accepts(amount) == true) {
+            "This payment method or amount is not supported by the selected mint and unit."
+        }
+    }
+
     override suspend fun listMeltQuotes(): List<MeltQuoteInfo> = cdkCall {
         database?.getMeltQuotes().orEmpty().map { quote ->
             quote.toDomain(fallbackMethod = quote.paymentMethod.toDomain())
@@ -553,7 +586,7 @@ class CdkWalletGatewayImpl internal constructor(
 
     override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltConfirmation = cdkCall {
         val quote = database?.getMeltQuote(quoteId)
-        val wallet = walletFor(mintUrl ?: quote?.mintUrl?.url ?: firstWallet().mintUrl().url)
+        val wallet = walletFor(mintUrl ?: quote?.mintUrl?.url ?: firstWallet().mintUrl().url, quote?.unit ?: CdkCurrencyUnit.Sat)
         val prepared = try { wallet.prepareMelt(quoteId) } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -819,7 +852,7 @@ class CdkWalletGatewayImpl internal constructor(
 
     override suspend fun checkMeltQuoteStatus(quoteId: String, mintUrl: String?): MeltQuoteInfo = cdkCall {
         val stored = database?.getMeltQuote(quoteId)
-        val wallet = walletFor(mintUrl ?: stored?.mintUrl?.url ?: firstWallet().mintUrl().url)
+        val wallet = walletFor(mintUrl ?: stored?.mintUrl?.url ?: firstWallet().mintUrl().url, stored?.unit ?: CdkCurrencyUnit.Sat)
         val quote = wallet.checkMeltQuoteStatus(quoteId)
         quote.toDomain(fallbackMethod = stored?.paymentMethod?.toDomain() ?: quote.paymentMethod.toDomain())
     }
@@ -849,22 +882,24 @@ class CdkWalletGatewayImpl internal constructor(
         abandonedOwners = abandonedOwners + operation
         if (residualSettlements.isNotEmpty()) return
         try {
-            val returned = abandonedReservationRecovery(checkNotNull(database), abandonedOwners).recover(wallet.mintUrl().url, "sat")
+            val returned = abandonedReservationRecovery(checkNotNull(database), abandonedOwners).recover(wallet.mintUrl().url, wallet.unit().toDomainUnit())
             abandonedOwners = abandonedOwners - returned
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
     }
 
     override suspend fun recoverIncompleteSagas(mintUrl: String): SagaRecoveryReport = cdkCall {
-        val report = walletFor(mintUrl, CdkCurrencyUnit.Sat).recoverIncompleteSagas()
+        val accounts = storedAccountsUnlocked().filter { mintRemovalUrlsMatch(it.mintUrl, mintUrl) }
+        val reports = accounts.map { walletFor(it.mintUrl, cdkUnit(it.unit)).recoverIncompleteSagas() }
         val returned = if (residualSettlements.isEmpty()) {
-            abandonedReservationRecovery(checkNotNull(database), abandonedOwners).recover(mintUrl, "sat")
+            val recovery = abandonedReservationRecovery(checkNotNull(database), abandonedOwners)
+            accounts.flatMapTo(mutableSetOf()) { recovery.recover(it.mintUrl, it.unit) }
         } else emptySet()
         abandonedOwners = abandonedOwners - returned
         SagaRecoveryReport(
-            recovered = report.recovered.toLong(),
-            compensated = report.compensated.toLong() + returned.size,
-            skipped = report.skipped.toLong(),
-            failed = report.failed.toLong(),
+            recovered = reports.sumOf { it.recovered.toLong() },
+            compensated = reports.sumOf { it.compensated.toLong() } + returned.size,
+            skipped = reports.sumOf { it.skipped.toLong() },
+            failed = reports.sumOf { it.failed.toLong() },
         )
     }
 
@@ -1172,13 +1207,14 @@ class CdkWalletGatewayImpl internal constructor(
         PaymentMethodKind.Bolt11 -> CdkPaymentMethod.Bolt11
         PaymentMethodKind.Bolt12 -> CdkPaymentMethod.Bolt12
         PaymentMethodKind.Onchain -> CdkPaymentMethod.Onchain
+        else -> CdkPaymentMethod.Custom(method.rawValue)
     }
 
     private fun CdkPaymentMethod.toDomain(): PaymentMethodKind = when (this) {
         CdkPaymentMethod.Bolt11 -> PaymentMethodKind.Bolt11
         CdkPaymentMethod.Bolt12 -> PaymentMethodKind.Bolt12
         CdkPaymentMethod.Onchain -> PaymentMethodKind.Onchain
-        is CdkPaymentMethod.Custom -> PaymentMethodKind.fromRaw(method) ?: PaymentMethodKind.Bolt11
+        is CdkPaymentMethod.Custom -> PaymentMethodKind.fromRaw(method) ?: error("Invalid stored payment method")
     }
 
     private fun CdkQuoteState.toMintState(): MintQuoteState = when (this) {
@@ -1223,6 +1259,8 @@ class CdkWalletGatewayImpl internal constructor(
             iconUrl = iconUrl,
             units = units,
             mintUnits = mintUnits,
+            mintMethodSettings = nuts.reportedMintSettings(),
+            meltMethodSettings = nuts.reportedMeltSettings(),
             supportedMintMethods = mintMethods,
             supportedMeltMethods = meltMethods,
             supportsBolt12MintDescription = nuts.reportsBolt12MintDescription(),
@@ -1300,6 +1338,7 @@ class CdkWalletGatewayImpl internal constructor(
         paymentMethod = paymentMethod.toDomain().takeIf { it == fallbackMethod } ?: fallbackMethod,
         state = state.toMeltState(),
         expiryEpochSeconds = expiry.toLong(),
+        unit = unit.toDomainUnit(),
         request = request,
         paymentProof = paymentProof,
     )
@@ -1315,6 +1354,7 @@ class CdkWalletGatewayImpl internal constructor(
                 PaymentMethodKind.Onchain -> TransactionKind.Onchain
                 PaymentMethodKind.Bolt11, PaymentMethodKind.Bolt12 -> TransactionKind.Lightning
                 null -> TransactionKind.Ecash
+                else -> TransactionKind.Custom
             },
             dateEpochMillis = timestamp.toLong() * 1000,
             memo = memo,

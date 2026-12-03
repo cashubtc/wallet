@@ -675,15 +675,15 @@ class MintService: ObservableObject {
             mintInfo.units = supportedUnits(from: fetchedInfo.nuts)
             mintInfo.mintUnits = mintableUnits(from: fetchedInfo.nuts)
 
-            let mintMethods = supportedMintPaymentMethods(from: fetchedInfo.nuts.nut04.methods)
-            if !mintMethods.isEmpty {
-                mintInfo.supportedMintMethods = mintMethods
-            }
-
-            let meltMethods = supportedMeltPaymentMethods(from: fetchedInfo.nuts.nut05.methods)
-            if !meltMethods.isEmpty {
-                mintInfo.supportedMeltMethods = meltMethods
-            }
+            let mintSettings = advertisedMethods(fetchedInfo.nuts.nut04.disabled,
+                fetchedInfo.nuts.nut04.methods.map { ($0.method, $0.unit, $0.methodName, $0.minAmount, $0.maxAmount) })
+            let meltSettings = advertisedMethods(fetchedInfo.nuts.nut05.disabled,
+                fetchedInfo.nuts.nut05.methods.map { ($0.method, $0.unit, $0.methodName, $0.minAmount, $0.maxAmount) })
+            mintInfo.mintMethodSettings = mintSettings
+            mintInfo.meltMethodSettings = meltSettings
+            mintInfo.supportedMintMethods = PaymentMethodKind.ordered(mintSettings.map(\.method))
+            mintInfo.supportedMeltMethods = PaymentMethodKind.ordered(meltSettings
+                .filter { $0.unit == "sat" || $0.method.isCustom }.map(\.method))
 
             // Live NUT-04 advertisement is authoritative, including false.
             mintInfo.supportsBolt12MintDescription = MintQuoteDomain.reportsBolt12MintDescription(
@@ -721,19 +721,18 @@ class MintService: ObservableObject {
         return mintInfo
     }
 
-    private func supportedMintPaymentMethods(from methods: [Cdk.MintMethodSettings]) -> [PaymentMethodKind] {
-        // No unit filter: a mint that offers bolt11 only in a non-sat unit must
-        // still surface the Lightning mint method (the unit is chosen separately).
-        let mappedMethods = methods
-            .compactMap { PaymentMethodKind.from($0.method) }
-        return PaymentMethodKind.allCases.filter { mappedMethods.contains($0) }
-    }
-
-    private func supportedMeltPaymentMethods(from methods: [Cdk.MeltMethodSettings]) -> [PaymentMethodKind] {
-        let mappedMethods = methods
-            .filter { isSatUnit($0.unit) }
-            .compactMap { PaymentMethodKind.from($0.method) }
-        return PaymentMethodKind.allCases.filter { mappedMethods.contains($0) }
+    private func advertisedMethods(
+        _ disabled: Bool,
+        _ rows: [(Cdk.PaymentMethod, Cdk.CurrencyUnit, String?, Cdk.Amount?, Cdk.Amount?)]
+    ) -> [AdvertisedPaymentMethod] {
+        guard !disabled else { return [] }
+        var seen = Set<String>()
+        return rows.compactMap { method, unit, name, minAmount, maxAmount in
+            PaymentMethodKind.from(method).map {
+                AdvertisedPaymentMethod(method: $0, unit: PaymentRequestDecoder.unitDescription(unit),
+                                        name: name, minAmount: minAmount?.value, maxAmount: maxAmount?.value)
+            }
+        }.filter { seen.insert($0.id).inserted }
     }
 
     private func supportedUnits(from nuts: Cdk.Nuts) -> [String] {

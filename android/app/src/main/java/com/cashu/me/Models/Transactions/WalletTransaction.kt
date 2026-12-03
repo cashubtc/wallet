@@ -23,6 +23,7 @@ data class WalletTransaction(
     val fee: Long = 0,
     /** Mint account unit for [amount] and [fee] (sat, usd, eur, or custom). */
     val unit: String = "sat",
+    val paymentMethodLabel: String? = null,
     /**
      * CDK wallet-saga (operation) id backing this transaction, when the row
      * came from CDK. Pending sent tokens use it for claim checks / revoke;
@@ -86,6 +87,7 @@ data class WalletTransaction(
                 return if (status == TransactionStatus.Pending) transfer.destinationQuoteId else null
             }
             if (type != TransactionType.Incoming) return null
+            if (kind == TransactionKind.Custom) return quoteId
             if (kind != TransactionKind.Lightning && kind != TransactionKind.Onchain) return null
             if (invoice == null) return null
             val reusableOffer = kind == TransactionKind.Lightning &&
@@ -118,13 +120,15 @@ enum class TransactionType {
 enum class TransactionKind {
     Ecash,
     Lightning,
-    Onchain;
+    Onchain,
+    Custom;
 
     val displayName: String
         get() = when (this) {
             Ecash -> "Ecash"
             Lightning -> "Lightning"
             Onchain -> "On-chain"
+            Custom -> "Payment"
         }
 }
 

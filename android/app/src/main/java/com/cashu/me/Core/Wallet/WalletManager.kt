@@ -970,6 +970,9 @@ class WalletManager(
     suspend fun createMeltQuote(request: String, amountSats: Long? = null, preferredMintURL: String? = null): MeltQuoteInfo =
         withLoadingResult { gateway.createMeltQuote(request, amountSats, preferredMintURL) }
 
+    suspend fun createCustomMeltQuote(method: PaymentMethodKind, request: String, amount: Long, mintUrl: String, unit: String): MeltQuoteInfo =
+        withLoadingResult { gateway.createCustomMeltQuote(method, request, amount, mintUrl, unit) }
+
     suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltPaymentResult =
         withLoadingResult {
             val confirmation = try {

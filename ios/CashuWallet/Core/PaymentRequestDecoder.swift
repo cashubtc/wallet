@@ -440,7 +440,7 @@ enum PaymentRequestDecoder {
                 return .bolt11(amountSats: amountSats, description: decoded.description)
             case .bolt12:
                 return .bolt12(amountSats: amountSats, description: decoded.description)
-            case .onchain:
+            default:
                 return nil
             }
         }

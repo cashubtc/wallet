@@ -29,7 +29,7 @@ class MintQuoteDomainTest {
     }
 
     @Test fun storedReceiveRechecksSettlementButKeepsReusableOffers() = runBlocking {
-        for (method in PaymentMethodKind.entries) {
+        for (method in listOf(PaymentMethodKind.Bolt11, PaymentMethodKind.Bolt12, PaymentMethodKind.Onchain)) {
             val quote = MintQuoteInfo(
                 id = "selected", request = "saved-request", amount = 21,
                 paymentMethod = method, state = MintQuoteState.Pending, expiryEpochSeconds = null,

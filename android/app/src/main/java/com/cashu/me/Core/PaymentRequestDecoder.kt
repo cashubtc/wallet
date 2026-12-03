@@ -275,7 +275,7 @@ object PaymentRequestDecoder {
             return when (decoded.paymentMethod) {
                 PaymentMethodKind.Bolt11 -> PaymentRequestDecodeResult.Bolt11(amountSats, decoded.description)
                 PaymentMethodKind.Bolt12 -> PaymentRequestDecodeResult.Bolt12(amountSats, decoded.description)
-                PaymentMethodKind.Onchain -> null
+                else -> null
             }
         }
         return offer?.let { PaymentRequestDecodeResult.Bolt12(it.amountSats, it.description) }
