@@ -16,20 +16,6 @@ struct PaymentMethodKind: RawRepresentable, Codable, Hashable, Sendable {
         self.rawValue = value
     }
 
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let value = try container.decode(String.self)
-        guard let method = Self(rawValue: value) else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid payment method")
-        }
-        self = method
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(rawValue)
-    }
-
     var isCustom: Bool { self != .bolt11 && self != .bolt12 && self != .onchain }
 
     static func ordered(_ methods: [Self]) -> [Self] {

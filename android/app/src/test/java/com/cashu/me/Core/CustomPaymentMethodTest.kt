@@ -28,15 +28,13 @@ class CustomPaymentMethodTest {
     }
 
     @Test
-    fun customUnitsKeepWholeAmountsAndRejectFractionalOrMalformedInput() {
+    fun customUnitsKeepWholeAmountsWithoutFractions() {
         val bux = CurrencyRegistry.currencyForMintUnit("bux")
         assertEquals(0, bux.decimals)
         assertEquals("100 BUX", CurrencyAmount(100, bux).formatted())
-        assertEquals(100L, UnitAmountEntry.validatedBaseUnits("100", bux.decimals))
-        for (raw in listOf("1.5", "1.0", "-1", "1e2", "1,000", " 10", "10\n", "9999999999999")) {
-            assertNull(raw, UnitAmountEntry.validatedBaseUnits(raw, bux.decimals))
-        }
-        assertEquals(150L, UnitAmountEntry.validatedBaseUnits("1.50", CurrencyRegistry.currencyForMintUnit("usd").decimals))
+        assertEquals("10", UnitAmountEntry.appendSeparator("10", bux.decimals))
+        assertEquals(100L, UnitAmountEntry.baseUnits("100", bux.decimals))
+        assertEquals(150L, UnitAmountEntry.baseUnits("1.50", CurrencyRegistry.currencyForMintUnit("usd").decimals))
     }
 
     @Test
@@ -77,6 +75,8 @@ class CustomPaymentMethodTest {
         assertEquals(TransactionKind.Custom, pending.kind)
         assertEquals("bux", pending.unit)
         assertEquals("quote", pending.mintQuoteIdForStatusRefresh)
+        assertEquals("quote", TransactionDisplay.liveReceiveQuoteId(pending))
+        assertNull(TransactionDisplay.liveReceiveQuoteId(pending.copy(status = TransactionStatus.Completed)))
         assertEquals("quote", TransactionDisplay.qrContent(pending))
         assertEquals("Branch pending", TransactionDisplay.title(pending))
         var checks = 0

@@ -322,13 +322,7 @@ class CdkWalletGatewayImpl internal constructor(
         val cdkUnit = cdkUnit(unit)
         if (!unit.equals("sat", ignoreCase = true)) ensureWalletUnlocked(mintUrl, cdkUnit)
         val wallet = walletFor(mintUrl, cdkUnit)
-        if (method.isCustom) {
-            val settings = wallet.fetchMintInfo()?.nuts?.reportedMintSettings()
-                ?.firstOrNull { it.method == method && it.unit == unit }
-            require(amount != null && settings?.accepts(amount) == true) {
-                "This payment method or amount is not supported by the selected mint and unit."
-            }
-        }
+        if (method.isCustom) requireCustomMethod(wallet, method, unit, amount, melt = false)
         val quote = wallet.mintQuote(
             paymentMethod = cdkPaymentMethod(method),
             amount = amount?.toCdkAmount(),
@@ -564,11 +558,7 @@ class CdkWalletGatewayImpl internal constructor(
         method: PaymentMethodKind, request: String, amount: Long, mintUrl: String, unit: String,
     ): MeltQuoteInfo = cdkCall {
         val wallet = walletFor(mintUrl, cdkUnit(unit))
-        val settings = wallet.fetchMintInfo()?.nuts?.reportedMeltSettings()
-            ?.firstOrNull { it.method == method && it.unit == unit }
-        require(method.isCustom && settings?.accepts(amount) == true) {
-            "This payment method or amount is not supported by the selected mint and unit."
-        }
+        requireCustomMethod(wallet, method, unit, amount, melt = true)
         val extra = kotlinx.serialization.json.buildJsonObject {
             put("amount", kotlinx.serialization.json.JsonPrimitive(amount))
         }.toString()
@@ -578,6 +568,14 @@ class CdkWalletGatewayImpl internal constructor(
             "The mint returned an invalid payment amount or fee."
         }
         quote.toDomain(fallbackMethod = method)
+    }
+
+    private suspend fun requireCustomMethod(wallet: CdkWallet, method: PaymentMethodKind, unit: String, amount: Long?, melt: Boolean) {
+        val nuts = wallet.fetchMintInfo()?.nuts
+        val list = if (melt) nuts?.reportedMeltSettings() else nuts?.reportedMintSettings()
+        require(method.isCustom && amount != null && list?.firstOrNull { it.method == method && it.unit == unit }?.accepts(amount) == true) {
+            "This payment method or amount is not supported by the selected mint and unit."
+        }
     }
 
     override suspend fun listMeltQuotes(): List<MeltQuoteInfo> = cdkCall {

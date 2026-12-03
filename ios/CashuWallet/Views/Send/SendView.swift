@@ -3725,6 +3725,7 @@ private struct CustomMeltView: View {
     @State private var request = ""
     @State private var requestDraft = ""
     @State private var showRequestEditor = false
+    @State private var showShare = false
     @State private var quote: MeltQuoteInfo?
     @State private var balance: UInt64?
     @State private var working = false
@@ -3734,10 +3735,10 @@ private struct CustomMeltView: View {
     @State private var error: String?
 
     private var currency: any Currency { CurrencyRegistry.currency(forMintUnit: method.unit) }
-    private var amount: UInt64? { AmountFormatter.validatedEntryBaseUnits(raw: amountText, decimals: currency.decimals) }
-    private func formatted(_ amount: UInt64) -> String { CurrencyAmount(value: amount, currency: currency).formatted() }
+    private var amount: UInt64 { AmountFormatter.entryBaseUnits(raw: amountText, decimals: currency.decimals) }
+    private func formatted(_ value: UInt64) -> String { CurrencyAmount(value: value, currency: currency).formatted() }
     private var amountWarning: String? {
-        guard let amount else { return nil }
+        guard amount > 0 else { return nil }
         if amount > (balance ?? 0) { return "Insufficient balance." }
         if let minimum = method.minAmount, amount < minimum { return "Minimum: \(formatted(minimum))" }
         if let maximum = method.maxAmount, amount > maximum { return "Maximum: \(formatted(maximum))" }
@@ -3760,26 +3761,29 @@ private struct CustomMeltView: View {
                 } else if let quote {
                     quoteDisplay(quote)
                 } else {
-                    QuoteAmountEntry {
-                        let entryAmount = AmountFormatter.entryBaseUnits(raw: amountText, decimals: currency.decimals)
+                    VStack(spacing: 0) {
+                        Spacer()
                         VStack(spacing: 12) {
-                            AmountLockup(parts: AmountParts.parse(formatted(entryAmount)), role: .amountHero,
-                                         value: Double(entryAmount), accessibilityPrefix: "Payment amount")
+                            AmountLockup(parts: AmountParts.parse(formatted(amount)), role: .amountHero,
+                                         value: Double(amount), accessibilityPrefix: "Payment amount")
                                 .accessibilityIdentifier("custom-payment-amount")
                             if let warning = error ?? amountWarning { InlineNotice(message: warning, severity: .caution) }
                         }
-                    } details: {
+                        Spacer()
                         AmountEntryMintSelector(direction: .source, mint: mint, balanceText: balance.map(formatted) ?? "…")
-                    } keypad: {
+                            .padding(.horizontal, NumberPadMetrics.gutter)
+                            .padding(.bottom, 8)
                         NumberPadAmountInput(amountString: $amountText, decimals: currency.decimals)
                             .disabled(working)
-                    } action: {
-                        Button(action: createQuote) {
+                            .padding(.horizontal, NumberPadMetrics.gutter)
+                        Button(action: submit) {
                             LoadingButtonLabel(title: "Create quote", isLoading: working)
                         }
                         .flatSheetSecondaryButton()
-                        .disabled(working || amount.map { !method.accepts($0) || $0 > (balance ?? 0) } != false)
+                        .disabled(working || !method.accepts(amount) || amount > (balance ?? 0))
                         .accessibilityIdentifier("custom-payment-quote")
+                        .padding(.horizontal)
+                        .padding(.vertical, 16)
                     }
                 }
             }
@@ -3816,20 +3820,17 @@ private struct CustomMeltView: View {
     }
 
     private func quoteDisplay(_ quote: MeltQuoteInfo) -> some View {
-        VStack(spacing: 0) {
+        let notice = error ?? (submitted ? nil
+            : quote.totalAmount > (balance ?? 0) ? "Insufficient balance, including fees."
+            : quote.isExpired ? "Quote expired. Edit the amount to request a new quote." : nil)
+        return VStack(spacing: 0) {
             PaymentDetailContent { qrSize in
-                QRCodeView(content: quote.id, showControls: false, staticOnly: true)
-                    .frame(width: qrSize, height: qrSize)
-                    .padding(16)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
-                    .accessibilityLabel("Quote ID QR code")
-                    .contextMenu {
-                        Button("Copy quote ID", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.string = quote.id
-                            ConfirmationToast.show("Copied quote ID")
-                        }
-                        ShareLink(item: quote.id)
-                    }
+                PaymentCodeCard(content: quote.id, size: qrSize, onCopy: {
+                    UIPasteboard.general.string = quote.id
+                    ConfirmationToast.show("Copied quote ID")
+                }, onShare: { showShare = true })
+                .accessibilityLabel("Quote ID QR code")
+                .sheet(isPresented: $showShare) { ShareSheet(items: [quote.id]) }
             } details: {
                 VStack(spacing: 16) {
                     AmountLockup(parts: AmountParts.parse(formatted(quote.amount)), role: .amountCompact,
@@ -3840,29 +3841,20 @@ private struct CustomMeltView: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     QuoteReferenceDetails(quoteID: quote.id)
-                    if !submitted && quote.totalAmount > (balance ?? 0) {
-                        InlineNotice(message: "Insufficient balance, including fees.", severity: .caution)
-                    }
-                    if !submitted && quote.isExpired {
-                        InlineNotice(message: "Quote expired. Edit the amount to request a new quote.", severity: .caution)
-                    }
-                    if let error { InlineNotice(message: error, severity: .caution) }
-                    VStack(spacing: 24) {
-                        LabeledContent("Maximum fee", value: formatted(quote.feeReserve))
-                        LabeledContent("Total", value: formatted(quote.totalAmount))
-                        LabeledContent("Mint", value: mint.name)
+                    if let notice { InlineNotice(message: notice, severity: .caution) }
+                    VStack(spacing: 0) {
+                        PaymentDetailTextRow(label: "Maximum fee", value: formatted(quote.feeReserve))
+                        PaymentDetailTextRow(label: "Total", value: formatted(quote.totalAmount))
+                        PaymentDetailTextRow(label: "Mint", value: mint.name)
                         if !request.isEmpty { DescriptionDetailRow(description: request) }
                     }
-                    .font(.subheadline)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 12)
                 }
             }
             VStack(spacing: 8) {
                 if submitted {
                     Button("Done") { dismiss() }.glassButton(prominent: true).disabled(working)
                 } else {
-                    Button(working ? "Sending…" : "Pay") { pay(quote) }
+                    Button(working ? "Sending…" : "Pay", action: submit)
                         .glassButton(prominent: true)
                         .disabled(working || quote.isExpired || quote.totalAmount > (balance ?? 0))
                         .accessibilityIdentifier("custom-payment-pay")
@@ -3875,30 +3867,24 @@ private struct CustomMeltView: View {
         }
     }
 
-    private func createQuote() {
-        guard let amount, method.accepts(amount), !working else { return }
+    private func submit() {
+        let current = quote
+        guard !working, current != nil ? !submitted : method.accepts(amount) else { return }
         working = true
         error = nil
+        if current != nil { submitted = true }
         Task { @MainActor in
             defer { working = false }
             do {
-                quote = try await walletManager.createCustomMeltQuote(method: method.method, request: request,
-                    amount: amount, mintURL: mint.url, unit: method.unit)
-            } catch { self.error = error.localizedDescription }
-        }
-    }
-
-    private func pay(_ quote: MeltQuoteInfo) {
-        guard !working && !submitted else { return }
-        working = true
-        submitted = true
-        error = nil
-        Task { @MainActor in
-            defer { working = false }
-            do {
-                let result = try await walletManager.meltTokens(quoteId: quote.id, mintUrl: quote.mintUrl)
-                settled = result.settlement == .settled
-                if settled { settledFee = result.feePaid }
+                if let current {
+                    let result = try await walletManager.meltTokens(quoteId: current.id, mintUrl: current.mintUrl)
+                    settled = result.settlement == .settled
+                    if settled { settledFee = result.feePaid }
+                } else {
+                    quote = try await walletManager.createCustomMeltQuote(
+                        method: method.method, request: request, amount: amount, mintURL: mint.url, unit: method.unit
+                    )
+                }
             } catch { self.error = error.localizedDescription }
         }
     }

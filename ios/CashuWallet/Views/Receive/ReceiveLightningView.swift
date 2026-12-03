@@ -532,42 +532,54 @@ struct ReceiveLightningView: View {
                 .accessibilityHint("Show your address to receive any amount")
                 .accessibilityIdentifier("receive-lightning-address")
             }
-            QuoteAmountEntry {
-                amountHero
-            } details: {
-                // Stays mounted while the request is being created so the hero
-                // amount does not jump vertically; disabled instead.
-                if let mint = walletManager.activeMint {
-                    mintSelector(mint: mint)
-                        .disabled(isCreatingRequest)
-                }
-            } keypad: {
-                Group {
-                    if isSatReceive {
-                        NumberPadAmountInput(amountString: $amountString, unit: entryUnit)
-                    } else {
-                        NumberPadAmountInput(amountString: $amountString, decimals: receiveUnitDecimals)
-                    }
-                }
-                .onChange(of: amountString) { _, newValue in
-                    // Typing a digit takes over from the amountless offer.
-                    if isAmountless && !newValue.isEmpty { isAmountless = false }
-                }
-            } action: {
-                Button(action: createRequest) {
-                    LoadingButtonLabel(
-                        title: selectedMethod.createActionTitle,
-                        isLoading: isCreatingRequest
-                    )
-                }
-                // Quiet tonal fill, matching Android's gray keypad CTA — the white
-                // ink stays reserved for the pay-confirm commit.
-                .flatSheetSecondaryButton()
-                .accessibilityIdentifier("receive-lightning-create-request")
-                .accessibilityLabel(selectedMethod.createActionTitle)
-                .accessibilityValue(isCreatingRequest ? "In progress" : "")
-                .disabled(!canCreateRequest)
+            Spacer()
+
+            amountHero
+
+            Spacer()
+
+            // Under the amount, over the keypad — the same slot the send flows use.
+            // Stays mounted while the request is being created: removing it
+            // re-centred the hero amount 28pt lower in a single frame. Disabled
+            // rather than stripped of its chevron, which would re-centre the
+            // mint's name.
+            if let mint = walletManager.activeMint {
+                mintSelector(mint: mint)
+                    .disabled(isCreatingRequest)
+                    // Aligned to the number pad below, not the CTA.
+                    .padding(.horizontal, NumberPadMetrics.gutter)
+                    .padding(.bottom, 8)
             }
+
+            Group {
+                if isSatReceive {
+                    NumberPadAmountInput(amountString: $amountString, unit: entryUnit)
+                } else {
+                    NumberPadAmountInput(amountString: $amountString, decimals: receiveUnitDecimals)
+                }
+            }
+            .padding(.horizontal, NumberPadMetrics.gutter)
+            .onChange(of: amountString) { _, newValue in
+                // Typing a digit takes over from the amountless offer.
+                if isAmountless && !newValue.isEmpty { isAmountless = false }
+            }
+
+            Button(action: createRequest) {
+                LoadingButtonLabel(
+                    title: selectedMethod.createActionTitle,
+                    isLoading: isCreatingRequest
+                )
+            }
+            // Quiet tonal fill, matching Android's gray keypad CTA — the white
+            // ink stays reserved for the pay-confirm commit.
+            .flatSheetSecondaryButton()
+            .accessibilityIdentifier("receive-lightning-create-request")
+            .accessibilityLabel(selectedMethod.createActionTitle)
+            .accessibilityValue(isCreatingRequest ? "In progress" : "")
+            .disabled(!canCreateRequest)
+            .padding(.horizontal)
+            .padding(.top, 16)
+            .padding(.bottom, 16)
         }
     }
 

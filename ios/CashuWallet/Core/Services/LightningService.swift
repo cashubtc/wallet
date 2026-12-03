@@ -244,13 +244,8 @@ class LightningService: ObservableObject {
         }
 
         if method.isCustom {
-            let mintURL = targetMintURL ?? activeMint.url
-            let mint = getMints().first { $0.url == mintURL } ?? (activeMint.url == mintURL ? activeMint : nil)
-            guard let settings = mint?.mintMethodSettings?.first(where: {
-                $0.method == method && $0.unit == PaymentRequestDecoder.unitDescription(unit)
-            }), let amount, settings.accepts(amount) else {
-                throw WalletError.networkError("This payment method or amount is not supported by the selected mint and unit.")
-            }
+            try requireCustomMethod(method, mintURL: targetMintURL ?? activeMint.url,
+                                    unit: PaymentRequestDecoder.unitDescription(unit), amount: amount, melt: false, fallbackMint: activeMint)
         }
 
         if method == .onchain {
@@ -500,12 +495,7 @@ class LightningService: ObservableObject {
     func createCustomMeltQuote(
         method: PaymentMethodKind, request: String, amount: UInt64, mintURL: String, unit: String
     ) async throws -> MeltQuoteInfo {
-        guard method.isCustom,
-              let settings = getMints().first(where: { $0.url == mintURL })?.meltMethodSettings?.first(where: {
-                  $0.method == method && $0.unit == unit
-              }), settings.accepts(amount) else {
-            throw WalletError.networkError("This payment method or amount is not supported by the selected mint and unit.")
-        }
+        try requireCustomMethod(method, mintURL: mintURL, unit: unit, amount: amount, melt: true)
         guard let repo = walletRepository() else { throw WalletError.notInitialized }
         let wallet = try await repo.getWallet(mintUrl: MintUrl(url: mintURL), unit: PaymentRequestDecoder.currencyUnit(from: unit))
         let extra = String(decoding: try JSONEncoder().encode(["amount": amount]), as: UTF8.self)
@@ -514,7 +504,19 @@ class LightningService: ObservableObject {
         return meltQuoteInfo(from: quote, paymentMethod: method, fallbackMintUrl: mintURL)
     }
 
-    /// Create a melt quote for paying a BOLT11 invoice or BOLT12 offer.
+    private func requireCustomMethod(
+        _ method: PaymentMethodKind, mintURL: String, unit: String, amount: UInt64?, melt: Bool, fallbackMint: MintInfo? = nil
+    ) throws {
+        let mint = getMints().first { $0.url == mintURL } ?? (fallbackMint?.url == mintURL ? fallbackMint : nil)
+        let list = melt ? mint?.meltMethodSettings : mint?.mintMethodSettings
+        guard method.isCustom, let amount, list?.first(where: { $0.method == method && $0.unit == unit })?.accepts(amount) == true else {
+            throw WalletError.networkError("This payment method or amount is not supported by the selected mint and unit.")
+        }
+    }
+
+    /// Create a melt quote for paying a Lightning payment request
+    /// - Parameter request: The BOLT11 invoice or BOLT12 offer to pay
+    /// - Returns: Melt quote with fee information
     func createMeltQuote(
         request: String,
         amount: UInt64? = nil,

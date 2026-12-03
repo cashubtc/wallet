@@ -13,22 +13,23 @@ internal fun CdkNuts.reportedMintMethods(): List<PaymentMethodKind> =
     PaymentMethodKind.ordered(reportedMintSettings().map { it.method })
 
 internal fun CdkNuts.reportedMintSettings(): List<AdvertisedPaymentMethod> =
-    if (nut04.disabled) emptyList() else nut04.methods.mapNotNull { entry ->
-        entry.method.toKnownPaymentMethodKind()?.let { method ->
-            AdvertisedPaymentMethod(method, entry.unit.toDomainUnit(), entry.methodName,
-                entry.minAmount?.value?.coerceAtMost(Long.MAX_VALUE.toULong())?.toLong(),
-                entry.maxAmount?.value?.coerceAtMost(Long.MAX_VALUE.toULong())?.toLong())
-        }
+    if (nut04.disabled) emptyList() else nut04.methods.mapNotNull {
+        advertisedMethod(it.method, it.unit, it.methodName, it.minAmount, it.maxAmount)
     }.distinctBy { it.method to it.unit }
 
 internal fun CdkNuts.reportedMeltSettings(): List<AdvertisedPaymentMethod> =
-    if (nut05.disabled) emptyList() else nut05.methods.mapNotNull { entry ->
-        entry.method.toKnownPaymentMethodKind()?.let { method ->
-            AdvertisedPaymentMethod(method, entry.unit.toDomainUnit(), entry.methodName,
-                entry.minAmount?.value?.coerceAtMost(Long.MAX_VALUE.toULong())?.toLong(),
-                entry.maxAmount?.value?.coerceAtMost(Long.MAX_VALUE.toULong())?.toLong())
-        }
+    if (nut05.disabled) emptyList() else nut05.methods.mapNotNull {
+        advertisedMethod(it.method, it.unit, it.methodName, it.minAmount, it.maxAmount)
     }.distinctBy { it.method to it.unit }
+
+private fun advertisedMethod(
+    method: CdkPaymentMethod, unit: CdkCurrencyUnit, name: String?,
+    min: org.cashudevkit.Amount?, max: org.cashudevkit.Amount?,
+): AdvertisedPaymentMethod? = method.toKnownPaymentMethodKind()?.let {
+    AdvertisedPaymentMethod(it, unit.toDomainUnit(), name,
+        min?.value?.coerceAtMost(Long.MAX_VALUE.toULong())?.toLong(),
+        max?.value?.coerceAtMost(Long.MAX_VALUE.toULong())?.toLong())
+}
 
 /**
  * True when any NUT-04 bolt12 method advertises `description: true`. Null or

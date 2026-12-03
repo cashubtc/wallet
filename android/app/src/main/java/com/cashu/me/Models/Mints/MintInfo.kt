@@ -55,7 +55,6 @@ data class MintInfo(
         (if (melt) meltMethodSettings else mintMethodSettings)
             ?.firstOrNull { it.method == method && it.unit == unit }?.displayName ?: method.friendlyTitle
 
-
     /**
      * Compares every persisted field except [lastUpdatedEpochMillis], so an
      * unchanged NUT-06 refresh does not rewrite storage or re-emit wallet state.

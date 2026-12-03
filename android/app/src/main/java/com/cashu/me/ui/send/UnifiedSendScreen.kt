@@ -31,16 +31,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,6 +101,10 @@ import com.cashu.me.Core.normalizedMintUrlForSelection
 import com.cashu.me.Core.presentation
 import com.cashu.me.Core.routeForCashuPaymentRequest
 import com.cashu.me.Core.selectMintForMeltPayment
+import com.cashu.me.Core.Protocols.CurrencyAmount
+import com.cashu.me.Core.Protocols.CurrencyRegistry
+import com.cashu.me.Core.UnitAmountEntry
+import com.cashu.me.Models.AdvertisedPaymentMethod
 import com.cashu.me.Models.MeltPaymentSummary
 import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltQuoteInfo
@@ -104,11 +112,14 @@ import com.cashu.me.Models.MeltSettlement
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Models.MintQuoteState
+import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.R
+import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.CashuTextField
+import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.EmptyStateSize
 import com.cashu.me.ui.components.GhostButton
@@ -121,11 +132,13 @@ import com.cashu.me.ui.components.MintSelectorDirection
 import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.NumberPadFooter
+import com.cashu.me.ui.components.PaymentDetailContent
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.QrCard
+import com.cashu.me.ui.components.QuoteReferenceDetails
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.SkeletonValue
 import com.cashu.me.ui.components.SpinnerRing
@@ -235,7 +248,7 @@ fun UnifiedSendScreen(
             android.nfc.NfcAdapter.getDefaultAdapter(context) != null
     }
 
-    var customDestination by remember { mutableStateOf<Pair<MintInfo, com.cashu.me.Models.AdvertisedPaymentMethod>?>(null) }
+    var customDestination by remember { mutableStateOf<Pair<MintInfo, AdvertisedPaymentMethod>?>(null) }
     customDestination?.let { (mint, method) ->
         CustomMeltSheet(walletManager, mint, method, onClose = { customDestination = null })
     }
@@ -2059,5 +2072,164 @@ private fun TopUpQuoteSheet(
                 CashuRequestTopUpPhase.Done -> PrimaryButton(text = "Sent", onClick = {}, enabled = false)
             }
         }
+    }
+}
+
+/** Explicit method selection makes an opaque backend request unambiguous. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomMeltSheet(walletManager: WalletManager, mint: MintInfo, method: AdvertisedPaymentMethod, onClose: () -> Unit) {
+    val wallet by walletManager.state.collectAsState()
+    var rawAmount by remember { mutableStateOf("") }
+    var request by remember { mutableStateOf("") }
+    var requestDraft by remember { mutableStateOf("") }
+    var showRequestEditor by remember { mutableStateOf(false) }
+    var quote by remember { mutableStateOf<MeltQuoteInfo?>(null) }
+    var balance by remember { mutableStateOf<Long?>(null) }
+    var working by remember { mutableStateOf(false) }
+    var submitted by remember { mutableStateOf(false) }
+    var settled by remember { mutableStateOf(false) }
+    var settledFee by remember { mutableStateOf<Long?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val currency = CurrencyRegistry.currencyForMintUnit(method.unit)
+    val formatter = remember { AmountFormatter() }
+    val amount = UnitAmountEntry.baseUnits(rawAmount, currency.decimals).takeIf { it > 0 }
+    val transaction = quote?.let { q ->
+        wallet.transactions.firstOrNull { it.quoteId == q.id && it.mintUrl == mint.url && it.unit == method.unit }
+    }
+    fun formatted(value: Long) = CurrencyAmount(value, currency).formatted()
+    val amountWarning = when {
+        amount == null -> null
+        amount > (balance ?: 0) -> "Insufficient balance."
+        method.minAmount?.let { amount < it } == true -> "Minimum: ${formatted(method.minAmount)}"
+        method.maxAmount?.let { amount > it } == true -> "Maximum: ${formatted(method.maxAmount)}"
+        else -> null
+    }
+    fun submit() {
+        val current = quote
+        working = true; error = null
+        if (current != null) submitted = true
+        // Submission survives dismissal/recreation; CDK owns the durable operation.
+        walletManager.launch {
+            try {
+                if (current == null) quote = walletManager.createCustomMeltQuote(method.method, request, requireNotNull(amount), mint.url, method.unit)
+                else {
+                    val result = walletManager.meltTokens(current.id, current.mintUrl)
+                    settled = result.settlement == MeltSettlement.Settled
+                    if (settled) settledFee = result.feePaid
+                }
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (failure: Exception) { error = failure.message ?: "Payment could not be completed."
+            } finally { working = false }
+        }
+    }
+
+    LaunchedEffect(mint.url, method.unit) { balance = walletManager.unitBalance(mint.url, method.unit) }
+    LaunchedEffect(transaction?.status) {
+        if (submitted && transaction?.status == TransactionStatus.Completed) { settled = true; error = null }
+    }
+    ModalBottomSheet(
+        onDismissRequest = { if (!working) onClose() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !working }),
+        scrimColor = CashuTheme.colors.sheetScrim,
+    ) {
+        SheetHeader(title = method.displayName, actions = {
+            if (quote == null) {
+                IconButton(onClick = { requestDraft = request; showRequestEditor = true }, enabled = !working) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "Payment request or memo${if (request.isEmpty()) " (optional)" else ": $request"}")
+                }
+            }
+        })
+        val current = quote
+        if (settled && current != null) {
+            PaymentStatusScreen(phase = PaymentStatusPhase.Success, title = "Payment Sent!", onDone = onClose, rows = {
+                InspectorRow(label = "Amount", value = formatted(current.amount))
+                InspectorRow(label = "Fee", value = formatted(settledFee ?: transaction?.fee ?: 0))
+                InspectorRow(label = "Mint", value = mint.name)
+            })
+        } else if (current == null) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = CashuTheme.spacing.comfortable).imePadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.height(CashuTheme.spacing.default))
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.testTag("custom-payment-amount")) {
+                    AmountEntryHero(entryRaw = rawAmount, isSat = method.unit == "sat", unit = method.unit,
+                        useBitcoinSymbol = false, formatter = formatter)
+                }
+                (error ?: amountWarning)?.let {
+                    Spacer(Modifier.height(CashuTheme.spacing.default))
+                    InlineNotice(text = it, severity = NoticeSeverity.Caution)
+                }
+                Spacer(Modifier.weight(1f))
+                AmountEntryMintSelector(direction = MintSelectorDirection.Source, mint = mint,
+                    balanceText = balance?.let(::formatted) ?: "…")
+                Spacer(Modifier.height(CashuTheme.spacing.snug))
+                NumberPadFooter(amount = rawAmount, onAmountChange = { if (!working) rawAmount = it },
+                    decimals = currency.decimals, buttonText = "Create quote", onButtonClick = ::submit,
+                    buttonEnabled = !working && amount != null && method.accepts(amount) && amount <= (balance ?: 0),
+                    buttonLoading = working, buttonModifier = Modifier.testTag("custom-payment-quote"))
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+                PaymentDetailContent(
+                    modifier = Modifier.weight(1f),
+                    hero = { qrSize -> QrCard(content = current.id, size = qrSize, staticOnly = true, confirmationMessage = "Copied quote ID") },
+                ) {
+                    AmountText(text = formatted(current.amount),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                        semanticsLabel = "Payment amount: ${formatted(current.amount)}")
+                    if (submitted && (error == null || transaction != null)) {
+                        Text(if (working) "Sending…" else if (transaction?.status == TransactionStatus.Failed) "Payment failed" else "Payment pending",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    QuoteReferenceDetails(current.id)
+                    val notice = error ?: when {
+                        submitted -> null
+                        current.totalAmount > (balance ?: 0) -> "Insufficient balance, including fees."
+                        current.isExpired -> "Quote expired. Edit the amount to request a new quote."
+                        else -> null
+                    }
+                    notice?.let { InlineNotice(text = it, severity = NoticeSeverity.Caution) }
+                    Column {
+                        InspectorRow(label = "Maximum fee", value = formatted(current.feeReserve), valueMonospaced = true)
+                        InspectorRow(label = "Total", value = formatted(current.totalAmount), valueMonospaced = true)
+                        InspectorRow(label = "Mint", value = mint.name)
+                        if (request.isNotEmpty()) DescriptionDetailRow(request)
+                    }
+                }
+                Column(
+                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable).navigationBarsPadding(),
+                    verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (submitted) {
+                        PrimaryButton(text = "Done", enabled = !working, onClick = onClose)
+                    } else {
+                        PrimaryButton(
+                            text = if (working) "Processing…" else "Pay",
+                            enabled = !working && !current.isExpired && current.totalAmount <= (balance ?: 0),
+                            modifier = Modifier.testTag("custom-payment-pay"),
+                            onClick = ::submit,
+                        )
+                        TextButton(onClick = { quote = null; error = null }, enabled = !working) { Text("Edit amount") }
+                    }
+                }
+            }
+        }
+    }
+    if (showRequestEditor) {
+        AlertDialog(
+            onDismissRequest = { showRequestEditor = false },
+            title = { Text("Payment request or memo") },
+            text = {
+                OutlinedTextField(requestDraft, { requestDraft = it }, label = { Text("Optional") },
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth().testTag("custom-payment-request"))
+            },
+            confirmButton = { TextButton(onClick = { request = requestDraft; showRequestEditor = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRequestEditor = false }) { Text("Cancel") } },
+        )
     }
 }

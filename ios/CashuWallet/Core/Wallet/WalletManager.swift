@@ -92,8 +92,7 @@ class WalletManager: ObservableObject {
             guard let self else { return [] }
             return self.trackedMintUrlsForWalletAccess()
         },
-        walletStore: walletStore,
-        getMints: { [weak self] in self?.mints ?? [] }
+        walletStore: walletStore
     )
     
     /// Token operations service

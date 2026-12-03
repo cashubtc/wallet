@@ -675,18 +675,10 @@ class MintService: ObservableObject {
             mintInfo.units = supportedUnits(from: fetchedInfo.nuts)
             mintInfo.mintUnits = mintableUnits(from: fetchedInfo.nuts)
 
-            var mintIDs = Set<String>()
-            let mintSettings: [AdvertisedPaymentMethod] = fetchedInfo.nuts.nut04.disabled ? [] : fetchedInfo.nuts.nut04.methods.compactMap {
-                guard let method = PaymentMethodKind.from($0.method) else { return nil }
-                return AdvertisedPaymentMethod(method: method, unit: PaymentRequestDecoder.unitDescription($0.unit),
-                                               name: $0.methodName, minAmount: $0.minAmount?.value, maxAmount: $0.maxAmount?.value)
-            }.filter { mintIDs.insert($0.id).inserted }
-            var meltIDs = Set<String>()
-            let meltSettings: [AdvertisedPaymentMethod] = fetchedInfo.nuts.nut05.disabled ? [] : fetchedInfo.nuts.nut05.methods.compactMap {
-                guard let method = PaymentMethodKind.from($0.method) else { return nil }
-                return AdvertisedPaymentMethod(method: method, unit: PaymentRequestDecoder.unitDescription($0.unit),
-                                               name: $0.methodName, minAmount: $0.minAmount?.value, maxAmount: $0.maxAmount?.value)
-            }.filter { meltIDs.insert($0.id).inserted }
+            let mintSettings = advertisedMethods(fetchedInfo.nuts.nut04.disabled,
+                fetchedInfo.nuts.nut04.methods.map { ($0.method, $0.unit, $0.methodName, $0.minAmount, $0.maxAmount) })
+            let meltSettings = advertisedMethods(fetchedInfo.nuts.nut05.disabled,
+                fetchedInfo.nuts.nut05.methods.map { ($0.method, $0.unit, $0.methodName, $0.minAmount, $0.maxAmount) })
             mintInfo.mintMethodSettings = mintSettings
             mintInfo.meltMethodSettings = meltSettings
             mintInfo.supportedMintMethods = PaymentMethodKind.ordered(mintSettings.map(\.method))
@@ -703,7 +695,7 @@ class MintService: ObservableObject {
             // Live NUT-05 advertisement is authoritative, including false.
             mintInfo.supportsAmountlessBolt11Melt = MintInfo.reportsAmountlessBolt11Melt(
                 methods: fetchedInfo.nuts.nut05.methods.map {
-                    (PaymentMethodKind.from($0.method), $0.unit == .sat, $0.amountless)
+                    (PaymentMethodKind.from($0.method), isSatUnit($0.unit), $0.amountless)
                 }
             )
 
@@ -711,11 +703,11 @@ class MintService: ObservableObject {
             // the rail must stop being offered for transfers.
             mintInfo.bolt11Sat = Bolt11SatCapability.reported(
                 mint: fetchedInfo.nuts.nut04.methods.map {
-                    (PaymentMethodKind.from($0.method), $0.unit == .sat, $0.minAmount?.value, $0.maxAmount?.value)
+                    (PaymentMethodKind.from($0.method), isSatUnit($0.unit), $0.minAmount?.value, $0.maxAmount?.value)
                 },
                 mintingDisabled: fetchedInfo.nuts.nut04.disabled,
                 melt: fetchedInfo.nuts.nut05.methods.map {
-                    (PaymentMethodKind.from($0.method), $0.unit == .sat, $0.minAmount?.value, $0.maxAmount?.value)
+                    (PaymentMethodKind.from($0.method), isSatUnit($0.unit), $0.minAmount?.value, $0.maxAmount?.value)
                 },
                 meltingDisabled: fetchedInfo.nuts.nut05.disabled
             )
@@ -727,6 +719,20 @@ class MintService: ObservableObject {
 
         mintInfo.lastUpdated = now
         return mintInfo
+    }
+
+    private func advertisedMethods(
+        _ disabled: Bool,
+        _ rows: [(Cdk.PaymentMethod, Cdk.CurrencyUnit, String?, Cdk.Amount?, Cdk.Amount?)]
+    ) -> [AdvertisedPaymentMethod] {
+        guard !disabled else { return [] }
+        var seen = Set<String>()
+        return rows.compactMap { method, unit, name, minAmount, maxAmount in
+            PaymentMethodKind.from(method).map {
+                AdvertisedPaymentMethod(method: $0, unit: PaymentRequestDecoder.unitDescription(unit),
+                                        name: name, minAmount: minAmount?.value, maxAmount: maxAmount?.value)
+            }
+        }.filter { seen.insert($0.id).inserted }
     }
 
     private func supportedUnits(from nuts: Cdk.Nuts) -> [String] {
@@ -742,6 +748,13 @@ class MintService: ObservableObject {
         let units = nuts.mintUnits.map(PaymentRequestDecoder.unitDescription)
         let uniqueUnits = Array(Set(units)).sorted()
         return uniqueUnits.isEmpty ? ["sat"] : uniqueUnits
+    }
+
+    private func isSatUnit(_ unit: Cdk.CurrencyUnit) -> Bool {
+        if case .sat = unit {
+            return true
+        }
+        return false
     }
 
 }

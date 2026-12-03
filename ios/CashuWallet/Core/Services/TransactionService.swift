@@ -32,7 +32,6 @@ class TransactionService: ObservableObject {
     private let walletDatabase: () -> WalletSqliteDatabase?
     private let getTrackedMintUrls: () -> [String]
     private let walletStore: WalletStore
-    private let getMints: () -> [MintInfo]
     private let observeOnchainPayment: (String, String?, UInt64, Date) async -> OnchainPaymentObservation?
 
     // MARK: - Initialization
@@ -42,7 +41,6 @@ class TransactionService: ObservableObject {
         walletDatabase: @escaping () -> WalletSqliteDatabase?,
         getTrackedMintUrls: @escaping () -> [String],
         walletStore: WalletStore = WalletStore(),
-        getMints: @escaping () -> [MintInfo] = { [] },
         observeOnchainPayment: @escaping (String, String?, UInt64, Date) async -> OnchainPaymentObservation? = {
             await OnchainExplorer.observePayment(for: $0, mintURL: $1, expectedAmount: $2, createdAfter: $3)
         }
@@ -51,7 +49,6 @@ class TransactionService: ObservableObject {
         self.walletDatabase = walletDatabase
         self.getTrackedMintUrls = getTrackedMintUrls
         self.walletStore = walletStore
-        self.getMints = getMints
         self.observeOnchainPayment = observeOnchainPayment
     }
 
@@ -139,9 +136,6 @@ class TransactionService: ObservableObject {
                         walletTransaction.quoteId = tx.quoteId
                         walletTransaction.sagaId = tx.sagaId
                         walletTransaction.paymentMethod = paymentMethod
-                        walletTransaction.paymentMethodLabel = getMints().first { $0.url == mintUrlString }?.methodName(
-                            paymentMethod ?? .bolt11, unit: unitString, melt: tx.direction == .outgoing
-                        )
                         walletTransaction.unit = PaymentRequestDecoder.unitDescription(tx.unit)
                         // CDK records a deposit's mint while it is in flight:
                         // the mint has credited it and the ecash is landing.
@@ -264,11 +258,17 @@ class TransactionService: ObservableObject {
         // (including request totals) sees the same unique history.
         var seenIDs = Set<String>()
         let uniqueTransactions = allTransactions.filter { seenIDs.insert($0.id).inserted }
-        let rows = MintReceiptProjection.project(uniqueTransactions).map { $0.restoringDescription(from: requests) }
-            .sorted { $0.date > $1.date }
+        let mints = walletStore.loadMints()
+        let rows = MintReceiptProjection.project(uniqueTransactions).map { transaction in
+            var tx = transaction.restoringDescription(from: requests)
+            if let method = tx.paymentMethod, method.isCustom {
+                tx.paymentMethodLabel = mints.first { $0.url == tx.mintUrl }?
+                    .methodName(method, unit: tx.unit, melt: tx.type == .outgoing)
+            }
+            return tx
+        }.sorted { $0.date > $1.date }
         // Rows retained from a failed read may already be folded. The
         // projection leaves those as they are, so nothing is folded twice.
-        let mints = walletStore.loadMints()
         transactions = MintTransferProjection.project(
             rows,
             records: mintTransfers,
@@ -541,9 +541,6 @@ class TransactionService: ObservableObject {
             )
             transaction.paymentMethod = paymentMethod
             transaction.unit = PaymentRequestDecoder.unitDescription(quote.unit)
-            transaction.paymentMethodLabel = getMints().first { $0.url == quote.mintUrl.url }?.methodName(
-                paymentMethod, unit: transaction.unit
-            )
             transaction.isUnpaidInvoice = isUnpaidBolt11
             transaction.isUnfundedAddress = isUnfundedAddress
             transaction.onchainDeposit = deposit

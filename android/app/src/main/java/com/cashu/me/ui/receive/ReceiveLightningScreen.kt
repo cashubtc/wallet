@@ -114,7 +114,6 @@ import com.cashu.me.Models.MintQuoteRetryState
 import com.cashu.me.Models.MintQuoteState
 import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.ui.components.AmountEntryHero
-import com.cashu.me.ui.components.QuoteAmountEntry
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.CashuTextField
@@ -1475,9 +1474,13 @@ internal fun InputFace(
     onShowLightningAddress: (() -> Unit)? = null,
 ) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = CashuTheme.spacing.comfortable)
+            .imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Spacer(Modifier.height(CashuTheme.spacing.default))
         if (onShowLightningAddress != null) {
             androidx.compose.material3.TextButton(
                 onClick = onShowLightningAddress,
@@ -1488,74 +1491,76 @@ internal fun InputFace(
                 Text("Lightning Address", style = MaterialTheme.typography.bodyLarge)
             }
         }
-        QuoteAmountEntry(hero = {
-            if (selectedMethod == PaymentMethodKind.Onchain) {
-                Text(
-                    text = "ON-CHAIN",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = CapsuleShape,
-                        )
-                        .padding(
-                            horizontal = CashuTheme.spacing.default,
-                            vertical = CashuTheme.spacing.micro,
-                        ),
-                )
-                Spacer(Modifier.height(CashuTheme.spacing.snug))
-            }
-            // Sat mint unit: iOS CurrencyAmountDisplay entry mode — preferred unit
-            // leads, mint-unit (sats) stays visible/flipable. Non-sat mint units
-            // stay native with no BTC-price conversion.
-            if (isSatUnit) {
-                AmountFlipDisplay(
-                    amountSats = amountSats,
-                    primary = entryPrimary,
-                    onFlip = onFlipEntryPrimary,
-                    btcPrice = btcPrice,
-                    currencyCode = fiatCurrencyCode,
-                    useBitcoinSymbol = useBitcoinSymbol,
-                    entryRaw = amount,
-                    primaryAccessibilityPrefix = "Request amount",
-                )
-            } else {
-                AmountEntryHero(
-                    entryRaw = amount,
-                    isSat = false,
-                    unit = unit,
-                    useBitcoinSymbol = useBitcoinSymbol,
-                    formatter = formatter,
-                )
-            }
-            if (errorText != null) {
-                Spacer(Modifier.height(CashuTheme.spacing.default))
-                InlineNotice(text = errorText, severity = NoticeSeverity.Error)
-            }
-        }, details = {
-            // Stays mounted while the request is being created so the hero
-            // amount does not jump vertically; goes inert instead.
-            if (mint != null) {
-                AmountEntryMintSelector(
-                    direction = MintSelectorDirection.Destination,
-                    mint = mint,
-                    onPickMint = onPickMint,
-                    enabled = !creating,
-                )
-                Spacer(Modifier.height(CashuTheme.spacing.snug))
-            }
-        }, footer = {
-            NumberPadFooter(
-                amount = amount,
-                onAmountChange = onAmountChange,
-                decimals = decimals,
-                buttonText = if (creating) "Creating…" else selectedMethod.createActionTitle,
-                onButtonClick = onCreate,
-                buttonEnabled = !creating && (!selectedMethod.requiresMintAmount || amountValid),
-                buttonLoading = creating,
+        Spacer(Modifier.weight(1f))
+        if (selectedMethod == PaymentMethodKind.Onchain) {
+            Text(
+                text = "ON-CHAIN",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .background(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = CapsuleShape,
+                    )
+                    .padding(
+                        horizontal = CashuTheme.spacing.default,
+                        vertical = CashuTheme.spacing.micro,
+                    ),
             )
-        })
+            Spacer(Modifier.height(CashuTheme.spacing.snug))
+        }
+        // Sat mint unit: iOS CurrencyAmountDisplay entry mode — preferred unit
+        // leads, mint-unit (sats) stays visible/flipable. Non-sat mint units
+        // stay native with no BTC-price conversion.
+        if (isSatUnit) {
+            AmountFlipDisplay(
+                amountSats = amountSats,
+                primary = entryPrimary,
+                onFlip = onFlipEntryPrimary,
+                btcPrice = btcPrice,
+                currencyCode = fiatCurrencyCode,
+                useBitcoinSymbol = useBitcoinSymbol,
+                entryRaw = amount,
+                primaryAccessibilityPrefix = "Request amount",
+            )
+        } else {
+            AmountEntryHero(
+                entryRaw = amount,
+                isSat = false,
+                unit = unit,
+                useBitcoinSymbol = useBitcoinSymbol,
+                formatter = formatter,
+            )
+        }
+        if (errorText != null) {
+            Spacer(Modifier.height(CashuTheme.spacing.default))
+            InlineNotice(text = errorText, severity = NoticeSeverity.Error)
+        }
+        Spacer(Modifier.weight(1f))
+        // Under the amount, over the keypad — the same slot the send flows use.
+        // Stays mounted while the request is being created: removing it here
+        // re-balances the two weighted spacers and drops the hero amount by
+        // the row's height in a single frame, then pops it back when the face
+        // exits. It goes inert while a request is in flight rather than losing
+        // its chevron, which re-centred the mint's name.
+        if (mint != null) {
+            AmountEntryMintSelector(
+                direction = MintSelectorDirection.Destination,
+                mint = mint,
+                onPickMint = onPickMint,
+                enabled = !creating,
+            )
+            Spacer(Modifier.height(CashuTheme.spacing.snug))
+        }
+        NumberPadFooter(
+            amount = amount,
+            onAmountChange = onAmountChange,
+            decimals = decimals,
+            buttonText = if (creating) "Creating…" else selectedMethod.createActionTitle,
+            onButtonClick = onCreate,
+            buttonEnabled = !creating && (!selectedMethod.requiresMintAmount || amountValid),
+            buttonLoading = creating,
+        )
     }
 }
 

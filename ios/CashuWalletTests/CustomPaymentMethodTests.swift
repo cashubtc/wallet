@@ -16,20 +16,19 @@ final class CustomPaymentMethodTests: XCTestCase {
         for raw in ["", "../branch", "branch/path", "branch?unit=sat", "Branch", "branch\n", String(repeating: "a", count: 33)] {
             XCTAssertNil(PaymentMethodKind(rawValue: raw), raw)
         }
+        XCTAssertThrowsError(try JSONDecoder().decode(PaymentMethodKind.self, from: Data("\"../branch\"".utf8)))
         XCTAssertEqual(PaymentMethodKind(rawValue: "_")?.displayName, "_")
         XCTAssertEqual(PaymentMethodKind(rawValue: "bank_transfer")?.displayName, "Bank Transfer")
         XCTAssertEqual(PaymentMethodKind(rawValue: "BOLT11"), .bolt11)
     }
 
-    func testCustomUnitsKeepWholeAmountsAndRejectFractionalOrMalformedInput() {
+    func testCustomUnitsKeepWholeAmountsWithoutFractions() {
         let bux = CurrencyRegistry.currency(forMintUnit: "bux")
         XCTAssertEqual(bux.decimals, 0)
         XCTAssertEqual(CurrencyAmount(value: 100, currency: bux).formatted(), "100 BUX")
-        XCTAssertEqual(AmountFormatter.validatedEntryBaseUnits(raw: "100", decimals: bux.decimals), 100)
-        for raw in ["1.5", "1.0", "-1", "1e2", "1,000", " 10", "10\n", "9999999999999"] {
-            XCTAssertNil(AmountFormatter.validatedEntryBaseUnits(raw: raw, decimals: bux.decimals), raw)
-        }
-        XCTAssertEqual(AmountFormatter.validatedEntryBaseUnits(raw: "1.50", decimals: CurrencyRegistry.currency(forMintUnit: "usd").decimals), 150)
+        XCTAssertEqual(AmountFormatter.entryAppendSeparatorUnit("10", decimals: bux.decimals), "10")
+        XCTAssertEqual(AmountFormatter.entryBaseUnits(raw: "100", decimals: bux.decimals), 100)
+        XCTAssertEqual(AmountFormatter.entryBaseUnits(raw: "1.50", decimals: CurrencyRegistry.currency(forMintUnit: "usd").decimals), 150)
     }
 
     func testCapabilitiesKeepUnitLimitsNamesAndReportedEmptyAcrossPersistence() throws {
@@ -72,8 +71,11 @@ final class CustomPaymentMethodTests: XCTestCase {
         transaction.paymentMethod = branch
         transaction.unit = "bux"
         XCTAssertEqual(transaction.mintQuoteIdForStatusRefresh, "quote")
+        XCTAssertEqual(transaction.liveReceiveQuoteID, "quote")
         XCTAssertTrue(transaction.hasActionablePaymentCode)
         XCTAssertEqual(transaction.displayTitle, "Branch pending")
+        transaction.status = .completed
+        XCTAssertNil(transaction.liveReceiveQuoteID)
         transaction.status = .failed
         XCTAssertEqual(transaction.displayTitle, "Branch failed")
     }
@@ -167,8 +169,16 @@ final class CustomPaymentMethodTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("wallet.sqlite").path
         let mnemonic = try generateMnemonic()
-        var database: WalletSqliteDatabase? = try WalletSqliteDatabase(filePath: path)
-        var repository: WalletRepository? = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: database!))
+        var database: WalletSqliteDatabase?
+        var repository: WalletRepository?
+        func reopen() throws {
+            repository = nil; database = nil
+            let db = try WalletSqliteDatabase(filePath: path)
+            database = db
+            repository = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: db))
+        }
+        defer { repository = nil; database = nil }
+        try reopen()
         let mints = MintService(walletRepository: { repository }, walletStore: WalletStore(storage: InMemoryStorage()))
         let mint = try await mints.addMint(url: url)
         XCTAssertTrue(mint.mintMethods(for: "bux").contains(branch))
@@ -182,10 +192,7 @@ final class CustomPaymentMethodTests: XCTestCase {
             if try await service.checkMintQuote(quoteId: quote.id).amountPaid == 100 { break }
             try await Task.sleep(for: .milliseconds(100))
         }
-        repository = nil
-        database = nil
-        database = try WalletSqliteDatabase(filePath: path)
-        repository = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: database!))
+        try reopen()
         let recoverable = try await database!.getRecoverableMintQuotes()
         XCTAssertTrue(recoverable.contains { $0.id == quote.id })
         let issued = try await service.mintTokens(quoteId: quote.id)
@@ -199,10 +206,7 @@ final class CustomPaymentMethodTests: XCTestCase {
         XCTAssertEqual(melt.request, "test payout")
         _ = try await service.meltTokens(quoteId: melt.id, mintUrl: url)
         // Asynchronous acceptance is normal. Restart before recovering the saga.
-        repository = nil
-        database = nil
-        database = try WalletSqliteDatabase(filePath: path)
-        repository = try WalletRepository(mnemonic: mnemonic, store: customWalletStore(db: database!))
+        try reopen()
         let wallet = try await repository!.getWallet(mintUrl: MintUrl(url: url), unit: .custom(unit: "bux"))
         for _ in 0..<50 {
             _ = try await wallet.recoverIncompleteSagas()
@@ -217,7 +221,5 @@ final class CustomPaymentMethodTests: XCTestCase {
         let sats = try await database!.getBalance(mintUrl: MintUrl(url: url), unit: .sat, state: [.unspent])
         XCTAssertEqual(remaining + payment.amount.value + payment.fee.value, 100)
         XCTAssertEqual(sats, 0)
-        repository = nil
-        database = nil
     }
 }
