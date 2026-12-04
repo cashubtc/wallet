@@ -56,6 +56,7 @@ import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.NoticeSeverity
+import com.cashu.me.ui.components.scrollEndFade
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.SpinnerRing
@@ -256,11 +257,14 @@ internal fun ConfirmContent(
         // screen (a small phone, the largest font, a long memo with a notice),
         // so the button stays on screen (iOS PayFlowScaffold). While it fits, the
         // weights place it exactly as before.
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        // The part below the buttons fades into them, so a New mint note down
+        // there is seen to be there (iOS PayFlowScaffold).
+        val scroll = rememberScrollState()
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().scrollEndFade(scroll)) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .heightIn(min = maxHeight),
             ) {
                 // Hero sits in the upper third (iOS PayFlowScaffold proportions).

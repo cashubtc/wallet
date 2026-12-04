@@ -3,10 +3,7 @@ package com.cashu.me.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,7 +23,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.TransactionDisplay
@@ -100,7 +100,7 @@ fun TransactionRow(
         model.secondaryAmount?.takeIf { showsAmount && !hidden },
         model.timestamp,
     )
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .semantics {
@@ -114,43 +114,47 @@ fun TransactionRow(
             // Slightly looser than the original 16pt so home Recent + History
             // breathe between rows without going sparse.
             .padding(horizontal = CashuTheme.spacing.comfortable, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
-        DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.status == TransactionStatus.Failed)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = model.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-            Text(
-                // A deposit still on its way says so where its time sits; the time
-                // stays in the spoken label (iOS `TransactionRowView` parity).
-                text = TransactionDisplay.rowSubtitle(tx, model.timestamp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (showsAmount) Column(
-            horizontalAlignment = Alignment.End,
-            // The row's own description already says "Amount hidden"; keep the
-            // fading-out digits from being read alongside it.
-            modifier = if (hidden) Modifier.clearAndSetSemantics {} else Modifier,
-        ) {
-            AmountText(
-                text = amountText,
-                style = MaterialTheme.typography.bodyLarge
-                    .copy(fontWeight = FontWeight.Medium)
-                    .withMonoDigits(),
-                color = amountColor,
-                animated = false,
-                maxLines = 1,
-            )
-            if (model.secondaryAmount != null) {
-                AmountText(
+        // The row's own description already says "Amount hidden"; keep the
+        // fading-out digits from being read alongside it.
+        val amountSemantics = if (hidden) Modifier.clearAndSetSemantics {} else Modifier
+        LedgerRowLayout(
+            icon = {
+                DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.status == TransactionStatus.Failed)
+            },
+            title = {
+                Text(
+                    text = model.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            subtitle = {
+                Text(
+                    // A deposit still on its way says so where its time sits; the time
+                    // stays in the spoken label (iOS `TransactionRowView` parity).
+                    text = TransactionDisplay.rowSubtitle(tx, model.timestamp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            amount = {
+                if (showsAmount) AmountText(
+                    text = amountText,
+                    style = MaterialTheme.typography.bodyLarge
+                        .copy(fontWeight = FontWeight.Medium)
+                        .withMonoDigits(),
+                    color = amountColor,
+                    animated = false,
+                    maxLines = 1,
+                    modifier = amountSemantics,
+                )
+            },
+            secondaryAmount = {
+                if (showsAmount && model.secondaryAmount != null) AmountText(
                     // A no-break space, not nothing: the line keeps its height
                     // and the fiat value fades out rather than snapping away.
                     text = if (hidden) "\u00A0" else model.secondaryAmount,
@@ -160,7 +164,76 @@ fun TransactionRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     animated = false,
                     maxLines = 1,
+                    modifier = amountSemantics,
                 )
+            },
+        )
+    }
+}
+
+/**
+ * A ledger row's parts: the icon, the title over the time, and the amount over
+ * its fiat value at the end (iOS `TransactionRowView`). The amount and the time are
+ * never cut short: the title gives way first, ending in an ellipsis. When even
+ * the time can't fit beside the amount (a big amount on a small phone, or the
+ * largest text), the amount moves under the time, at the start, and the title
+ * takes the whole width.
+ */
+@Composable
+private fun LedgerRowLayout(
+    icon: @Composable () -> Unit,
+    title: @Composable () -> Unit,
+    subtitle: @Composable () -> Unit,
+    amount: @Composable () -> Unit,
+    secondaryAmount: @Composable () -> Unit,
+) {
+    val gap = CashuTheme.spacing.default
+    val stackedGap = CashuTheme.spacing.micro
+    Layout(contents = listOf(icon, title, subtitle, amount, secondaryAmount)) { slots, constraints ->
+        val (iconSlot, titleSlot, subtitleSlot, amountSlot, secondarySlot) = slots
+        val width = constraints.maxWidth
+        val gapPx = gap.roundToPx()
+        val loose = Constraints(maxWidth = width)
+        val iconPlaceable = iconSlot.firstOrNull()?.measure(loose)
+        val iconWidth = iconPlaceable?.width ?: 0
+        val textStart = iconWidth + gapPx
+        val textRoom = (width - textStart).coerceAtLeast(0)
+
+        val amountPlaceables = (amountSlot + secondarySlot).map { it.measure(Constraints(maxWidth = textRoom)) }
+        val amountWidth = amountPlaceables.maxOfOrNull { it.width } ?: 0
+        val besideRoom = textRoom - if (amountWidth > 0) amountWidth + gapPx else 0
+        val subtitleNeeds = subtitleSlot.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
+        val stacked = besideRoom < subtitleNeeds
+
+        val textWidth = if (stacked) textRoom else besideRoom.coerceAtLeast(0)
+        val textConstraints = Constraints(maxWidth = textWidth)
+        val titlePlaceables = titleSlot.map { it.measure(textConstraints) }
+        val subtitlePlaceables = subtitleSlot.map { it.measure(textConstraints) }
+        val textPlaceables = titlePlaceables + subtitlePlaceables
+        val textHeight = textPlaceables.sumOf { it.height }
+        val amountHeight = amountPlaceables.sumOf { it.height }
+        val iconHeight = iconPlaceable?.height ?: 0
+
+        if (stacked) {
+            val amountTop = textHeight + if (amountHeight > 0) stackedGap.roundToPx() else 0
+            val height = maxOf(iconHeight, amountTop + amountHeight)
+            layout(width, height) {
+                // The icon sits on the title's first line, as it sits on the row's middle beside.
+                val firstLine = titlePlaceables.firstOrNull()?.height ?: iconHeight
+                iconPlaceable?.placeRelative(0, ((firstLine - iconHeight) / 2).coerceAtLeast(0))
+                var y = 0
+                textPlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
+                y = amountTop
+                amountPlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
+            }
+        } else {
+            val height = maxOf(iconHeight, textHeight, amountHeight)
+            layout(width, height) {
+                iconPlaceable?.placeRelative(0, (height - iconHeight) / 2)
+                var y = (height - textHeight) / 2
+                textPlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
+                y = (height - amountHeight) / 2
+                amountPlaceables.forEach { it.placeRelative(width - it.width, y); y += it.height }
             }
         }
     }

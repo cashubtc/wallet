@@ -1,7 +1,11 @@
 package com.cashu.me.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -53,6 +57,30 @@ fun Modifier.scrollEdgeFade(
             drawContent()
             drawRect(brush = brush, blendMode = BlendMode.DstIn)
         }
+    }
+
+/**
+ * Fades content into a pinned footer while more of it is below: the band is
+ * the distance left to scroll, capped at [band], so the fade shrinks to
+ * nothing as the last line arrives and is never there while everything fits.
+ * The scroll position is read while drawing, so scrolling only redraws. iOS
+ * does the same in `PayFlowScaffold`.
+ *
+ * Apply this to the scroll container's parent, around the [state]'s scroll.
+ */
+fun Modifier.scrollEndFade(state: ScrollState, band: Dp = ScrollFadeBand): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val fade = minOf(band.toPx(), (state.maxValue - state.value).toFloat())
+        if (fade <= 0f) return@drawWithContent
+        val top = size.height - fade
+        drawRect(
+            brush = Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = top, endY = size.height),
+            topLeft = Offset(0f, top),
+            size = Size(size.width, fade),
+            blendMode = BlendMode.DstIn,
+        )
     }
 
 /**

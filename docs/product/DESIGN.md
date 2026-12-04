@@ -1123,6 +1123,14 @@ The canonical list pattern. Defined in
   .monospacedDigit()`, `.contentTransition(.numericText(value:))`. Completed
   incoming → green `+amount`; completed outgoing → unsigned `.primary`; pending
   or expired → unsigned `.secondary`.
+- **Never cut short** *(2026-12-04)*: the amount, its fiat line and the time
+  are never truncated or split mid-number; the title gives way first, ending in
+  an ellipsis. When they can't share a line (the accessibility text sizes on
+  iOS; on Android, whenever the time no longer fits beside the amount, as with
+  a nine-digit amount on a small phone or the largest font), the row stacks:
+  title, time, then the amount and its fiat line at the start, and a stacked
+  iOS amount scales down rather than being cut. iOS `TransactionRowView`,
+  Android `LedgerRowLayout`.
 - **Pending indicator**: none on the row. Pending is the muted `.secondary`
   amount alone (the `arrow.triangle.2.circlepath` refresh button was removed
   2026-06-01). Manual re-check is History pull-to-refresh

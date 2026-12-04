@@ -22,11 +22,14 @@ struct ComponentCatalogView: View {
     enum Page {
         case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint
         case sendRecovery(SendRecoveryCatalog.Variant)
-        case receiveEcash, transferAmount
+        case receiveEcash(CatalogData), transferAmount, historyRows(CatalogData)
 
         init(rawValue: String?) {
             switch rawValue {
-            case "receive-ecash": self = .receiveEcash
+            case "receive-ecash": self = .receiveEcash(.demo)
+            case "receive-ecash-worst": self = .receiveEcash(.worst)
+            case "history-rows": self = .historyRows(.demo)
+            case "history-rows-worst": self = .historyRows(.worst)
             case "transfer-amount": self = .transferAmount
             case "activity": self = .activity
             case "history": self = .history
@@ -71,8 +74,10 @@ struct ComponentCatalogView: View {
                 MintTransferCatalog()
             case .transferAmount:
                 MintTransferCatalog(typedAmount: "30000")
-            case .receiveEcash:
-                ReceiveEcashCatalog()
+            case .receiveEcash(let data):
+                ReceiveEcashCatalog(data: data)
+            case .historyRows(let data):
+                HistoryRowsCatalog(data: data)
             case .matrix:
                 noticeMatrix
                 bannerSection
@@ -513,31 +518,85 @@ private struct ActivityDetailCatalog: View {
 
 }
 
+/// Which fixture a catalog page renders: the kind data a screen is usually
+/// shown with, or the worst a real user could produce. The page opens on the
+/// one its name asks for (`receive-ecash`, `receive-ecash-worst`), and the
+/// switch at the bottom flips it in place.
+enum CatalogData: String, CaseIterable, Identifiable {
+    case demo, worst
+
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .demo: "Demo data"
+        case .worst: "Worst case"
+        }
+    }
+}
+
+/// The Demo data / Worst case switch, pinned under a catalog page. Plain
+/// chrome, not part of the design under test.
+private struct CatalogDataSwitch: ViewModifier {
+    @Binding var data: CatalogData
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Picker("Data", selection: $data) {
+                ForEach(CatalogData.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("catalog-data")
+        }
+    }
+}
+
 /// The Receive Ecash page for a plain token from a mint the wallet hasn't used,
 /// so its "New mint" note shows, with the mint's fee preview answered from
 /// fixture data: the page renders as it does in the app, with no wallet or
-/// network. `SHOW_COMPONENT_CATALOG=receive-ecash`.
+/// network. `SHOW_COMPONENT_CATALOG=receive-ecash`, or `receive-ecash-worst`
+/// for a nine-digit amount, a long memo and a mint with a long host.
 struct ReceiveEcashCatalog: View {
     @EnvironmentObject private var walletManager: WalletManager
     @State private var staged = false
+    @State private var data: CatalogData
+
+    init(data: CatalogData = .demo) {
+        _data = State(initialValue: data)
+    }
 
     private static let knownMint = "https://testnut.cashu.space"
     private static let newMint = "https://mint.coinos.io"
+    private static let longMint = "https://mint.northwind-industries-holdings.example.com/Bitcoin"
+    private static let longMemo = "Thanks for dinner on Saturday, Aleksandra Wiśniewska-Kowalczyk! This covers my half of "
+        + "the wine, the taxi home and the birthday present we chipped in for."
     private static let signature = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+
+    private var tokenString: String {
+        switch data {
+        case .demo: Self.token(amount: 2_100, mint: Self.newMint, memo: "Dinner")
+        case .worst: Self.token(amount: 123_456_789, mint: Self.longMint, memo: Self.longMemo)
+        }
+    }
 
     var body: some View {
         Group {
             if staged {
-                ReceiveTokenDetailView(tokenString: Self.token(amount: 2_100, mint: Self.newMint, memo: "Dinner"))
+                ReceiveTokenDetailView(tokenString: tokenString)
+                    .id(data)
             } else {
                 Color.clear
             }
         }
+        .modifier(CatalogDataSwitch(data: $data))
         .task {
             walletManager.mints = [MintInfo(url: Self.knownMint, name: "Testnut", isActive: true, balance: 21_000)]
             WalletManager.catalogReceivePreview = { token in
                 guard let info = TokenParser.tokenInfo(from: token) else { throw URLError(.cannotDecodeContentData) }
-                return ReceiveTokenPreview(info: info, fee: 0)
+                return ReceiveTokenPreview(info: info, fee: info.amount > 1_000_000 ? 3 : 0)
             }
             staged = true
         }
@@ -553,6 +612,75 @@ struct ReceiveEcashCatalog: View {
         var json: [String: Any] = ["token": [["mint": mint, "proofs": proofs]], "unit": "sat"]
         if let memo { json["memo"] = memo }
         return "cashuA" + Base64URL.encode(try! JSONSerialization.data(withJSONObject: json, options: .sortedKeys))
+    }
+}
+
+/// History's and Home's rows, demo data beside the worst realistic case: a
+/// transfer titled with a mint that has no name (its host), a nine-digit amount
+/// with its fiat line, yesterday at a time, a deposit still on its way and a
+/// one-sat payment. `SHOW_COMPONENT_CATALOG=history-rows` or `history-rows-worst`.
+private struct HistoryRowsCatalog: View {
+    @State private var data: CatalogData
+
+    init(data: CatalogData) {
+        _data = State(initialValue: data)
+    }
+
+    private static let longMint = "https://mint.northwind-industries-holdings.example.com"
+
+    private var rows: [WalletTransaction] {
+        let now = Date()
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now
+        switch data {
+        case .demo:
+            return [
+                .init(id: "demo-received", amount: 2_500, type: .incoming, kind: .lightning,
+                      date: now.addingTimeInterval(-2 * 3600), status: .completed, mintUrl: "https://testnut.cashu.space"),
+                .init(id: "demo-sent", amount: 800, type: .outgoing, kind: .ecash,
+                      date: yesterday, status: .completed, mintUrl: "https://testnut.cashu.space"),
+                .init(id: "demo-older", amount: 21_000, type: .outgoing, kind: .lightning,
+                      date: now.addingTimeInterval(-40 * 86_400), status: .completed, mintUrl: "https://testnut.cashu.space"),
+            ]
+        case .worst:
+            var deposit = WalletTransaction(
+                id: "worst-deposit", amount: 2_317, type: .incoming, kind: .onchain, date: now.addingTimeInterval(-20),
+                status: .pending, statusNote: OnchainDepositStatus.inMempool(amount: 2_317).historyText,
+                mintUrl: "https://testnut.cashu.space", invoice: "bc1qfixtureaddress"
+            )
+            deposit.onchainDeposit = .inMempool(amount: 2_317)
+            return [
+                .init(id: "worst-transfer", amount: 123_456_789, type: .outgoing, kind: .lightning,
+                      date: yesterday, status: .completed, mintUrl: "https://testnut.cashu.space", fee: 2,
+                      transfer: MintTransferLeg(
+                        recordID: "transfer", sourceMintURL: "https://testnut.cashu.space",
+                        destinationMintURL: Self.longMint, destinationQuoteID: "transfer-quote"
+                      )),
+                .init(id: "worst-received", amount: 123_456_789, type: .incoming, kind: .lightning,
+                      date: now.addingTimeInterval(-400 * 86_400), status: .completed, mintUrl: "https://testnut.cashu.space"),
+                deposit,
+                .init(id: "worst-one", amount: 1, type: .outgoing, kind: .ecash,
+                      date: now.addingTimeInterval(-61), status: .completed, mintUrl: "https://testnut.cashu.space"),
+            ]
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            // The row History and Home both list.
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { row in
+                    TransactionRowView(transaction: row, onSelect: {})
+                }
+            }
+        }
+        .modifier(CatalogDataSwitch(data: $data))
+        .onAppear {
+            SettingsManager.shared.useBitcoinSymbol = true
+            SettingsManager.shared.showFiatBalance = true
+            SettingsManager.shared.hideBalances = false
+            SettingsManager.shared.homeBalancePrimary = .sats
+            PriceService.shared.btcPriceUSD = 68_859.23
+        }
     }
 }
 

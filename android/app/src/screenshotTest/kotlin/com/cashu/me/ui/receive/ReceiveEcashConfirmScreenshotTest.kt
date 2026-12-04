@@ -84,6 +84,15 @@ fun receiveConfirmNewMintDarkScreenshot() {
     Confirm(worst = false, newMint = true, darkTheme = true)
 }
 
+// The same on a phone set to a right-to-left language: the app's text is all in
+// English, so it reads left to right, as on iOS.
+@PreviewTest
+@Preview(name = "receive-confirm-new-mint-rtl", widthDp = 390, heightDp = 840, locale = "ar")
+@Composable
+fun receiveConfirmNewMintRtlScreenshot() {
+    Confirm(worst = false, newMint = true)
+}
+
 private enum class Fee { Landed, Loading, Failed }
 
 @Composable

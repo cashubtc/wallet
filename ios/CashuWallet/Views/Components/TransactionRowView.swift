@@ -12,35 +12,47 @@ struct TransactionRowView: View {
     var accessibilityHint: String = "Opens transaction details"
     let onSelect: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// A body line at the current text size, to sit the icon on the title's
+    /// first line when the row stacks.
+    @ScaledMetric(relativeTo: .body) private var bodyLineHeight: CGFloat = 22
+
     var body: some View {
         let title = transaction.displayTitle(mints: mints)
         let relativeDate = Self.formatRelativeDate(transaction.date)
         Button(action: onSelect) {
-            HStack(spacing: 14) {
-                TransactionIcon(
-                    direction: transaction.type,
-                    isTransfer: transaction.transfer != nil,
-                    isFailed: transaction.status == .failed
-                )
-                    .frame(width: 36, height: 36)
+            Group {
+                // At the accessibility sizes the amount moves under the time, at
+                // the start, and the title takes the whole width (Android
+                // `LedgerRowLayout`). Beside the title, the amount and the time
+                // are never cut short: the title gives way first.
+                if typeSize.isAccessibilitySize {
+                    HStack(alignment: .top, spacing: 14) {
+                        icon
+                            .padding(.top, max(0, (bodyLineHeight - Self.iconSize) / 2))
+                        VStack(alignment: .leading, spacing: 4) {
+                            titleText(title, lineLimit: 2)
+                            subtitleText(relativeDate)
+                            TransactionAmountColumn(transaction: transaction, isStacked: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    HStack(spacing: 14) {
+                        icon
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 4) {
+                            titleText(title, lineLimit: 1)
+                            subtitleText(relativeDate)
+                        }
 
-                    // A deposit still on its way says so where the time sits:
-                    // the grey amount alone read as money already in the wallet.
-                    Text(transaction.isPendingOnchainDeposit
-                         ? transaction.displayStatusText
-                         : relativeDate)
-                        .cashuText(.metadata)
-                        .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+
+                        TransactionAmountColumn(transaction: transaction)
+                            .fixedSize()
+                            .layoutPriority(1)
+                    }
                 }
-
-                Spacer(minLength: 8)
-
-                TransactionAmountColumn(transaction: transaction)
             }
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
@@ -50,6 +62,33 @@ struct TransactionRowView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(rowAccessibilityLabel(for: transaction, title: title, relativeDate: relativeDate))
         .accessibilityHint(accessibilityHint)
+    }
+
+    private static let iconSize: CGFloat = 36
+
+    private var icon: some View {
+        TransactionIcon(
+            direction: transaction.type,
+            isTransfer: transaction.transfer != nil,
+            isFailed: transaction.status == .failed
+        )
+        .frame(width: Self.iconSize, height: Self.iconSize)
+    }
+
+    private func titleText(_ title: String, lineLimit: Int) -> some View {
+        Text(title)
+            .font(.body.weight(.medium))
+            .lineLimit(lineLimit)
+    }
+
+    private func subtitleText(_ relativeDate: String) -> some View {
+        // A deposit still on its way says so where the time sits:
+        // the grey amount alone read as money already in the wallet.
+        Text(transaction.isPendingOnchainDeposit
+             ? transaction.displayStatusText
+             : relativeDate)
+            .cashuText(.metadata)
+            .foregroundStyle(.secondary)
     }
 
     private func rowAccessibilityLabel(

@@ -284,6 +284,19 @@ like a port, make the Android-native choice instead.
   polite live region; the group fades in and out with the motion scheme.
   `InlineNotice` stays the component for a note under a field or an amount.
   Rationale in `docs/product/DESIGN.md`, The Aligned-Note Rule.
+- **Laid out left to right, as its text reads** (2026-12-04, iOS parity):
+  `CashuTheme` provides `LocalLayoutDirection` as `AppLayoutDirection`, left to
+  right while all of the app's text is English. Following an Arabic or Hebrew
+  phone mirrored English sentences: values swapped sides with their labels and
+  a note's closing period landed at the start of its line. iOS lays out an app
+  that is only in English left to right by itself. When the app is translated
+  into a right-to-left language, make it follow that language.
+- **A web address wraps at its dots and hyphens** (2026-12-04): Android's line
+  breaker splits a long host wherever the line runs out
+  ("mint.northwind-industr" / "ies"). Notes after detail rows and stacked
+  `InspectorRow` values draw through `withHostBreaks`, which adds a zero-width
+  space before each dot and after each hyphen inside a host, and keep their
+  plain text for TalkBack and tests with `plainTextSemantics`.
 - Text inputs go through `CashuTextField`. **One carve-out (2026-08-08):** the
   seed-entry card in `SeedWordEntry.kt` uses a bare `BasicTextField`, because
   `CashuTextField`'s job is to supply the container and here the *card is* the

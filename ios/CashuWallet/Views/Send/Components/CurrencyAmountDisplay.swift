@@ -8,6 +8,7 @@ import SwiftUI
 /// takes the alternate unit's line while it shows.
 struct CurrencyAmountDisplay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let sats: UInt64
     @Binding var primary: AmountDisplayPrimary
@@ -140,6 +141,13 @@ struct CurrencyAmountDisplay: View {
             // can be tapped.
             if fiatAvailable && note == nil {
                 Text(secondaryText)
+                    // One line, never split mid-number ("₿123,456,78" / "6"): at the
+                    // accessibility sizes a long conversion scales down to fit
+                    // instead. Only there, since scaling and the digit roll
+                    // don't mix (`CashuTextRole.amountRow`). Set inside the role,
+                    // which would otherwise lift the line limit.
+                    .lineLimit(1)
+                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.5 : 1)
                     .cashuText(.bodyEmphasis)
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(sats)))

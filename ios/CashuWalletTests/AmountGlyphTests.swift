@@ -74,7 +74,7 @@ final class AmountFormatterCachingTests: XCTestCase {
             let affix = AmountFormatter.currencyAffix(currencyCode: code)
 
             XCTAssertEqual(parts.affix, affix)
-            XCTAssertEqual(parts.value, "1234.56")
+            XCTAssertEqual(parts.value, "1,234.56")
             XCTAssertEqual(
                 AmountFormatter.fiat(1_234.56, currencyCode: code),
                 formatted,
@@ -86,8 +86,8 @@ final class AmountFormatterCachingTests: XCTestCase {
         for code in currencies.reversed() {
             XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: code), expectedFull[code])
         }
-        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "USD"), "$1234.56")
-        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "EUR"), "€1234.56")
+        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "USD"), "$1,234.56")
+        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "EUR"), "€1,234.56")
     }
 
     func testCachedFiatFormattersRespectLocaleAndFractionDigits() {
@@ -99,11 +99,11 @@ final class AmountFormatterCachingTests: XCTestCase {
         let zeroFraction = AmountFormatter.fiat(1_234.5, currencyCode: "JPY", locale: posix, fractionDigits: 0)
         let twoFraction = AmountFormatter.fiat(1_234.5, currencyCode: "JPY", locale: posix, fractionDigits: 2)
 
-        XCTAssertEqual(posixEur, "€1234.50")
+        XCTAssertEqual(posixEur, "€1,234.50")
         XCTAssertTrue(germanEur.contains("1.234,50"), "German locale should group with '.' and decimal ',' (got \(germanEur))")
         XCTAssertFalse(zeroFraction.contains("."), "0 fraction digits must omit decimal separator (got \(zeroFraction))")
         XCTAssertTrue(twoFraction.contains(".50"), "2 fraction digits must retain decimals (got \(twoFraction))")
-        XCTAssertEqual(AmountFormatter.fiat(1_234.5, currencyCode: "USD"), "$1234.50")
+        XCTAssertEqual(AmountFormatter.fiat(1_234.5, currencyCode: "USD"), "$1,234.50")
     }
 
     func testCurrencyAmountCachedFormattersStayAccurateAcrossUnits() {

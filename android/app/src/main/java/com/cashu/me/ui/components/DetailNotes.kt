@@ -110,21 +110,25 @@ private fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
                 liveRegion = LiveRegionMode.Polite
             },
     ) {
+        // A mint's host in a note wraps at its dots and hyphens, not mid-word.
         note.title?.let { title ->
             Text(
-                text = title,
+                text = withHostBreaks(title),
+                modifier = Modifier.plainTextSemantics(title),
                 style = type.copy(fontWeight = FontWeight.SemiBold),
                 color = detailNoteTitleInk(note.severity).color(note.severity),
             )
         }
         Text(
-            text = note.text,
+            text = withHostBreaks(note.text),
+            modifier = Modifier.plainTextSemantics(note.text),
             style = type,
             color = detailNoteTextInk(note.severity, hasTitle = note.title != null).color(note.severity),
         )
         note.detail?.let { detail ->
             Text(
-                text = detail,
+                text = withHostBreaks(detail),
+                modifier = Modifier.plainTextSemantics(detail),
                 style = type,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -533,6 +533,13 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
     private let footer: Footer
     private let contentLayout: PayFlowContentLayout
 
+    /// How far the content still runs on under the footer, capped at the fade
+    /// band. A long memo or the largest text puts the details (a New mint
+    /// note among them) below the buttons, where a hard edge gave no sign of
+    /// them: they fade out into the footer instead, and the fade shrinks to
+    /// nothing as the last line arrives (Android `scrollEndFade`).
+    @State private var fadeBelow: CGFloat = 0
+
     init(
         contentLayout: PayFlowContentLayout = .anchoredScrollable,
         @ViewBuilder hero: () -> Hero,
@@ -571,6 +578,14 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                         // leaves opacity/scale transitions (the spinner→check morph) untouched.
                         .geometryGroup()
                     }
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
+                        let contentBottom = geometry.contentSize.height + geometry.contentInsets.bottom
+                        return min(ScrollFadeMetrics.band, max(0, contentBottom - visibleBottom))
+                    } action: { _, below in
+                        fadeBelow = below
+                    }
+                    .scrollEdgeFade(bottom: 0, band: fadeBelow)
                 } else {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)

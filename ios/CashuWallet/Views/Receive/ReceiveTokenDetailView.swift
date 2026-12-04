@@ -225,6 +225,9 @@ struct ReceiveTokenDetailView: View {
                     sats: netReceiveAmount,
                     primary: $settings.amountDisplayPrimary
                 )
+                // A nine-digit amount scales down before it reaches the screen's
+                // edges, as on Android (`spacing.page`).
+                .padding(.horizontal, 28)
             } else {
                 // Non-sat account unit: show it directly, no BTC-price flip.
                 AmountLockup(
@@ -232,6 +235,7 @@ struct ReceiveTokenDetailView: View {
                     role: .amountHero,
                     value: Double(netReceiveAmount)
                 )
+                .padding(.horizontal, 28)
             }
         } details: {
             VStack(spacing: 0) {
