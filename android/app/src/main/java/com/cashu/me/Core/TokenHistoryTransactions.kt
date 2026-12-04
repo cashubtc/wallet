@@ -28,7 +28,7 @@ internal fun pendingReceiveTokenTransactions(
             status = TransactionStatus.Pending,
             statusNote = token.unlocksAtEpochMillis
                 ?.takeIf { token.isLocked(nowEpochMillis) }
-                ?.let { "Arrives ${arrivalText(it)}" }
+                ?.let { "Available ${arrivalText(it)}" }
                 ?: "Not claimed yet",
             mintUrl = token.mintUrl,
             token = token.token,

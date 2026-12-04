@@ -287,7 +287,7 @@ internal suspend fun claimToken(
 }
 
 /**
- * "Receive later", or "Keep until it arrives": persist the token for a future
+ * "Receive later", or Receive on time-locked ecash: persist the token for a future
  * claim. Time-locked ecash carries the moment it unlocks.
  */
 internal fun pendingReceiveTokenFrom(review: TokenReview): PendingReceiveToken =
@@ -357,7 +357,7 @@ internal fun TokenInspectorRows(
         )
         if (timeLock is TimeLock.Until) {
             InspectorRow(
-                label = "Arrives",
+                label = "Available",
                 value = TimeLock.arrivalText(timeLock.unlocksAtEpochMillis),
             )
         }

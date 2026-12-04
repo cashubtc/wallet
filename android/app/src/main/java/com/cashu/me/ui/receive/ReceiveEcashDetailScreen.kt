@@ -357,18 +357,16 @@ private fun ConfirmContent(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (timeLock is TimeLock.Until) {
-                // It can't be received before it unlocks, only kept; kept
-                // already, the button says when it arrives.
-                PrimaryButton(
-                    text = if (alreadyKept) {
-                        "Arrives ${TimeLock.arrivalText(timeLock.unlocksAtEpochMillis)}"
-                    } else {
-                        "Keep until it arrives"
-                    },
-                    onClick = onKeepUntilUnlocked,
-                    enabled = !alreadyKept,
-                    modifier = Modifier.testTag(UiTestTags.ReceiveKeepUntilUnlocked),
-                )
+                // Received like any ecash: it goes into History and arrives by
+                // itself. Once it's there (opened from History, or sent over a
+                // Cashu Request) there's nothing to do (iOS parity).
+                if (!alreadyKept) {
+                    PrimaryButton(
+                        text = "Receive",
+                        onClick = onKeepUntilUnlocked,
+                        modifier = Modifier.testTag(UiTestTags.ReceiveKeepUntilUnlocked),
+                    )
+                }
             } else {
                 PrimaryButton(
                     text = if (review?.feeFailure != null) {
@@ -408,18 +406,18 @@ internal fun UnknownMintTrustNotice(
     )
 }
 
-/** Time-locked ecash: its mint holds it until the day it arrives (iOS parity). */
+/** Time-locked ecash: the sender locked it until the day it's available (iOS parity). */
 @Composable
 internal fun TimeLockedNotice(
     alreadyKept: Boolean,
     modifier: Modifier = Modifier,
 ) {
     InlineNotice(
-        text = "Locked until it arrives",
+        text = "Locked by the sender",
         detail = if (alreadyKept) {
-            "Its mint holds it until then. Cashu receives it as soon as it unlocks."
+            "You can't spend it until then. Cashu adds it to your balance when it unlocks."
         } else {
-            "Its mint holds it until then. Keep it, and Cashu receives it as soon as it unlocks."
+            "You can't spend it until then. Receive it now, and Cashu adds it to your balance when it unlocks."
         },
         severity = NoticeSeverity.Info,
         modifier = modifier,

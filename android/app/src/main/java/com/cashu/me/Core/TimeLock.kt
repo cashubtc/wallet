@@ -148,5 +148,5 @@ class TimeLockedEcashException(
     val unlocksAtEpochMillis: Long,
     arrivalText: String = TimeLock.arrivalText(unlocksAtEpochMillis),
 ) : IllegalStateException(
-    "This ecash is locked by its mint until $arrivalText. It can be received from then.",
+    "This ecash is locked by the sender until $arrivalText. It can be received from then.",
 )

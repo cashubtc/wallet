@@ -33,7 +33,7 @@ class WalletErrorMessagesTest {
             TimeLockedEcashException(1_800_259_320_000L, arrivalText = "Tuesday 8 December"),
         )
         assertEquals(
-            "This ecash is locked by its mint until Tuesday 8 December. It can be received from then.",
+            "This ecash is locked by the sender until Tuesday 8 December. It can be received from then.",
             message.text,
         )
         assertEquals(WalletMessageSeverity.Caution, message.severity)

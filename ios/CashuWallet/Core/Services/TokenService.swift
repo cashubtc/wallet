@@ -357,7 +357,7 @@ enum TokenServiceError: LocalizedError, Equatable {
         case .missingP2PKSigningKey:
             return "This ecash is locked to a key you don't hold. Add the matching key in Settings → Locked Ecash to receive it."
         case .timeLocked(let date):
-            return "This ecash is locked by its mint until \(TimeLock.arrivalText(date)). It can be received from then."
+            return "This ecash is locked by the sender until \(TimeLock.arrivalText(date)). It can be received from then."
         }
     }
 }

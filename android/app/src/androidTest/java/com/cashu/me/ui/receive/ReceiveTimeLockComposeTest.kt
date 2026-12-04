@@ -62,8 +62,8 @@ class ReceiveTimeLockComposeTest {
             }
         }
 
-        compose.onNodeWithText("Arrives").assertIsDisplayed()
-        compose.onNodeWithText("Locked until it arrives").assertIsDisplayed()
+        compose.onNodeWithText("Available").assertIsDisplayed()
+        compose.onNodeWithText("Locked by the sender").assertIsDisplayed()
         compose.onNodeWithText("Locked to").assertDoesNotExist()
         compose.onNodeWithText("Unclaimable · Key unavailable").assertDoesNotExist()
     }

@@ -174,7 +174,7 @@ class TimeLockTest {
     fun refusalSaysWhenItCanBeReceived() {
         val error = TimeLockedEcashException(at(2026, 12, 8, 9, 0), arrivalText = "Tuesday 8 December")
         assertEquals(
-            "This ecash is locked by its mint until Tuesday 8 December. It can be received from then.",
+            "This ecash is locked by the sender until Tuesday 8 December. It can be received from then.",
             error.message,
         )
     }

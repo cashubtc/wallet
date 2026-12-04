@@ -246,7 +246,7 @@ struct ReceiveTokenDetailView: View {
                         memoRow(memo)
                     }
                     if case .until(let date) = timeLock {
-                        detailRow(label: "Arrives", value: TimeLock.arrivalText(date))
+                        detailRow(label: "Available", value: TimeLock.arrivalText(date))
                     } else if !p2pkPubkeys.isEmpty && timeLock == .none {
                         lockedToRow
                     }
@@ -255,10 +255,10 @@ struct ReceiveTokenDetailView: View {
 
                 if case .until = timeLock {
                     InlineNotice(
-                        message: claim == nil
-                            ? "Its mint holds it until then. Keep it, and Cashu receives it as soon as it unlocks."
-                            : "Its mint holds it until then. Cashu receives it as soon as it unlocks.",
-                        title: "Locked until it arrives",
+                        message: isInHistory
+                            ? "You can't spend it until then. Cashu adds it to your balance when it unlocks."
+                            : "You can't spend it until then. Receive it now, and Cashu adds it to your balance when it unlocks.",
+                        title: "Locked by the sender",
                         severity: .info
                     )
                     .padding(.horizontal)
@@ -280,14 +280,17 @@ struct ReceiveTokenDetailView: View {
             }
         } footer: {
             VStack(spacing: 12) {
-                if case .until(let date) = timeLock {
-                    // Kept already (opened from History): nothing to do but wait.
-                    Button(action: keepUntilUnlocked) {
-                        Text(claim == nil ? "Keep until it arrives" : "Arrives \(TimeLock.arrivalText(date))")
+                if case .until = timeLock {
+                    // Received like any ecash: it goes into History and arrives by itself. Once it's
+                    // there (opened from History, or sent over a Cashu Request) there's nothing to do.
+                    if !isInHistory {
+                        Button(action: keepUntilUnlocked) {
+                            Text(reviewPresentation.claimActionTitle)
+                        }
+                        .accessibilityIdentifier("receive-token-keep-until-unlocked")
+                        .glassButton()
+                        .disabled(!isValidToken)
                     }
-                    .accessibilityIdentifier("receive-token-keep-until-unlocked")
-                    .glassButton()
-                    .disabled(!isValidToken || claim != nil)
                 } else if feeFailure != nil {
                     Button {
                         Task { await calculateFee() }
@@ -550,6 +553,11 @@ struct ReceiveTokenDetailView: View {
 
     /// Keep time-locked ecash as pending, to be received as soon as its lock runs out
     /// (`WalletManager.claimSettledTimeLockedTokens`). The same token kept twice is kept once.
+    /// Time-locked ecash already waiting in History: opened from there, or already kept.
+    private var isInHistory: Bool {
+        claim != nil || walletManager.pendingReceiveTokens.contains(where: { $0.token == tokenString })
+    }
+
     func keepUntilUnlocked() {
         guard isValidToken, claim == nil, case .until(let date) = timeLock else { return }
         if !walletManager.pendingReceiveTokens.contains(where: { $0.token == tokenString }) {

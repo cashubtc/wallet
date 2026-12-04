@@ -102,7 +102,7 @@ class TokenHistoryTransactionsTest {
             arrivalText = { if (it == now + 3 * 86_400_000) "Tuesday 8 December" else "unexpected" },
         )
 
-        assertEquals("Arrives Tuesday 8 December", rows[0].statusNote)
+        assertEquals("Available Tuesday 8 December", rows[0].statusNote)
         // Unlocked but not claimed yet (its claim failed, or awaits consent).
         assertEquals("Not claimed yet", rows[1].statusNote)
         assertTrue(rows.all { it.isPendingReceiveToken })

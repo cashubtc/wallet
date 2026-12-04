@@ -196,6 +196,22 @@ fun TransactionReceiptSheet(
             current.type == TransactionType.Incoming &&
             current.status == TransactionStatus.Pending
     }
+    // Time-locked ecash still locked: nothing to receive yet, Cashu adds it
+    // when it unlocks, so the sheet says when instead (iOS parity).
+    val lockedUntil = pendingReceiveToken?.let { token ->
+        walletState.pendingReceiveTokens.firstOrNull { it.token == token }
+            ?.unlocksAtEpochMillis
+            ?.takeIf { it > System.currentTimeMillis() }
+    }
+    val shownFields = remember(fields, lockedUntil) {
+        if (lockedUntil == null) {
+            fields
+        } else {
+            fields.map {
+                if (it.label == "Status") it.copy(value = "Locked until ${com.cashu.me.Core.TimeLock.arrivalText(lockedUntil)}") else it
+            }
+        }
+    }
     val offersManualClaimCheck = shouldOfferManualClaimCheck(
         automaticChecksEnabled = settings.checkSentTokens,
         transaction = current,
@@ -266,7 +282,7 @@ fun TransactionReceiptSheet(
             }
 
             Column(modifier = Modifier.fillMaxWidth()) {
-                fields.forEach { field ->
+                shownFields.forEach { field ->
                     InspectorRow(
                         style = InspectorRowStyle.History,
                         label = field.label,
@@ -291,7 +307,7 @@ fun TransactionReceiptSheet(
                         DescriptionDetailRow(description, style = InspectorRowStyle.History)
                     }
                 }
-                if (fields.none { it.label == "Mint" } && description != null) {
+                if (shownFields.none { it.label == "Mint" } && description != null) {
                     DescriptionDetailRow(description, style = InspectorRowStyle.History)
                 }
                 // Explorer link joins the detail rows (iOS parity) —
@@ -335,7 +351,7 @@ fun TransactionReceiptSheet(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (pendingReceiveToken != null && onClaimReceiveToken != null) {
+            if (pendingReceiveToken != null && onClaimReceiveToken != null && lockedUntil == null) {
                 PrimaryButton(
                     text = "Receive",
                     onClick = { dismiss { onClaimReceiveToken(pendingReceiveToken) } },
