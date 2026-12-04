@@ -11,9 +11,12 @@ struct TransactionIcon: View {
     /// A transfer between the user's own mints is neither received nor sent.
     var isTransfer = false
     var isFailed = false
+    /// Time-locked ecash waiting to unlock: money on its way, not yet in the balance.
+    var isWaiting = false
 
     var symbolName: String {
         if isFailed { return "xmark" }
+        if isWaiting { return "hourglass" }
         if isTransfer { return "arrow.left.arrow.right" }
         return direction == .incoming ? "arrow.down" : "arrow.up"
     }
@@ -33,6 +36,7 @@ struct TransactionIcon: View {
         Label { Text("Received") } icon: { TransactionIcon(direction: .incoming) }
         Label { Text("Sent") } icon: { TransactionIcon(direction: .outgoing) }
         Label { Text("Transfer") } icon: { TransactionIcon(direction: .outgoing, isTransfer: true) }
+        Label { Text("Available Tuesday") } icon: { TransactionIcon(direction: .incoming, isWaiting: true) }
     }
     .padding()
 }

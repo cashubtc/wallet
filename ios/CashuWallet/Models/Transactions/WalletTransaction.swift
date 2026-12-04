@@ -59,6 +59,16 @@ struct WalletTransaction: Identifiable {
     /// a NUT-18 payment held for approval). Its receipt offers the claim flow.
     var isPendingReceiveToken: Bool = false
 
+    /// Time-locked ecash still waiting to unlock (`TimeLock`): when it does. Its row shows an
+    /// hourglass and when it's available; once claimed it is an ordinary received row.
+    var unlocksAt: Date? = nil
+
+    /// Built while its ecash was still locked, and the lock has run out since: the row still
+    /// shows the hourglass and "Available …" until History is rebuilt.
+    func hasRunOutLock(now: Date = Date()) -> Bool {
+        unlocksAt.map { $0 <= now } ?? false
+    }
+
     /// Source Cashu Request id when this incoming ecash transaction was
     /// auto-claimed via NUT-18. History uses this to suppress the duplicate
     /// row in favor of the request row.
@@ -160,7 +170,8 @@ struct WalletTransaction: Identifiable {
     /// transaction detail nav title.
     var displayTitle: String {
         if transfer != nil { return "Transfer" }
-        if isPendingReceiveToken { return "Ecash to claim" }
+        // Locked by its sender until a day: it arrives by itself (the hourglass).
+        if isPendingReceiveToken { return unlocksAt != nil ? "Ecash on its way" : "Ecash to claim" }
         // Nothing has been received while the invoice awaits payment.
         if isUnpaidInvoice { return "Lightning invoice" }
         if isUnfundedAddress { return "Bitcoin address" }

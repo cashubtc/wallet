@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.Models.PendingReceiveToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,6 +53,7 @@ class CashuRequestListenerTest {
                 autoClaimEnabled = false,
                 listenerHeld = true,
                 mintKnown = true,
+                locked = false,
             ),
         )
         assertFalse(
@@ -59,6 +61,7 @@ class CashuRequestListenerTest {
                 autoClaimEnabled = true,
                 listenerHeld = false,
                 mintKnown = true,
+                locked = false,
             ),
         )
         assertFalse(
@@ -66,6 +69,7 @@ class CashuRequestListenerTest {
                 autoClaimEnabled = true,
                 listenerHeld = true,
                 mintKnown = false,
+                locked = false,
             ),
         )
         assertTrue(
@@ -73,6 +77,46 @@ class CashuRequestListenerTest {
                 autoClaimEnabled = true,
                 listenerHeld = true,
                 mintKnown = true,
+                locked = false,
+            ),
+        )
+    }
+
+    @Test
+    fun heldPaymentStillTimeLockedIsNotAutoClaimed() {
+        assertFalse(
+            CashuRequestListener.shouldClaimHeldPayment(
+                autoClaimEnabled = true,
+                listenerHeld = true,
+                mintKnown = true,
+                locked = true,
+            ),
+        )
+    }
+
+    @Test
+    fun timeLockedPaymentIsKeptWithoutAnApprovalPromptUntilItUnlocks() {
+        val now = 1_800_000_000_000L
+        val held = PendingReceiveToken(
+            tokenId = "held",
+            token = "cashuAheld",
+            amount = 1_000,
+            dateEpochMillis = now,
+            mintUrl = "https://mint.example.com",
+            unit = "eur",
+            cashuRequestId = "request-1",
+            processedId = "event-1",
+        )
+
+        // An ordinary held payment asks for a decision now.
+        assertTrue(CashuRequestListener.promptsForApproval(held, nowEpochMillis = now))
+        // A time-locked one has nothing to decide until it unlocks.
+        val timeLocked = held.copy(unlocksAtEpochMillis = now + 3 * 86_400_000)
+        assertFalse(CashuRequestListener.promptsForApproval(timeLocked, nowEpochMillis = now))
+        assertTrue(
+            CashuRequestListener.promptsForApproval(
+                timeLocked,
+                nowEpochMillis = now + 3 * 86_400_000,
             ),
         )
     }

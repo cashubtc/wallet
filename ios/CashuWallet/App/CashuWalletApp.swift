@@ -163,6 +163,9 @@ struct CashuWalletApp: App {
                         guard !Task.isCancelled else { return }
                         await walletManager.syncPendingMeltQuotes()
                         guard !Task.isCancelled else { return }
+                        // Time-locked ecash whose lock ran out while the app was away.
+                        await walletManager.claimSettledTimeLockedTokens()
+                        guard !Task.isCancelled else { return }
                         if SettingsManager.shared.checkSentTokens {
                             await walletManager.checkAllPendingTokens()
                         }

@@ -4,7 +4,9 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PendingReceiveTokenPersistenceTest {
@@ -58,6 +60,53 @@ class PendingReceiveTokenPersistenceTest {
         )
 
         assertNull(restored.memo)
+    }
+
+    @Test
+    fun unlockMomentSurvivesPersistenceAndSaysWhetherItIsStillLocked() {
+        val unlocksAt = 1_800_259_320_000L
+        val original = pendingReceiveToken(memo = null).copy(unlocksAtEpochMillis = unlocksAt)
+
+        val restored = json.decodeFromString<PendingReceiveToken>(json.encodeToString(original))
+
+        assertEquals(unlocksAt, restored.unlocksAtEpochMillis)
+        assertTrue(restored.isLocked(nowEpochMillis = unlocksAt - 1))
+        // At the unlock moment itself it can be claimed.
+        assertFalse(restored.isLocked(nowEpochMillis = unlocksAt))
+        assertFalse(restored.isLocked(nowEpochMillis = unlocksAt + 1))
+    }
+
+    @Test
+    fun entrySavedBeforeTimeLockedEcashHasNoUnlockMomentAndIsNotLocked() {
+        // The wallet store's own JSON settings, on an entry written by an
+        // earlier version.
+        val storeJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val restored = storeJson.decodeFromString<List<PendingReceiveToken>>(
+            """
+            [{
+              "tokenId": "pending",
+              "token": "cashuAtoken",
+              "amount": 21,
+              "dateEpochMillis": 100,
+              "mintUrl": "https://mint.example.com",
+              "unit": "sat",
+              "cashuRequestId": "request-1",
+              "processedId": "event-1",
+              "memo": "Coffee"
+            }]
+            """.trimIndent(),
+        ).single()
+
+        assertNull(restored.unlocksAtEpochMillis)
+        assertFalse(restored.isLocked(nowEpochMillis = 0))
+        assertEquals("Coffee", restored.memo)
+    }
+
+    @Test
+    fun keepingTheSameTimeLockedTokenAgainKeepsItsUnlockMoment() {
+        val kept = pendingReceiveToken(memo = null).copy(unlocksAtEpochMillis = 5_000)
+        val saved = PendingReceiveToken.upsert(emptyList(), kept)
+        assertEquals(5_000L, saved.single().unlocksAtEpochMillis)
     }
 
     private fun pendingReceiveToken(memo: String?) = PendingReceiveToken(

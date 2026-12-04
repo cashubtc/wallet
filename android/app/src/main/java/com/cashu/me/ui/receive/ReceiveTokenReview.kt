@@ -15,6 +15,8 @@ import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.TimeLock
+import com.cashu.me.Core.asArrivalValue
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.Wallet.ReceiveFeeFailure
 import com.cashu.me.Core.Wallet.WalletMessage
@@ -46,11 +48,26 @@ internal data class TokenReview(
     val fee: Long?,
     val p2pkLock: P2PKLockState,
     val feeFailure: ReceiveFeeFailure? = null,
+    val timeLock: TimeLock = TimeLock.None,
 ) {
+    /**
+     * Time-locked ecash names a key nobody holds: once its lock has run out
+     * anyone may claim it, and before that no one can (it can only be kept).
+     */
     val canClaim: Boolean
-        get() = fee != null && feeFailure == null &&
-            (p2pkLock !is P2PKLockState.Locked || p2pkLock.claimable)
+        get() = when (timeLock) {
+            // Before its lock runs out it can only be kept, never received.
+            is TimeLock.Until -> false
+            // Run out: anyone may claim it, no key needed, once the fee is known.
+            TimeLock.Open -> fee != null && feeFailure == null
+            TimeLock.None -> fee != null && feeFailure == null &&
+                (p2pkLock !is P2PKLockState.Locked || p2pkLock.claimable)
+        }
 }
+
+/** The token's time lock, judged against the keys this wallet holds. */
+internal fun timeLockOf(token: String, settingsManager: SettingsManager): TimeLock =
+    TimeLock.of(token, isOwnKey = settingsManager::isKnownP2PKPublicKey)
 
 /**
  * Explicit P2PK review state. Keeping the public targets is important: a
@@ -155,21 +172,24 @@ internal suspend fun tokenReviewDetails(
             settingsManager.p2pkSigningKeysFor(targets).isNotEmpty()
         }.getOrDefault(false)
     }
-    return loadTokenReview(token, info, p2pkLock) { walletManager.previewReceiveToken(token) }
+    return loadTokenReview(token, info, p2pkLock, timeLockOf(token, settingsManager)) {
+        walletManager.previewReceiveToken(token)
+    }
 }
 
 internal suspend fun loadTokenReview(
     token: String,
     info: TokenInfo,
     p2pkLock: P2PKLockState,
+    timeLock: TimeLock = TimeLock.None,
     preview: suspend () -> ReceiveTokenPreview,
 ): TokenReview = try {
     val resolved = preview()
-    TokenReview(token, resolved.info, resolved.fee, p2pkLock)
+    TokenReview(token, resolved.info, resolved.fee, p2pkLock, timeLock = timeLock)
 } catch (cancelled: CancellationException) {
     throw cancelled
 } catch (error: Exception) {
-    TokenReview(token, info, null, p2pkLock, ReceiveFeeFailure.classify(error))
+    TokenReview(token, info, null, p2pkLock, ReceiveFeeFailure.classify(error), timeLock)
 }
 
 /**
@@ -267,19 +287,28 @@ internal suspend fun claimToken(
     )
 }
 
-/** "Receive later": persist the token for a future claim. */
+/**
+ * "Receive later", or Receive on time-locked ecash: persist the token for a future
+ * claim. Time-locked ecash carries the moment it unlocks.
+ */
 internal fun pendingReceiveTokenFrom(review: TokenReview): PendingReceiveToken =
-    pendingReceiveTokenFrom(review.token, review.info)
+    pendingReceiveTokenFrom(review.token, review.info, review.timeLock)
 
-internal fun pendingReceiveTokenFrom(token: String, info: TokenInfo): PendingReceiveToken =
+internal fun pendingReceiveTokenFrom(
+    token: String,
+    info: TokenInfo,
+    timeLock: TimeLock = TimeLock.None,
+    nowEpochMillis: Long = System.currentTimeMillis(),
+): PendingReceiveToken =
     PendingReceiveToken(
         tokenId = PendingReceiveToken.idFor(token),
         token = token,
         amount = info.amount,
         mintUrl = info.mint,
-        dateEpochMillis = System.currentTimeMillis(),
+        dateEpochMillis = nowEpochMillis,
         unit = info.unit,
         memo = info.memo,
+        unlocksAtEpochMillis = (timeLock as? TimeLock.Until)?.unlocksAtEpochMillis,
     )
 
 /**
@@ -297,10 +326,14 @@ internal fun TokenInspectorRows(
     modifier: Modifier = Modifier,
     mintName: String = mintDisplayName(info.mint, emptyList()),
     feeFailure: ReceiveFeeFailure? = null,
+    timeLock: TimeLock = TimeLock.None,
+    arrivalText: (Long) -> String = { TimeLock.arrivalText(it) },
 ) {
     val isSatToken = info.unit.equals("sat", ignoreCase = true)
     val tokenCurrency = CurrencyRegistry.currencyForMintUnit(info.unit)
-    val lockPresentation = p2pkLock?.presentation()
+    // Time-locked ecash names a key nobody holds; who it is "locked to" says
+    // nothing useful, when it arrives does.
+    val lockPresentation = p2pkLock?.takeIf { timeLock == TimeLock.None }?.presentation()
     Column(modifier = modifier.fillMaxWidth()) {
         if (feeFailure != null) {
             InspectorRow(
@@ -353,6 +386,13 @@ internal fun TokenInspectorRows(
             InspectorRow(
                 label = "Memo",
                 value = info.memo,
+            )
+        }
+        // Last, nearest the notes about the lock (iOS order).
+        if (timeLock is TimeLock.Until) {
+            InspectorRow(
+                label = "Available",
+                value = arrivalText(timeLock.unlocksAtEpochMillis).asArrivalValue(),
             )
         }
     }

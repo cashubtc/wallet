@@ -28,6 +28,8 @@ object TransactionDisplay {
         transaction.transfer != null -> transaction.transfer.destinationMintUrl.let { url ->
             "Transfer to ${heldMintName(url, mints) ?: mintHost(url.trim())}"
         }
+        // Locked by its sender until a day: it arrives by itself (the hourglass).
+        transaction.isPendingReceiveToken && transaction.unlocksAtEpochMillis != null -> "Ecash on its way"
         transaction.isPendingReceiveToken -> "Ecash to claim"
         else -> when (transaction.kind) {
             TransactionKind.Lightning -> when {
@@ -57,7 +59,11 @@ object TransactionDisplay {
      * place of its time, because its muted amount alone was being missed.
      */
     fun rowSubtitle(transaction: WalletTransaction, relativeTime: String): String =
-        if (transaction.isPendingOnchainDeposit) transaction.statusNote ?: "Pending" else relativeTime
+        if (transaction.isPendingOnchainDeposit || transaction.unlocksAtEpochMillis != null) {
+            transaction.statusNote ?: "Pending"
+        } else {
+            relativeTime
+        }
 
     // Explicit, monochrome lifecycle text in the shared receipt inspector.
     fun statusText(transaction: WalletTransaction): String = when {

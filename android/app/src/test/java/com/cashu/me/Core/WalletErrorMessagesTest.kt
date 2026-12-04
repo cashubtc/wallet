@@ -26,6 +26,20 @@ class WalletErrorMessagesTest {
         )
     }
 
+    /** Time-locked ecash isn't broken: it says when it can be received. */
+    @Test
+    fun timeLockedEcashSaysWhenItCanBeReceived() {
+        val message = WalletErrorMessages.classify(
+            TimeLockedEcashException(1_800_259_320_000L, arrivalText = "Tuesday 8 December"),
+        )
+        assertEquals(
+            "This ecash is locked by the sender until Tuesday 8 December. It can be received from then.",
+            message.text,
+        )
+        assertEquals(WalletMessageSeverity.Caution, message.severity)
+        assertFalse(message.isTerminal)
+    }
+
     /** Transfer failures carry no raw text to match, so each maps by type. */
     @Test
     fun `mint transfer errors map to transfer copy`() {

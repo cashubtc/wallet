@@ -1098,3 +1098,118 @@ final class ReceiveTokenPreviewTests: XCTestCase {
         )
     }
 }
+
+/// Time-locked ecash (`TimeLock`): NUT-11 locktime with no refund key, kept until it unlocks.
+@MainActor
+final class TimeLockTests: XCTestCase {
+
+    /// hash_to_curve of a phrase: a point whose private key nobody knows (the key magical.cash locks to).
+    private let nobody = "02f0f27f710c79ade73873120146fe0b4c9a32dd34895f6571905470d59246c730"
+    /// secp256k1's generator: any other valid point, standing in for a key of our own or a refund key.
+    private let otherKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func token(locktime: TimeInterval? = nil, refund: String? = nil, plain: Bool = false) throws -> Token {
+        let secret: String
+        if plain {
+            secret = "407915bc212be61a77e3e6d2aeb4c727980bda51cd06a6afc29e2861768a7837"
+        } else {
+            var tags: [[String]] = []
+            if let locktime { tags.append(["locktime", String(Int(locktime))]) }
+            if let refund { tags.append(["refund", refund]) }
+            let body: [String: Any] = ["nonce": "5d11913ee0f92fefdc82a6764fd2457a", "data": nobody, "tags": tags]
+            secret = String(decoding: try JSONSerialization.data(withJSONObject: ["P2PK", body]), as: UTF8.self)
+        }
+        let proof: [String: Any] = ["amount": 16, "id": "009a1f293253e41e", "secret": secret, "C": otherKey]
+        let json: [String: Any] = ["token": [["mint": "https://testnut.cashu.space", "proofs": [proof]]], "unit": "sat"]
+        return try Token.decode(encodedToken: "cashuA" + Base64URL.encode(try JSONSerialization.data(withJSONObject: json)))
+    }
+
+    private func lock(_ token: Token, own: Bool = false) -> TimeLock {
+        TimeLock.of(token, now: now, isOwnKey: { own && $0 == self.nobody })
+    }
+
+    func testTimeLockNoneForPlainEcash() throws {
+        XCTAssertEqual(lock(try token(plain: true)), .none)
+    }
+
+    func testTimeLockNoneForALockThatNeverRunsOut() throws {
+        XCTAssertEqual(lock(try token()), .none)
+    }
+
+    func testTimeLockUntilTheLocktimePlusTheMintsClockMargin() throws {
+        let locktime = now.addingTimeInterval(3 * 86_400).timeIntervalSince1970
+        XCTAssertEqual(lock(try token(locktime: locktime)), .until(Date(timeIntervalSince1970: locktime + TimeLock.mintClockMargin)))
+    }
+
+    func testTimeLockWaitsOutTheMintsClockMarginJustAfterTheLocktime() throws {
+        let locktime = now.addingTimeInterval(-30).timeIntervalSince1970
+        XCTAssertEqual(lock(try token(locktime: locktime)), .until(Date(timeIntervalSince1970: locktime + TimeLock.mintClockMargin)))
+    }
+
+    func testTimeLockOpenOnceTheLockHasRunOut() throws {
+        XCTAssertEqual(lock(try token(locktime: now.addingTimeInterval(-3_600).timeIntervalSince1970)), .open)
+    }
+
+    func testTimeLockNoneWithARefundKey() throws {
+        // After the locktime only the refund key may spend it: not anyone's to keep.
+        XCTAssertEqual(lock(try token(locktime: now.addingTimeInterval(86_400).timeIntervalSince1970, refund: otherKey)), .none)
+    }
+
+    func testTimeLockNoneWhenLockedToOurOwnKey() throws {
+        // The usual P2PK path receives it now, with our signature.
+        XCTAssertEqual(lock(try token(locktime: now.addingTimeInterval(86_400).timeIntervalSince1970), own: true), .none)
+    }
+
+    func testTimeLockNoneTooFarAhead() throws {
+        XCTAssertEqual(lock(try token(locktime: now.addingTimeInterval(400 * 86_400).timeIntervalSince1970)), .none)
+    }
+
+    func testStillLockedEcashShowsAnHourglass() {
+        XCTAssertEqual(TransactionIcon(direction: .incoming, isWaiting: true).symbolName, "hourglass")
+        XCTAssertEqual(TransactionIcon(direction: .incoming).symbolName, "arrow.down")
+    }
+
+    func testPendingReceiveTokenKeepsItsUnlockDateAndReadsOldEntries() throws {
+        let unlocks = Date(timeIntervalSince1970: 1_800_259_320)
+        let pending = PendingReceiveToken(tokenId: "t", token: "cashuA", amount: 21, date: now, mintUrl: "https://testnut.cashu.space", unlocksAt: unlocks)
+        let decoded = try JSONDecoder().decode(PendingReceiveToken.self, from: try JSONEncoder().encode(pending))
+        XCTAssertEqual(decoded.unlocksAt, unlocks)
+        XCTAssertTrue(decoded.isLocked(now: now))
+        XCTAssertFalse(decoded.isLocked(now: unlocks.addingTimeInterval(1)))
+
+        // An entry saved before time-locked ecash existed has no unlock date, and isn't locked.
+        let old = #"{"tokenId":"t","token":"cashuA","amount":21,"unit":"sat","date":0,"mintUrl":"https://testnut.cashu.space"}"#
+        let decodedOld = try JSONDecoder().decode(PendingReceiveToken.self, from: Data(old.utf8))
+        XCTAssertNil(decodedOld.unlocksAt)
+        XCTAssertFalse(decodedOld.isLocked(now: now))
+    }
+
+    func testAvailableRowValueStartsWithACapitalAndTheSentenceFormDoesNot() {
+        let soon = now.addingTimeInterval(60)
+        XCTAssertTrue(TimeLock.arrivalText(soon, now: now).hasPrefix("today at "))
+        XCTAssertTrue(TimeLock.arrivalValue(soon, now: now).hasPrefix("Today at "))
+        let later = now.addingTimeInterval(4 * 86_400)
+        XCTAssertEqual(TimeLock.arrivalValue(later, now: now), TimeLock.arrivalText(later, now: now))
+    }
+
+    func testHistoryRowSaysWhenTimeLockedEcashIsAvailableAndGoesStaleWhenItUnlocks() {
+        let unlocks = now.addingTimeInterval(60)
+        let kept = PendingReceiveToken(tokenId: "t", token: "cashuA", amount: 21, date: now, mintUrl: "https://testnut.cashu.space", unlocksAt: unlocks)
+
+        let builtWhileLocked = TransactionService.pendingReceiveTransaction(kept, now: now)
+        XCTAssertEqual(builtWhileLocked.unlocksAt, unlocks)
+        XCTAssertEqual(builtWhileLocked.statusNote, "Available \(TimeLock.arrivalText(unlocks, now: now))")
+        XCTAssertEqual(builtWhileLocked.displayTitle, "Ecash on its way")
+        XCTAssertFalse(builtWhileLocked.hasRunOutLock(now: unlocks.addingTimeInterval(-1)))
+        // Past the unlock the hourglass row is stale: History has to be rebuilt.
+        XCTAssertTrue(builtWhileLocked.hasRunOutLock(now: unlocks))
+
+        // Rebuilt after the unlock (the claim failed, or waits for consent): ecash to claim.
+        let rebuilt = TransactionService.pendingReceiveTransaction(kept, now: unlocks)
+        XCTAssertNil(rebuilt.unlocksAt)
+        XCTAssertEqual(rebuilt.statusNote, "Not claimed yet")
+        XCTAssertEqual(rebuilt.displayTitle, "Ecash to claim")
+        XCTAssertFalse(rebuilt.hasRunOutLock(now: unlocks))
+    }
+}

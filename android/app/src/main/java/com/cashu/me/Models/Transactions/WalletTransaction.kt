@@ -34,6 +34,10 @@ data class WalletTransaction(
     /** Incoming ecash held for user approval ("Receive later" / NUT-18). Opens
      * the claim flow instead of a plain receipt. iOS parity. */
     val isPendingReceiveToken: Boolean = false,
+    /** Time-locked ecash still waiting to unlock: when it does. Its row shows
+     * an hourglass and when it's available; once claimed it is an ordinary
+     * received row. iOS parity. */
+    val unlocksAtEpochMillis: Long? = null,
     /** BOLT11 mint quote still awaiting payment — titles the row "Lightning invoice". */
     val isUnpaidInvoice: Boolean = false,
     /** On-chain deposit address nothing has reached yet — titles the row

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -117,7 +118,12 @@ fun TransactionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
-        DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.status == TransactionStatus.Failed)
+        DirectionIcon(
+            incoming = incoming,
+            isTransfer = isTransfer,
+            isFailed = tx.status == TransactionStatus.Failed,
+            isWaiting = tx.unlocksAtEpochMillis != null,
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = model.title,
@@ -172,10 +178,18 @@ fun TransactionRow(
  * received nor sent, so it takes a two-way arrow.
  */
 @Composable
-internal fun DirectionIcon(incoming: Boolean, isTransfer: Boolean = false, isFailed: Boolean = false) {
+internal fun DirectionIcon(
+    incoming: Boolean,
+    isTransfer: Boolean = false,
+    isFailed: Boolean = false,
+    // Time-locked ecash waiting to unlock: money on its way, not yet in the balance.
+    isWaiting: Boolean = false,
+) {
     val (glyph, description) = when {
         // The row already announces failure; keep the X decorative.
         isFailed -> Icons.Filled.Close to null
+        // The row's status already says when it's available.
+        isWaiting -> Icons.Outlined.HourglassEmpty to null
         // The title already opens with "Transfer"; the glyph adds nothing to hear.
         isTransfer -> Icons.Filled.SwapHoriz to null
         incoming -> Icons.Filled.ArrowDownward to "Incoming"

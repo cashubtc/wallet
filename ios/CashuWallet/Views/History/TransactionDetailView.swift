@@ -312,7 +312,8 @@ struct TransactionDetailView: View {
                         .flatSheetSecondaryButton()
                         .accessibilityHint("Tries to add the payment to your wallet again")
                 }
-                if let pending = pendingReceive {
+                // Time-locked ecash still locked: nothing to do, Cashu adds it when it unlocks.
+                if let pending = pendingReceive, !pending.isLocked() {
                     Button("Receive") { claimReceiveToken = pending }
                         .glassButton()
                 }
@@ -413,6 +414,9 @@ struct TransactionDetailView: View {
             if transaction.kind == .onchain, transaction.type == .incoming,
                let stage = transaction.statusNote {
                 return stage
+            }
+            if let date = pendingReceive?.unlocksAt, pendingReceive?.isLocked() == true {
+                return "Locked until \(TimeLock.arrivalText(date))"
             }
             return "Pending"
         case .failed:  return "Failed"

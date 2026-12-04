@@ -46,6 +46,7 @@ object UiTestTags {
     const val BitcoinSymbolToggle = "cashu.settings.bitcoin-symbol"
     const val ReceiveSheet = "cashu.sheet.receive"
     const val ReceiveEcashDetail = "cashu.receive.ecash-detail"
+    const val ReceiveKeepUntilUnlocked = "cashu.receive.keep-until-unlocked"
     const val ReceiveLightningScreen = "cashu.receive.lightning"
     const val SendSheet = "cashu.sheet.send"
     const val SendDestination = "cashu.send.destination"

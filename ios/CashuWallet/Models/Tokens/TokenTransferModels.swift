@@ -26,6 +26,9 @@ struct PendingReceiveToken: Codable, Identifiable, Equatable {
     /// originating request. Nil for manually parked tokens.
     let cashuRequestId: String?
     let memo: String?
+    /// Time-locked ecash (`TimeLock`): when its lock runs out and it can be claimed. Nil for
+    /// ecash that can be claimed now.
+    let unlocksAt: Date?
 
     init(
         tokenId: String,
@@ -35,7 +38,8 @@ struct PendingReceiveToken: Codable, Identifiable, Equatable {
         date: Date,
         mintUrl: String,
         cashuRequestId: String? = nil,
-        memo: String? = nil
+        memo: String? = nil,
+        unlocksAt: Date? = nil
     ) {
         self.tokenId = tokenId
         self.token = token
@@ -45,6 +49,12 @@ struct PendingReceiveToken: Codable, Identifiable, Equatable {
         self.mintUrl = mintUrl
         self.cashuRequestId = cashuRequestId
         self.memo = memo
+        self.unlocksAt = unlocksAt
+    }
+
+    /// Still locked: it can't be claimed yet, only kept.
+    func isLocked(now: Date = Date()) -> Bool {
+        unlocksAt.map { $0 > now } ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -56,6 +66,7 @@ struct PendingReceiveToken: Codable, Identifiable, Equatable {
         case mintUrl
         case cashuRequestId
         case memo
+        case unlocksAt
     }
 
     init(from decoder: Decoder) throws {
@@ -68,6 +79,7 @@ struct PendingReceiveToken: Codable, Identifiable, Equatable {
         mintUrl = try container.decode(String.self, forKey: .mintUrl)
         cashuRequestId = try container.decodeIfPresent(String.self, forKey: .cashuRequestId)
         memo = try container.decodeIfPresent(String.self, forKey: .memo)
+        unlocksAt = try container.decodeIfPresent(Date.self, forKey: .unlocksAt)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -80,5 +92,6 @@ struct PendingReceiveToken: Codable, Identifiable, Equatable {
         try container.encode(mintUrl, forKey: .mintUrl)
         try container.encodeIfPresent(cashuRequestId, forKey: .cashuRequestId)
         try container.encodeIfPresent(memo, forKey: .memo)
+        try container.encodeIfPresent(unlocksAt, forKey: .unlocksAt)
     }
 }

@@ -22,9 +22,13 @@ struct ComponentCatalogView: View {
     enum Page {
         case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint
         case sendRecovery(SendRecoveryCatalog.Variant)
+        case timeLocked(TimeLockedCatalog.Surface)
 
         init(rawValue: String?) {
             switch rawValue {
+            case "time-locked", "time-locked-receive": self = .timeLocked(.receive)
+            case "time-locked-history": self = .timeLocked(.history)
+            case "time-locked-detail": self = .timeLocked(.detail)
             case "activity": self = .activity
             case "history": self = .history
             case "variants": self = .variants
@@ -44,7 +48,7 @@ struct ComponentCatalogView: View {
 
         var fillsScreen: Bool {
             switch self {
-            case .awaitingMint, .sendRecovery: return true
+            case .awaitingMint, .sendRecovery, .timeLocked: return true
             default: return false
             }
         }
@@ -75,6 +79,8 @@ struct ComponentCatalogView: View {
                 AwaitingMintCatalog()
             case .sendRecovery(let variant):
                 SendRecoveryCatalog(variant: variant)
+            case .timeLocked(let surface):
+                TimeLockedCatalog(surface: surface)
             }
             Spacer(minLength: 0)
         }
@@ -517,6 +523,257 @@ private struct TechnicalDetailsUpdateCatalog: View {
             }
             TransactionTechnicalDetailsView(transaction: transaction)
         }
+    }
+}
+
+/// Time-locked ecash from fixture tokens: the receive screen, the History rows and the History
+/// receipt, each behind a Demo data / Worst case toggle. The data enters where the app's does:
+/// an encoded token, the mint's fee preview, and the kept `PendingReceiveToken`s History is
+/// built from. Launch variables: `CATALOG_DATA` picks the segment (demo, worst, new-mint, kept,
+/// unlocked, offline), `CATALOG_WIDTH=320` narrows the screen to the smallest phones,
+/// `CATALOG_SLOW_MINT=1` makes the fee preview take 2.5 seconds, as a slow mint does, and
+/// `CATALOG_HIDE_TOGGLE=1` hides the toggle for screenshots.
+struct TimeLockedCatalog: View {
+    enum Surface { case receive, history, detail }
+
+    enum Fixture: String, CaseIterable, Identifiable {
+        case demo, worst, newMint = "new-mint", kept, unlocked, offline
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .demo: return "Demo data"
+            case .worst: return "Worst case"
+            case .newMint: return "New mint"
+            case .kept: return "Kept"
+            case .unlocked: return "Unlocked"
+            case .offline: return "Offline"
+            }
+        }
+    }
+
+    /// One kept token, as the sender made it.
+    struct Sample {
+        var amount: UInt64
+        var mint: String
+        var memo: String?
+        var unlocksAt: Date
+        var unit = "sat"
+        var fee: UInt64 = 0
+    }
+
+    let surface: Surface
+    @EnvironmentObject private var walletManager: WalletManager
+    @State private var fixture = Fixture(rawValue: ProcessInfo.processInfo.environment["CATALOG_DATA"] ?? "") ?? .demo
+    @State private var staged: Fixture?
+    @State private var selected: WalletTransaction?
+    /// The receive screen is a full-screen cover, as the scanner and deep links present it.
+    @State private var showsReceive = true
+
+    private static let knownMint = "https://testnut.cashu.space"
+    private static let unknownMint = "https://mint.northwind-industries-holdings.example.com/Bitcoin"
+    /// hash_to_curve of a phrase: a key nobody holds, as a time-locking sender uses.
+    private static let nobody = "02f0f27f710c79ade73873120146fe0b4c9a32dd34895f6571905470d59246c730"
+    private static let signature = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+
+    private var fixtures: [Fixture] {
+        switch surface {
+        case .receive: return Fixture.allCases
+        case .history: return [.demo, .worst, .unlocked]
+        case .detail: return [.demo, .worst]
+        }
+    }
+
+    private var width: CGFloat? {
+        ProcessInfo.processInfo.environment["CATALOG_WIDTH"].flatMap(Double.init).map { CGFloat($0) }
+    }
+
+    var body: some View {
+        Group {
+            if staged == fixture {
+                content.id(fixture)
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: width ?? .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            if ProcessInfo.processInfo.environment["CATALOG_HIDE_TOGGLE"] != "1" {
+                Picker("Data", selection: $fixture) {
+                    ForEach(fixtures) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("time-locked-fixture")
+            }
+        }
+        .task(id: fixture) {
+            stage(fixture)
+            staged = fixture
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch surface {
+        case .receive:
+            Button("Show again") { showsReceive = true }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .fullScreenCover(isPresented: $showsReceive) {
+                    ReceiveTokenDetailView(tokenString: Self.token(receiveSample))
+                        .environmentObject(walletManager)
+                }
+        case .history:
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(walletManager.transactions) { transaction in
+                        TransactionRowView(transaction: transaction, mints: walletManager.mints) {
+                            selected = transaction
+                        }
+                        .accessibilityIdentifier(transaction.id)
+                        Divider()
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .sheet(item: $selected) { TransactionDetailView(transaction: $0) }
+        case .detail:
+            Color.clear
+                .sheet(isPresented: .constant(true)) {
+                    if let transaction = walletManager.transactions.first {
+                        TransactionDetailView(transaction: transaction)
+                    }
+                }
+        }
+    }
+
+    // MARK: Data
+
+    private var receiveSample: Sample {
+        switch fixture {
+        case .worst: return Self.worstSample
+        case .newMint: return Sample(amount: 2_100, mint: Self.unknownMint, memo: "Slot Money win", unlocksAt: Self.day(4, at: 14, 9))
+        case .unlocked: return Sample(amount: 2_100, mint: Self.knownMint, memo: "Slot Money win", unlocksAt: Date().addingTimeInterval(-3_600))
+        default: return Self.demoSample
+        }
+    }
+
+    private static var demoSample: Sample {
+        Sample(amount: 2_100, mint: knownMint, memo: "Slot Money win", unlocksAt: day(4, at: 14, 9))
+    }
+
+    /// A big win from a mint the recipient hasn't used, with a sender's long note, on the
+    /// date that reads longest in this locale within the month a lock may run.
+    private static var worstSample: Sample {
+        Sample(
+            amount: 123_456_789,
+            mint: unknownMint,
+            memo: "Slot Money payout for Aleksandra Wiśniewska-Kowalczyk: your fiat win settles in 3 to 5 business days. Thanks for playing at magical.cash!",
+            unlocksAt: longestDate,
+            fee: 3
+        )
+    }
+
+    private static var longestDate: Date {
+        (2...30).map { day($0, at: 14, 9) }.max {
+            TimeLock.arrivalText($0).count < TimeLock.arrivalText($1).count
+        } ?? day(30, at: 14, 9)
+    }
+
+    /// History's kept tokens: every row a different realistic break.
+    private var historySamples: [Sample] {
+        switch fixture {
+        case .worst:
+            let midnight = Calendar.current.startOfDay(for: Date())
+            var samples = [
+                Self.worstSample,
+                // Just past midnight, and just before it.
+                Sample(amount: 2_100, mint: Self.knownMint, unlocksAt: Self.day(1, at: 0, 5)),
+                Sample(amount: 21, mint: Self.knownMint, unlocksAt: max(midnight.addingTimeInterval(23 * 3_600 + 58 * 60), Date().addingTimeInterval(300))),
+                Sample(amount: 123_456, mint: Self.unknownMint, unlocksAt: Self.day(9, at: 9, 30), unit: "eur"),
+            ]
+            // Many at once: a week of daily wins.
+            samples += (2...9).map { Sample(amount: UInt64(1_000 * $0), mint: Self.knownMint, unlocksAt: Self.day($0, at: 18, 45)) }
+            return samples
+        case .unlocked:
+            return [
+                Sample(amount: 2_100, mint: Self.knownMint, memo: "Slot Money win", unlocksAt: Date().addingTimeInterval(-600)),
+                Self.demoSample,
+            ]
+        default:
+            return [Self.demoSample]
+        }
+    }
+
+    private func stage(_ fixture: Fixture) {
+        walletManager.mints = [MintInfo(url: Self.knownMint, name: "Testnut", isActive: true, balance: 21_000)]
+        let sample = surface == .receive ? receiveSample : (fixture == .worst ? Self.worstSample : Self.demoSample)
+        let slow = ProcessInfo.processInfo.environment["CATALOG_SLOW_MINT"] == "1"
+        WalletManager.catalogReceivePreview = { token in
+            if slow { try await Task.sleep(nanoseconds: 2_500_000_000) }
+            if fixture == .offline { throw URLError(.notConnectedToInternet) }
+            guard let info = TokenParser.tokenInfo(from: token) else { throw URLError(.cannotDecodeContentData) }
+            return ReceiveTokenPreview(info: info, fee: sample.fee)
+        }
+        let samples: [Sample]
+        switch surface {
+        case .receive: samples = fixture == .kept ? [sample] : []
+        case .history: samples = historySamples
+        case .detail: samples = [sample]
+        }
+        let kept = samples.enumerated().map { index, sample in
+            PendingReceiveToken(
+                tokenId: "catalog-time-locked-\(index)",
+                token: Self.token(sample),
+                amount: sample.amount,
+                unit: sample.unit,
+                date: Date().addingTimeInterval(TimeInterval(-90 * (index + 1))),
+                mintUrl: sample.mint,
+                memo: sample.memo,
+                unlocksAt: sample.unlocksAt
+            )
+        }
+        walletManager.transactionService.pendingReceiveTokens = kept
+        var rows = kept.map { TransactionService.pendingReceiveTransaction($0) }
+        if surface == .history, fixture == .demo {
+            rows.append(.init(id: "catalog-received", amount: 2_100, type: .incoming, kind: .ecash,
+                              date: Date().addingTimeInterval(-7_200), status: .completed,
+                              mintUrl: Self.knownMint, token: "cashu-token"))
+        }
+        walletManager.transactionService.transactions = rows
+    }
+
+    private static func day(_ offset: Int, at hour: Int, _ minute: Int) -> Date {
+        let calendar = Calendar.current
+        let start = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: Date()))!
+        return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: start)!
+    }
+
+    /// A V3 token whose proofs are locked to `nobody` until `unlocksAt`, less the mint's clock margin.
+    static func token(_ sample: Sample) -> String {
+        let locktime = Int(sample.unlocksAt.timeIntervalSince1970 - TimeLock.mintClockMargin)
+        let proofs: [[String: Any]] = (0..<63).compactMap { bit in
+            let amount = UInt64(1) << UInt64(bit)
+            guard sample.amount & amount != 0 else { return nil }
+            let body: [String: Any] = [
+                "nonce": String(format: "%032x", bit + 1),
+                "data": nobody,
+                "tags": [["locktime", String(locktime)]],
+            ]
+            let secret = String(decoding: try! JSONSerialization.data(withJSONObject: ["P2PK", body], options: .sortedKeys), as: UTF8.self)
+            return ["amount": amount, "id": "009a1f293253e41e", "secret": secret, "C": signature]
+        }
+        var json: [String: Any] = ["token": [["mint": sample.mint, "proofs": proofs]], "unit": sample.unit]
+        if let memo = sample.memo { json["memo"] = memo }
+        return "cashuA" + Base64URL.encode(try! JSONSerialization.data(withJSONObject: json, options: .sortedKeys))
+    }
+}
+
+private extension ReceiveTokenPreview {
+    init(info: TokenInfo, fee: UInt64) {
+        self.info = info
+        self.fee = fee
     }
 }
 

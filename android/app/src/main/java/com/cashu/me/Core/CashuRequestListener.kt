@@ -209,6 +209,20 @@ class CashuRequestListener(
             .onFailure { AppLogger.wallet.debug("CashuRequestListener: malformed PaymentRequestPayload") }
             .getOrNull() ?: return ClaimOutcome.Unclaimable
         val info = TokenInfo.parse(payload.token) ?: return ClaimOutcome.Unclaimable
+        // Time-locked ecash (NUT-11 locktime, no refund key) can't be claimed
+        // before its lock runs out: keep it, and claim it on the day
+        // (WalletManager.claimSettledTimeLockedTokens). Nothing to approve now;
+        // an untrusted mint still asks for consent when the day comes.
+        val timeLock = TimeLock.of(payload.token, isOwnKey = settingsManager::isKnownP2PKPublicKey)
+        if (timeLock is TimeLock.Until) {
+            return holdForApproval(
+                payload = payload,
+                info = info,
+                eventId = eventId,
+                generation = generation,
+                unlocksAtEpochMillis = timeLock.unlocksAtEpochMillis,
+            )
+        }
         val shouldAutoClaim = shouldAutoClaim(
             autoClaimEnabled = settingsManager.state.value.receivePaymentRequestsAutomatically,
             mintKnown = walletManager.isMintKnown(info.mint),
@@ -260,11 +274,12 @@ class CashuRequestListener(
         info: TokenInfo,
         eventId: String,
         generation: Long,
+        unlocksAtEpochMillis: Long? = null,
     ): ClaimOutcome {
         val existing = walletManager.state.value.pendingReceiveTokens
             .firstOrNull { it.token == payload.token }
         if (existing != null) {
-            if (isCurrentGeneration(generation)) {
+            if (isCurrentGeneration(generation) && promptsForApproval(existing)) {
                 mutableState.value = mutableState.value.copy(heldForApproval = existing)
             }
             return ClaimOutcome.Held
@@ -288,17 +303,28 @@ class CashuRequestListener(
             cashuRequestId = payload.requestId,
             processedId = eventId,
             memo = info.memo,
+            unlocksAtEpochMillis = unlocksAtEpochMillis,
         )
         return runCatching {
             walletManager.savePendingReceiveToken(pending)
+            // Time-locked: nothing to decide until it unlocks, so no prompt now.
+            val prompts = promptsForApproval(pending)
+            if (!prompts) walletManager.scheduleTimeLockedClaims()
             walletManager.loadTransactions()
             if (isCurrentGeneration(generation)) {
-                mutableState.value = mutableState.value.copy(
-                    lastError = null,
-                    heldForApproval = pending,
-                )
+                mutableState.value = if (prompts) {
+                    mutableState.value.copy(lastError = null, heldForApproval = pending)
+                } else {
+                    mutableState.value.copy(lastError = null)
+                }
             }
-            AppLogger.wallet.info("CashuRequestListener: payment held for explicit approval")
+            AppLogger.wallet.info(
+                if (prompts) {
+                    "CashuRequestListener: payment held for explicit approval"
+                } else {
+                    "CashuRequestListener: time-locked payment kept until it unlocks"
+                },
+            )
             ClaimOutcome.Held
         }.getOrElse { error ->
             AppLogger.wallet.error("CashuRequestListener: failed to persist held payment", error)
@@ -333,6 +359,7 @@ class CashuRequestListener(
                     autoClaimEnabled = settingsManager.state.value.receivePaymentRequestsAutomatically,
                     listenerHeld = pending.isCashuRequestPayment,
                     mintKnown = walletManager.isMintKnown(pending.mintUrl),
+                    locked = pending.isLocked(),
                 )
             }
             for (pending in eligible) {
@@ -376,11 +403,22 @@ class CashuRequestListener(
         internal fun shouldAutoClaim(autoClaimEnabled: Boolean, mintKnown: Boolean): Boolean =
             autoClaimEnabled && mintKnown
 
+        /** A held payment still time-locked can't be claimed yet, by anyone. */
         internal fun shouldClaimHeldPayment(
             autoClaimEnabled: Boolean,
             listenerHeld: Boolean,
             mintKnown: Boolean,
-        ): Boolean = autoClaimEnabled && listenerHeld && mintKnown
+            locked: Boolean,
+        ): Boolean = autoClaimEnabled && listenerHeld && mintKnown && !locked
+
+        /**
+         * Whether a held payment surfaces the approval prompt. Time-locked
+         * ecash has nothing to decide until it unlocks, so it is kept quietly.
+         */
+        internal fun promptsForApproval(
+            pending: PendingReceiveToken,
+            nowEpochMillis: Long = System.currentTimeMillis(),
+        ): Boolean = !pending.isLocked(nowEpochMillis)
 
         internal fun shouldMarkProcessed(outcome: ClaimOutcome): Boolean =
             outcome != ClaimOutcome.TransientFailure

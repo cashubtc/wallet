@@ -172,9 +172,19 @@ class TokenService: ObservableObject {
         let localP2PKSigningKeys = SettingsManager.shared.allP2PKSigningKeyHexes().map { SecretKey(hex: $0) }
         let tokenP2PKPubkeys = token.p2pkPubkeys()
 
-        if !tokenP2PKPubkeys.isEmpty,
-           !tokenP2PKPubkeys.contains(where: { SettingsManager.shared.isKnownP2PKPublicKey($0) }) {
-            throw TokenServiceError.missingP2PKSigningKey
+        // Time-locked ecash (NUT-11 locktime, no refund key) is spendable by anyone once its
+        // lock runs out, so the key it names doesn't have to be ours. Until then it can't be
+        // received at all, only kept.
+        switch TimeLock.of(token, isOwnKey: { SettingsManager.shared.isKnownP2PKPublicKey($0) }) {
+        case .until(let date):
+            throw TokenServiceError.timeLocked(until: date)
+        case .open:
+            break
+        case .none:
+            if !tokenP2PKPubkeys.isEmpty,
+               !tokenP2PKPubkeys.contains(where: { SettingsManager.shared.isKnownP2PKPublicKey($0) }) {
+                throw TokenServiceError.missingP2PKSigningKey
+            }
         }
 
         // A stored-key match is only needed to bump that key's "used" counter;
@@ -335,9 +345,10 @@ class TokenService: ObservableObject {
     }
 }
 
-enum TokenServiceError: LocalizedError {
+enum TokenServiceError: LocalizedError, Equatable {
     case invalidP2PKPubkey
     case missingP2PKSigningKey
+    case timeLocked(until: Date)
 
     var errorDescription: String? {
         switch self {
@@ -345,7 +356,72 @@ enum TokenServiceError: LocalizedError {
             return "That key isn't valid. Use a 66-character hex key (02/03 prefix)."
         case .missingP2PKSigningKey:
             return "This ecash is locked to a key you don't hold. Add the matching key in Settings → Locked Ecash to receive it."
+        case .timeLocked(let date):
+            return "This ecash is locked by the sender until \(TimeLock.arrivalText(date)). It can be received from then."
         }
+    }
+}
+
+/// Time-locked ecash: proofs locked (NUT-11) to a key nobody here holds, with a locktime and no
+/// refund key. Until the locktime the mint lets no one spend them; after it, anyone holding the
+/// token can, with no signature at all. A sender can hand it over now and have it arrive on a day:
+/// magical.cash's Slot Money pays its fiat wins this way, "settles in 3 to 5 business days".
+///
+/// The wallet keeps such a token as pending ecash and claims it once the lock has run out
+/// (`WalletManager.claimSettledTimeLockedTokens`), instead of refusing it as locked to a stranger.
+enum TimeLock: Equatable {
+    /// Not time-locked: the usual rules apply (unlocked, locked to our own key, or locked to a
+    /// stranger for good).
+    case none
+    /// Every lock on it has run out: anyone may spend it, no key needed.
+    case open
+    /// Locked until this moment, then anyone holding it may spend it.
+    case until(Date)
+
+    /// The mint counts a lock as run out only once its own clock is past the locktime, and that
+    /// clock may lag the phone's. Claims wait this long past the locktime.
+    static let mintClockMargin: TimeInterval = 120
+    /// Further ahead than this a timelock isn't kept as pending: ecash "arriving" in years is
+    /// more likely spam or a mistake than a payment, and pending ecash shouldn't pile up.
+    static let furthestAhead: TimeInterval = 31 * 24 * 60 * 60
+
+    static func of(_ token: Token, now: Date = Date(), isOwnKey: (String) -> Bool) -> TimeLock {
+        let conditions = token.spendingConditions()
+        guard !conditions.isEmpty else { return .none }
+        var latest: UInt64 = 0
+        for condition in conditions {
+            // Only P2PK with a locktime; an HTLC or a lock that never runs out is not time-locked.
+            guard case let .p2pk(pubkey, extra) = condition, let extra, let locktime = extra.locktime else {
+                return .none
+            }
+            // A refund key means only that key may spend it once the lock runs out.
+            guard extra.refundKeys.isEmpty else { return .none }
+            // Locked to one of our own keys: the usual P2PK path receives it now.
+            if isOwnKey(pubkey) || extra.pubkeys.contains(where: isOwnKey) { return .none }
+            latest = max(latest, locktime)
+        }
+        let unlocks = Date(timeIntervalSince1970: TimeInterval(latest) + mintClockMargin)
+        if unlocks <= now { return .open }
+        if unlocks.timeIntervalSince(now) > furthestAhead { return .none }
+        return .until(unlocks)
+    }
+
+    /// "Tuesday 8 December", or with the time when it's today or tomorrow.
+    static func arrivalText(_ date: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) || calendar.isDateInTomorrow(date) {
+            let day = calendar.isDate(date, inSameDayAs: now) ? "today" : "tomorrow"
+            return "\(day) at \(date.formatted(date: .omitted, time: .shortened))"
+        }
+        return date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+
+    /// `arrivalText` standing on its own as a row's value, where every value starts with a
+    /// capital: "Today at 14:05", "Tuesday 8 December". Inside a sentence ("Available today at
+    /// 14:05") `arrivalText` stays as it is.
+    static func arrivalValue(_ date: Date, now: Date = Date()) -> String {
+        let text = arrivalText(date, now: now)
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 }
 

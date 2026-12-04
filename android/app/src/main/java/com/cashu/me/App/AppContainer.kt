@@ -1,6 +1,7 @@
 package com.cashu.me.App
 
 import android.content.Context
+import android.text.format.DateFormat
 import androidx.compose.material3.SnackbarHostState
 import java.security.MessageDigest
 import com.cashu.me.Core.AppLockManager
@@ -19,6 +20,7 @@ import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.PrimaryP2PKKey
 import com.cashu.me.Core.SentryService
 import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.TimeLock
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.Protocols.StorageKeys
 
@@ -101,5 +103,15 @@ class AppContainer(
                 .takeIf { it.length == 64 } ?: return@provider null
             PrimaryP2PKKey(publicKey = "02$publicKeyHex", privateKeyHex = privateKeyHex)
         }
+        readPhoneClockFormat()
+    }
+
+    /**
+     * Whether the phone shows a 24-hour clock, for the times time-locked ecash
+     * says it's available at. Read on launch and on every return to the
+     * foreground, since it may have been switched in Settings meanwhile.
+     */
+    fun readPhoneClockFormat() {
+        TimeLock.systemUses24HourClock = DateFormat.is24HourFormat(appContext)
     }
 }
