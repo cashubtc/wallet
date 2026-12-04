@@ -103,6 +103,16 @@ class RelativeTimeTest {
     }
 
     @Test
+    fun aTimeAheadOfTheClockReadsAsItsTimeOrDateNotNow() {
+        // History used to read "Now" for anything ahead of the phone's clock.
+        val us12 = DateDisplay(locale = Locale.US, uses24HourClock = false, zone = zone)
+        fun ahead(millis: Long) = formatRelativeTimestamp(nowMillis + millis, nowMillis, us12)
+        assertEquals("Now", ahead(TimeUnit.SECONDS.toMillis(30)))
+        assertEquals("12:20 PM", ahead(TimeUnit.MINUTES.toMillis(20)))
+        assertEquals("Aug 5", ahead(TimeUnit.DAYS.toMillis(3)))
+    }
+
+    @Test
     fun relativeTimesFollowThePhonesClock() {
         // History used to write every time on a 24-hour clock.
         val us12 = DateDisplay(locale = Locale.US, uses24HourClock = false, zone = zone)

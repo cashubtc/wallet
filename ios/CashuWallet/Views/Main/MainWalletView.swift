@@ -118,8 +118,9 @@ struct MainWalletView: View {
             // Pushing Settings or switching tabs takes the wallet off screen.
             .onAppear { isRootOnScreen = true }
             .onDisappear { isRootOnScreen = false }
-            // Rows dissolve into the pinned top section as they scroll up.
-            .scrollEdgeFade(top: topInsetHeight)
+            // Rows dissolve into the pinned top section as they scroll up, and
+            // run on under the tab bar, which fades them itself (as History's).
+            .scrollEdgeFade(top: topInsetHeight, underTabBar: true)
             .refreshable {
                 await walletManager.syncPendingMintQuotes(force: true)
                 await walletManager.checkAllPendingTokens()

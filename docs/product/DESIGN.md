@@ -1131,6 +1131,21 @@ The canonical list pattern. Defined in
   title, time, then the amount and its fiat line at the start, and a stacked
   iOS amount scales down rather than being cut. iOS `TransactionRowView`,
   Android `LedgerRowLayout`.
+- **Edges** *(2026-12-04)*: rows meet the bars by fading, never at a hard cut.
+  On iOS, History's and Home's rows run on under the tab bar, which fades them
+  with the system's own scroll edge effect (Home's top mask reaches under the
+  bar, `scrollEdgeFade(underTabBar:)`; it used to stop at the bar and cut the
+  last row). On Android, History's list fades into the top bar and the
+  navigation bar only while there's more past each edge (`listEdgeFade`), and
+  Home's into the navigation bar (`scrollEdgeFade(bottom = 0.dp)`, over the
+  list's bottom padding). A pay flow's details fade into its buttons the same
+  way (iOS `PayFlowScaffold`, Android `scrollEndFade`). iOS 26's own edge
+  effect isn't used there: behind buttons that tall, its soft style left the
+  details legible behind Receive, and its hard style laid a grey band behind
+  them in dark mode.
+- **A date ahead of the clock** *(2026-12-04)* reads as the time or date it
+  carries, never "Now" until it comes (a payment made on a phone whose clock
+  was wrong). "Now" is within a minute either way.
 - **Pending indicator**: none on the row. Pending is the muted `.secondary`
   amount alone (the `arrow.triangle.2.circlepath` refresh button was removed
   2026-06-01). Manual re-check is History pull-to-refresh

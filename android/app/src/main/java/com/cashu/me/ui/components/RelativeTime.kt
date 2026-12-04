@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /**
  * Smart relative timestamp matching iOS HistoryView.formatRelativeDate, in
@@ -16,21 +17,23 @@ import java.util.concurrent.TimeUnit
  *   yesterday: "Yesterday " and the time
  *   same year: "May 22" (US), "22 May" (UK)
  *   older: "Dec 22, 2025" (US), "22 Dec 2025" (UK)
+ * A time ahead of the phone's clock (a payment made on a phone whose clock
+ * was wrong) reads as the time or date it carries, never "Now" until it comes.
  */
 fun formatRelativeTimestamp(
     epochMillis: Long,
     nowMillis: Long = System.currentTimeMillis(),
     dates: DateDisplay = DateDisplay(),
 ): String {
-    val deltaMs = (nowMillis - epochMillis).coerceAtLeast(0)
-    if (TimeUnit.MILLISECONDS.toSeconds(deltaMs) < 60) return "Now"
+    val deltaMs = nowMillis - epochMillis
+    if (TimeUnit.MILLISECONDS.toSeconds(abs(deltaMs)) < 60) return "Now"
 
     val nowDate: LocalDate = Instant.ofEpochMilli(nowMillis).atZone(dates.zone).toLocalDate()
     val thenDate: LocalDate = Instant.ofEpochMilli(epochMillis).atZone(dates.zone).toLocalDate()
 
     if (thenDate == nowDate) {
         val minutes = TimeUnit.MILLISECONDS.toMinutes(deltaMs)
-        if (minutes < 60) return "$minutes min ago"
+        if (minutes in 0 until 60) return "$minutes min ago"
         return dates.time(epochMillis)
     }
 

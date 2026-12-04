@@ -142,20 +142,23 @@ struct TransactionRowView: View {
         return f
     }()
 
-    static func formatRelativeDate(_ date: Date) -> String {
-        let now = Date()
+    /// A date ahead of the phone's clock (a payment made on a phone whose
+    /// clock was wrong) reads as the time or date it carries, never "Now"
+    /// until it comes.
+    static func formatRelativeDate(_ date: Date, now: Date = Date()) -> String {
         let delta = now.timeIntervalSince(date)
-        if delta < 60 { return "Now" }
+        if abs(delta) < 60 { return "Now" }
 
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) {
-            if delta < 3600 {
+        if calendar.isDate(date, inSameDayAs: now) {
+            if delta > 0, delta < 3600 {
                 let minutes = max(1, Int(delta / 60))
                 return "\(minutes) min ago"
             }
             return Self.shortTimeFormatter.string(from: date)
         }
-        if calendar.isDateInYesterday(date) {
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) {
             return "Yesterday \(Self.shortTimeFormatter.string(from: date))"
         }
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
