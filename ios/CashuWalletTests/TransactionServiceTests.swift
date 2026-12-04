@@ -831,16 +831,16 @@ final class OnchainDepositStatusTests: XCTestCase {
     func testSheetValuesCarryTheAmountAndHistoryTextNeverDoes() {
         XCTAssertEqual(OnchainDepositStatus.waiting.sheetValue(amount: sats).text, "Waiting for deposit")
         XCTAssertEqual(OnchainDepositStatus.expired.sheetValue(amount: sats).text, "Expired")
-        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 2_317).sheetValue(amount: sats).text, "2,317 sat · in mempool")
+        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 2_317).sheetValue(amount: sats).text, "2,317 sat, in mempool")
         XCTAssertEqual(OnchainDepositStatus.confirming(amount: 2_317, confirmations: 1).sheetValue(amount: sats).text,
-                       "2,317 sat · 1 confirmation")
+                       "2,317 sat, 1 confirmation")
         XCTAssertEqual(OnchainDepositStatus.confirming(amount: 2_317, confirmations: 2).sheetValue(amount: sats).text,
-                       "2,317 sat · 2 confirmations")
+                       "2,317 sat, 2 confirmations")
         XCTAssertEqual(OnchainDepositStatus.adding(amount: 2_317).sheetValue(amount: sats).text, "Adding 2,317 sat to wallet…")
         XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: false).sheetValue(amount: sats).text,
-                       "2,317 sat · retrying")
+                       "2,317 sat, retrying")
         let attention = OnchainDepositStatus.retrying(amount: 2_317, needsAttention: true).sheetValue(amount: sats)
-        XCTAssertEqual(attention.text, "2,317 sat · not added yet")
+        XCTAssertEqual(attention.text, "2,317 sat, not added yet")
         XCTAssertEqual(attention.spoken,
                        "2,317 sat, not added to your wallet yet. It's safe and we'll keep trying.",
                        "The reassurance the screen leaves to the retry glyph is spoken")
@@ -848,7 +848,7 @@ final class OnchainDepositStatusTests: XCTestCase {
         let symbol = OnchainDepositStatus.inMempool(amount: 2_317).sheetValue {
             AmountFormatter.satsParts($0, useBitcoinSymbol: true)
         }
-        XCTAssertEqual(symbol.text, "₿2,317 · in mempool")
+        XCTAssertEqual(symbol.text, "₿2,317, in mempool")
         XCTAssertEqual(symbol.spoken, "2,317 sats, in mempool", "VoiceOver never reads a bare ₿")
 
         XCTAssertEqual(OnchainDepositStatus.waiting.historyText, "Waiting for deposit")

@@ -1885,7 +1885,7 @@ private fun MintQuoteSettlementStatus(
                 )
             }
             MintQuoteSettlementState.RetryScheduled -> Text(
-                text = "Payment received · retrying",
+                text = "Payment received, retrying",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1893,7 +1893,7 @@ private fun MintQuoteSettlementStatus(
             // trailing glyph the on-chain Status row uses (iOS parity). Compose
             // widens a small target's touch area to 48dp without moving layout.
             MintQuoteSettlementState.NeedsAttention -> Text(
-                text = withRetryGlyph("Payment received · not added yet", retry = true),
+                text = withRetryGlyph("Payment received, not added yet", retry = true),
                 inlineContent = retryGlyphInline(),
                 modifier = Modifier.clearAndSetSemantics {
                     contentDescription =

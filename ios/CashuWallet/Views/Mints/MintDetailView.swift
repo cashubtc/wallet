@@ -472,7 +472,7 @@ struct MintDetailView: View {
             Label(label, systemImage: icon)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 12)
-            Text(methods.map(\.displayName).joined(separator: " · "))
+            Text(methods.map(\.displayName).joined(separator: ", "))
                 .multilineTextAlignment(.trailing)
         }
         .font(.body)
@@ -672,7 +672,7 @@ struct MintDetailView: View {
         if nuts.nut11Supported { locks.append("P2PK") }
         if nuts.nut14Supported { locks.append("HTLC") }
         if !locks.isEmpty {
-            lines.append(Capability(icon: "lock.fill", text: "Locked ecash (\(locks.joined(separator: " · ")))"))
+            lines.append(Capability(icon: "lock.fill", text: "Locked ecash (\(locks.joined(separator: ", ")))"))
         }
 
         return lines

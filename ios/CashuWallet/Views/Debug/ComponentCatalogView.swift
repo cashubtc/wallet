@@ -454,9 +454,9 @@ private struct ActivityDetailCatalog: View {
                 .accessibilityIdentifier("reusable-invoice")
             Button("Cashu Request") { openRequest(rail: .ecash) }
                 .accessibilityIdentifier("cashu-request")
-            Button("Cashu Request · received") { openRequest(rail: .ecash, paid: true) }
+            Button("Cashu Request, received") { openRequest(rail: .ecash, paid: true) }
                 .accessibilityIdentifier("cashu-request-received")
-            Button("Cashu Request · USD") { openRequest(rail: .ecash, paid: true, unit: "usd") }
+            Button("Cashu Request, USD") { openRequest(rail: .ecash, paid: true, unit: "usd") }
                 .accessibilityIdentifier("cashu-request-usd")
         }
         .sheet(isPresented: $showUpdatingDetails) { TechnicalDetailsUpdateCatalog() }

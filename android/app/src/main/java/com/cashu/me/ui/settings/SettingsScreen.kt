@@ -238,7 +238,7 @@ fun SettingsScreen(
             item("footer") {
                 Spacer(Modifier.height(CashuTheme.spacing.section))
                 Text(
-                    text = "Cashu Wallet · ${BuildConfig.VERSION_NAME}",
+                    text = "Cashu Wallet ${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

@@ -518,7 +518,7 @@ private fun ProblemLine(balanceText: String, problem: String, description: Strin
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val problemColor = noteColor(NoticeSeverity.Caution)
     val line = buildAnnotatedString {
-        append(bitcoinAmountText("$balanceText · "))
+        append(bitcoinAmountText("$balanceText, "))
         withStyle(SpanStyle(color = problemColor)) { append(problem) }
     }
     Box(

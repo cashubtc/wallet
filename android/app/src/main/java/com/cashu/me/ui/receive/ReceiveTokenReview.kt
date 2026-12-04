@@ -129,9 +129,9 @@ internal fun P2PKLockState.presentation(): P2PKLockPresentation? = when (this) {
     is P2PKLockState.Locked -> P2PKLockPresentation(
         targetLabels = targets.map(P2PKKeyDisplay::shortLabel),
         statusText = if (claimable) {
-            "Claimable · Your key"
+            "Claimable, your key"
         } else {
-            "Unclaimable · Key unavailable"
+            "Unclaimable, key unavailable"
         },
         claimable = claimable,
     )
