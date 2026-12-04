@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.cashu.me.Core.PendingTokenClaimCheckResult
 
+/** Under the amount on Send's token screen, before its rows. */
 @Composable
 internal fun PendingTokenClaimNotice(outcome: PendingTokenClaimCheckResult?) {
     val announcement = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -25,4 +26,19 @@ internal fun PendingTokenClaimNotice(outcome: PendingTokenClaimCheckResult?) {
         )
         PendingTokenClaimCheckResult.Claimed, null -> Unit
     }
+}
+
+/** The same outcome as a note after a receipt's rows (`DetailNotes`). */
+internal fun PendingTokenClaimCheckResult?.detailNote(): DetailNote? = when (this) {
+    PendingTokenClaimCheckResult.NotClaimed -> DetailNote(
+        title = "Status checked",
+        text = "This token has not been claimed yet.",
+        severity = NoticeSeverity.Info,
+    )
+    is PendingTokenClaimCheckResult.Failed -> DetailNote(
+        title = "Couldn't check status",
+        text = message.text,
+        severity = NoticeSeverity.Caution,
+    )
+    PendingTokenClaimCheckResult.Claimed, null -> null
 }

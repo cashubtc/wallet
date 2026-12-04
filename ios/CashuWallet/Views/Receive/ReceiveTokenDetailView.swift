@@ -122,6 +122,11 @@ struct ReceiveTokenDetailView: View {
         !mintUrl.isEmpty && !mintIsKnown
     }
 
+    /// The body under "New mint", word for word as Android says it.
+    static func newMintMessage(host: String) -> String {
+        "You haven't used \(host) before. Receiving adds it to your wallet, so only continue if you trust it."
+    }
+
     /// Read live, as Android does: a mint added meanwhile (a claim that got that far before
     /// failing) is no longer new.
     private var mintIsKnown: Bool {
@@ -229,7 +234,7 @@ struct ReceiveTokenDetailView: View {
                 )
             }
         } details: {
-            VStack(spacing: 16) {
+            VStack(spacing: 0) {
                 VStack(spacing: 0) {
                     if feeFailure != nil {
                         detailRow(label: "Amount", value: formatAmount(tokenAmount))
@@ -266,22 +271,22 @@ struct ReceiveTokenDetailView: View {
                         lockedToRow
                     }
                 }
-                .padding(.horizontal)
 
-                if Self.warnsOfNewMint(mintUrl: mintUrl, mintIsKnown: mintIsKnown) {
-                    InlineNotice(
-                        message: "You haven't used \(shortMintUrl(mintUrl)) before. Receiving adds it to your wallet — only continue if you trust it.",
-                        title: "New mint",
-                        severity: .caution
-                    )
-                    .padding(.horizontal)
-                }
+                DetailNotes {
+                    if Self.warnsOfNewMint(mintUrl: mintUrl, mintIsKnown: mintIsKnown) {
+                        InlineNotice(
+                            message: Self.newMintMessage(host: shortMintUrl(mintUrl)),
+                            title: "New mint",
+                            severity: .caution
+                        )
+                    }
 
-                if let error = errorMessage {
-                    InlineNotice(message: error, severity: .error)
-                        .padding(.horizontal)
+                    if let error = errorMessage {
+                        InlineNotice(message: error, severity: .error)
+                    }
                 }
             }
+            .padding(.horizontal)
         } footer: {
             VStack(spacing: 12) {
                 if feeFailure != nil {

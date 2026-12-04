@@ -75,7 +75,8 @@ import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.DetailActionFooter
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.InlineNoticeHost
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.history.RequestTechnicalDetailsSheet
@@ -427,13 +428,15 @@ fun CashuRequestDetailScreen(
                             trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                             modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
                         )
-                    }
 
-                    InlineNoticeHost(
-                        text = regenerateError,
-                        modifier = Modifier.fillMaxWidth(),
-                        severity = NoticeSeverity.Error,
-                    )
+                        // New Request failed: after the rows, by the actions
+                        // (iOS places it the same).
+                        DetailNotes(
+                            notes = listOfNotNull(
+                                regenerateError?.let { DetailNote(text = it, severity = NoticeSeverity.Error) },
+                            ),
+                        )
+                    }
 
                 }
 

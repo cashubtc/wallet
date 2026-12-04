@@ -204,6 +204,7 @@
 		T2B000000000000B /* ReceiveTokenMemoReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B000000000000B /* ReceiveTokenMemoReviewTests.swift */; };
 		66065E3DAC1447F3356E8D1A /* ReceiveNewMintNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3732E7E5EEC032BBC5A6C76 /* ReceiveNewMintNoticeTests.swift */; };
 		75F0785ED96E6C8AA82A225E /* NoteColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBE1A82D8EBD9A34EA59869C /* NoteColorTests.swift */; };
+		662B01614C2EFDCDFBF829FE /* DetailNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 897262D773909AC62C20AAF6 /* DetailNotesTests.swift */; };
 		T2B000000000000C /* HomeActionAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B000000000000C /* HomeActionAccessibilityTests.swift */; };
 		T2B000000000000D /* CashuRequestRouteExplanationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B000000000000D /* CashuRequestRouteExplanationTests.swift */; };
 		T2B000000000000E /* CrashReportSanitizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B000000000000E /* CrashReportSanitizerTests.swift */; };
@@ -449,6 +450,7 @@
 		T1B000000000000B /* ReceiveTokenMemoReviewTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ReceiveTokenMemoReviewTests.swift; path = CashuWalletTests/ReceiveTokenMemoReviewTests.swift; sourceTree = "<group>"; };
 		A3732E7E5EEC032BBC5A6C76 /* ReceiveNewMintNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/ReceiveNewMintNoticeTests.swift; sourceTree = "<group>"; };
 		DBE1A82D8EBD9A34EA59869C /* NoteColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/NoteColorTests.swift; sourceTree = "<group>"; };
+		897262D773909AC62C20AAF6 /* DetailNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/DetailNotesTests.swift; sourceTree = "<group>"; };
 		T1B000000000000C /* HomeActionAccessibilityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HomeActionAccessibilityTests.swift; path = CashuWalletTests/HomeActionAccessibilityTests.swift; sourceTree = "<group>"; };
 		T1B000000000000D /* CashuRequestRouteExplanationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CashuRequestRouteExplanationTests.swift; path = CashuWalletTests/CashuRequestRouteExplanationTests.swift; sourceTree = "<group>"; };
 		T1B000000000000E /* CrashReportSanitizerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CrashReportSanitizerTests.swift; path = CashuWalletTests/CrashReportSanitizerTests.swift; sourceTree = "<group>"; };
@@ -536,6 +538,7 @@
 				T1B000000000000B /* ReceiveTokenMemoReviewTests.swift */,
 				A3732E7E5EEC032BBC5A6C76 /* ReceiveNewMintNoticeTests.swift */,
 				DBE1A82D8EBD9A34EA59869C /* NoteColorTests.swift */,
+				897262D773909AC62C20AAF6 /* DetailNotesTests.swift */,
 				T1B000000000000C /* HomeActionAccessibilityTests.swift */,
 				BD0100000000000000000003 /* ReceivedBalanceFeedbackTests.swift */,
 				AA0100000000000000000003 /* HomeArrivalTests.swift */,
@@ -1186,6 +1189,7 @@
 				T2B000000000000B /* ReceiveTokenMemoReviewTests.swift in Sources */,
 				66065E3DAC1447F3356E8D1A /* ReceiveNewMintNoticeTests.swift in Sources */,
 				75F0785ED96E6C8AA82A225E /* NoteColorTests.swift in Sources */,
+				662B01614C2EFDCDFBF829FE /* DetailNotesTests.swift in Sources */,
 				T2B000000000000C /* HomeActionAccessibilityTests.swift in Sources */,
 				BD0100000000000000000004 /* ReceivedBalanceFeedbackTests.swift in Sources */,
 				AA0100000000000000000004 /* HomeArrivalTests.swift in Sources */,

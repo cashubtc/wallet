@@ -140,6 +140,14 @@ Two corollaries worth stating explicitly:
   reached through `CurrencyAmountDisplay(note:)` on iOS and
   `AmountFlipDisplay(note =)` on Android. VoiceOver announces it with its
   severity; TalkBack hears it through a polite live region.
+- **After detail rows, the notice takes the rows' column** *(2026-12-04)*. A
+  notice that follows a screen's Fee / Mint / Memo rows is set in their width
+  and type, its text on the labels' edge, with no glyph, under one hairline:
+  `DetailNotes` on both platforms (DESIGN.md, The Aligned-Note Rule). Its
+  first line carries the tier in colour, as the amount note does: red for an
+  `error`, the caution's ink for a `caution`. VoiceOver and TalkBack both hear
+  the tier first. The channel is still in-context; only its look follows the
+  rows.
 
 ### 1c. Copy
 
@@ -190,6 +198,7 @@ Recorded so a future reviewer doesn't "fix" it back into uniformity.
 | Type | M3 type scale (`bodySmall` / `labelMedium`) | Dynamic Type (`.footnote` / `.caption`) |
 | Transient channel | `Snackbar` | bottom-pinned banner |
 | Screen-level | container + retry | `ContentUnavailableView` |
+| Notes after detail rows *(2026-12-04)* | no glyph, the rows' `bodyMedium` | no glyph, the rows' `.footnote` |
 
 **The glyphs are inverted between platforms, and that is correct.** Material uses
 the filled circle for field errors and reserves the triangle for warnings; Apple

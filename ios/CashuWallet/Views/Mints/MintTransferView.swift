@@ -629,13 +629,14 @@ struct MintTransferView: View {
                 VStack(spacing: 0) {
                     reviewRows(shown, isRequoting: plan == nil)
                     // Under the rows whose fee it is about, as Send's confirm
-                    // places its notice.
-                    if requoted, plan != nil {
-                        InlineNotice(message: Self.requotedNotice, severity: .info, isCentered: true)
-                            .padding(.top, 12)
-                            .padding(.horizontal)
-                            .transition(.opacity)
+                    // places its notice, in the rows' column.
+                    DetailNotes {
+                        if requoted, plan != nil {
+                            InlineNotice(message: Self.requotedNotice, severity: .info)
+                        }
                     }
+                    .frame(maxWidth: PaymentDetailMetrics.maxWidth)
+                    .padding(.horizontal, 24)
                 }
             }
         } footer: {

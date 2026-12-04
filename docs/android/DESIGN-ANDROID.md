@@ -275,6 +275,15 @@ like a port, make the Android-native choice instead.
   with white text. Every sheet passes `scrimColor = CashuTheme.colors.sheetScrim`:
   black at 20% in light, the amount iOS dims its sheets by, and Material's 32%
   in dark. `SheetScrimGuardTest` fails on a sheet that omits it.
+- **Notes after detail rows go through `DetailNotes`** (2026-12-04, iOS
+  parity): a list of `DetailNote(text, severity, title, detail)` set in the
+  rows' column (`paymentDetailWidth`, or full width for
+  `InspectorRowStyle.History`) and their `bodyMedium`, with no glyph, under one
+  `CanvasDivider(leadingInset = 0.dp, trailingInset = 0.dp)`. Each note is one
+  TalkBack stop that says its tier first ("Caution. New mint. …") through a
+  polite live region; the group fades in and out with the motion scheme.
+  `InlineNotice` stays the component for a note under a field or an amount.
+  Rationale in `docs/product/DESIGN.md`, The Aligned-Note Rule.
 - Text inputs go through `CashuTextField`. **One carve-out (2026-08-08):** the
   seed-entry card in `SeedWordEntry.kt` uses a bare `BasicTextField`, because
   `CashuTextField`'s job is to supply the container and here the *card is* the

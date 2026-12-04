@@ -4,7 +4,8 @@ import com.cashu.me.Models.MintUrlIdentity
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.ui.send.PendingSendRecoveryContent
 
-import com.cashu.me.ui.components.PendingTokenClaimNotice
+import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.detailNote
 import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -307,10 +308,10 @@ fun TransactionReceiptSheet(
                     onClick = { showTechnicalDetails = true },
                     modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
                 )
-            }
-
-            if (offersManualClaimCheck) {
-                PendingTokenClaimNotice(manualCheckResult)
+                DetailNotes(
+                    notes = listOfNotNull(manualCheckResult.detailNote().takeIf { offersManualClaimCheck }),
+                    style = InspectorRowStyle.History,
+                )
             }
         }
     }

@@ -228,10 +228,6 @@ struct CashuRequestDetailView: View {
 
                     deliveryStatus(for: request)
 
-                    if let regenerationError {
-                        InlineNotice(message: regenerationError, severity: .error)
-                    }
-
                     VStack(spacing: 0) {
                         if request.rail == .ecash {
                             PaymentMetadataRow(label: "Mint", value: mintDisplayValue(for: request),
@@ -272,6 +268,14 @@ struct CashuRequestDetailView: View {
                             )
                         }
                         PaymentDetailsButton { showTechnicalDetails = true }
+
+                        // New Request failed: said after the rows, by the
+                        // actions, as Android places it.
+                        DetailNotes {
+                            if let regenerationError {
+                                InlineNotice(message: regenerationError, severity: .error)
+                            }
+                        }
                     }
                     .padding(.horizontal, 4)
                 }

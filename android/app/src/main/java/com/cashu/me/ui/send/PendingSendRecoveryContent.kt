@@ -73,7 +73,8 @@ import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.ui.components.ActionConfirmationSheet
-import com.cashu.me.ui.components.InlineNotice
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.NoticeSeverity
@@ -82,7 +83,6 @@ import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SecondaryButton
-import com.cashu.me.ui.components.paymentDetailWidth
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.fadeThrough
 import kotlinx.coroutines.CancellationException
@@ -664,22 +664,15 @@ private fun TokenBlock(
                         trailingIcon = Icons.Outlined.ContentCopy,
                     )
                 }
+                // A failed check or reclaim, after the rows it is about.
+                DetailNotes(
+                    notes = listOfNotNull(
+                        notice?.let { DetailNote(title = it.title, text = it.message, severity = it.severity) },
+                    ),
+                )
             }
-            notice?.let { RecoveryNotice(it) }
         }
     }
-}
-
-@Composable
-private fun RecoveryNotice(notice: SendRecoveryNotice) {
-    InlineNotice(
-        text = notice.title ?: notice.message,
-        detail = notice.message.takeIf { notice.title != null },
-        severity = notice.severity,
-        modifier = Modifier
-            .paymentDetailWidth()
-            .semantics { liveRegion = LiveRegionMode.Polite },
-    )
 }
 
 /**

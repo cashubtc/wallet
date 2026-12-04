@@ -1396,6 +1396,11 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   > the same kinds of failure. See `inline-error-audit.md` for the divergence
   > inventory and the proposed collapse into one surface.
 
+  *(2026-12-04: a notice that follows a screen's detail rows is no longer
+  drawn this way. It sits in the rows' column at their size, with no glyph,
+  under one hairline: `DetailNotes` on both platforms. See The Aligned-Note
+  Rule, §5. A notice under a field or an amount keeps the look above.)*
+
 ### Signature: ActivityOrb
 
 `ios/CashuWallet/Views/Components/ActivityOrbView.swift` — a pulsing `circle.dotted`
@@ -1485,6 +1490,43 @@ then separate that group from the detail rows by 24pt/dp. Detail rows use
 bottom padding to leave 24pt/dp before the actions. Stacked actions use a
 12pt/dp gap, and the content ends with 16pt/dp padding above the native bottom
 inset. The QR's size and white border stay unchanged.
+
+**The Aligned-Note Rule (2026-12-04).** A note that follows a screen's detail
+rows (New mint on Receive Ecash, a failed payment on a pay confirm, a fee that
+changed on Transfer, a failed status check on a receipt) belongs to the rows,
+so it is set like them. Before, it was an `InlineNotice` at the page's own
+inset, wider than the rows, a size larger, with a glyph at the screen's edge,
+and read as a second layout under the first. Now:
+
+- **Same column.** The rows' maximum width (320pt/dp on pay flows, the full
+  width on History receipts) and centring, with the text's left edge on the
+  row labels', through the rows' own inset (`paymentDetailColumn` on iOS,
+  `paymentDetailWidth` and the row padding on Android).
+- **Same type.** The rows' size: iOS `.footnote`, Android the Payment
+  `InspectorRow` style (`bodyMedium`). A title is semibold on its own line,
+  the body regular in the secondary colour beneath it.
+- **No glyph.** The words carry the tier. An error's title is red and a
+  caution's is the caution's ink (see Pending Orange); an information title is
+  primary. A note with no title takes that colour on its words instead, so an
+  error never reads as plain secondary text.
+- **One hairline** above the group, inset to the text column: a 0.5pt
+  `Color(.separator)` rule on iOS (its `CanvasDivider` view was retired in
+  #285), `CanvasDivider` with no insets on Android. 8pt/dp above it (with the
+  last row's padding, the gap a row group leaves), 10 between it and the
+  first note, 12 between notes.
+- **Accessibility holds.** VoiceOver still hears the tier first ("Caution.
+  New mint. You haven't used…") and the announcement on appearance. TalkBack
+  reads each note as one stop with the same prefix, through a polite live
+  region.
+
+One component per platform: `DetailNotes { InlineNotice(…) }` on iOS, which
+sets the notices inside it in this style and draws nothing when it holds
+none; `DetailNotes(notes = listOf(DetailNote(…)))` on Android. It applies only
+where a note follows detail rows: Receive Ecash, the Lightning and Cashu
+Request pay confirms (and the scanner's Cashu Request pay sheet on iOS),
+Transfer's review, a pending send's recovery page, the Cashu Request page, and
+a History receipt. A note under a text field or under an amount, a status
+line, and a notice above a screen's rows keep their own look.
 
 **The Confirmation Toast Rule.** Completed utility actions such as Copy use a
 single top-center capsule with a short semantic message (for example, “Copied

@@ -53,7 +53,8 @@ import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountHero
 import com.cashu.me.ui.components.GhostButton
-import com.cashu.me.ui.components.InlineNotice
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
@@ -316,13 +317,12 @@ internal fun ConfirmContent(
                     useBitcoinSymbol = useBitcoinSymbol,
                     modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 )
-                // Whether the mint is new is known from the token, so the notice is
+                // Whether the mint is new is known from the token, so the note is
                 // there from the first frame. Waiting for the fee preview put it in
                 // after Receive was live and pushed everything above it up. It stays
                 // if the fee fails: the mint is no less new, and the page holds still
-                // through Retry.
-                if (mintTrust?.showWarning == true) {
-                    Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+                // through Retry. It follows the rows, in their column.
+                if (mintTrust != null) {
                     UnknownMintTrustNotice(
                         trust = mintTrust,
                         modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
@@ -361,18 +361,23 @@ internal fun ConfirmContent(
     }
 }
 
+/** The New mint note after the rows, or nothing for a mint the wallet has. */
 @Composable
 internal fun UnknownMintTrustNotice(
     trust: ReceiveMintTrust,
     modifier: Modifier = Modifier,
 ) {
-    InlineNotice(
-        text = "New mint: ${trust.host}",
-        detail = "Receiving this token will add the mint to your wallet. Continue only if you trust it.",
-        severity = NoticeSeverity.Caution,
-        modifier = modifier,
-    )
+    DetailNotes(notes = listOfNotNull(trust.newMintNote()), modifier = modifier)
 }
+
+/** The New mint note, word for word as iOS says it, when the mint is new. */
+internal fun ReceiveMintTrust.newMintNote(): DetailNote? = if (showWarning) {
+    DetailNote(
+        title = "New mint",
+        text = "You haven't used $host before. Receiving adds it to your wallet, so only continue if you trust it.",
+        severity = NoticeSeverity.Caution,
+    )
+} else null
 
 // Vertical rhythm of the confirm page (approximates the iOS screenshot:
 // hero ~1/3 down, rows mid, CTA bottom-anchored).
