@@ -1200,6 +1200,7 @@ final class TimeLockTests: XCTestCase {
         let builtWhileLocked = TransactionService.pendingReceiveTransaction(kept, now: now)
         XCTAssertEqual(builtWhileLocked.unlocksAt, unlocks)
         XCTAssertEqual(builtWhileLocked.statusNote, "Available \(TimeLock.arrivalText(unlocks, now: now))")
+        XCTAssertEqual(builtWhileLocked.displayTitle, "Ecash on its way")
         XCTAssertFalse(builtWhileLocked.hasRunOutLock(now: unlocks.addingTimeInterval(-1)))
         // Past the unlock the hourglass row is stale: History has to be rebuilt.
         XCTAssertTrue(builtWhileLocked.hasRunOutLock(now: unlocks))
@@ -1208,6 +1209,7 @@ final class TimeLockTests: XCTestCase {
         let rebuilt = TransactionService.pendingReceiveTransaction(kept, now: unlocks)
         XCTAssertNil(rebuilt.unlocksAt)
         XCTAssertEqual(rebuilt.statusNote, "Not claimed yet")
+        XCTAssertEqual(rebuilt.displayTitle, "Ecash to claim")
         XCTAssertFalse(rebuilt.hasRunOutLock(now: unlocks))
     }
 }

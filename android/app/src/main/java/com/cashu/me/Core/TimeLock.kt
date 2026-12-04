@@ -102,15 +102,28 @@ sealed interface TimeLock {
         var systemUses24HourClock: Boolean? = null
 
         /**
+         * The locale a date is written in: English, as all of the app's text
+         * is, in the order the phone's region writes it ("Tuesday 8 December"
+         * in Germany, "Tuesday, December 8" in the US). The phone's own
+         * language would put German words in an English sentence. iOS does
+         * this by itself: an app in English only formats dates in English for
+         * the phone's region. Once the app is translated, this is the
+         * language its text is in.
+         */
+        fun dateLocale(phone: Locale = Locale.getDefault()): Locale =
+            runCatching { Locale.Builder().setLanguage("en").setRegion(phone.country).build() }
+                .getOrDefault(Locale.ENGLISH)
+
+        /**
          * "Tuesday 8 December", or with the time when it's today or tomorrow:
          * "today at 14:05", "tomorrow at 09:00". The weekday, day and month
-         * follow the locale's own order, the time the phone's clock.
+         * follow [locale]'s order, the time the phone's clock.
          */
         fun arrivalText(
             unlocksAtEpochMillis: Long,
             nowEpochMillis: Long = System.currentTimeMillis(),
             zone: ZoneId = ZoneId.systemDefault(),
-            locale: Locale = Locale.getDefault(),
+            locale: Locale = dateLocale(),
             weekdayDayMonthPattern: (Locale) -> String = ::localWeekdayDayMonthPattern,
             timePattern: (Locale) -> String? = ::phoneClockTimePattern,
         ): String {

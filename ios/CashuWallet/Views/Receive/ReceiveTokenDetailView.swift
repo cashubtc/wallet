@@ -255,25 +255,26 @@ struct ReceiveTokenDetailView: View {
                 }
                 .padding(.horizontal)
 
-                if case .until = timeLock {
-                    InlineNotice(
-                        message: isInHistory
-                            ? "You can't spend it until then. Cashu adds it to your balance when it unlocks."
-                            : "You can't spend it until then. Receive it now, and Cashu adds it to your balance when it unlocks.",
-                        title: "Locked by the sender",
-                        severity: .info
-                    )
-                    .padding(.horizontal)
-                }
-
                 // Time-locked ecash can be kept before the fee preview lands, and its mint is
                 // added when it unlocks: warn from the start rather than after the fee, which
-                // would insert the warning after the button is live.
+                // would insert the warning after the button is live. The caution comes before
+                // the time-locked note, so a small screen with a long memo still shows it.
                 if (isTimeLocked || (receiveFee != nil && !isLoadingFee)) && !mintIsKnown && !mintUrl.isEmpty {
                     InlineNotice(
                         message: "You haven't used \(shortMintUrl(mintUrl)) before. Receiving adds it to your wallet — only continue if you trust it.",
                         title: "New mint",
                         severity: .caution
+                    )
+                    .padding(.horizontal)
+                }
+
+                if case .until = timeLock {
+                    InlineNotice(
+                        message: isInHistory
+                            ? "You can't spend it yet. Cashu adds it to your balance when it unlocks."
+                            : "You can't spend it yet. Receive it now, and Cashu adds it to your balance when it unlocks.",
+                        title: "Locked by the sender",
+                        severity: .info
                     )
                     .padding(.horizontal)
                 }

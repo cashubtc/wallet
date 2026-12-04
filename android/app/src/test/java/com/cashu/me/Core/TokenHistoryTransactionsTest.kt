@@ -131,6 +131,7 @@ class TokenHistoryTransactionsTest {
         )
         val builtWhileLocked = pendingReceiveTokenTransactions(listOf(kept), nowEpochMillis = now) { "later" }
 
+        assertEquals("Ecash on its way", TransactionDisplay.title(builtWhileLocked.single()))
         // Before the unlock the hourglass row is right; after it, History must be rebuilt.
         assertEquals(false, hasRunOutLocks(builtWhileLocked, nowEpochMillis = unlocksAt - 1))
         assertTrue(hasRunOutLocks(builtWhileLocked, nowEpochMillis = unlocksAt))
@@ -138,6 +139,7 @@ class TokenHistoryTransactionsTest {
         // Rebuilt after the unlock (the claim failed, or waits for consent): ecash to claim.
         val rebuilt = pendingReceiveTokenTransactions(listOf(kept), nowEpochMillis = unlocksAt) { "later" }
         assertEquals("Not claimed yet", rebuilt.single().statusNote)
+        assertEquals("Ecash to claim", TransactionDisplay.title(rebuilt.single()))
         assertNull(rebuilt.single().unlocksAtEpochMillis)
         assertEquals(false, hasRunOutLocks(rebuilt, nowEpochMillis = unlocksAt))
     }

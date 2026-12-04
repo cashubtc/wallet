@@ -51,8 +51,9 @@ private const val LONG_MEMO =
     "Slot Money payout for Aleksandra Wiśniewska-Kowalczyk: your fiat win settles in 3 to 5 " +
         "business days. Thanks for playing at magical.cash!"
 
-private fun arrival(locale: Locale): (Long) -> String = {
-    TimeLock.arrivalText(it, nowEpochMillis = NOW, zone = ZoneOffset.UTC, locale = locale)
+/** The date as a phone set to [phone] shows it: English words in that region's order. */
+private fun arrival(phone: Locale): (Long) -> String = {
+    TimeLock.arrivalText(it, nowEpochMillis = NOW, zone = ZoneOffset.UTC, locale = TimeLock.dateLocale(phone))
 }
 
 /** Tuesday 8 December, 14:09. */

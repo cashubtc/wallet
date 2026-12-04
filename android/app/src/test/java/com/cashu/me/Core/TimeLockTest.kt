@@ -171,6 +171,16 @@ class TimeLockTest {
     }
 
     @Test
+    fun datesAreInEnglishLikeTheRestOfTheAppInThePhonesRegion() {
+        // A German phone: English words, as every sentence around them is.
+        assertEquals(Locale.forLanguageTag("en-DE"), TimeLock.dateLocale(Locale.GERMANY))
+        assertEquals(Locale.US, TimeLock.dateLocale(Locale.US))
+        assertEquals(Locale.forLanguageTag("en-SE"), TimeLock.dateLocale(Locale.forLanguageTag("sv-SE")))
+        // No region set: plain English.
+        assertEquals(Locale.ENGLISH, TimeLock.dateLocale(Locale.FRENCH))
+    }
+
+    @Test
     fun arrivalTextFollowsThePhonesClockRatherThanTheLocales() {
         val now = at(2026, 12, 4, 10, 0)
         val unlocks = at(2026, 12, 4, 14, 5)

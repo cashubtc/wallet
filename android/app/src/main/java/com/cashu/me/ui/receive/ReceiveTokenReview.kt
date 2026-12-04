@@ -388,8 +388,7 @@ internal fun TokenInspectorRows(
                 value = info.memo,
             )
         }
-        // Last, directly above "You can't spend it until then", so "then" sits
-        // next to the date it means (iOS order).
+        // Last, nearest the notes about the lock (iOS order).
         if (timeLock is TimeLock.Until) {
             InspectorRow(
                 label = "Available",

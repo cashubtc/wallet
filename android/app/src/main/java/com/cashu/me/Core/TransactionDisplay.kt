@@ -28,6 +28,8 @@ object TransactionDisplay {
         transaction.transfer != null -> transaction.transfer.destinationMintUrl.let { url ->
             "Transfer to ${heldMintName(url, mints) ?: mintHost(url.trim())}"
         }
+        // Locked by its sender until a day: it arrives by itself (the hourglass).
+        transaction.isPendingReceiveToken && transaction.unlocksAtEpochMillis != null -> "Ecash on its way"
         transaction.isPendingReceiveToken -> "Ecash to claim"
         else -> when (transaction.kind) {
             TransactionKind.Lightning -> when {

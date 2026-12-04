@@ -170,7 +170,8 @@ struct WalletTransaction: Identifiable {
     /// transaction detail nav title.
     var displayTitle: String {
         if transfer != nil { return "Transfer" }
-        if isPendingReceiveToken { return "Ecash to claim" }
+        // Locked by its sender until a day: it arrives by itself (the hourglass).
+        if isPendingReceiveToken { return unlocksAt != nil ? "Ecash on its way" : "Ecash to claim" }
         // Nothing has been received while the invoice awaits payment.
         if isUnpaidInvoice { return "Lightning invoice" }
         if isUnfundedAddress { return "Bitcoin address" }

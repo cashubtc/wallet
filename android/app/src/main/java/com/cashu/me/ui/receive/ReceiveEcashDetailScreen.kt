@@ -352,22 +352,23 @@ internal fun ConfirmContent(
                     timeLock = timeLock,
                     arrivalText = arrivalText,
                 )
-                if (timeLock is TimeLock.Until) {
-                    Spacer(Modifier.height(CashuTheme.spacing.comfortable))
-                    TimeLockedNotice(
-                        alreadyKept = alreadyKept,
-                        modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
-                    )
-                }
                 // Time-locked ecash can be kept before the fee preview lands, and its
                 // mint is added when it unlocks: warn from the first frame rather than
                 // after the fee, which inserted it after the button was live and moved
-                // everything above it.
+                // everything above it. The caution comes before the time-locked note,
+                // so a small screen with a long memo still shows it (iOS order).
                 val warnsNow = timeLock is TimeLock.Until || (review?.fee != null && !isLoadingFee)
                 if (warnsNow && mintTrust?.showWarning == true) {
                     Spacer(Modifier.height(CashuTheme.spacing.comfortable))
                     UnknownMintTrustNotice(
                         trust = mintTrust,
+                        modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
+                    )
+                }
+                if (timeLock is TimeLock.Until) {
+                    Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+                    TimeLockedNotice(
+                        alreadyKept = alreadyKept,
                         modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                     )
                 }
@@ -439,9 +440,9 @@ internal fun TimeLockedNotice(
     InlineNotice(
         text = "Locked by the sender",
         detail = if (alreadyKept) {
-            "You can't spend it until then. Cashu adds it to your balance when it unlocks."
+            "You can't spend it yet. Cashu adds it to your balance when it unlocks."
         } else {
-            "You can't spend it until then. Receive it now, and Cashu adds it to your balance when it unlocks."
+            "You can't spend it yet. Receive it now, and Cashu adds it to your balance when it unlocks."
         },
         severity = NoticeSeverity.Info,
         modifier = modifier,
