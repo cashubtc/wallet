@@ -105,14 +105,7 @@ fun ReceiveEcashDetailScreen(
     var isLoadingFee by remember(payload) { mutableStateOf(true) }
     var feeAttempt by remember(payload) { mutableStateOf(0) }
     var status by remember(payload) { mutableStateOf<TokenClaimStatus?>(null) }
-    val mintTrust = remember(parsed, walletState.mints) {
-        (parsed as? TokenParseOutcome.Ok)?.let {
-            receiveMintTrust(
-                mintUrl = it.info.mint,
-                knownMintUrls = walletState.mints.map { mint -> mint.url },
-            )
-        }
-    }
+    val mintTrust = remember(parsed, walletState.mints) { receiveMintTrust(parsed, walletState.mints) }
 
     // Fee preview + P2PK lock check land async; the fee row shows the
     // skeleton fill-in until then.
@@ -323,7 +316,12 @@ internal fun ConfirmContent(
                     useBitcoinSymbol = useBitcoinSymbol,
                     modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 )
-                if (review?.fee != null && !isLoadingFee && mintTrust?.showWarning == true) {
+                // Whether the mint is new is known from the token, so the notice is
+                // there from the first frame. Waiting for the fee preview put it in
+                // after Receive was live and pushed everything above it up. It stays
+                // if the fee fails: the mint is no less new, and the page holds still
+                // through Retry.
+                if (mintTrust?.showWarning == true) {
                     Spacer(Modifier.height(CashuTheme.spacing.comfortable))
                     UnknownMintTrustNotice(
                         trust = mintTrust,

@@ -9,6 +9,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.Wallet.ReceiveFeeFailure
 import com.cashu.me.Models.TokenInfo
 import com.cashu.me.ui.theme.CashuTheme
 import java.util.Locale
@@ -17,8 +18,10 @@ import java.util.Locale
 // worst realistic case (a big amount, a long memo, a mint the wallet hasn't
 // used, so the New mint notice shows), on a phone, on a 320 dp screen and at the
 // largest font. At the small sizes the middle scrolls and Receive stays on
-// screen. Distinct viewport sizes keep Layoutlib from reusing a cached layer
-// across previews.
+// screen. The worst case also on its first frame, while the mint's fee preview
+// is on its way, and with the mint unreachable: the New mint notice is there in
+// both, so the page holds still when the fee lands or fails. Distinct viewport
+// sizes keep Layoutlib from reusing a cached layer across previews.
 
 private const val KNOWN_MINT = "https://testnut.cashu.space"
 private const val UNKNOWN_MINT = "https://mint.northwind-industries-holdings.example.com/Bitcoin"
@@ -42,8 +45,24 @@ fun receiveConfirmWorstScreenshot() {
     Confirm(worst = true)
 }
 
+@PreviewTest
+@Preview(name = "receive-confirm-worst-loading", widthDp = 390, heightDp = 845)
 @Composable
-private fun Confirm(worst: Boolean) {
+fun receiveConfirmWorstLoadingScreenshot() {
+    Confirm(worst = true, fee = Fee.Loading)
+}
+
+@PreviewTest
+@Preview(name = "receive-confirm-worst-fee-failed", widthDp = 390, heightDp = 843)
+@Composable
+fun receiveConfirmWorstFeeFailedScreenshot() {
+    Confirm(worst = true, fee = Fee.Failed)
+}
+
+private enum class Fee { Landed, Loading, Failed }
+
+@Composable
+private fun Confirm(worst: Boolean, fee: Fee = Fee.Landed) {
     val info = TokenInfo(
         amount = if (worst) 123_456_789L else 2_100L,
         mint = if (worst) UNKNOWN_MINT else KNOWN_MINT,
@@ -56,13 +75,23 @@ private fun Confirm(worst: Boolean) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             ConfirmContent(
                 parsed = parsed,
-                review = TokenReview(
-                    token = parsed.token,
-                    info = info,
-                    fee = if (worst) 3L else 0L,
-                    p2pkLock = P2PKLockState.Unlocked,
-                ),
-                isLoadingFee = false,
+                review = when (fee) {
+                    Fee.Landed -> TokenReview(
+                        token = parsed.token,
+                        info = info,
+                        fee = if (worst) 3L else 0L,
+                        p2pkLock = P2PKLockState.Unlocked,
+                    )
+                    Fee.Loading -> null
+                    Fee.Failed -> TokenReview(
+                        token = parsed.token,
+                        info = info,
+                        fee = null,
+                        p2pkLock = P2PKLockState.Unlocked,
+                        feeFailure = ReceiveFeeFailure.MintUnavailable,
+                    )
+                },
+                isLoadingFee = fee == Fee.Loading,
                 formatter = AmountFormatter(Locale.US),
                 fiatPrice = 68_859.23,
                 currencyCode = "USD",
