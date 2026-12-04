@@ -1185,6 +1185,14 @@ final class TimeLockTests: XCTestCase {
         XCTAssertFalse(decodedOld.isLocked(now: now))
     }
 
+    func testAvailableRowValueStartsWithACapitalAndTheSentenceFormDoesNot() {
+        let soon = now.addingTimeInterval(60)
+        XCTAssertTrue(TimeLock.arrivalText(soon, now: now).hasPrefix("today at "))
+        XCTAssertTrue(TimeLock.arrivalValue(soon, now: now).hasPrefix("Today at "))
+        let later = now.addingTimeInterval(4 * 86_400)
+        XCTAssertEqual(TimeLock.arrivalValue(later, now: now), TimeLock.arrivalText(later, now: now))
+    }
+
     func testHistoryRowSaysWhenTimeLockedEcashIsAvailableAndGoesStaleWhenItUnlocks() {
         let unlocks = now.addingTimeInterval(60)
         let kept = PendingReceiveToken(tokenId: "t", token: "cashuA", amount: 21, date: now, mintUrl: "https://testnut.cashu.space", unlocksAt: unlocks)

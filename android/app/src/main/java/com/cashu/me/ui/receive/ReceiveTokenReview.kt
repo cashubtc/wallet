@@ -16,6 +16,7 @@ import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TimeLock
+import com.cashu.me.Core.asArrivalValue
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.Wallet.ReceiveFeeFailure
 import com.cashu.me.Core.Wallet.WalletMessage
@@ -356,12 +357,6 @@ internal fun TokenInspectorRows(
             label = "Mint",
             value = mintName,
         )
-        if (timeLock is TimeLock.Until) {
-            InspectorRow(
-                label = "Available",
-                value = arrivalText(timeLock.unlocksAtEpochMillis),
-            )
-        }
         lockPresentation?.let { lock ->
             lock.targetLabels.forEachIndexed { index, target ->
                 InspectorRow(
@@ -391,6 +386,14 @@ internal fun TokenInspectorRows(
             InspectorRow(
                 label = "Memo",
                 value = info.memo,
+            )
+        }
+        // Last, directly above "You can't spend it until then", so "then" sits
+        // next to the date it means (iOS order).
+        if (timeLock is TimeLock.Until) {
+            InspectorRow(
+                label = "Available",
+                value = arrivalText(timeLock.unlocksAtEpochMillis).asArrivalValue(),
             )
         }
     }

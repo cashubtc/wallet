@@ -187,6 +187,12 @@ class TimeLockTest {
     }
 
     @Test
+    fun arrivalStandsAloneWithACapitalAsARowValue() {
+        assertEquals("Today at 14:05", "today at 14:05".asArrivalValue())
+        assertEquals("Tuesday 8 December", "Tuesday 8 December".asArrivalValue())
+    }
+
+    @Test
     fun refusalSaysWhenItCanBeReceived() {
         val error = TimeLockedEcashException(at(2026, 12, 8, 9, 0), arrivalText = "Tuesday 8 December")
         assertEquals(

@@ -415,6 +415,14 @@ enum TimeLock: Equatable {
         }
         return date.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
+
+    /// `arrivalText` standing on its own as a row's value, where every value starts with a
+    /// capital: "Today at 14:05", "Tuesday 8 December". Inside a sentence ("Available today at
+    /// 14:05") `arrivalText` stays as it is.
+    static func arrivalValue(_ date: Date, now: Date = Date()) -> String {
+        let text = arrivalText(date, now: now)
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
 }
 
 extension KeySet {

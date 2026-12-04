@@ -67,6 +67,14 @@ fun timeLockedReceiveDemoScreenshot() {
     TimeLockedReceive(Receive.Demo)
 }
 
+// A lock of a few hours: the Available row names the time.
+@PreviewTest
+@Preview(name = "time-locked-receive-today", widthDp = 390, heightDp = 850)
+@Composable
+fun timeLockedReceiveTodayScreenshot() {
+    TimeLockedReceive(Receive.Today)
+}
+
 @PreviewTest
 @Preview(name = "time-locked-receive-kept", widthDp = 390, heightDp = 845)
 @Composable
@@ -133,7 +141,7 @@ fun timeLockedHistoryStatusScreenshot() {
     }
 }
 
-private enum class Receive { Demo, Worst }
+private enum class Receive { Demo, Worst, Today }
 
 @Composable
 private fun TimeLockedReceive(data: Receive, alreadyKept: Boolean = false, loading: Boolean = false) {
@@ -145,7 +153,13 @@ private fun TimeLockedReceive(data: Receive, alreadyKept: Boolean = false, loadi
         memo = if (worst) LONG_MEMO else "Slot Money win",
         proofCount = 1,
     )
-    val timeLock = TimeLock.Until(if (worst) LONGEST_UNLOCK else DEMO_UNLOCK)
+    val timeLock = TimeLock.Until(
+        when (data) {
+            Receive.Demo -> DEMO_UNLOCK
+            Receive.Worst -> LONGEST_UNLOCK
+            Receive.Today -> NOW + 4 * HOUR + 9 * 60_000L
+        },
+    )
     val parsed = TokenParseOutcome.Ok(token = "cashuAfixture", info = info)
     Frame {
         ConfirmContent(

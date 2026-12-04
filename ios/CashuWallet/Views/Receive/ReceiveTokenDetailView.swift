@@ -248,7 +248,7 @@ struct ReceiveTokenDetailView: View {
                         memoRow(memo)
                     }
                     if case .until(let date) = timeLock {
-                        detailRow(label: "Available", value: TimeLock.arrivalText(date))
+                        detailRow(label: "Available", value: TimeLock.arrivalValue(date))
                     } else if !p2pkPubkeys.isEmpty && timeLock == .none {
                         lockedToRow
                     }

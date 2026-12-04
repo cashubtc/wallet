@@ -142,6 +142,13 @@ sealed interface TimeLock {
 }
 
 /**
+ * [TimeLock.arrivalText] standing on its own as a row's value, where every
+ * value starts with a capital: "Today at 14:05", "Tuesday 8 December". Inside a
+ * sentence ("Available today at 14:05") it stays as it is.
+ */
+internal fun String.asArrivalValue(): String = replaceFirstChar { it.titlecase(Locale.getDefault()) }
+
+/**
  * Kept time-locked ecash whose lock has run out, to claim now. A payment to a
  * Cashu Request from a mint the user hasn't added still needs their consent,
  * as any held payment does, so it stays in History as ecash to claim.
