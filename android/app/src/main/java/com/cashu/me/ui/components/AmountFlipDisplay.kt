@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -267,19 +268,17 @@ data class AmountNote(
 
 /**
  * A note in the secondary line's place under an amount (Family's pattern):
- * plain words, red for a problem and secondary otherwise, with no glyph. It
- * wraps rather than truncating. Announced politely when it appears or changes,
- * as `InlineNotice` is.
+ * plain words with no glyph, red for an error, the caution ink for a caution
+ * ([noteColor]) and secondary otherwise. It wraps rather than truncating.
+ * Announced politely when it appears or changes, as `InlineNotice` is.
  */
 @Composable
 fun AmountNoteLine(note: AmountNote, modifier: Modifier = Modifier) {
-    // A problem is red whether it is an error or a caution: orange text fails
-    // contrast on a light background.
-    val color = when (note.severity) {
-        NoticeSeverity.Error, NoticeSeverity.Caution -> MaterialTheme.colorScheme.error
-        NoticeSeverity.Info, NoticeSeverity.Success -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    var shown by remember { mutableStateOf(false) }
+    val color = noteColor(note.severity)
+    // Previews and screenshot tests draw one frame, so there the note starts
+    // shown rather than at the first frame of its fade.
+    val inspectionMode = LocalInspectionMode.current
+    var shown by remember { mutableStateOf(inspectionMode) }
     LaunchedEffect(Unit) { shown = true }
     val alpha by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,

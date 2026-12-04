@@ -8,6 +8,7 @@ import SwiftUI
 /// takes the alternate unit's line while it shows.
 struct CurrencyAmountDisplay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let sats: UInt64
     @Binding var primary: AmountDisplayPrimary
@@ -140,9 +141,21 @@ struct CurrencyAmountDisplay: View {
             // can be tapped.
             if fiatAvailable && note == nil {
                 Text(secondaryText)
+                    // One line, never split mid-number ("₿123,456,78" / "6"): at the
+                    // accessibility sizes a long conversion scales down to fit
+                    // instead. Only there, since scaling and the digit roll
+                    // don't mix (`CashuTextRole.amountRow`). Set inside the role,
+                    // which would otherwise lift the line limit.
+                    .lineLimit(1)
+                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.5 : 1)
                     .cashuText(.bodyEmphasis)
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(sats)))
+                    // Where it can scale, the conversion cross-fades instead of
+                    // rolling: mid-roll the digits report a tiny width and the
+                    // scale factor shrinks the line toward its floor and back.
+                    .contentTransition(
+                        typeSize.isAccessibilitySize ? .opacity : .numericText(value: Double(sats))
+                    )
                     .foregroundStyle(.secondary)
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
@@ -169,7 +182,8 @@ struct AmountNote: Equatable {
 }
 
 /// A note in the conversion line's place under an amount (Family's pattern):
-/// plain words, red for a problem and secondary otherwise, with no glyph. It
+/// plain words with no glyph, red for an error, the caution ink for a caution
+/// (`ErrorSeverity.noteForeground`) and secondary otherwise. It
 /// wraps rather than truncating; the line is the conversion's, so the amount
 /// above it does not move.
 struct AmountNoteLine: View {

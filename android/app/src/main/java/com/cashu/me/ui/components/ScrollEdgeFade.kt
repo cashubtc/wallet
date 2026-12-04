@@ -32,6 +32,11 @@ val ScrollFadeBand: Dp = 24.dp
  * multiply their alpha and the shared band comes out twice as dark as either
  * edge alone. iOS mirrors this in `View.scrollEdgeFade(top:bottom:band:)`.
  *
+ * Not for new screens: Android recreates no iOS effect with custom drawing
+ * (DESIGN-ANDROID.md, the charter). Where content meets a bar or fixed
+ * buttons, use Material's sign instead (`scrollEndDivider`), or none.
+ * `ScrollEdgeFadeGuardTest` allows only the uses that predate that rule.
+ *
  * Apply this *before* the scroll modifier so the layer wraps the scroll clip.
  */
 fun Modifier.scrollEdgeFade(

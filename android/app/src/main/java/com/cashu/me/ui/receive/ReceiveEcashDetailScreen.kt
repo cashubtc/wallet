@@ -3,6 +3,7 @@ package com.cashu.me.ui.receive
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -49,13 +52,16 @@ import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountHero
 import com.cashu.me.ui.components.GhostButton
-import com.cashu.me.ui.components.InlineNotice
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.NoticeSeverity
+import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.SpinnerRing
 import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.minHeightWithEndRoom
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
@@ -101,14 +107,7 @@ fun ReceiveEcashDetailScreen(
     var isLoadingFee by remember(payload) { mutableStateOf(true) }
     var feeAttempt by remember(payload) { mutableStateOf(0) }
     var status by remember(payload) { mutableStateOf<TokenClaimStatus?>(null) }
-    val mintTrust = remember(parsed, walletState.mints) {
-        (parsed as? TokenParseOutcome.Ok)?.let {
-            receiveMintTrust(
-                mintUrl = it.info.mint,
-                knownMintUrls = walletState.mints.map { mint -> mint.url },
-            )
-        }
-    }
+    val mintTrust = remember(parsed, walletState.mints) { receiveMintTrust(parsed, walletState.mints) }
 
     // Fee preview + P2PK lock check land async; the fee row shows the
     // skeleton fill-in until then.
@@ -218,7 +217,7 @@ fun ReceiveEcashDetailScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConfirmContent(
+internal fun ConfirmContent(
     parsed: TokenParseOutcome.Ok,
     review: TokenReview?,
     isLoadingFee: Boolean,
@@ -254,68 +253,96 @@ private fun ConfirmContent(
                 containerColor = MaterialTheme.colorScheme.background,
             ),
         )
-        // Hero sits in the upper third (iOS PayFlowScaffold proportions).
-        Spacer(Modifier.weight(HeroTopWeight))
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
+        // Everything between the bar and the button scrolls once it outgrows the
+        // screen (a small phone, the largest font, a long memo with a notice),
+        // so the button stays on screen (iOS PayFlowScaffold). While it fits, the
+        // weights place it exactly as before.
+        // While the details run on below the buttons (a New mint note among
+        // them), a hairline over the buttons says so, Material's way. iOS shows
+        // them behind its buttons instead (PayFlowScaffold).
+        val scroll = rememberScrollState()
+        BoxWithConstraints(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .scrollEndDivider(scroll, CashuTheme.colors.canvasDivider),
         ) {
-            if (review?.feeFailure != null) {
-                if (isLoadingFee) {
-                    SpinnerRing()
-                } else {
-                    Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-                        ConfirmCautionFace(
-                            message = review.feeFailure.title,
-                            detail = review.feeFailure.message,
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scroll)
+                    // Scrolled to the end, the last line (a New mint note) stops
+                    // short of Receive rather than on the line over it.
+                    .minHeightWithEndRoom(maxHeight, CashuTheme.spacing.section),
+            ) {
+                // Hero sits in the upper third (iOS PayFlowScaffold proportions).
+                Spacer(Modifier.weight(HeroTopWeight))
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (review?.feeFailure != null) {
+                        if (isLoadingFee) {
+                            SpinnerRing()
+                        } else {
+                            Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                                ConfirmCautionFace(
+                                    message = review.feeFailure.title,
+                                    detail = review.feeFailure.message,
+                                )
+                            }
+                        }
+                    } else if (isSatToken) {
+                        AmountFlipDisplay(
+                            amountSats = netAmount,
+                            primary = amountPrimary,
+                            onFlip = onFlipPrimary,
+                            btcPrice = fiatPrice,
+                            currencyCode = currencyCode,
+                            useBitcoinSymbol = useBitcoinSymbol,
+                            primaryScale = AmountScale.Hero,
+                            modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
+                        )
+                    } else {
+                        // Non-sat units render plainly in their own currency — eur is
+                        // already fiat, nothing to flip to (iOS parity).
+                        AmountHero(
+                            parts = AmountParts.parse(
+                                CurrencyAmount(
+                                    netAmount,
+                                    CurrencyRegistry.currencyForMintUnit(info.unit),
+                                ).formatted(),
+                            ),
+                            scale = AmountScale.Hero,
+                            modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
                         )
                     }
                 }
-            } else if (isSatToken) {
-                AmountFlipDisplay(
-                    amountSats = netAmount,
-                    primary = amountPrimary,
-                    onFlip = onFlipPrimary,
-                    btcPrice = fiatPrice,
-                    currencyCode = currencyCode,
+                Spacer(Modifier.weight(HeroBottomWeight))
+                TokenInspectorRows(
+                    info = info,
+                    mintName = mintName,
+                    fee = fee,
+                    feeFailure = review?.feeFailure,
+                    p2pkLock = review?.p2pkLock,
+                    formatter = formatter,
                     useBitcoinSymbol = useBitcoinSymbol,
-                    primaryScale = AmountScale.Hero,
-                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
+                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 )
-            } else {
-                // Non-sat units render plainly in their own currency — eur is
-                // already fiat, nothing to flip to (iOS parity).
-                AmountHero(
-                    parts = AmountParts.parse(
-                        CurrencyAmount(
-                            netAmount,
-                            CurrencyRegistry.currencyForMintUnit(info.unit),
-                        ).formatted(),
-                    ),
-                    scale = AmountScale.Hero,
-                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
-                )
+                // Whether the mint is new is known from the token, so the note is
+                // there from the first frame. Waiting for the fee preview put it in
+                // after Receive was live and pushed everything above it up. It stays
+                // if the fee fails: the mint is no less new, and the page holds still
+                // through Retry. It follows the rows, in their column.
+                if (mintTrust != null) {
+                    UnknownMintTrustNotice(
+                        trust = mintTrust,
+                        modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
+                    )
+                }
+                Spacer(Modifier.weight(FooterWeight))
             }
         }
-        Spacer(Modifier.weight(HeroBottomWeight))
-        TokenInspectorRows(
-            info = info,
-            mintName = mintName,
-            fee = fee,
-            feeFailure = review?.feeFailure,
-            p2pkLock = review?.p2pkLock,
-            formatter = formatter,
-            useBitcoinSymbol = useBitcoinSymbol,
-            modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
-        )
-        if (review?.fee != null && !isLoadingFee && mintTrust?.showWarning == true) {
-            Spacer(Modifier.height(CashuTheme.spacing.comfortable))
-            UnknownMintTrustNotice(
-                trust = mintTrust,
-                modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
-            )
-        }
-        Spacer(Modifier.weight(FooterWeight))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -346,18 +373,23 @@ private fun ConfirmContent(
     }
 }
 
+/** The New mint note after the rows, or nothing for a mint the wallet has. */
 @Composable
 internal fun UnknownMintTrustNotice(
     trust: ReceiveMintTrust,
     modifier: Modifier = Modifier,
 ) {
-    InlineNotice(
-        text = "New mint: ${trust.host}",
-        detail = "Receiving this token will add the mint to your wallet. Continue only if you trust it.",
-        severity = NoticeSeverity.Caution,
-        modifier = modifier,
-    )
+    DetailNotes(notes = listOfNotNull(trust.newMintNote()), modifier = modifier)
 }
+
+/** The New mint note, word for word as iOS says it, when the mint is new. */
+internal fun ReceiveMintTrust.newMintNote(): DetailNote? = if (showWarning) {
+    DetailNote(
+        title = "New mint",
+        text = "You haven't used $host before. Receiving adds it to your wallet, so only continue if you trust it.",
+        severity = NoticeSeverity.Caution,
+    )
+} else null
 
 // Vertical rhythm of the confirm page (approximates the iOS screenshot:
 // hero ~1/3 down, rows mid, CTA bottom-anchored).

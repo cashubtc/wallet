@@ -227,10 +227,16 @@ extension View {
     /// One mask with one stop list, never two stacked masks — overlapping masks
     /// multiply their alpha and the shared band comes out twice as dark as
     /// either edge alone. Android mirrors this in `Modifier.scrollEdgeFade`.
+    ///
+    /// `underTabBar`: the content runs on under a tab bar, which draws iOS's
+    /// own scroll edge effect over it. The mask reaches down under the bar
+    /// with it; without that it stopped at the bar's edge and cut the rows
+    /// there (Home). Leave `bottom` nil with it: the bar is the bottom edge.
     func scrollEdgeFade(
         top: CGFloat? = nil,
         bottom: CGFloat? = nil,
-        band: CGFloat = ScrollFadeMetrics.band
+        band: CGFloat = ScrollFadeMetrics.band,
+        underTabBar: Bool = false
     ) -> some View {
         mask {
             GeometryReader { proxy in
@@ -245,6 +251,7 @@ extension View {
                     endPoint: .bottom
                 )
             }
+            .ignoresSafeArea(.container, edges: underTabBar ? .bottom : [])
         }
     }
 

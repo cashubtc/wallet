@@ -51,12 +51,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.cashu.me.ui.theme.statusSwap
-import java.text.DateFormat
-import java.util.Date
 import java.net.URI
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.CashuRequestNostrReadiness
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
 import com.cashu.me.Core.NfcReceive.NfcReceivePhase
@@ -76,7 +75,8 @@ import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.DetailActionFooter
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.InlineNoticeHost
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.history.RequestTechnicalDetailsSheet
@@ -412,9 +412,7 @@ fun CashuRequestDetailScreen(
                         }
                         InspectorRow(
                             label = "Created",
-                            value = DateFormat.getDateInstance(
-                                DateFormat.MEDIUM, LocalConfiguration.current.locales[0],
-                            ).format(Date(request.createdAtEpochMillis)),
+                            value = DateDisplay().date(request.createdAtEpochMillis),
                         )
                         if (request.totalReceived > 0L) {
                             InspectorRow(
@@ -430,13 +428,15 @@ fun CashuRequestDetailScreen(
                             trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                             modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
                         )
-                    }
 
-                    InlineNoticeHost(
-                        text = regenerateError,
-                        modifier = Modifier.fillMaxWidth(),
-                        severity = NoticeSeverity.Error,
-                    )
+                        // New Request failed: after the rows, by the actions
+                        // (iOS places it the same).
+                        DetailNotes(
+                            notes = listOfNotNull(
+                                regenerateError?.let { DetailNote(text = it, severity = NoticeSeverity.Error) },
+                            ),
+                        )
+                    }
 
                 }
 

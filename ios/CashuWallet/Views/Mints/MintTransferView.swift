@@ -140,7 +140,16 @@ struct MintTransferView: View {
             activeMintURL: walletManager.activeMint?.url,
             openedFromMintURL: openedFromMintURL
         )
+        #if DEBUG
+        if let amount = Self.catalogAmount { amountString = amount }
+        #endif
     }
+
+    #if DEBUG
+    /// An amount the debug component catalog opens the sheet with, as if typed,
+    /// so a screenshot can show a note under the amount. Nil everywhere else.
+    static var catalogAmount: String?
+    #endif
 
     /// With only two mints there is nothing to pick: the arrow is the control.
     private var canChooseMint: Bool { walletManager.mints.count > 2 }
@@ -620,13 +629,14 @@ struct MintTransferView: View {
                 VStack(spacing: 0) {
                     reviewRows(shown, isRequoting: plan == nil)
                     // Under the rows whose fee it is about, as Send's confirm
-                    // places its notice.
-                    if requoted, plan != nil {
-                        InlineNotice(message: Self.requotedNotice, severity: .info, isCentered: true)
-                            .padding(.top, 12)
-                            .padding(.horizontal)
-                            .transition(.opacity)
+                    // places its notice, in the rows' column.
+                    DetailNotes {
+                        if requoted, plan != nil {
+                            InlineNotice(message: Self.requotedNotice, severity: .info)
+                        }
                     }
+                    .frame(maxWidth: PaymentDetailMetrics.maxWidth)
+                    .padding(.horizontal, 24)
                 }
             }
         } footer: {

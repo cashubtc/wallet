@@ -164,6 +164,30 @@ reserved for state, never for brand. Numbers get the typographic care of a
 chronograph face. Pending values stay quiet; only confirmed values are allowed
 green.
 
+- **Where content scrolls under fixed buttons or a bar, the system's scroll edge
+  effect shows it running on behind them.** On iOS 26 and later, pinned buttons
+  over scrolling content go in `safeAreaBar(edge: .bottom)` with
+  `.scrollEdgeEffectStyle(.soft, for: .bottom)` (`PayFlowScaffold`), not the
+  automatic style, which laid a grey band behind the buttons in dark mode; tab and
+  navigation bars apply the effect themselves, so a mask must never stop content
+  at a system bar's edge (`scrollEdgeFade(underTabBar:)`). The app's own
+  `scrollEdgeFade` is only the fallback below iOS 26. The soft edge is kept even
+  at the largest text sizes, where the details behind the buttons can meet the
+  "Receive Later" label.
+  Why: with the soft edge you can see there is more to scroll; a fade above the
+  buttons only hints at it. Android has no such effect and uses Material's own
+  signs instead (`docs/android/DESIGN-ANDROID.md`, the charter).
+  <!-- 2026-12-04: "with the app's own fade you can't see that there is more info under to scroll? with Apple's soft edge you can? that seems better to me"; "I agree Apple soft edge is the way to go"; earlier "ideally using the iOS native fade if we have it" -->
+- **Scrolled to the end, the last line stops 24 pt short of the buttons.** Content
+  that scrolls under fixed buttons ends with 24 pt of room after its last line
+  (`PayFlowScaffold.endRoom`), on every pay screen, so a New mint note at the end
+  doesn't sit on Receive. While the content is still scrolled under the buttons,
+  nothing changes. Android uses the same 24 dp (`spacing.section`), only once its
+  page scrolls; a page that fits is unchanged.
+  Why: with no room, the last line sat right on top of the button, which looked
+  sloppy.
+  <!-- 2026-12-04: "the text is too close to the receive button. it just looks a bit sloppy. i think we should make more breathing room when the user scrolls up"; chose 24 pt from 16, 24 and 32 shown side by side; every pay screen, and Android to match -->
+
 What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.md:
 
 - Gamified crypto consumer apps (MetaMask, Coinbase Wallet, Trust Wallet)
@@ -239,9 +263,12 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   transfer. A problem with a mint (it
   can't send or receive over Lightning, or its balance can't cover the fee) is
   said on that mint's line after its balance, in red words with no glyph; the
-  note under the amount is for the amount only. *(2026-10-18: that note takes
+  note under the amount is for the amount only. *(2026-12-04: a mint's problem
+  is a caution, so its words are the caution's, the label's ink in light mode
+  and orange in dark, not red; see Pending Orange.)* *(2026-10-18: that note takes
   the conversion line under the amount, as Family does: red words for a
-  problem, secondary for information, never a glyph. The line is already
+  problem, secondary for information, never a glyph. 2026-12-04: red for an
+  error only; a caution is the label's ink in light mode and orange in dark. The line is already
   there, so the note costs no room and the amount never moves when one
   appears; with no price to show, the line is held empty. It is never
   truncated: a note that wraps at a larger text size takes its extra lines
@@ -424,7 +451,14 @@ as a tinted background.
   only the received primary amount turns green on a ledger row.
 - **Pending Orange** (`Color.orange`, ≈ `#FF9500` / `#FF9F0A`): foreground for the
   actionable caution and asynchronous settlement, including the amber
-  `exclamationmark.triangle.fill` on `PaymentStatusView`. Idle receive QR screens
+  `exclamationmark.triangle.fill` on `PaymentStatusView`. *(2026-12-04: a
+  caution said in words with no glyph, the note under an amount, the title of
+  a note after detail rows and a mint's problem on Transfer, is never red and
+  never a custom amber. In dark mode it is this orange; in light mode, where
+  plain orange is 2.2:1 on white, it is the label's ink, as Apple's own apps
+  write it, and the orange stays on the glyphs. One token,
+  `ErrorSeverity.noteForeground`; Android `noteColor`, from
+  `CashuColors.cautionText`.)* Idle receive QR screens
   have no orange clock, pulse, or waiting label (the on-chain Status row is a
   plain monochrome row value). It does **not**
   appear on a transaction *row* — a pending row is the muted `.secondary` amount
@@ -436,7 +470,8 @@ as a tinted background.
   amount note, for caution as well as error, since orange text fails contrast on
   a light background. In light mode the note resolves `systemRed` at increased
   contrast (≈ `#D70015`), through the one token `ErrorSeverity.noteForeground`;
-  Android uses `colorScheme.error`.)* As a tint background it appears at
+  Android uses `colorScheme.error`.)* *(Amended 2026-12-04: for an error only.
+  A caution is never red; see Pending Orange.)* As a tint background it appears at
   `.opacity(0.18)` (e.g. the authorizing-overlay destructive surface).
 
 ### Selection / Pressed
@@ -1112,6 +1147,23 @@ The canonical list pattern. Defined in
   .monospacedDigit()`, `.contentTransition(.numericText(value:))`. Completed
   incoming → green `+amount`; completed outgoing → unsigned `.primary`; pending
   or expired → unsigned `.secondary`.
+- **Never cut short** *(2026-12-04)*: the amount, its fiat line and the time
+  are never truncated or split mid-number; the title gives way first, ending in
+  an ellipsis. When they can't share a line (the accessibility text sizes on
+  iOS; on Android, whenever the time no longer fits beside the amount, as with
+  a nine-digit amount on a small phone or the largest font), the row stacks:
+  title, time, then the amount and its fiat line at the start, and a stacked
+  iOS amount scales down rather than being cut. iOS `TransactionRowView`,
+  Android `LedgerRowLayout`.
+- **Edges** *(2026-12-04)*: History's and Home's rows run on under the tab bar,
+  which fades them itself (Home's top mask reaches under the bar,
+  `scrollEdgeFade(underTabBar:)`; it used to stop at the bar and cut the last
+  row). On Android they meet the navigation bar at its hairline, with no fade.
+  The rule behind both is in the Overview (scroll edge effect) and the Android
+  charter.
+- **A date ahead of the clock** *(2026-12-04)* reads as the time or date it
+  carries, never "Now" until it comes (a payment made on a phone whose clock
+  was wrong). "Now" is within a minute either way.
 - **Pending indicator**: none on the row. Pending is the muted `.secondary`
   amount alone (the `arrow.triangle.2.circlepath` refresh button was removed
   2026-06-01). Manual re-check is History pull-to-refresh
@@ -1385,6 +1437,11 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   > the same kinds of failure. See `inline-error-audit.md` for the divergence
   > inventory and the proposed collapse into one surface.
 
+  *(2026-12-04: a notice that follows a screen's detail rows is no longer
+  drawn this way. It sits in the rows' column at their size, with no glyph,
+  under one hairline: `DetailNotes` on both platforms. See The Aligned-Note
+  Rule, §5. A notice under a field or an amount keeps the look above.)*
+
 ### Signature: ActivityOrb
 
 `ios/CashuWallet/Views/Components/ActivityOrbView.swift` — a pulsing `circle.dotted`
@@ -1474,6 +1531,43 @@ then separate that group from the detail rows by 24pt/dp. Detail rows use
 bottom padding to leave 24pt/dp before the actions. Stacked actions use a
 12pt/dp gap, and the content ends with 16pt/dp padding above the native bottom
 inset. The QR's size and white border stay unchanged.
+
+**The Aligned-Note Rule (2026-12-04).** A note that follows a screen's detail
+rows (New mint on Receive Ecash, a failed payment on a pay confirm, a fee that
+changed on Transfer, a failed status check on a receipt) belongs to the rows,
+so it is set like them. Before, it was an `InlineNotice` at the page's own
+inset, wider than the rows, a size larger, with a glyph at the screen's edge,
+and read as a second layout under the first. Now:
+
+- **Same column.** The rows' maximum width (320pt/dp on pay flows, the full
+  width on History receipts) and centring, with the text's left edge on the
+  row labels', through the rows' own inset (`paymentDetailColumn` on iOS,
+  `paymentDetailWidth` and the row padding on Android).
+- **Same type.** The rows' size: iOS `.footnote`, Android the Payment
+  `InspectorRow` style (`bodyMedium`). A title is semibold on its own line,
+  the body regular in the secondary colour beneath it.
+- **No glyph.** The words carry the tier. An error's title is red and a
+  caution's is the caution's ink (see Pending Orange); an information title is
+  primary. A note with no title takes that colour on its words instead, so an
+  error never reads as plain secondary text.
+- **One hairline** above the group, inset to the text column: a 0.5pt
+  `Color(.separator)` rule on iOS (its `CanvasDivider` view was retired in
+  #285), `CanvasDivider` with no insets on Android. 8pt/dp above it (with the
+  last row's padding, the gap a row group leaves), 10 between it and the
+  first note, 12 between notes.
+- **Accessibility holds.** VoiceOver still hears the tier first ("Caution.
+  New mint. You haven't used…") and the announcement on appearance. TalkBack
+  reads each note as one stop with the same prefix, through a polite live
+  region.
+
+One component per platform: `DetailNotes { InlineNotice(…) }` on iOS, which
+sets the notices inside it in this style and draws nothing when it holds
+none; `DetailNotes(notes = listOf(DetailNote(…)))` on Android. It applies only
+where a note follows detail rows: Receive Ecash, the Lightning and Cashu
+Request pay confirms (and the scanner's Cashu Request pay sheet on iOS),
+Transfer's review, a pending send's recovery page, the Cashu Request page, and
+a History receipt. A note under a text field or under an amount, a status
+line, and a notice above a screen's rows keep their own look.
 
 **The Confirmation Toast Rule.** Completed utility actions such as Copy use a
 single top-center capsule with a short semantic message (for example, “Copied

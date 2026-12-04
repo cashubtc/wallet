@@ -52,7 +52,7 @@ private fun RecoveryPreview(
                     reclaimed = null,
                     mintName = "Minibits",
                     // A fixed label: the host's locale and zone must not reach the reference.
-                    sentLabel = { "Nov 24, 2026, 9:10 PM" },
+                    sentLabel = { "Nov 24, 2026 at 9:10 PM" },
                     onCheck = {},
                     onReclaim = {},
                     onDone = {},

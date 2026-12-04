@@ -70,7 +70,6 @@ struct ReceiveTokenDetailView: View {
     @State private var isLoadingFee = true
     @State private var p2pkPubkeys: [String] = []
     @State private var tokenLockedToKnownKey = true
-    @State private var mintIsKnown = true
 
     /// Drives the shared full-screen status view once the user taps Receive:
     /// nil = confirm screen, .processing = "Claiming…", .success = "Payment
@@ -97,15 +96,41 @@ struct ReceiveTokenDetailView: View {
         // parseToken() in .onAppear would otherwise make, which fires
         // CurrencyAmountDisplay's .animation(value: sats) while PayFlowScaffold's
         // GeometryReader is still resolving — sliding the hero in from the
-        // top-left. Env-dependent state (mintIsKnown / tokenLockedToKnownKey /
-        // fee) still resolves in onAppear; the hero may tick down by the fee
-        // once the preview lands (netReceiveAmount), which animates in place.
+        // top-left. Env-dependent state (tokenLockedToKnownKey / fee) still
+        // resolves in onAppear; the hero may tick down by the fee once the
+        // preview lands (netReceiveAmount), which animates in place. The mint is
+        // read here too, so the "New mint" notice is right on frame 1.
         let decoded = try? Token.decode(encodedToken: tokenString)
         let amount = decoded.flatMap { try? $0.value().value } ?? 0
         _tokenAmount = State(initialValue: amount)
         let unit = (decoded?.unit() ?? nil).map(PaymentRequestDecoder.unitDescription) ?? "sat"
         _tokenUnit = State(initialValue: unit)
         _reviewPresentation = State(initialValue: ReceiveTokenReviewPresentation(rawMemo: decoded?.memo()))
+        _mintUrl = State(initialValue: Self.tokenMintUrl(decoded))
+    }
+
+    /// The mint a token is from, read as the page is made; empty when the token doesn't decode.
+    static func tokenMintUrl(_ token: Token?) -> String {
+        (token.flatMap { try? $0.mintUrl() })?.url ?? ""
+    }
+
+    /// Whether the page says "New mint". Only the mint decides it, so it shows from the first
+    /// frame: while the fee preview loads, once it lands, and if it fails (the mint is no less
+    /// new, and the page holds still through Retry). Waiting for the fee put it in after
+    /// Receive was live.
+    static func warnsOfNewMint(mintUrl: String, mintIsKnown: Bool) -> Bool {
+        !mintUrl.isEmpty && !mintIsKnown
+    }
+
+    /// The body under "New mint", word for word as Android says it.
+    static func newMintMessage(host: String) -> String {
+        "You haven't used \(host) before. Receiving adds it to your wallet, so only continue if you trust it."
+    }
+
+    /// Read live, as Android does: a mint added meanwhile (a claim that got that far before
+    /// failing) is no longer new.
+    private var mintIsKnown: Bool {
+        walletManager.isMintKnown(url: mintUrl)
     }
 
     /// Whether the token is denominated in sats (the common path — keep the
@@ -200,6 +225,9 @@ struct ReceiveTokenDetailView: View {
                     sats: netReceiveAmount,
                     primary: $settings.amountDisplayPrimary
                 )
+                // A nine-digit amount scales down before it reaches the screen's
+                // edges, as on Android (`spacing.page`).
+                .padding(.horizontal, 28)
             } else {
                 // Non-sat account unit: show it directly, no BTC-price flip.
                 AmountLockup(
@@ -207,9 +235,10 @@ struct ReceiveTokenDetailView: View {
                     role: .amountHero,
                     value: Double(netReceiveAmount)
                 )
+                .padding(.horizontal, 28)
             }
         } details: {
-            VStack(spacing: 16) {
+            VStack(spacing: 0) {
                 VStack(spacing: 0) {
                     if feeFailure != nil {
                         detailRow(label: "Amount", value: formatAmount(tokenAmount))
@@ -246,22 +275,22 @@ struct ReceiveTokenDetailView: View {
                         lockedToRow
                     }
                 }
-                .padding(.horizontal)
 
-                if receiveFee != nil && !isLoadingFee && !mintIsKnown && !mintUrl.isEmpty {
-                    InlineNotice(
-                        message: "You haven't used \(shortMintUrl(mintUrl)) before. Receiving adds it to your wallet — only continue if you trust it.",
-                        title: "New mint",
-                        severity: .caution
-                    )
-                    .padding(.horizontal)
-                }
+                DetailNotes {
+                    if Self.warnsOfNewMint(mintUrl: mintUrl, mintIsKnown: mintIsKnown) {
+                        InlineNotice(
+                            message: Self.newMintMessage(host: shortMintUrl(mintUrl)),
+                            title: "New mint",
+                            severity: .caution
+                        )
+                    }
 
-                if let error = errorMessage {
-                    InlineNotice(message: error, severity: .error)
-                        .padding(.horizontal)
+                    if let error = errorMessage {
+                        InlineNotice(message: error, severity: .error)
+                    }
                 }
             }
+            .padding(.horizontal)
         } footer: {
             VStack(spacing: 12) {
                 if feeFailure != nil {
@@ -417,7 +446,6 @@ struct ReceiveTokenDetailView: View {
             // would be a no-op at best and re-trigger the entry animation at worst.
             let mint = try token.mintUrl()
             self.mintUrl = mint.url
-            self.mintIsKnown = walletManager.isMintKnown(url: mint.url)
             isValidToken = true
 
             let tokenP2PKPubkeys = token.p2pkPubkeys()

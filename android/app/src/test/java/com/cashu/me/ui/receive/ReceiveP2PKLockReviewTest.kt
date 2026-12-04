@@ -18,7 +18,7 @@ class ReceiveP2PKLockReviewTest {
         assertEquals(listOf(P2PK_TARGET), locked.targets)
         assertTrue(locked.claimable)
         assertEquals(listOf(P2PK_TARGET_LABEL), presentation.targetLabels)
-        assertEquals("Claimable · Your key", presentation.statusText)
+        assertEquals("Claimable, your key", presentation.statusText)
         assertTrue(reviewWith(locked).canClaim)
     }
 
@@ -31,7 +31,7 @@ class ReceiveP2PKLockReviewTest {
         assertEquals(listOf(P2PK_TARGET), locked.targets)
         assertFalse(locked.claimable)
         assertEquals(listOf(P2PK_TARGET_LABEL), presentation.targetLabels)
-        assertEquals("Unclaimable · Key unavailable", presentation.statusText)
+        assertEquals("Unclaimable, key unavailable", presentation.statusText)
         assertFalse(reviewWith(locked).canClaim)
     }
 

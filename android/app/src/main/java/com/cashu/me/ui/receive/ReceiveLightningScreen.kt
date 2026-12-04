@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.QrCode
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.NPCService
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ButtonDefaults
@@ -82,8 +83,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.statusSwap
-import java.text.DateFormat
-import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -1886,7 +1885,7 @@ private fun MintQuoteSettlementStatus(
                 )
             }
             MintQuoteSettlementState.RetryScheduled -> Text(
-                text = "Payment received · retrying",
+                text = "Payment received, retrying",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1894,7 +1893,7 @@ private fun MintQuoteSettlementStatus(
             // trailing glyph the on-chain Status row uses (iOS parity). Compose
             // widens a small target's touch area to 48dp without moving layout.
             MintQuoteSettlementState.NeedsAttention -> Text(
-                text = withRetryGlyph("Payment received · not added yet", retry = true),
+                text = withRetryGlyph("Payment received, not added yet", retry = true),
                 inlineContent = retryGlyphInline(),
                 modifier = Modifier.clearAndSetSemantics {
                     contentDescription =
@@ -2028,8 +2027,7 @@ private fun retryGlyphInline(): Map<String, InlineTextContent> {
     )
 }
 
-private fun formatReusableCreatedAt(epochMillis: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epochMillis))
+private fun formatReusableCreatedAt(epochMillis: Long): String = DateDisplay().dateAndTime(epochMillis)
 
 /** Amount-only edit sheet for a reusable BOLT12 offer (iOS
  *  `CashuRequestAmountPickerSheet` parity). Empty pad → "Any". */

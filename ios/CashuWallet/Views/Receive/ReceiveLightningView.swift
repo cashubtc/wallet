@@ -989,7 +989,7 @@ struct ReceiveLightningView: View {
                 // same trailing glyph the on-chain Status row uses.
                 Button(action: retryPendingMintQuote) {
                     // The glyph is inline so a wrapped line still ends with it.
-                    (Text("Payment received · not added yet ")
+                    (Text("Payment received, not added yet ")
                         + Text(Image(systemName: "arrow.clockwise")).font(.footnote).foregroundStyle(.tertiary))
                     .multilineTextAlignment(.center)
                     .font(.subheadline)
@@ -1005,7 +1005,7 @@ struct ReceiveLightningView: View {
                 .transition(.opacity)
             } else if (mintQuote?.mintableAmount ?? 0) > 0,
                       mintRetryStatus.state == .retryScheduled {
-                Text("Payment received · retrying")
+                Text("Payment received, retrying")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)

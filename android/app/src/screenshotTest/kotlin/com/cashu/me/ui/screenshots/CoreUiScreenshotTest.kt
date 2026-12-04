@@ -418,7 +418,7 @@ fun largeFontLongMintScreenshot() {
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(
-                text = "Connection Online · Balance 12,345 sat",
+                text = "Connection Online, Balance 12,345 sat",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

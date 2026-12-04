@@ -190,11 +190,8 @@ object TransactionDisplay {
             CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
         }
 
-    private fun formatDetailDate(epochMillis: Long): String =
-        java.text.DateFormat.getDateTimeInstance(
-            java.text.DateFormat.MEDIUM,
-            java.text.DateFormat.SHORT,
-        ).format(java.util.Date(epochMillis))
+    // "Dec 30, 2026 at 2:09 PM", on the phone's clock (iOS TransactionDetailView).
+    private fun formatDetailDate(epochMillis: Long): String = DateDisplay().dateAndTime(epochMillis)
 
     private fun mintHost(url: String): String =
         runCatching { URI.create(url).host }

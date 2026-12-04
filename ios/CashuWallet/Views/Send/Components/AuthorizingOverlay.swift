@@ -526,12 +526,26 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
     /// A floor, not a clamp: it grows for oversized Dynamic Type instead of clipping.
     private static var heroBandHeight: CGFloat { 220 }
     private static var heroDetailsGap: CGFloat { 8 }
+    /// Room after the details' last line. Scrolled to the end, the last line
+    /// (a New mint note) stops this far above the buttons rather than on them.
+    /// While it's still scrolled under the buttons, nothing changes. Android
+    /// uses the same 24 (`spacing.section`).
+    private static var endRoom: CGFloat { 24 }
 
     private let topAccessory: TopAccessory
     private let hero: Hero
     private let details: Details
     private let footer: Footer
     private let contentLayout: PayFlowContentLayout
+
+    /// Before iOS 26: how far the content still runs on under the footer,
+    /// capped at the fade band. A long memo or the largest text puts the
+    /// details (a New mint note among them) below the buttons, where a hard
+    /// edge gave no sign of them: they fade out into the footer instead, and
+    /// the fade shrinks to nothing as the last line arrives. iOS 26 shows them
+    /// behind the buttons instead, and Android draws Material's hairline over
+    /// its buttons (`scrollEndDivider`).
+    @State private var fadeBelow: CGFloat = 0
 
     init(
         contentLayout: PayFlowContentLayout = .anchoredScrollable,
@@ -551,25 +565,25 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
         GeometryReader { geo in
             VStack(spacing: 0) {
                 if contentLayout == .anchoredScrollable {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 0) {
-                            Color.clear
-                                .frame(height: geo.size.height * Self.topFraction)
-                            hero
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: Self.heroBandHeight)
-                            details
-                                .padding(.top, Self.heroDetailsGap)
-                        }
-                        .frame(maxWidth: .infinity)
-                        // Resolve the anchored column's geometry as one rigid unit before it
-                        // combines with the parent. Without this, when the GeometryReader's
-                        // size goes 0 → real on first layout, the hero/details interpolate
-                        // from the (0,0) origin under any live ancestor .animation scope
-                        // (this screen's value: phase, or PaymentStatusView's value: phaseKey)
-                        // — sliding the amount hero in from the top-left. Isolating geometry
-                        // leaves opacity/scale transitions (the spinner→check morph) untouched.
-                        .geometryGroup()
+                    if #available(iOS 26, *) {
+                        // The footer is a bar over the scroll view, so the details
+                        // run on behind the buttons under iOS's own soft scroll edge
+                        // effect: what's below (a New mint note) can be seen to be
+                        // there, not just a line fading out above Receive.
+                        anchoredScroll(height: geo.size.height)
+                            .scrollEdgeEffectStyle(.soft, for: .bottom)
+                            .safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                    } else {
+                        anchoredScroll(height: geo.size.height)
+                            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                                let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
+                                let contentBottom = geometry.contentSize.height + geometry.contentInsets.bottom
+                                return min(ScrollFadeMetrics.band, max(0, contentBottom - visibleBottom))
+                            } action: { _, below in
+                                fadeBelow = below
+                            }
+                            .scrollEdgeFade(bottom: 0, band: fadeBelow)
+                        footer
                     }
                 } else {
                     VStack(spacing: 0) {
@@ -583,12 +597,38 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .geometryGroup()
+                    footer
                 }
-                footer
             }
             // The top accessory floats above the anchored content so its presence
             // (confirm) or absence (status) never shifts the details-block Y.
             .overlay(alignment: .top) { topAccessory }
+        }
+    }
+
+    /// The hero and details in a scroll view, the hero anchored in the upper
+    /// part of the page.
+    private func anchoredScroll(height: CGFloat) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 0) {
+                Color.clear
+                    .frame(height: height * Self.topFraction)
+                hero
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: Self.heroBandHeight)
+                details
+                    .padding(.top, Self.heroDetailsGap)
+                    .padding(.bottom, Self.endRoom)
+            }
+            .frame(maxWidth: .infinity)
+            // Resolve the anchored column's geometry as one rigid unit before it
+            // combines with the parent. Without this, when the GeometryReader's
+            // size goes 0 → real on first layout, the hero/details interpolate
+            // from the (0,0) origin under any live ancestor .animation scope
+            // (this screen's value: phase, or PaymentStatusView's value: phaseKey)
+            // — sliding the amount hero in from the top-left. Isolating geometry
+            // leaves opacity/scale transitions (the spinner→check morph) untouched.
+            .geometryGroup()
         }
     }
 }

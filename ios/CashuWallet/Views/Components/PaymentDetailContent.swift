@@ -22,11 +22,64 @@ extension View {
     func paymentDetailRow(layout: PaymentDetailLayout = .flow, isInteractive: Bool = false) -> some View {
         self
             .font(.footnote)
-            .padding(.horizontal, layout == .history ? 4 : PaymentDetailMetrics.horizontalPadding)
             .padding(.vertical, layout == .history ? 12 : PaymentDetailMetrics.verticalPadding)
             .frame(minHeight: isInteractive || layout == .history ? PaymentDetailMetrics.minimumTouchHeight : nil)
+            .paymentDetailColumn(layout: layout)
+    }
+
+    /// The detail rows' column: their width and centring, with the text inset
+    /// so it starts where a row's label does.
+    func paymentDetailColumn(layout: PaymentDetailLayout = .flow) -> some View {
+        self
+            .padding(.horizontal, layout == .history ? 4 : PaymentDetailMetrics.horizontalPadding)
             .frame(maxWidth: layout == .history ? .infinity : PaymentDetailMetrics.maxWidth)
             .frame(maxWidth: .infinity)
+    }
+}
+
+/// The notes that follow a screen's detail rows: New mint, a failed payment, a
+/// fee that changed. Each is an `InlineNotice` in the rows' column and type,
+/// its text lined up with the row labels, with no glyph, under one hairline.
+/// A note under a field or an amount keeps the notice's own look.
+///
+/// Place it right after the rows, with the same outer inset as them. With no
+/// notes it draws nothing, hairline included.
+///
+///     DetailNotes {
+///         if isNewMint { InlineNotice(message: …, title: "New mint", severity: .caution) }
+///         if let error { InlineNotice(message: error, severity: .error) }
+///     }
+struct DetailNotes<Content: View>: View {
+    var layout: PaymentDetailLayout = .flow
+    @ViewBuilder var content: Content
+
+    /// Above the hairline: with the last row's own padding, the gap a row
+    /// group leaves.
+    static var ruleTopGap: CGFloat { 8 }
+
+    /// Space above the note at `index`: under the hairline, then between notes.
+    static func gap(beforeNoteAt index: Int) -> CGFloat {
+        index == 0 ? 10 : 12
+    }
+
+    var body: some View {
+        Group(subviews: content) { notes in
+            if !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Rectangle()
+                        .fill(Color(.separator))
+                        .frame(height: 0.5)
+                        .accessibilityHidden(true)
+                    ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
+                        note.padding(.top, Self.gap(beforeNoteAt: index))
+                    }
+                }
+                .paymentDetailColumn(layout: layout)
+                .padding(.top, Self.ruleTopGap)
+                .transition(.opacity)
+            }
+        }
+        .environment(\.noticeFollowsDetailRows, true)
     }
 }
 

@@ -1,65 +1,46 @@
 package com.cashu.me.ui.components
 
+import com.cashu.me.Core.DateDisplay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-
-private data class RelativeDateFormatters(
-    val shortTime: DateTimeFormatter,
-    val sameYearDate: DateTimeFormatter,
-    val differentYearDate: DateTimeFormatter,
-)
-
-private val relativeDateFormattersCache = ConcurrentHashMap<Locale, RelativeDateFormatters>()
-
-private fun relativeDateFormatters(locale: Locale): RelativeDateFormatters =
-    relativeDateFormattersCache.computeIfAbsent(locale) { loc ->
-        RelativeDateFormatters(
-            shortTime = DateTimeFormatter.ofPattern("HH:mm", loc),
-            sameYearDate = DateTimeFormatter.ofPattern("MMM d", loc),
-            differentYearDate = DateTimeFormatter.ofPattern("MMM d yyyy", loc),
-        )
-    }
+import kotlin.math.abs
 
 /**
- * Smart relative timestamp matching iOS HistoryView.formatRelativeDate:
- *   < 1 min       → "Now"
- *   same day, < 1h → "$N min ago"
- *   same day, ≥ 1h → "HH:mm"  (e.g. "22:57")
- *   yesterday     → "Yesterday HH:mm"
- *   same year     → "MMM d"   (e.g. "May 22")
- *   older         → "MMM d yyyy"
+ * Smart relative timestamp matching iOS HistoryView.formatRelativeDate, in
+ * English in the phone region's order, with times on the phone's clock:
+ *   under a minute: "Now"
+ *   same day, under an hour: "$N min ago"
+ *   same day: the time ("10:57 PM", or "22:57")
+ *   yesterday: "Yesterday " and the time
+ *   same year: "May 22" (US), "22 May" (UK)
+ *   older: "Dec 22, 2025" (US), "22 Dec 2025" (UK)
+ * A time ahead of the phone's clock (a payment made on a phone whose clock
+ * was wrong) reads as the time or date it carries, never "Now" until it comes.
  */
 fun formatRelativeTimestamp(
     epochMillis: Long,
     nowMillis: Long = System.currentTimeMillis(),
-    zone: ZoneId = ZoneId.systemDefault(),
-    locale: Locale = Locale.getDefault(),
+    dates: DateDisplay = DateDisplay(),
 ): String {
-    val deltaMs = (nowMillis - epochMillis).coerceAtLeast(0)
-    if (TimeUnit.MILLISECONDS.toSeconds(deltaMs) < 60) return "Now"
+    val deltaMs = nowMillis - epochMillis
+    if (TimeUnit.MILLISECONDS.toSeconds(abs(deltaMs)) < 60) return "Now"
 
-    val nowZoned = Instant.ofEpochMilli(nowMillis).atZone(zone)
-    val thenZoned = Instant.ofEpochMilli(epochMillis).atZone(zone)
-    val nowDate: LocalDate = nowZoned.toLocalDate()
-    val thenDate: LocalDate = thenZoned.toLocalDate()
+    val nowDate: LocalDate = Instant.ofEpochMilli(nowMillis).atZone(dates.zone).toLocalDate()
+    val thenDate: LocalDate = Instant.ofEpochMilli(epochMillis).atZone(dates.zone).toLocalDate()
 
     if (thenDate == nowDate) {
         val minutes = TimeUnit.MILLISECONDS.toMinutes(deltaMs)
-        if (minutes < 60) return "$minutes min ago"
-        return relativeDateFormatters(locale).shortTime.format(thenZoned)
+        if (minutes in 0 until 60) return "$minutes min ago"
+        return dates.time(epochMillis)
     }
 
-    val formatters = relativeDateFormatters(locale)
     return when {
-        thenDate == nowDate.minusDays(1) -> "Yesterday ${formatters.shortTime.format(thenZoned)}"
-        thenDate.year == nowDate.year -> formatters.sameYearDate.format(thenZoned)
-        else -> formatters.differentYearDate.format(thenZoned)
+        thenDate == nowDate.minusDays(1) -> "Yesterday ${dates.time(epochMillis)}"
+        thenDate.year == nowDate.year -> dates.monthDay(epochMillis)
+        else -> dates.date(epochMillis)
     }
 }
 
