@@ -1142,9 +1142,11 @@ The canonical list pattern. Defined in
   over its details (`PayFlowScaffold`, `safeAreaBar`), so details below them
   run on behind the buttons under the system's soft scroll edge effect: a New
   mint note down there can be seen to be there, where a fade above
-  the buttons only hinted at more. Before iOS 26 the details fade into
-  the buttons, as Android's do (`scrollEndFade`). The system's hard style was
-  turned down: it laid a grey band behind the buttons in dark mode.
+  the buttons only hinted at more. Before iOS 26 the details fade into the
+  buttons. The system's hard style was turned down: it laid a grey band behind
+  the buttons in dark mode. Android has no such effect, so it uses Material's
+  own sign, as its dialogs and lifted app bars give it: a hairline over the
+  buttons while the details run on below them (`scrollEndDivider`).
 - **A date ahead of the clock** *(2026-12-04)* reads as the time or date it
   carries, never "Now" until it comes (a payment made on a phone whose clock
   was wrong). "Now" is within a minute either way.

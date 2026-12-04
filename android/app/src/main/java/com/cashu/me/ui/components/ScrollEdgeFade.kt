@@ -1,6 +1,5 @@
 package com.cashu.me.ui.components
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -57,22 +56,6 @@ fun Modifier.scrollEdgeFade(
             drawContent()
             drawRect(brush = brush, blendMode = BlendMode.DstIn)
         }
-    }
-
-/**
- * Fades content into a pinned footer while more of it is below: the band is
- * the distance left to scroll, capped at [band], so the fade shrinks to
- * nothing as the last line arrives and is never there while everything fits.
- * The scroll position is read while drawing, so scrolling only redraws. iOS
- * does the same in `PayFlowScaffold`.
- *
- * Apply this to the scroll container's parent, around the [state]'s scroll.
- */
-fun Modifier.scrollEndFade(state: ScrollState, band: Dp = ScrollFadeBand): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        drawEdgeFade(top = 0f, bottom = minOf(band.toPx(), (state.maxValue - state.value).toFloat()))
     }
 
 /**

@@ -537,8 +537,9 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
     /// capped at the fade band. A long memo or the largest text puts the
     /// details (a New mint note among them) below the buttons, where a hard
     /// edge gave no sign of them: they fade out into the footer instead, and
-    /// the fade shrinks to nothing as the last line arrives (Android
-    /// `scrollEndFade`). iOS 26 shows them behind the buttons instead.
+    /// the fade shrinks to nothing as the last line arrives. iOS 26 shows them
+    /// behind the buttons instead, and Android draws Material's hairline over
+    /// its buttons (`scrollEndDivider`).
     @State private var fadeBelow: CGFloat = 0
 
     init(
