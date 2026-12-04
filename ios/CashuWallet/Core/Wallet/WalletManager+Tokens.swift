@@ -239,12 +239,12 @@ extension WalletManager {
     #if DEBUG
     /// The debug component catalog's stand-in for the mint: answers the receive fee preview
     /// from fixture data, so the receive screen renders without a wallet. Nil everywhere else.
-    static var catalogReceivePreview: ((String) throws -> ReceiveTokenPreview)?
+    static var catalogReceivePreview: ((String) async throws -> ReceiveTokenPreview)?
     #endif
 
     func previewReceiveToken(tokenString: String) async throws -> ReceiveTokenPreview {
         #if DEBUG
-        if let fixture = Self.catalogReceivePreview { return try fixture(tokenString) }
+        if let fixture = Self.catalogReceivePreview { return try await fixture(tokenString) }
         #endif
         // Fee preview must not track/enrich the mint: doing so adds it to the
         // visible mint list (hiding the "new mint" badge on a later scan) and

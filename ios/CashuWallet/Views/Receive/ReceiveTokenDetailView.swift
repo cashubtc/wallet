@@ -74,6 +74,8 @@ struct ReceiveTokenDetailView: View {
     /// Time-locked ecash (`TimeLock`) can't be received before its lock runs out, only kept:
     /// the confirm step offers to keep it and receive it then.
     @State private var timeLock: TimeLock = .none
+    /// Whether it was already in History when Receive was tapped; nil until then.
+    @State private var heldInHistory: Bool?
 
     /// Drives the shared full-screen status view once the user taps Receive:
     /// nil = confirm screen, .processing = "Claiming…", .success = "Payment
@@ -264,7 +266,10 @@ struct ReceiveTokenDetailView: View {
                     .padding(.horizontal)
                 }
 
-                if receiveFee != nil && !isLoadingFee && !mintIsKnown && !mintUrl.isEmpty {
+                // Time-locked ecash can be kept before the fee preview lands, and its mint is
+                // added when it unlocks: warn from the start rather than after the fee, which
+                // would insert the warning after the button is live.
+                if (isTimeLocked || (receiveFee != nil && !isLoadingFee)) && !mintIsKnown && !mintUrl.isEmpty {
                     InlineNotice(
                         message: "You haven't used \(shortMintUrl(mintUrl)) before. Receiving adds it to your wallet — only continue if you trust it.",
                         title: "New mint",
@@ -551,15 +556,24 @@ struct ReceiveTokenDetailView: View {
         }
     }
 
-    /// Keep time-locked ecash as pending, to be received as soon as its lock runs out
-    /// (`WalletManager.claimSettledTimeLockedTokens`). The same token kept twice is kept once.
-    /// Time-locked ecash already waiting in History: opened from there, or already kept.
-    private var isInHistory: Bool {
-        claim != nil || walletManager.pendingReceiveTokens.contains(where: { $0.token == tokenString })
+    private var isTimeLocked: Bool {
+        if case .until = timeLock { return true }
+        return false
     }
 
+    /// Time-locked ecash already waiting in History: opened from there, or already kept. Read
+    /// live until Receive is tapped, then held (`heldInHistory`).
+    private var isInHistory: Bool {
+        heldInHistory ?? (claim != nil || walletManager.pendingReceiveTokens.contains(where: { $0.token == tokenString }))
+    }
+
+    /// Keep time-locked ecash as pending, to be received as soon as its lock runs out
+    /// (`WalletManager.claimSettledTimeLockedTokens`). The same token kept twice is kept once.
     func keepUntilUnlocked() {
         guard isValidToken, claim == nil, case .until(let date) = timeLock else { return }
+        // Keeping it puts it in History, which would drop the button and reword the note while
+        // the page slides away: hold the page as it was tapped (Android reads it once on open).
+        heldInHistory = isInHistory
         if !walletManager.pendingReceiveTokens.contains(where: { $0.token == tokenString }) {
             walletManager.savePendingReceiveToken(PendingReceiveToken(
                 tokenId: UUID().uuidString,

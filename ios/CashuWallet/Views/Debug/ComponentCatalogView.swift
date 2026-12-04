@@ -529,19 +529,21 @@ private struct TechnicalDetailsUpdateCatalog: View {
 /// Time-locked ecash from fixture tokens: the receive screen, the History rows and the History
 /// receipt, each behind a Demo data / Worst case toggle. The data enters where the app's does:
 /// an encoded token, the mint's fee preview, and the kept `PendingReceiveToken`s History is
-/// built from. Launch variables: `CATALOG_DATA` picks the segment (demo, worst, kept, unlocked,
-/// offline), `CATALOG_WIDTH=320` narrows the screen to the smallest phones, and
+/// built from. Launch variables: `CATALOG_DATA` picks the segment (demo, worst, new-mint, kept,
+/// unlocked, offline), `CATALOG_WIDTH=320` narrows the screen to the smallest phones,
+/// `CATALOG_SLOW_MINT=1` makes the fee preview take 2.5 seconds, as a slow mint does, and
 /// `CATALOG_HIDE_TOGGLE=1` hides the toggle for screenshots.
 struct TimeLockedCatalog: View {
     enum Surface { case receive, history, detail }
 
     enum Fixture: String, CaseIterable, Identifiable {
-        case demo, worst, kept, unlocked, offline
+        case demo, worst, newMint = "new-mint", kept, unlocked, offline
         var id: String { rawValue }
         var label: String {
             switch self {
             case .demo: return "Demo data"
             case .worst: return "Worst case"
+            case .newMint: return "New mint"
             case .kept: return "Kept"
             case .unlocked: return "Unlocked"
             case .offline: return "Offline"
@@ -564,6 +566,8 @@ struct TimeLockedCatalog: View {
     @State private var fixture = Fixture(rawValue: ProcessInfo.processInfo.environment["CATALOG_DATA"] ?? "") ?? .demo
     @State private var staged: Fixture?
     @State private var selected: WalletTransaction?
+    /// The receive screen is a full-screen cover, as the scanner and deep links present it.
+    @State private var showsReceive = true
 
     private static let knownMint = "https://testnut.cashu.space"
     private static let unknownMint = "https://mint.northwind-industries-holdings.example.com/Bitcoin"
@@ -614,7 +618,12 @@ struct TimeLockedCatalog: View {
     private var content: some View {
         switch surface {
         case .receive:
-            ReceiveTokenDetailView(tokenString: Self.token(receiveSample))
+            Button("Show again") { showsReceive = true }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .fullScreenCover(isPresented: $showsReceive) {
+                    ReceiveTokenDetailView(tokenString: Self.token(receiveSample))
+                        .environmentObject(walletManager)
+                }
         case .history:
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -644,6 +653,7 @@ struct TimeLockedCatalog: View {
     private var receiveSample: Sample {
         switch fixture {
         case .worst: return Self.worstSample
+        case .newMint: return Sample(amount: 2_100, mint: Self.unknownMint, memo: "Slot Money win", unlocksAt: Self.day(4, at: 14, 9))
         case .unlocked: return Sample(amount: 2_100, mint: Self.knownMint, memo: "Slot Money win", unlocksAt: Date().addingTimeInterval(-3_600))
         default: return Self.demoSample
         }
@@ -699,7 +709,9 @@ struct TimeLockedCatalog: View {
     private func stage(_ fixture: Fixture) {
         walletManager.mints = [MintInfo(url: Self.knownMint, name: "Testnut", isActive: true, balance: 21_000)]
         let sample = surface == .receive ? receiveSample : (fixture == .worst ? Self.worstSample : Self.demoSample)
+        let slow = ProcessInfo.processInfo.environment["CATALOG_SLOW_MINT"] == "1"
         WalletManager.catalogReceivePreview = { token in
+            if slow { try await Task.sleep(nanoseconds: 2_500_000_000) }
             if fixture == .offline { throw URLError(.notConnectedToInternet) }
             guard let info = TokenParser.tokenInfo(from: token) else { throw URLError(.cannotDecodeContentData) }
             return ReceiveTokenPreview(info: info, fee: sample.fee)

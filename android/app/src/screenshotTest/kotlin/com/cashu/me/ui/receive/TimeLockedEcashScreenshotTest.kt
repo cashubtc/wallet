@@ -83,6 +83,14 @@ fun timeLockedReceiveWorstScreenshot() {
     TimeLockedReceive(Receive.Worst)
 }
 
+// The first frame, while the mint's fee preview is on its way.
+@PreviewTest
+@Preview(name = "time-locked-receive-worst-loading", widthDp = 390, heightDp = 846)
+@Composable
+fun timeLockedReceiveWorstLoadingScreenshot() {
+    TimeLockedReceive(Receive.Worst, loading = true)
+}
+
 @PreviewTest
 @Preview(name = "time-locked-receive-rtl", widthDp = 390, heightDp = 848)
 @Composable
@@ -128,7 +136,7 @@ fun timeLockedHistoryStatusScreenshot() {
 private enum class Receive { Demo, Worst }
 
 @Composable
-private fun TimeLockedReceive(data: Receive, alreadyKept: Boolean = false) {
+private fun TimeLockedReceive(data: Receive, alreadyKept: Boolean = false, loading: Boolean = false) {
     val worst = data == Receive.Worst
     val info = TokenInfo(
         amount = if (worst) 123_456_789L else 2_100L,
@@ -148,8 +156,8 @@ private fun TimeLockedReceive(data: Receive, alreadyKept: Boolean = false) {
                 fee = if (worst) 3L else 0L,
                 p2pkLock = P2PKLockState.Locked(listOf(NOBODY), claimable = false),
                 timeLock = timeLock,
-            ),
-            isLoadingFee = false,
+            ).takeUnless { loading },
+            isLoadingFee = loading,
             formatter = AmountFormatter(Locale.US),
             fiatPrice = 68_859.23,
             currencyCode = "USD",

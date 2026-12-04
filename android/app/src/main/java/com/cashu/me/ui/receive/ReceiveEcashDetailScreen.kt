@@ -359,7 +359,12 @@ internal fun ConfirmContent(
                         modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                     )
                 }
-                if (review?.fee != null && !isLoadingFee && mintTrust?.showWarning == true) {
+                // Time-locked ecash can be kept before the fee preview lands, and its
+                // mint is added when it unlocks: warn from the first frame rather than
+                // after the fee, which inserted it after the button was live and moved
+                // everything above it.
+                val warnsNow = timeLock is TimeLock.Until || (review?.fee != null && !isLoadingFee)
+                if (warnsNow && mintTrust?.showWarning == true) {
                     Spacer(Modifier.height(CashuTheme.spacing.comfortable))
                     UnknownMintTrustNotice(
                         trust = mintTrust,
