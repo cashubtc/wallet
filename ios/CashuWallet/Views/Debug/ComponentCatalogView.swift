@@ -22,9 +22,12 @@ struct ComponentCatalogView: View {
     enum Page {
         case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint
         case sendRecovery(SendRecoveryCatalog.Variant)
+        case receiveEcash, transferAmount
 
         init(rawValue: String?) {
             switch rawValue {
+            case "receive-ecash": self = .receiveEcash
+            case "transfer-amount": self = .transferAmount
             case "activity": self = .activity
             case "history": self = .history
             case "variants": self = .variants
@@ -44,7 +47,7 @@ struct ComponentCatalogView: View {
 
         var fillsScreen: Bool {
             switch self {
-            case .awaitingMint, .sendRecovery: return true
+            case .awaitingMint, .sendRecovery, .receiveEcash: return true
             default: return false
             }
         }
@@ -66,6 +69,10 @@ struct ComponentCatalogView: View {
                 OnchainStatusCatalog()
             case .transfer:
                 MintTransferCatalog()
+            case .transferAmount:
+                MintTransferCatalog(typedAmount: "30000")
+            case .receiveEcash:
+                ReceiveEcashCatalog()
             case .matrix:
                 noticeMatrix
                 bannerSection
@@ -212,8 +219,11 @@ private struct OnchainStatusCatalog: View {
 }
 
 /// The transfer sheet over fixture mints. Choosing mints, entering an amount and
-/// swapping direction need no wallet; only quoting does.
+/// swapping direction need no wallet; only quoting does. `typedAmount` opens it
+/// with that amount already typed, so its note under the amount shows without a
+/// keypad tap (`transfer-amount`: more than the source holds).
 private struct MintTransferCatalog: View {
+    var typedAmount: String? = nil
     @EnvironmentObject private var walletManager: WalletManager
     @State private var showsTransfer = false
 
@@ -230,6 +240,7 @@ private struct MintTransferCatalog: View {
                     MintInfo(url: "https://harbor.example", name: "Harbor Mint", isActive: false, balance: 2_100),
                     MintInfo(url: "https://meadow.example", name: "Meadow Mint", isActive: false, balance: 0),
                 ]
+                MintTransferView.catalogAmount = typedAmount
                 showsTransfer = true
             }
     }
@@ -500,6 +511,56 @@ private struct ActivityDetailCatalog: View {
         selectedRequest = store.request(withId: id) ?? request
     }
 
+}
+
+/// The Receive Ecash page for a plain token from a mint the wallet hasn't used,
+/// so its "New mint" note shows, with the mint's fee preview answered from
+/// fixture data: the page renders as it does in the app, with no wallet or
+/// network. `SHOW_COMPONENT_CATALOG=receive-ecash`.
+struct ReceiveEcashCatalog: View {
+    @EnvironmentObject private var walletManager: WalletManager
+    @State private var staged = false
+
+    private static let knownMint = "https://testnut.cashu.space"
+    private static let newMint = "https://mint.coinos.io"
+    private static let signature = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+
+    var body: some View {
+        Group {
+            if staged {
+                ReceiveTokenDetailView(tokenString: Self.token(amount: 2_100, mint: Self.newMint, memo: "Dinner"))
+            } else {
+                Color.clear
+            }
+        }
+        .task {
+            walletManager.mints = [MintInfo(url: Self.knownMint, name: "Testnut", isActive: true, balance: 21_000)]
+            WalletManager.catalogReceivePreview = { token in
+                guard let info = TokenParser.tokenInfo(from: token) else { throw URLError(.cannotDecodeContentData) }
+                return ReceiveTokenPreview(info: info, fee: 0)
+            }
+            staged = true
+        }
+    }
+
+    /// A V3 token of plain (unlocked) proofs, one per power of two in `amount`.
+    static func token(amount: UInt64, mint: String, memo: String?) -> String {
+        let proofs: [[String: Any]] = (0..<63).compactMap { bit in
+            let value = UInt64(1) << UInt64(bit)
+            guard amount & value != 0 else { return nil }
+            return ["amount": value, "id": "009a1f293253e41e", "secret": String(format: "%064x", bit + 1), "C": signature]
+        }
+        var json: [String: Any] = ["token": [["mint": mint, "proofs": proofs]], "unit": "sat"]
+        if let memo { json["memo"] = memo }
+        return "cashuA" + Base64URL.encode(try! JSONSerialization.data(withJSONObject: json, options: .sortedKeys))
+    }
+}
+
+private extension ReceiveTokenPreview {
+    init(info: TokenInfo, fee: UInt64) {
+        self.info = info
+        self.fee = fee
+    }
 }
 
 /// Explicit UI-test-only scenario: the same receipt updates while Details stays open.

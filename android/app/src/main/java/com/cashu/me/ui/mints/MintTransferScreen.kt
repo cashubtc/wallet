@@ -748,8 +748,9 @@ private fun WalletMessageSeverity.toNoticeSeverity(): NoticeSeverity = when (thi
     WalletMessageSeverity.Info -> NoticeSeverity.Info
 }
 
+// Internal so the screenshot test can render it.
 @Composable
-private fun EntryFace(
+internal fun EntryFace(
     source: MintInfo,
     destination: MintInfo,
     amount: String,

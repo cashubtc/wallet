@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -279,7 +280,10 @@ fun AmountNoteLine(note: AmountNote, modifier: Modifier = Modifier) {
         NoticeSeverity.Error, NoticeSeverity.Caution -> MaterialTheme.colorScheme.error
         NoticeSeverity.Info, NoticeSeverity.Success -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    var shown by remember { mutableStateOf(false) }
+    // Previews and screenshot tests draw one frame, so there the note starts
+    // shown rather than at the first frame of its fade.
+    val inspectionMode = LocalInspectionMode.current
+    var shown by remember { mutableStateOf(inspectionMode) }
     LaunchedEffect(Unit) { shown = true }
     val alpha by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,

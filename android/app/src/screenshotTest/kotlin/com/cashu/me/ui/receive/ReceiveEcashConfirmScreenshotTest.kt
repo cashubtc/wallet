@@ -1,5 +1,6 @@
 package com.cashu.me.ui.receive
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -12,6 +13,7 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.Wallet.ReceiveFeeFailure
 import com.cashu.me.Models.TokenInfo
 import com.cashu.me.ui.theme.CashuTheme
+import java.net.URI
 import java.util.Locale
 
 // The Receive Ecash confirm page with an ordinary token: demo data beside the
@@ -25,6 +27,7 @@ import java.util.Locale
 
 private const val KNOWN_MINT = "https://testnut.cashu.space"
 private const val UNKNOWN_MINT = "https://mint.northwind-industries-holdings.example.com/Bitcoin"
+private const val NEW_MINT = "https://mint.coinos.io"
 private const val LONG_MEMO =
     "Thanks for dinner on Saturday, Aleksandra Wiśniewska-Kowalczyk! This covers my half of the " +
         "wine, the taxi home and the birthday present we chipped in for."
@@ -59,19 +62,52 @@ fun receiveConfirmWorstFeeFailedScreenshot() {
     Confirm(worst = true, fee = Fee.Failed)
 }
 
+// An ordinary token from a mint the wallet hasn't used, in both themes: the
+// New mint note after the rows, the way iOS's debug catalog shows it
+// (`receive-ecash`).
+@PreviewTest
+@Preview(name = "receive-confirm-new-mint", widthDp = 390, heightDp = 842)
+@Composable
+fun receiveConfirmNewMintScreenshot() {
+    Confirm(worst = false, newMint = true)
+}
+
+@PreviewTest
+@Preview(
+    name = "receive-confirm-new-mint-dark",
+    widthDp = 390,
+    heightDp = 841,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+fun receiveConfirmNewMintDarkScreenshot() {
+    Confirm(worst = false, newMint = true, darkTheme = true)
+}
+
 private enum class Fee { Landed, Loading, Failed }
 
 @Composable
-private fun Confirm(worst: Boolean, fee: Fee = Fee.Landed) {
+private fun Confirm(
+    worst: Boolean,
+    fee: Fee = Fee.Landed,
+    newMint: Boolean = worst,
+    darkTheme: Boolean = false,
+) {
+    val mint = when {
+        worst -> UNKNOWN_MINT
+        newMint -> NEW_MINT
+        else -> KNOWN_MINT
+    }
+    val host = URI(mint).host
     val info = TokenInfo(
         amount = if (worst) 123_456_789L else 2_100L,
-        mint = if (worst) UNKNOWN_MINT else KNOWN_MINT,
+        mint = mint,
         unit = "sat",
         memo = if (worst) LONG_MEMO else "Dinner",
         proofCount = 1,
     )
     val parsed = TokenParseOutcome.Ok(token = "cashuAfixture", info = info)
-    CashuTheme {
+    CashuTheme(darkTheme = darkTheme) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             ConfirmContent(
                 parsed = parsed,
@@ -98,11 +134,8 @@ private fun Confirm(worst: Boolean, fee: Fee = Fee.Landed) {
                 useBitcoinSymbol = true,
                 amountPrimary = AmountDisplayPrimary.Sats,
                 onFlipPrimary = {},
-                mintTrust = ReceiveMintTrust(
-                    host = if (worst) "mint.northwind-industries-holdings.example.com" else "testnut.cashu.space",
-                    mintKnown = !worst,
-                ),
-                mintName = if (worst) "mint.northwind-industries-holdings.example.com" else "Testnut",
+                mintTrust = ReceiveMintTrust(host = host, mintKnown = !newMint),
+                mintName = if (newMint) host else "Testnut",
                 onClose = {},
                 onReceive = {},
                 onRetryFee = {},

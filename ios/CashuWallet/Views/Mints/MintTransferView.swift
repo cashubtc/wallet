@@ -140,7 +140,16 @@ struct MintTransferView: View {
             activeMintURL: walletManager.activeMint?.url,
             openedFromMintURL: openedFromMintURL
         )
+        #if DEBUG
+        if let amount = Self.catalogAmount { amountString = amount }
+        #endif
     }
+
+    #if DEBUG
+    /// An amount the debug component catalog opens the sheet with, as if typed,
+    /// so a screenshot can show a note under the amount. Nil everywhere else.
+    static var catalogAmount: String?
+    #endif
 
     /// With only two mints there is nothing to pick: the arrow is the control.
     private var canChooseMint: Bool { walletManager.mints.count > 2 }
