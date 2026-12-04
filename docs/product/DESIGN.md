@@ -1138,11 +1138,13 @@ The canonical list pattern. Defined in
   last row). On Android, History's list fades into the top bar and the
   navigation bar only while there's more past each edge (`listEdgeFade`), and
   Home's into the navigation bar (`scrollEdgeFade(bottom = 0.dp)`, over the
-  list's bottom padding). A pay flow's details fade into its buttons the same
-  way (iOS `PayFlowScaffold`, Android `scrollEndFade`). iOS 26's own edge
-  effect isn't used there: behind buttons that tall, its soft style left the
-  details legible behind Receive, and its hard style laid a grey band behind
-  them in dark mode.
+  list's bottom padding). On iOS 26 and later a pay flow's buttons are a bar
+  over its details (`PayFlowScaffold`, `safeAreaBar`), so details below them
+  run on behind the buttons under the system's soft scroll edge effect: a New
+  mint note down there can be seen to be there, where a fade above
+  the buttons only hinted at more. Before iOS 26 the details fade into
+  the buttons, as Android's do (`scrollEndFade`). The system's hard style was
+  turned down: it laid a grey band behind the buttons in dark mode.
 - **A date ahead of the clock** *(2026-12-04)* reads as the time or date it
   carries, never "Now" until it comes (a payment made on a phone whose clock
   was wrong). "Now" is within a minute either way.

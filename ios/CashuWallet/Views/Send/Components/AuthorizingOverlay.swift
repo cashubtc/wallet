@@ -533,11 +533,12 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
     private let footer: Footer
     private let contentLayout: PayFlowContentLayout
 
-    /// How far the content still runs on under the footer, capped at the fade
-    /// band. A long memo or the largest text puts the details (a New mint
-    /// note among them) below the buttons, where a hard edge gave no sign of
-    /// them: they fade out into the footer instead, and the fade shrinks to
-    /// nothing as the last line arrives (Android `scrollEndFade`).
+    /// Before iOS 26: how far the content still runs on under the footer,
+    /// capped at the fade band. A long memo or the largest text puts the
+    /// details (a New mint note among them) below the buttons, where a hard
+    /// edge gave no sign of them: they fade out into the footer instead, and
+    /// the fade shrinks to nothing as the last line arrives (Android
+    /// `scrollEndFade`). iOS 26 shows them behind the buttons instead.
     @State private var fadeBelow: CGFloat = 0
 
     init(
@@ -558,20 +559,26 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
         GeometryReader { geo in
             VStack(spacing: 0) {
                 if contentLayout == .anchoredScrollable {
-                    // Not iOS 26's own scroll edge effect under a bar: with
-                    // buttons this tall, its soft style left the details legible
-                    // behind Receive and its hard style laid a grey band behind
-                    // them in dark mode. The app's own fade, as on Home.
-                    anchoredScroll(height: geo.size.height)
-                        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                            let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
-                            let contentBottom = geometry.contentSize.height + geometry.contentInsets.bottom
-                            return min(ScrollFadeMetrics.band, max(0, contentBottom - visibleBottom))
-                        } action: { _, below in
-                            fadeBelow = below
-                        }
-                        .scrollEdgeFade(bottom: 0, band: fadeBelow)
-                    footer
+                    if #available(iOS 26, *) {
+                        // The footer is a bar over the scroll view, so the details
+                        // run on behind the buttons under iOS's own soft scroll edge
+                        // effect: what's below (a New mint note) can be seen to be
+                        // there, not just a line fading out above Receive.
+                        anchoredScroll(height: geo.size.height)
+                            .scrollEdgeEffectStyle(.soft, for: .bottom)
+                            .safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                    } else {
+                        anchoredScroll(height: geo.size.height)
+                            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                                let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
+                                let contentBottom = geometry.contentSize.height + geometry.contentInsets.bottom
+                                return min(ScrollFadeMetrics.band, max(0, contentBottom - visibleBottom))
+                            } action: { _, below in
+                                fadeBelow = below
+                            }
+                            .scrollEdgeFade(bottom: 0, band: fadeBelow)
+                        footer
+                    }
                 } else {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
