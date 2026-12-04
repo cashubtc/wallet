@@ -240,6 +240,7 @@ class TransactionService: ObservableObject {
             )
             tx.statusNote = pending.unlocksAt.flatMap { pending.isLocked() ? "Available \(TimeLock.arrivalText($0))" : nil } ?? "Not claimed yet"
             tx.isPendingReceiveToken = true
+            tx.unlocksAt = pending.isLocked() ? pending.unlocksAt : nil
             tx.cashuRequestId = pending.cashuRequestId
             tx.unit = pending.unit
             return tx

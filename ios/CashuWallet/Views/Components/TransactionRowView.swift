@@ -20,7 +20,8 @@ struct TransactionRowView: View {
                 TransactionIcon(
                     direction: transaction.type,
                     isTransfer: transaction.transfer != nil,
-                    isFailed: transaction.status == .failed
+                    isFailed: transaction.status == .failed,
+                    isWaiting: transaction.unlocksAt != nil
                 )
                     .frame(width: 36, height: 36)
 
@@ -29,9 +30,10 @@ struct TransactionRowView: View {
                         .font(.body.weight(.medium))
                         .lineLimit(1)
 
-                    // A deposit still on its way says so where the time sits:
-                    // the grey amount alone read as money already in the wallet.
-                    Text(transaction.isPendingOnchainDeposit
+                    // A deposit still on its way, or time-locked ecash not yet
+                    // unlocked, says so where the time sits: the grey amount
+                    // alone read as money already in the wallet.
+                    Text(transaction.isPendingOnchainDeposit || transaction.unlocksAt != nil
                          ? transaction.displayStatusText
                          : relativeDate)
                         .cashuText(.metadata)

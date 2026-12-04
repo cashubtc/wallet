@@ -106,6 +106,11 @@ class TokenHistoryTransactionsTest {
         // Unlocked but not claimed yet (its claim failed, or awaits consent).
         assertEquals("Not claimed yet", rows[1].statusNote)
         assertTrue(rows.all { it.isPendingReceiveToken })
+        // Still locked: an hourglass row that says when, instead of when it came.
+        assertEquals(now + 3 * 86_400_000, rows[0].unlocksAtEpochMillis)
+        assertEquals("Available Tuesday 8 December", TransactionDisplay.rowSubtitle(rows[0], "1 min ago"))
+        assertEquals(null, rows[1].unlocksAtEpochMillis)
+        assertEquals("4 days ago", TransactionDisplay.rowSubtitle(rows[1], "4 days ago"))
     }
 
     private companion object {

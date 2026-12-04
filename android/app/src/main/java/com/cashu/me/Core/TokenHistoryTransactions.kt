@@ -35,5 +35,6 @@ internal fun pendingReceiveTokenTransactions(
             unit = token.unit,
             cashuRequestId = token.cashuRequestId,
             isPendingReceiveToken = true,
+            unlocksAtEpochMillis = token.unlocksAtEpochMillis?.takeIf { token.isLocked(nowEpochMillis) },
         )
     }

@@ -1165,6 +1165,11 @@ final class TimeLockTests: XCTestCase {
         XCTAssertEqual(lock(try token(locktime: now.addingTimeInterval(400 * 86_400).timeIntervalSince1970)), .none)
     }
 
+    func testStillLockedEcashShowsAnHourglass() {
+        XCTAssertEqual(TransactionIcon(direction: .incoming, isWaiting: true).symbolName, "hourglass")
+        XCTAssertEqual(TransactionIcon(direction: .incoming).symbolName, "arrow.down")
+    }
+
     func testPendingReceiveTokenKeepsItsUnlockDateAndReadsOldEntries() throws {
         let unlocks = Date(timeIntervalSince1970: 1_800_259_320)
         let pending = PendingReceiveToken(tokenId: "t", token: "cashuA", amount: 21, date: now, mintUrl: "https://testnut.cashu.space", unlocksAt: unlocks)

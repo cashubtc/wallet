@@ -57,7 +57,11 @@ object TransactionDisplay {
      * place of its time, because its muted amount alone was being missed.
      */
     fun rowSubtitle(transaction: WalletTransaction, relativeTime: String): String =
-        if (transaction.isPendingOnchainDeposit) transaction.statusNote ?: "Pending" else relativeTime
+        if (transaction.isPendingOnchainDeposit || transaction.unlocksAtEpochMillis != null) {
+            transaction.statusNote ?: "Pending"
+        } else {
+            relativeTime
+        }
 
     // Explicit, monochrome lifecycle text in the shared receipt inspector.
     fun statusText(transaction: WalletTransaction): String = when {

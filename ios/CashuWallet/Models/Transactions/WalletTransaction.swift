@@ -59,6 +59,10 @@ struct WalletTransaction: Identifiable {
     /// a NUT-18 payment held for approval). Its receipt offers the claim flow.
     var isPendingReceiveToken: Bool = false
 
+    /// Time-locked ecash still waiting to unlock (`TimeLock`): when it does. Its row shows an
+    /// hourglass and when it's available; once claimed it is an ordinary received row.
+    var unlocksAt: Date? = nil
+
     /// Source Cashu Request id when this incoming ecash transaction was
     /// auto-claimed via NUT-18. History uses this to suppress the duplicate
     /// row in favor of the request row.
