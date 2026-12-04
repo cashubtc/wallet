@@ -45,6 +45,36 @@ class DateDisplayTest {
     }
 
     @Test
+    fun datesAreInEnglishLikeTheRestOfTheAppInThePhonesRegion() {
+        // A German phone: English words, as every sentence around them is.
+        assertEquals(Locale.forLanguageTag("en-DE"), DateDisplay.dateLocale(Locale.GERMANY))
+        assertEquals(Locale.US, DateDisplay.dateLocale(Locale.US))
+        assertEquals(Locale.UK, DateDisplay.dateLocale(Locale.forLanguageTag("cy-GB")))
+        assertEquals(Locale.forLanguageTag("en-SE"), DateDisplay.dateLocale(Locale.forLanguageTag("sv-SE")))
+        // No region set: plain English.
+        assertEquals(Locale.ENGLISH, DateDisplay.dateLocale(Locale.FRENCH))
+    }
+
+    @Test
+    fun aDateReadsInTheOrderOfThePhonesRegionAsOnIos() {
+        // iOS on a German phone: "30. Dec 2026 at 14:09". It read "Dez. 30" in History.
+        val germany = dates(DateDisplay.dateLocale(Locale.GERMANY), uses24HourClock = true)
+        assertEquals("30. Dec", germany.monthDay(at))
+        assertEquals("30. Dec 2026", germany.date(at))
+        assertEquals("30. Dec 2026 at 14:09", germany.dateAndTime(at))
+        // iOS on a British phone set to 12 hours: "30 Dec 2026 at 2:09 pm".
+        val uk = dates(DateDisplay.dateLocale(Locale.UK), uses24HourClock = false)
+        assertEquals("30 Dec 2026 at 2:09 pm", uk.dateAndTime(at))
+    }
+
+    @Test
+    fun theLocaleIsEnglishForThePhonesRegionByDefault() {
+        val phone = Locale.getDefault()
+        assertEquals(DateDisplay.dateLocale(phone), DateDisplay().locale)
+        assertEquals("en", DateDisplay().locale.language)
+    }
+
+    @Test
     fun aDateAndTimeReadsAsOnIos() {
         // iOS: date.formatted(date: .abbreviated, time: .shortened), and time: .standard.
         val us12 = dates(Locale.US, uses24HourClock = false)

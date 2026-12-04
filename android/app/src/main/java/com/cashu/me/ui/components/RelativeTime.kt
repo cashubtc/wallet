@@ -4,35 +4,18 @@ import com.cashu.me.Core.DateDisplay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-private data class RelativeDateFormatters(
-    val sameYearDate: DateTimeFormatter,
-    val differentYearDate: DateTimeFormatter,
-)
-
-private val relativeDateFormattersCache = ConcurrentHashMap<Locale, RelativeDateFormatters>()
-
-private fun relativeDateFormatters(locale: Locale): RelativeDateFormatters =
-    relativeDateFormattersCache.computeIfAbsent(locale) { loc ->
-        RelativeDateFormatters(
-            sameYearDate = DateTimeFormatter.ofPattern("MMM d", loc),
-            differentYearDate = DateTimeFormatter.ofPattern("MMM d yyyy", loc),
-        )
-    }
-
 /**
- * Smart relative timestamp matching iOS HistoryView.formatRelativeDate:
+ * Smart relative timestamp matching iOS HistoryView.formatRelativeDate, in
+ * English in the phone region's order, with times on the phone's clock:
  *   under a minute: "Now"
  *   same day, under an hour: "$N min ago"
- *   same day: the time on the phone's clock ("10:57 PM", or "22:57")
+ *   same day: the time ("10:57 PM", or "22:57")
  *   yesterday: "Yesterday " and the time
- *   same year: "MMM d" ("May 22")
- *   older: "MMM d yyyy"
+ *   same year: "May 22" (US), "22 May" (UK)
+ *   older: "Dec 22, 2025" (US), "22 Dec 2025" (UK)
  */
 fun formatRelativeTimestamp(
     epochMillis: Long,
@@ -42,10 +25,8 @@ fun formatRelativeTimestamp(
     val deltaMs = (nowMillis - epochMillis).coerceAtLeast(0)
     if (TimeUnit.MILLISECONDS.toSeconds(deltaMs) < 60) return "Now"
 
-    val nowZoned = Instant.ofEpochMilli(nowMillis).atZone(dates.zone)
-    val thenZoned = Instant.ofEpochMilli(epochMillis).atZone(dates.zone)
-    val nowDate: LocalDate = nowZoned.toLocalDate()
-    val thenDate: LocalDate = thenZoned.toLocalDate()
+    val nowDate: LocalDate = Instant.ofEpochMilli(nowMillis).atZone(dates.zone).toLocalDate()
+    val thenDate: LocalDate = Instant.ofEpochMilli(epochMillis).atZone(dates.zone).toLocalDate()
 
     if (thenDate == nowDate) {
         val minutes = TimeUnit.MILLISECONDS.toMinutes(deltaMs)
@@ -53,11 +34,10 @@ fun formatRelativeTimestamp(
         return dates.time(epochMillis)
     }
 
-    val formatters = relativeDateFormatters(dates.locale)
     return when {
         thenDate == nowDate.minusDays(1) -> "Yesterday ${dates.time(epochMillis)}"
-        thenDate.year == nowDate.year -> formatters.sameYearDate.format(thenZoned)
-        else -> formatters.differentYearDate.format(thenZoned)
+        thenDate.year == nowDate.year -> dates.monthDay(epochMillis)
+        else -> dates.date(epochMillis)
     }
 }
 

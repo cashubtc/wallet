@@ -3,13 +3,11 @@ package com.cashu.me.ui.components
 import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.IcuDatePatternsRule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -101,7 +99,7 @@ class RelativeTimeTest {
         assertEquals("09:30", at("2026-08-02T09:30:00Z"))
         assertEquals("Yesterday 22:15", at("2026-08-01T22:15:00Z"))
         assertEquals("May 22", at("2026-05-22T12:00:00Z"))
-        assertEquals("Dec 22 2025", at("2025-12-22T12:00:00Z"))
+        assertEquals("Dec 22, 2025", at("2025-12-22T12:00:00Z"))
     }
 
     @Test
@@ -114,26 +112,22 @@ class RelativeTimeTest {
     }
 
     @Test
-    fun relativeTimestampRespectsLocaleChangesAcrossCachedFormatters() {
-        val sameYearDate = Instant.parse("2026-03-15T10:00:00Z").atZone(zone)
-        val sameYearMillis = sameYearDate.toInstant().toEpochMilli()
-        val olderYearDate = Instant.parse("2025-12-15T10:00:00Z").atZone(zone)
-        val olderYearMillis = olderYearDate.toInstant().toEpochMilli()
-        val us = DateDisplay(locale = Locale.US, zone = zone)
-        val germany = DateDisplay(locale = Locale.GERMANY, zone = zone)
+    fun aGermanPhoneReadsHistoryInEnglishInItsRegionsOrder() {
+        // History read "März 15" and "Dez. 15 2025": German words in English order.
+        val germany = DateDisplay(DateDisplay.dateLocale(Locale.GERMANY), uses24HourClock = true, zone = zone)
+        val uk = DateDisplay(DateDisplay.dateLocale(Locale.UK), uses24HourClock = false, zone = zone)
+        val us = DateDisplay(DateDisplay.dateLocale(Locale.US), uses24HourClock = false, zone = zone)
+        fun at(iso: String, dates: DateDisplay) =
+            formatRelativeTimestamp(Instant.parse(iso).toEpochMilli(), nowMillis, dates)
 
-        val expectedUsSameYear = DateTimeFormatter.ofPattern("MMM d", Locale.US).format(sameYearDate)
-        val expectedDeSameYear = DateTimeFormatter.ofPattern("MMM d", Locale.GERMANY).format(sameYearDate)
-        val expectedUsOlder = DateTimeFormatter.ofPattern("MMM d yyyy", Locale.US).format(olderYearDate)
-        val expectedDeOlder = DateTimeFormatter.ofPattern("MMM d yyyy", Locale.GERMANY).format(olderYearDate)
-
-        assertNotEquals(expectedUsOlder, expectedDeOlder)
-
-        assertEquals(expectedUsSameYear, formatRelativeTimestamp(sameYearMillis, nowMillis, us))
-        assertEquals(expectedDeSameYear, formatRelativeTimestamp(sameYearMillis, nowMillis, germany))
-        assertEquals(expectedUsOlder, formatRelativeTimestamp(olderYearMillis, nowMillis, us))
-        assertEquals(expectedDeOlder, formatRelativeTimestamp(olderYearMillis, nowMillis, germany))
-        // Re-verify Locale.US after Locale.GERMANY to ensure cached entries stay isolated.
-        assertEquals(expectedUsOlder, formatRelativeTimestamp(olderYearMillis, nowMillis, us))
+        assertEquals("15. Mar", at("2026-03-15T10:00:00Z", germany))
+        assertEquals("15. Dec 2025", at("2025-12-15T10:00:00Z", germany))
+        assertEquals("Yesterday 22:15", at("2026-08-01T22:15:00Z", germany))
+        assertEquals("15 Mar", at("2026-03-15T10:00:00Z", uk))
+        assertEquals("15 Dec 2025", at("2025-12-15T10:00:00Z", uk))
+        assertEquals("Yesterday 10:15 pm", at("2026-08-01T22:15:00Z", uk))
+        // Back to American after the others, so cached formatters stay apart.
+        assertEquals("Mar 15", at("2026-03-15T10:00:00Z", us))
+        assertEquals("Dec 15, 2025", at("2025-12-15T10:00:00Z", us))
     }
 }

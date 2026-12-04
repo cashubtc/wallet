@@ -51,12 +51,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.cashu.me.ui.theme.statusSwap
-import java.text.DateFormat
-import java.util.Date
 import java.net.URI
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.CashuRequestNostrReadiness
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
 import com.cashu.me.Core.NfcReceive.NfcReceivePhase
@@ -412,9 +411,7 @@ fun CashuRequestDetailScreen(
                         }
                         InspectorRow(
                             label = "Created",
-                            value = DateFormat.getDateInstance(
-                                DateFormat.MEDIUM, LocalConfiguration.current.locales[0],
-                            ).format(Date(request.createdAtEpochMillis)),
+                            value = DateDisplay().date(request.createdAtEpochMillis),
                         )
                         if (request.totalReceived > 0L) {
                             InspectorRow(

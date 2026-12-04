@@ -4,8 +4,10 @@ import org.junit.rules.ExternalResource
 import java.util.Locale
 
 /**
- * ICU's patterns for the skeletons the app asks for, as a phone's ICU gives
- * them: JVM unit tests have no ICU. Other locales get the US patterns.
+ * ICU's patterns for the skeletons the app asks for: JVM unit tests have no
+ * ICU. Taken from a recent ICU (the one in current iOS), where English in
+ * Germany writes "30. Dec"; older ICUs write "30 Dec". Other locales get the US
+ * patterns.
  */
 internal object IcuDatePatterns {
     private val us = mapOf(

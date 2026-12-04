@@ -9,9 +9,10 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Dates and times as the app writes them on Android, the way iOS writes them by
- * itself. Each is ICU's pattern for what it shows (a skeleton, like the
- * templates and styles the iOS app asks for), and times are on the phone's own
- * clock:
+ * itself: in English, as all of the app's text is, in the order the phone's
+ * region writes dates ([dateLocale]), with times on the phone's own clock. Each
+ * is ICU's pattern for what it shows (a skeleton, like the templates and styles
+ * the iOS app asks for). On an American phone:
  *
  * - [time]: "2:09 PM", or "14:09" on a 24-hour clock (iOS `timeStyle = .short`)
  * - [monthDay]: "Dec 30" (iOS template "MMMd")
@@ -20,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
  * - [dateAndTimeWithSeconds]: "Dec 30, 2026 at 2:09:05 PM" (iOS `time: .standard`)
  */
 class DateDisplay(
-    val locale: Locale = Locale.getDefault(),
+    val locale: Locale = dateLocale(),
     /** The phone's clock, [systemUses24HourClock]. Null follows [locale]'s own. */
     val uses24HourClock: Boolean? = systemUses24HourClock,
     val zone: ZoneId = ZoneId.systemDefault(),
@@ -69,6 +70,18 @@ class DateDisplay(
             set(value) {
                 phoneClock.value = value
             }
+
+        /**
+         * The locale dates are written in: English, as all of the app's text is,
+         * in the order the phone's region writes them ("Dec 30" in the US, "30
+         * Dec" in the UK and Germany). The phone's own language would put German
+         * words in an English sentence ("Dez. 30"). iOS does this by itself: an
+         * app that is only in English formats dates in English for the phone's
+         * region. Once the app is translated, this is the language its text is in.
+         */
+        fun dateLocale(phone: Locale = Locale.getDefault()): Locale =
+            runCatching { Locale.Builder().setLanguage("en").setRegion(phone.country).build() }
+                .getOrDefault(Locale.ENGLISH)
 
         /**
          * ICU's pattern for a skeleton in a locale, as Android's own date formats
