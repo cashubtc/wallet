@@ -3,13 +3,17 @@ package com.cashu.me.ui.receive
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -218,7 +222,7 @@ fun ReceiveEcashDetailScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConfirmContent(
+internal fun ConfirmContent(
     parsed: TokenParseOutcome.Ok,
     review: TokenReview?,
     isLoadingFee: Boolean,
@@ -254,68 +258,81 @@ private fun ConfirmContent(
                 containerColor = MaterialTheme.colorScheme.background,
             ),
         )
-        // Hero sits in the upper third (iOS PayFlowScaffold proportions).
-        Spacer(Modifier.weight(HeroTopWeight))
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (review?.feeFailure != null) {
-                if (isLoadingFee) {
-                    SpinnerRing()
-                } else {
-                    Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-                        ConfirmCautionFace(
-                            message = review.feeFailure.title,
-                            detail = review.feeFailure.message,
+        // Everything between the bar and the button scrolls once it outgrows the
+        // screen (a small phone, the largest font, a long memo with a notice),
+        // so the button stays on screen (iOS PayFlowScaffold). While it fits, the
+        // weights place it exactly as before.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight),
+            ) {
+                // Hero sits in the upper third (iOS PayFlowScaffold proportions).
+                Spacer(Modifier.weight(HeroTopWeight))
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (review?.feeFailure != null) {
+                        if (isLoadingFee) {
+                            SpinnerRing()
+                        } else {
+                            Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                                ConfirmCautionFace(
+                                    message = review.feeFailure.title,
+                                    detail = review.feeFailure.message,
+                                )
+                            }
+                        }
+                    } else if (isSatToken) {
+                        AmountFlipDisplay(
+                            amountSats = netAmount,
+                            primary = amountPrimary,
+                            onFlip = onFlipPrimary,
+                            btcPrice = fiatPrice,
+                            currencyCode = currencyCode,
+                            useBitcoinSymbol = useBitcoinSymbol,
+                            primaryScale = AmountScale.Hero,
+                            modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
+                        )
+                    } else {
+                        // Non-sat units render plainly in their own currency — eur is
+                        // already fiat, nothing to flip to (iOS parity).
+                        AmountHero(
+                            parts = AmountParts.parse(
+                                CurrencyAmount(
+                                    netAmount,
+                                    CurrencyRegistry.currencyForMintUnit(info.unit),
+                                ).formatted(),
+                            ),
+                            scale = AmountScale.Hero,
+                            modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
                         )
                     }
                 }
-            } else if (isSatToken) {
-                AmountFlipDisplay(
-                    amountSats = netAmount,
-                    primary = amountPrimary,
-                    onFlip = onFlipPrimary,
-                    btcPrice = fiatPrice,
-                    currencyCode = currencyCode,
+                Spacer(Modifier.weight(HeroBottomWeight))
+                TokenInspectorRows(
+                    info = info,
+                    mintName = mintName,
+                    fee = fee,
+                    feeFailure = review?.feeFailure,
+                    p2pkLock = review?.p2pkLock,
+                    formatter = formatter,
                     useBitcoinSymbol = useBitcoinSymbol,
-                    primaryScale = AmountScale.Hero,
-                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
+                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 )
-            } else {
-                // Non-sat units render plainly in their own currency — eur is
-                // already fiat, nothing to flip to (iOS parity).
-                AmountHero(
-                    parts = AmountParts.parse(
-                        CurrencyAmount(
-                            netAmount,
-                            CurrencyRegistry.currencyForMintUnit(info.unit),
-                        ).formatted(),
-                    ),
-                    scale = AmountScale.Hero,
-                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
-                )
+                if (review?.fee != null && !isLoadingFee && mintTrust?.showWarning == true) {
+                    Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+                    UnknownMintTrustNotice(
+                        trust = mintTrust,
+                        modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
+                    )
+                }
+                Spacer(Modifier.weight(FooterWeight))
             }
         }
-        Spacer(Modifier.weight(HeroBottomWeight))
-        TokenInspectorRows(
-            info = info,
-            mintName = mintName,
-            fee = fee,
-            feeFailure = review?.feeFailure,
-            p2pkLock = review?.p2pkLock,
-            formatter = formatter,
-            useBitcoinSymbol = useBitcoinSymbol,
-            modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
-        )
-        if (review?.fee != null && !isLoadingFee && mintTrust?.showWarning == true) {
-            Spacer(Modifier.height(CashuTheme.spacing.comfortable))
-            UnknownMintTrustNotice(
-                trust = mintTrust,
-                modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
-            )
-        }
-        Spacer(Modifier.weight(FooterWeight))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
