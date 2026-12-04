@@ -34,6 +34,29 @@ class TransactionService: ObservableObject {
     private let walletStore: WalletStore
     private let observeOnchainPayment: (String, String?, UInt64, Date) async -> OnchainPaymentObservation?
 
+    /// Unclaimed incoming ecash as its own pending History row. Time-locked ecash still locked
+    /// says when it's available, with the hourglass (Android `pendingReceiveTokenTransactions`).
+    nonisolated static func pendingReceiveTransaction(_ pending: PendingReceiveToken, now: Date = Date()) -> WalletTransaction {
+        let lockedUntil = pending.isLocked(now: now) ? pending.unlocksAt : nil
+        var tx = WalletTransaction(
+            id: pending.tokenId,
+            amount: pending.amount,
+            type: .incoming,
+            kind: .ecash,
+            date: pending.date,
+            memo: pending.memo,
+            status: .pending,
+            mintUrl: pending.mintUrl,
+            token: pending.token
+        )
+        tx.statusNote = lockedUntil.map { "Available \(TimeLock.arrivalText($0, now: now))" } ?? "Not claimed yet"
+        tx.isPendingReceiveToken = true
+        tx.unlocksAt = lockedUntil
+        tx.cashuRequestId = pending.cashuRequestId
+        tx.unit = pending.unit
+        return tx
+    }
+
     // MARK: - Initialization
 
     init(
@@ -226,25 +249,7 @@ class TransactionService: ObservableObject {
         // held for approval) has no CDK counterpart until it's claimed, so each
         // entry is its own pending incoming row. Tapping the row opens the
         // claim flow (see TransactionDetailView).
-        allTransactions.append(contentsOf: pendingReceiveTokens.map { pending in
-            var tx = WalletTransaction(
-                id: pending.tokenId,
-                amount: pending.amount,
-                type: .incoming,
-                kind: .ecash,
-                date: pending.date,
-                memo: pending.memo,
-                status: .pending,
-                mintUrl: pending.mintUrl,
-                token: pending.token
-            )
-            tx.statusNote = pending.unlocksAt.flatMap { pending.isLocked() ? "Available \(TimeLock.arrivalText($0))" : nil } ?? "Not claimed yet"
-            tx.isPendingReceiveToken = true
-            tx.unlocksAt = pending.isLocked() ? pending.unlocksAt : nil
-            tx.cashuRequestId = pending.cashuRequestId
-            tx.unit = pending.unit
-            return tx
-        })
+        allTransactions.append(contentsOf: pendingReceiveTokens.map { Self.pendingReceiveTransaction($0) })
 
         guard !Task.isCancelled else { return }
         persistMintQuoteTimestamps(

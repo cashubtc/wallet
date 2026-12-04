@@ -326,6 +326,7 @@ internal fun TokenInspectorRows(
     mintName: String = mintDisplayName(info.mint, emptyList()),
     feeFailure: ReceiveFeeFailure? = null,
     timeLock: TimeLock = TimeLock.None,
+    arrivalText: (Long) -> String = { TimeLock.arrivalText(it) },
 ) {
     val isSatToken = info.unit.equals("sat", ignoreCase = true)
     val tokenCurrency = CurrencyRegistry.currencyForMintUnit(info.unit)
@@ -358,7 +359,7 @@ internal fun TokenInspectorRows(
         if (timeLock is TimeLock.Until) {
             InspectorRow(
                 label = "Available",
-                value = TimeLock.arrivalText(timeLock.unlocksAtEpochMillis),
+                value = arrivalText(timeLock.unlocksAtEpochMillis),
             )
         }
         lockPresentation?.let { lock ->

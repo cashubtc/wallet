@@ -116,4 +116,29 @@ class TokenHistoryTransactionsTest {
     private companion object {
         const val MintUrl = "https://mint.example.com"
     }
+
+    @Test
+    fun aRowBuiltWhileLockedIsStaleOnceTheLockRunsOut() {
+        val now = 1_800_000_000_000L
+        val unlocksAt = now + 60_000
+        val kept = PendingReceiveToken(
+            tokenId = "locked",
+            token = "cashu-locked",
+            amount = 21,
+            dateEpochMillis = 200,
+            mintUrl = MintUrl,
+            unlocksAtEpochMillis = unlocksAt,
+        )
+        val builtWhileLocked = pendingReceiveTokenTransactions(listOf(kept), nowEpochMillis = now) { "later" }
+
+        // Before the unlock the hourglass row is right; after it, History must be rebuilt.
+        assertEquals(false, hasRunOutLocks(builtWhileLocked, nowEpochMillis = unlocksAt - 1))
+        assertTrue(hasRunOutLocks(builtWhileLocked, nowEpochMillis = unlocksAt))
+
+        // Rebuilt after the unlock (the claim failed, or waits for consent): ecash to claim.
+        val rebuilt = pendingReceiveTokenTransactions(listOf(kept), nowEpochMillis = unlocksAt) { "later" }
+        assertEquals("Not claimed yet", rebuilt.single().statusNote)
+        assertNull(rebuilt.single().unlocksAtEpochMillis)
+        assertEquals(false, hasRunOutLocks(rebuilt, nowEpochMillis = unlocksAt))
+    }
 }

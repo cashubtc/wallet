@@ -63,6 +63,12 @@ struct WalletTransaction: Identifiable {
     /// hourglass and when it's available; once claimed it is an ordinary received row.
     var unlocksAt: Date? = nil
 
+    /// Built while its ecash was still locked, and the lock has run out since: the row still
+    /// shows the hourglass and "Available …" until History is rebuilt.
+    func hasRunOutLock(now: Date = Date()) -> Bool {
+        unlocksAt.map { $0 <= now } ?? false
+    }
+
     /// Source Cashu Request id when this incoming ecash transaction was
     /// auto-claimed via NUT-18. History uses this to suppress the duplicate
     /// row in favor of the request row.

@@ -1184,4 +1184,22 @@ final class TimeLockTests: XCTestCase {
         XCTAssertNil(decodedOld.unlocksAt)
         XCTAssertFalse(decodedOld.isLocked(now: now))
     }
+
+    func testHistoryRowSaysWhenTimeLockedEcashIsAvailableAndGoesStaleWhenItUnlocks() {
+        let unlocks = now.addingTimeInterval(60)
+        let kept = PendingReceiveToken(tokenId: "t", token: "cashuA", amount: 21, date: now, mintUrl: "https://testnut.cashu.space", unlocksAt: unlocks)
+
+        let builtWhileLocked = TransactionService.pendingReceiveTransaction(kept, now: now)
+        XCTAssertEqual(builtWhileLocked.unlocksAt, unlocks)
+        XCTAssertEqual(builtWhileLocked.statusNote, "Available \(TimeLock.arrivalText(unlocks, now: now))")
+        XCTAssertFalse(builtWhileLocked.hasRunOutLock(now: unlocks.addingTimeInterval(-1)))
+        // Past the unlock the hourglass row is stale: History has to be rebuilt.
+        XCTAssertTrue(builtWhileLocked.hasRunOutLock(now: unlocks))
+
+        // Rebuilt after the unlock (the claim failed, or waits for consent): ecash to claim.
+        let rebuilt = TransactionService.pendingReceiveTransaction(kept, now: unlocks)
+        XCTAssertNil(rebuilt.unlocksAt)
+        XCTAssertEqual(rebuilt.statusNote, "Not claimed yet")
+        XCTAssertFalse(rebuilt.hasRunOutLock(now: unlocks))
+    }
 }

@@ -236,7 +236,16 @@ extension WalletManager {
         return try tokenService.decodeToken(tokenString: tokenString)
     }
 
+    #if DEBUG
+    /// The debug component catalog's stand-in for the mint: answers the receive fee preview
+    /// from fixture data, so the receive screen renders without a wallet. Nil everywhere else.
+    static var catalogReceivePreview: ((String) throws -> ReceiveTokenPreview)?
+    #endif
+
     func previewReceiveToken(tokenString: String) async throws -> ReceiveTokenPreview {
+        #if DEBUG
+        if let fixture = Self.catalogReceivePreview { return try fixture(tokenString) }
+        #endif
         // Fee preview must not track/enrich the mint: doing so adds it to the
         // visible mint list (hiding the "new mint" badge on a later scan) and
         // disturbs the keyset counter before the receive. tokenService creates
@@ -313,6 +322,12 @@ extension WalletManager {
                     "Time-locked ecash: claim failed, stays pending error_type=\(String(reflecting: type(of: error)), privacy: .public)"
                 )
             }
+        }
+        // One whose claim failed, or that waits for consent, keeps the row built while it was
+        // locked: the hourglass and "Available today at …" past that time. Rebuild History so
+        // it reads as ecash to claim, as its receipt already does.
+        if transactions.contains(where: { $0.hasRunOutLock() }) {
+            await loadTransactions(includeRemoteObservations: false)
         }
         scheduleTimeLockedClaims()
     }

@@ -1431,7 +1431,6 @@ class WalletManager(
                 nowEpochMillis = System.currentTimeMillis(),
                 isMintKnown = ::isMintKnown,
             )
-            var anyFailed = false
             for (pending in settled) {
                 // Claimed meanwhile from its History row or the approval prompt.
                 if (mutableState.value.pendingReceiveTokens.none { it.tokenId == pending.tokenId }) continue
@@ -1443,12 +1442,13 @@ class WalletManager(
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: Throwable) {
-                    anyFailed = true
                     AppLogger.wallet.error("Time-locked ecash: claim failed, stays pending", error)
                 }
             }
-            // The History row of one that failed still says when it arrives.
-            if (anyFailed) {
+            // One whose claim failed, or that waits for consent, keeps the row
+            // built while it was locked: the hourglass and "Available today at …"
+            // past that time. Rebuild History so it reads as ecash to claim.
+            if (hasRunOutLocks(mutableState.value.transactions, System.currentTimeMillis())) {
                 runCatching { loadTransactions() }
                     .onFailure { AppLogger.wallet.error("History reload after a time-locked claim failed", it) }
             }

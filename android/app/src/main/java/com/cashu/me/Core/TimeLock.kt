@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Models.PendingReceiveToken
+import com.cashu.me.Models.WalletTransaction
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -136,6 +137,16 @@ internal fun settledTimeLockedTokens(
         !pending.isLocked(nowEpochMillis) &&
         (!pending.isCashuRequestPayment || isMintKnown(pending.mintUrl))
 }
+
+/**
+ * History rows built while their ecash was still locked whose lock has run out
+ * since: they still show the hourglass and "Available …" until History is
+ * rebuilt.
+ */
+internal fun hasRunOutLocks(
+    transactions: List<WalletTransaction>,
+    nowEpochMillis: Long,
+): Boolean = transactions.any { tx -> tx.unlocksAtEpochMillis?.let { it <= nowEpochMillis } == true }
 
 /** When the next kept time-locked ecash unlocks, if any is still locked. */
 internal fun nextTimeLockedUnlock(
