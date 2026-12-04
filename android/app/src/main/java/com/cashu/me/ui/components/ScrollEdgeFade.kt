@@ -1,10 +1,7 @@
 package com.cashu.me.ui.components
 
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,54 +54,6 @@ fun Modifier.scrollEdgeFade(
             drawRect(brush = brush, blendMode = BlendMode.DstIn)
         }
     }
-
-/**
- * Fades a list into the bars at its edges, each only while the list runs on
- * past it: the top band grows with the distance scrolled and the bottom band
- * with the distance left, both capped at [band]. A list at rest is drawn clear
- * at the top and a list at its end clear at the bottom, so nothing sits faded
- * for good. The scroll position is read while drawing, so scrolling only
- * redraws. iOS gets the same from the system, under its navigation and tab
- * bars.
- *
- * Apply this to the list itself.
- */
-fun Modifier.listEdgeFade(state: LazyListState, band: Dp = ScrollFadeBand): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val bandPx = band.toPx()
-        val scrolled = if (state.firstVisibleItemIndex > 0) bandPx else state.firstVisibleItemScrollOffset.toFloat()
-        val info = state.layoutInfo
-        val last = info.visibleItemsInfo.lastOrNull()
-        val left = when {
-            last == null -> 0f
-            last.index < info.totalItemsCount - 1 -> bandPx
-            else -> (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset).toFloat()
-        }
-        drawEdgeFade(top = minOf(bandPx, scrolled), bottom = minOf(bandPx, left))
-    }
-
-/**
- * One mask with a band of [top] pixels at the top edge and [bottom] at the
- * bottom, nothing where a band is zero. One pass, so two bands on a short
- * container never multiply (see [scrollEdgeFade]).
- */
-private fun DrawScope.drawEdgeFade(top: Float, bottom: Float) {
-    if (top <= 0f && bottom <= 0f) return
-    val height = size.height.coerceAtLeast(1f)
-    var highWater = 0f
-    val stops = listOf(
-        0f to if (top > 0f) Color.Transparent else Color.Black,
-        top / height to Color.Black,
-        1f - bottom / height to Color.Black,
-        1f to if (bottom > 0f) Color.Transparent else Color.Black,
-    ).map { (location, color) ->
-        highWater = maxOf(highWater, location.coerceIn(0f, 1f))
-        highWater to color
-    }
-    drawRect(brush = Brush.verticalGradient(*stops.toTypedArray()), blendMode = BlendMode.DstIn)
-}
 
 /**
  * Mask stops for [scrollEdgeFade].

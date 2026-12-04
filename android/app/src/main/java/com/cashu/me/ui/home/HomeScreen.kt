@@ -267,14 +267,12 @@ fun HomeScreen(
 
         // Scrolling body sits behind the pinned top with a soft fade-mask at the
         // top edge so rows dissolve into the pinned region as they scroll up,
-        // matching the iOS LinearGradient scroll mask. They dissolve into the
-        // navigation bar at the bottom too, as iOS rows do under its tab bar;
-        // the list's bottom padding is the band, so its last row ends clear.
+        // matching the iOS LinearGradient scroll mask.
         val body = subcompose(HomeSlot.Body) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .scrollEdgeFade(top = pinnedTopDp, bottom = 0.dp),
+                    .scrollEdgeFade(top = pinnedTopDp),
                 contentPadding = PaddingValues(
                     top = pinnedTopDp + CashuTheme.spacing.snug,
                     bottom = CashuTheme.spacing.section,

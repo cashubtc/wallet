@@ -1131,22 +1131,20 @@ The canonical list pattern. Defined in
   title, time, then the amount and its fiat line at the start, and a stacked
   iOS amount scales down rather than being cut. iOS `TransactionRowView`,
   Android `LedgerRowLayout`.
-- **Edges** *(2026-12-04)*: rows meet the bars by fading, never at a hard cut.
-  On iOS, History's and Home's rows run on under the tab bar, which fades them
-  with the system's own scroll edge effect (Home's top mask reaches under the
-  bar, `scrollEdgeFade(underTabBar:)`; it used to stop at the bar and cut the
-  last row). On Android, History's list fades into the top bar and the
-  navigation bar only while there's more past each edge (`listEdgeFade`), and
-  Home's into the navigation bar (`scrollEdgeFade(bottom = 0.dp)`, over the
-  list's bottom padding). On iOS 26 and later a pay flow's buttons are a bar
+- **Edges** *(2026-12-04)*: where content meets a bar, each platform does what
+  it does natively. On iOS, History's and Home's rows run on under the tab bar,
+  which fades them with the system's own scroll edge effect (Home's top mask
+  reaches under the bar, `scrollEdgeFade(underTabBar:)`; it used to stop at the
+  bar and cut the last row). On iOS 26 and later a pay flow's buttons are a bar
   over its details (`PayFlowScaffold`, `safeAreaBar`), so details below them
   run on behind the buttons under the system's soft scroll edge effect: a New
-  mint note down there can be seen to be there, where a fade above
-  the buttons only hinted at more. Before iOS 26 the details fade into the
-  buttons. The system's hard style was turned down: it laid a grey band behind
-  the buttons in dark mode. Android has no such effect, so it uses Material's
-  own sign, as its dialogs and lifted app bars give it: a hairline over the
-  buttons while the details run on below them (`scrollEndDivider`).
+  mint note down there can be seen to be there, where a fade above the buttons
+  only hinted at more. Before iOS 26 the details fade into the buttons. The
+  system's hard style was turned down: it laid a grey band behind the buttons
+  in dark mode. Android has no such effect, so it uses Material's own signs:
+  lists meet the navigation bar at its hairline, with no fade, and a pay flow
+  draws a hairline over its buttons while the details run on below them, as
+  Material's dialogs and lifted app bars do (`scrollEndDivider`).
 - **A date ahead of the clock** *(2026-12-04)* reads as the time or date it
   carries, never "Now" until it comes (a payment made on a phone whose clock
   was wrong). "Now" is within a minute either way.

@@ -78,7 +78,6 @@ import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuRequestRow
 import com.cashu.me.ui.components.requestRowDisplay
 import com.cashu.me.ui.components.CashuSearchBar
-import com.cashu.me.ui.components.listEdgeFade
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.IconSwap
 import com.cashu.me.ui.components.SectionHeader
@@ -313,10 +312,7 @@ fun HistoryScreen(
                     }
                     LazyColumn(
                         state = listState,
-                        // Rows dissolve into the top bar and the navigation bar
-                        // while there's more past them, as iOS rows do under
-                        // its bars.
-                        modifier = Modifier.fillMaxSize().listEdgeFade(listState),
+                        modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             top = CashuTheme.spacing.snug,
                             bottom = CashuTheme.spacing.section,
