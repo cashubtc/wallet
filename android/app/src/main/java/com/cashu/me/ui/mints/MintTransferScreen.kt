@@ -976,7 +976,9 @@ private fun ReviewFace(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
+                    .padding(bottom = CashuTheme.spacing.section),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))

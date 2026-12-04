@@ -526,6 +526,11 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
     /// A floor, not a clamp: it grows for oversized Dynamic Type instead of clipping.
     private static var heroBandHeight: CGFloat { 220 }
     private static var heroDetailsGap: CGFloat { 8 }
+    /// Room after the details' last line. Scrolled to the end, the last line
+    /// (a New mint note) stops this far above the buttons rather than on them.
+    /// While it's still scrolled under the buttons, nothing changes. Android
+    /// uses the same 24 (`spacing.section`).
+    private static var endRoom: CGFloat { 24 }
 
     private let topAccessory: TopAccessory
     private let hero: Hero
@@ -613,6 +618,7 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                     .frame(minHeight: Self.heroBandHeight)
                 details
                     .padding(.top, Self.heroDetailsGap)
+                    .padding(.bottom, Self.endRoom)
             }
             .frame(maxWidth: .infinity)
             // Resolve the anchored column's geometry as one rigid unit before it

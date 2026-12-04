@@ -13,7 +13,9 @@ like a port, make the Android-native choice instead.
   Material has none, add nothing.
   Scroll edges: lists meet the navigation bar at its hairline, with no fade, and
   fixed buttons over scrolling content get `scrollEndDivider` (a hairline while
-  there's more below, as Material's dialogs and lifted app bars do).
+  there's more below, as Material's dialogs and lifted app bars do). Once such a
+  page scrolls, it ends with `spacing.section` (24 dp) of room after its last
+  line, as on iOS (`minHeightWithEndRoom`, or bottom padding inside the scroll).
   `ScrollEdgeFadeGuardTest` fails on any new `scrollEdgeFade` call; the four
   that predate this rule (Home under the pinned balance, three in the Restore
   flow) are allowed until they are settled on their own.

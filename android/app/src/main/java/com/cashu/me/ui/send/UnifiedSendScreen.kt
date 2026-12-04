@@ -1576,7 +1576,9 @@ private fun ConfirmFace(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
+                .padding(bottom = CashuTheme.spacing.section),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
@@ -1828,7 +1830,9 @@ private fun AmountlessBlockedFace(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
+                    .padding(bottom = CashuTheme.spacing.section),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The confirm face's hero position, so the caution sits where

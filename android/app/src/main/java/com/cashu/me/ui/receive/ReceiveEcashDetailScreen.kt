@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +61,7 @@ import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.SpinnerRing
 import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.minHeightWithEndRoom
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
@@ -271,7 +271,9 @@ internal fun ConfirmContent(
                 Modifier
                     .fillMaxWidth()
                     .verticalScroll(scroll)
-                    .heightIn(min = maxHeight),
+                    // Scrolled to the end, the last line (a New mint note) stops
+                    // short of Receive rather than on the line over it.
+                    .minHeightWithEndRoom(maxHeight, CashuTheme.spacing.section),
             ) {
                 // Hero sits in the upper third (iOS PayFlowScaffold proportions).
                 Spacer(Modifier.weight(HeroTopWeight))
