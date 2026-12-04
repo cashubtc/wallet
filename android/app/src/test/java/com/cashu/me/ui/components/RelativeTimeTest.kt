@@ -1,7 +1,10 @@
 package com.cashu.me.ui.components
 
+import com.cashu.me.Core.DateDisplay
+import com.cashu.me.Core.IcuDatePatternsRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
@@ -11,6 +14,8 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class RelativeTimeTest {
+    @get:Rule
+    val icu = IcuDatePatternsRule()
 
     private val zone: ZoneId = ZoneId.of("UTC")
     private val now: ZonedDateTime = Instant.parse("2026-08-02T12:00:00Z").atZone(zone)
@@ -83,60 +88,29 @@ class RelativeTimeTest {
 
     @Test
     fun relativeTimestampFormatsAllRangesForUsLocale() {
+        val us24 = DateDisplay(locale = Locale.US, uses24HourClock = true, zone = zone)
+        fun at(iso: String) = formatRelativeTimestamp(Instant.parse(iso).toEpochMilli(), nowMillis, us24)
         assertEquals(
             "Now",
-            formatRelativeTimestamp(
-                epochMillis = nowMillis - TimeUnit.SECONDS.toMillis(30),
-                nowMillis = nowMillis,
-                zone = zone,
-                locale = Locale.US,
-            ),
+            formatRelativeTimestamp(nowMillis - TimeUnit.SECONDS.toMillis(30), nowMillis, us24),
         )
         assertEquals(
             "15 min ago",
-            formatRelativeTimestamp(
-                epochMillis = nowMillis - TimeUnit.MINUTES.toMillis(15),
-                nowMillis = nowMillis,
-                zone = zone,
-                locale = Locale.US,
-            ),
+            formatRelativeTimestamp(nowMillis - TimeUnit.MINUTES.toMillis(15), nowMillis, us24),
         )
-        assertEquals(
-            "09:30",
-            formatRelativeTimestamp(
-                epochMillis = Instant.parse("2026-08-02T09:30:00Z").toEpochMilli(),
-                nowMillis = nowMillis,
-                zone = zone,
-                locale = Locale.US,
-            ),
-        )
-        assertEquals(
-            "Yesterday 22:15",
-            formatRelativeTimestamp(
-                epochMillis = Instant.parse("2026-08-01T22:15:00Z").toEpochMilli(),
-                nowMillis = nowMillis,
-                zone = zone,
-                locale = Locale.US,
-            ),
-        )
-        assertEquals(
-            "May 22",
-            formatRelativeTimestamp(
-                epochMillis = Instant.parse("2026-05-22T12:00:00Z").toEpochMilli(),
-                nowMillis = nowMillis,
-                zone = zone,
-                locale = Locale.US,
-            ),
-        )
-        assertEquals(
-            "Dec 22 2025",
-            formatRelativeTimestamp(
-                epochMillis = Instant.parse("2025-12-22T12:00:00Z").toEpochMilli(),
-                nowMillis = nowMillis,
-                zone = zone,
-                locale = Locale.US,
-            ),
-        )
+        assertEquals("09:30", at("2026-08-02T09:30:00Z"))
+        assertEquals("Yesterday 22:15", at("2026-08-01T22:15:00Z"))
+        assertEquals("May 22", at("2026-05-22T12:00:00Z"))
+        assertEquals("Dec 22 2025", at("2025-12-22T12:00:00Z"))
+    }
+
+    @Test
+    fun relativeTimesFollowThePhonesClock() {
+        // History used to write every time on a 24-hour clock.
+        val us12 = DateDisplay(locale = Locale.US, uses24HourClock = false, zone = zone)
+        fun at(iso: String) = formatRelativeTimestamp(Instant.parse(iso).toEpochMilli(), nowMillis, us12)
+        assertEquals("9:30 AM", at("2026-08-02T09:30:00Z"))
+        assertEquals("Yesterday 10:15 PM", at("2026-08-01T22:15:00Z"))
     }
 
     @Test
@@ -145,6 +119,8 @@ class RelativeTimeTest {
         val sameYearMillis = sameYearDate.toInstant().toEpochMilli()
         val olderYearDate = Instant.parse("2025-12-15T10:00:00Z").atZone(zone)
         val olderYearMillis = olderYearDate.toInstant().toEpochMilli()
+        val us = DateDisplay(locale = Locale.US, zone = zone)
+        val germany = DateDisplay(locale = Locale.GERMANY, zone = zone)
 
         val expectedUsSameYear = DateTimeFormatter.ofPattern("MMM d", Locale.US).format(sameYearDate)
         val expectedDeSameYear = DateTimeFormatter.ofPattern("MMM d", Locale.GERMANY).format(sameYearDate)
@@ -153,26 +129,11 @@ class RelativeTimeTest {
 
         assertNotEquals(expectedUsOlder, expectedDeOlder)
 
-        assertEquals(
-            expectedUsSameYear,
-            formatRelativeTimestamp(sameYearMillis, nowMillis, zone, Locale.US),
-        )
-        assertEquals(
-            expectedDeSameYear,
-            formatRelativeTimestamp(sameYearMillis, nowMillis, zone, Locale.GERMANY),
-        )
-        assertEquals(
-            expectedUsOlder,
-            formatRelativeTimestamp(olderYearMillis, nowMillis, zone, Locale.US),
-        )
-        assertEquals(
-            expectedDeOlder,
-            formatRelativeTimestamp(olderYearMillis, nowMillis, zone, Locale.GERMANY),
-        )
+        assertEquals(expectedUsSameYear, formatRelativeTimestamp(sameYearMillis, nowMillis, us))
+        assertEquals(expectedDeSameYear, formatRelativeTimestamp(sameYearMillis, nowMillis, germany))
+        assertEquals(expectedUsOlder, formatRelativeTimestamp(olderYearMillis, nowMillis, us))
+        assertEquals(expectedDeOlder, formatRelativeTimestamp(olderYearMillis, nowMillis, germany))
         // Re-verify Locale.US after Locale.GERMANY to ensure cached entries stay isolated.
-        assertEquals(
-            expectedUsOlder,
-            formatRelativeTimestamp(olderYearMillis, nowMillis, zone, Locale.US),
-        )
+        assertEquals(expectedUsOlder, formatRelativeTimestamp(olderYearMillis, nowMillis, us))
     }
 }

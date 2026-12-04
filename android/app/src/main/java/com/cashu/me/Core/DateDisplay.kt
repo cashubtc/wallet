@@ -1,0 +1,88 @@
+package com.cashu.me.Core
+
+import androidx.compose.runtime.mutableStateOf
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Dates and times as the app writes them on Android, the way iOS writes them by
+ * itself. Each is ICU's pattern for what it shows (a skeleton, like the
+ * templates and styles the iOS app asks for), and times are on the phone's own
+ * clock:
+ *
+ * - [time]: "2:09 PM", or "14:09" on a 24-hour clock (iOS `timeStyle = .short`)
+ * - [monthDay]: "Dec 30" (iOS template "MMMd")
+ * - [date]: "Dec 30, 2026" (iOS `date: .abbreviated`)
+ * - [dateAndTime]: "Dec 30, 2026 at 2:09 PM" (iOS `date: .abbreviated, time: .shortened`)
+ * - [dateAndTimeWithSeconds]: "Dec 30, 2026 at 2:09:05 PM" (iOS `time: .standard`)
+ */
+class DateDisplay(
+    val locale: Locale = Locale.getDefault(),
+    /** The phone's clock, [systemUses24HourClock]. Null follows [locale]'s own. */
+    val uses24HourClock: Boolean? = systemUses24HourClock,
+    val zone: ZoneId = ZoneId.systemDefault(),
+) {
+    fun time(epochMillis: Long): String = format(epochMillis, clock("m"))
+
+    fun timeWithSeconds(epochMillis: Long): String = format(epochMillis, clock("ms"))
+
+    fun monthDay(epochMillis: Long): String = format(epochMillis, "MMMd")
+
+    fun date(epochMillis: Long): String = format(epochMillis, "yMMMd")
+
+    fun dateAndTime(epochMillis: Long): String = "${date(epochMillis)} at ${time(epochMillis)}"
+
+    fun dateAndTimeWithSeconds(epochMillis: Long): String =
+        "${date(epochMillis)} at ${timeWithSeconds(epochMillis)}"
+
+    /** The hour on the phone's clock: H is 0 to 23, h is 1 to 12 with AM and PM, j the locale's. */
+    private fun clock(minutesAndSeconds: String): String = when (uses24HourClock) {
+        true -> "H"
+        false -> "h"
+        null -> "j"
+    } + minutesAndSeconds
+
+    private fun format(epochMillis: Long, skeleton: String): String {
+        val pattern = bestPattern(locale, skeleton)
+        val formatter = formatters.computeIfAbsent(pattern to locale) {
+            DateTimeFormatter.ofPattern(pattern, locale)
+        }
+        return formatter.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
+    }
+
+    companion object {
+        private val phoneClock = mutableStateOf<Boolean?>(null)
+
+        /**
+         * Whether the phone is set to a 24-hour clock (Settings, Date and time),
+         * read on launch and on every return to the foreground. A language's
+         * default clock isn't the phone's: an English phone can be set to 24
+         * hours. Null follows the locale, as in tests and previews. iOS's
+         * formatters follow the setting by themselves. It's Compose state, so a
+         * screen that shows a time redraws when it changes.
+         */
+        var systemUses24HourClock: Boolean?
+            get() = phoneClock.value
+            set(value) {
+                phoneClock.value = value
+            }
+
+        /**
+         * ICU's pattern for a skeleton in a locale, as Android's own date formats
+         * use. JVM unit tests have no ICU and set their own.
+         */
+        @Volatile
+        internal var bestPattern: (Locale, String) -> String = ::icuBestPattern
+
+        private val icuPatterns = ConcurrentHashMap<Pair<Locale, String>, String>()
+        private val formatters = ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
+
+        private fun icuBestPattern(locale: Locale, skeleton: String): String =
+            icuPatterns.computeIfAbsent(locale to skeleton) {
+                android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
+            }
+    }
+}

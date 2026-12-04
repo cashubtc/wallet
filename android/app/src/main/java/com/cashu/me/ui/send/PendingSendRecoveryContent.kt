@@ -63,6 +63,7 @@ import com.cashu.me.Core.PendingSend
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.displayMintUnitAmount
@@ -84,8 +85,6 @@ import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.paymentDetailWidth
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.fadeThrough
-import java.text.DateFormat
-import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -264,7 +263,7 @@ internal fun PendingSendRecoveryContent(
         // says when this ecash left.
         sentLabel = { id ->
             walletState.transactions.firstOrNull { it.sagaId == id }?.let {
-                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it.dateEpochMillis))
+                DateDisplay().dateAndTime(it.dateEpochMillis)
             }
         },
         onCheck = { resolve() },
