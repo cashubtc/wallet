@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
+import com.cashu.me.ui.theme.CashuColors
 import com.cashu.me.ui.theme.CashuTheme
 
 private val NoticeIconSize = 18.dp
@@ -197,6 +199,27 @@ fun InlineNoticeHost(
         )
     }
 }
+
+/**
+ * Words for a note with no glyph (iOS `ErrorSeverity.noteForeground`): the line
+ * under an amount, a mint's problem on Transfer. An error is red. A caution is
+ * never red: [CashuColors.cautionText], the plain ink in light mode and the
+ * system orange in dark. Anything else is secondary.
+ */
+internal fun noteColor(
+    severity: NoticeSeverity,
+    scheme: ColorScheme,
+    colors: CashuColors,
+): Color = when (severity) {
+    NoticeSeverity.Error -> scheme.error
+    NoticeSeverity.Caution -> colors.cautionText
+    NoticeSeverity.Info, NoticeSeverity.Success -> scheme.onSurfaceVariant
+}
+
+/** [noteColor] in the current theme. */
+@Composable
+internal fun noteColor(severity: NoticeSeverity): Color =
+    noteColor(severity, MaterialTheme.colorScheme, CashuTheme.colors)
 
 /** Icon, content colour, container fill — always a Material role pair. */
 @Composable

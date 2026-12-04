@@ -120,6 +120,12 @@ data class CashuColors(
     // state hues remain fills, never normal-size text or meaningful line icons.
     val onPendingContainer: Color,
     val onReceivedContainer: Color,
+    // A caution said in words with no glyph: the note under an amount, a note
+    // after detail rows, a mint's problem on Transfer. Never red, and never a
+    // custom amber: no orange is both native and legible as text on white, so
+    // light mode writes it in the plain ink (as iOS does) and leaves the orange
+    // to the glyphs. Dark mode carries systemOrange itself.
+    val cautionText: Color,
     val canvasDivider: Color,
     val compactSheetContainer: Color,
     // The dim behind a bottom sheet; every `ModalBottomSheet` passes it as
@@ -139,6 +145,7 @@ internal val LightCashuColors = CashuColors(
     // on the container above).
     onPendingContainer = Color(0xFF96500A),
     onReceivedContainer = Color(0xFF0B5227),
+    cautionText = LightInkColorScheme.onSurface,
     canvasDivider = Color(0xFFEBEBEB),
     compactSheetContainer = Color(0xFFF7F7F7),
     sheetScrim = Color.Black.copy(alpha = 0.20f),
@@ -154,6 +161,8 @@ internal val DarkCashuColors = CashuColors(
     // (#FFDCB0) it used to be.
     onPendingContainer = Color(0xFFFF9F0A),
     onReceivedContainer = Color(0xFFB7F0C8),
+    // systemOrange, 10.2:1 on the canvas.
+    cautionText = Color(0xFFFF9F0A),
     canvasDivider = Color(0xFF262626),
     compactSheetContainer = Color(0xFF141414),
     sheetScrim = Color.Black.copy(alpha = 0.32f),

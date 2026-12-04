@@ -25,6 +25,11 @@ like a port, make the Android-native choice instead.
 - **Semantic state hues stay fixed** (received green / pending orange / error
   red via `CashuColors` + the `error` role) — chromatic color is reserved
   exclusively for payment state.
+- **A caution in words is never red** (2026-12-04): the note under an amount,
+  the title of a note after detail rows and a mint's problem on Transfer take
+  `CashuColors.cautionText` through `noteColor`: the plain ink in light mode,
+  systemOrange (`#FF9F0A`) in dark. `onPendingContainer` (`#96500A`) keeps its
+  other jobs, the caution glyphs, pending status values and filled notices.
 
 ### Type — Geist on the M3 scale
 *Rewritten 2026-08-03.*

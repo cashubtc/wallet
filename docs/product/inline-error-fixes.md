@@ -126,10 +126,15 @@ Two corollaries worth stating explicitly:
 - **Under an amount being entered, the note takes the conversion line.** On the
   Send and Transfer amount screens, a note about the amount ("Insufficient
   balance", "Not enough left for the fee. Use Max.", a failed Max quote) is
-  said in the fiat line's place, as words with no glyph: red for `error` and
-  `caution` alike, secondary for `info`. Orange text fails contrast on a light
-  background, so the tiers share red; iOS uses the red it shows under Increase
-  Contrast in light mode, since the standard red is short of 4.5:1 on white.
+  said in the fiat line's place, as words with no glyph: red for `error`,
+  secondary for `info`. iOS uses the red it shows under Increase Contrast in
+  light mode, since the standard red is short of 4.5:1 on white. *(2026-12-04:
+  `caution` is no longer red. A caution is never red, and its colour is a
+  native one: the system orange in dark mode, and in light mode, where plain
+  orange is 2.2:1 on white, the label's ink, as Apple's own apps write it.
+  Custom ambers were tried and turned down. iOS `ErrorSeverity.noteForeground`,
+  Android `noteColor` from `CashuColors.cautionText`. Caution glyphs elsewhere
+  stay orange.)*
   The line is already there, so the note costs no room and the amount does not
   move. It wraps rather than truncating. The component is `AmountNoteLine`,
   reached through `CurrencyAmountDisplay(note:)` on iOS and

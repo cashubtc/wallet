@@ -268,18 +268,13 @@ data class AmountNote(
 
 /**
  * A note in the secondary line's place under an amount (Family's pattern):
- * plain words, red for a problem and secondary otherwise, with no glyph. It
- * wraps rather than truncating. Announced politely when it appears or changes,
- * as `InlineNotice` is.
+ * plain words with no glyph, red for an error, the caution ink for a caution
+ * ([noteColor]) and secondary otherwise. It wraps rather than truncating.
+ * Announced politely when it appears or changes, as `InlineNotice` is.
  */
 @Composable
 fun AmountNoteLine(note: AmountNote, modifier: Modifier = Modifier) {
-    // A problem is red whether it is an error or a caution: orange text fails
-    // contrast on a light background.
-    val color = when (note.severity) {
-        NoticeSeverity.Error, NoticeSeverity.Caution -> MaterialTheme.colorScheme.error
-        NoticeSeverity.Info, NoticeSeverity.Success -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val color = noteColor(note.severity)
     // Previews and screenshot tests draw one frame, so there the note starts
     // shown rather than at the first frame of its fade.
     val inspectionMode = LocalInspectionMode.current

@@ -239,9 +239,12 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   transfer. A problem with a mint (it
   can't send or receive over Lightning, or its balance can't cover the fee) is
   said on that mint's line after its balance, in red words with no glyph; the
-  note under the amount is for the amount only. *(2026-10-18: that note takes
+  note under the amount is for the amount only. *(2026-12-04: a mint's problem
+  is a caution, so its words are the caution's, the label's ink in light mode
+  and orange in dark, not red; see Pending Orange.)* *(2026-10-18: that note takes
   the conversion line under the amount, as Family does: red words for a
-  problem, secondary for information, never a glyph. The line is already
+  problem, secondary for information, never a glyph. 2026-12-04: red for an
+  error only; a caution is the label's ink in light mode and orange in dark. The line is already
   there, so the note costs no room and the amount never moves when one
   appears; with no price to show, the line is held empty. It is never
   truncated: a note that wraps at a larger text size takes its extra lines
@@ -424,7 +427,14 @@ as a tinted background.
   only the received primary amount turns green on a ledger row.
 - **Pending Orange** (`Color.orange`, ≈ `#FF9500` / `#FF9F0A`): foreground for the
   actionable caution and asynchronous settlement, including the amber
-  `exclamationmark.triangle.fill` on `PaymentStatusView`. Idle receive QR screens
+  `exclamationmark.triangle.fill` on `PaymentStatusView`. *(2026-12-04: a
+  caution said in words with no glyph, the note under an amount, the title of
+  a note after detail rows and a mint's problem on Transfer, is never red and
+  never a custom amber. In dark mode it is this orange; in light mode, where
+  plain orange is 2.2:1 on white, it is the label's ink, as Apple's own apps
+  write it, and the orange stays on the glyphs. One token,
+  `ErrorSeverity.noteForeground`; Android `noteColor`, from
+  `CashuColors.cautionText`.)* Idle receive QR screens
   have no orange clock, pulse, or waiting label (the on-chain Status row is a
   plain monochrome row value). It does **not**
   appear on a transaction *row* — a pending row is the muted `.secondary` amount
@@ -436,7 +446,8 @@ as a tinted background.
   amount note, for caution as well as error, since orange text fails contrast on
   a light background. In light mode the note resolves `systemRed` at increased
   contrast (≈ `#D70015`), through the one token `ErrorSeverity.noteForeground`;
-  Android uses `colorScheme.error`.)* As a tint background it appears at
+  Android uses `colorScheme.error`.)* *(Amended 2026-12-04: for an error only.
+  A caution is never red; see Pending Orange.)* As a tint background it appears at
   `.opacity(0.18)` (e.g. the authorizing-overlay destructive surface).
 
 ### Selection / Pressed

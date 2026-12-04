@@ -169,7 +169,8 @@ struct AmountNote: Equatable {
 }
 
 /// A note in the conversion line's place under an amount (Family's pattern):
-/// plain words, red for a problem and secondary otherwise, with no glyph. It
+/// plain words with no glyph, red for an error, the caution ink for a caution
+/// (`ErrorSeverity.noteForeground`) and secondary otherwise. It
 /// wraps rather than truncating; the line is the conversion's, so the amount
 /// above it does not move.
 struct AmountNoteLine: View {

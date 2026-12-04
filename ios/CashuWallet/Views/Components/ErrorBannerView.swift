@@ -40,13 +40,21 @@ enum ErrorSeverity {
     }
 
     /// Ink for a note written in colour with no glyph: the line under an
-    /// amount. A problem is red whether it is an error or a caution, since
-    /// orange text fails contrast on a light background; anything else stays
-    /// secondary.
+    /// amount, a mint's problem on Transfer. An error is red. A caution is
+    /// never red: no orange is both native and legible as text on white, so
+    /// in light mode its words are the plain label ink, and in dark mode the
+    /// system orange. Anything else stays secondary.
     var noteForeground: Color {
+        noteColor.map { Color(uiColor: $0) } ?? .secondary
+    }
+
+    /// The colour behind `noteForeground` for the tiers that are said in
+    /// colour, nil for the ones that stay secondary. System colours only.
+    var noteColor: UIColor? {
         switch self {
-        case .error, .caution: return Color(uiColor: .legibleRed)
-        case .info, .success:  return .secondary
+        case .error:          return .legibleRed
+        case .caution:        return .cautionWords
+        case .info, .success: return nil
         }
     }
 
@@ -68,6 +76,16 @@ private extension UIColor {
     static let legibleRed = UIColor { traits in
         guard traits.userInterfaceStyle != .dark else { return .systemRed.resolvedColor(with: traits) }
         return .systemRed.resolvedColor(with: traits.modifyingTraits { $0.accessibilityContrast = .high })
+    }
+
+    /// Caution in words. The system orange is 2.2:1 as text on white, so in
+    /// light mode the words are the label's ink, as Apple's own apps write
+    /// them, and the orange stays on the glyphs. Dark mode carries the system
+    /// orange itself.
+    static let cautionWords = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? .systemOrange.resolvedColor(with: traits)
+            : .label.resolvedColor(with: traits)
     }
 }
 

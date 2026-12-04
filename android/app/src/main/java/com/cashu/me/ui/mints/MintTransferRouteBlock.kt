@@ -67,8 +67,10 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.MintTransferRoute.Slot
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.components.CanvasDivider
+import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.bitcoinAmountText
 import com.cashu.me.ui.components.morphBlur
+import com.cashu.me.ui.components.noteColor
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
@@ -507,14 +509,14 @@ private fun SupportText(text: String, modifier: Modifier = Modifier) {
 
 
 /**
- * The balance, then the problem in red words with no glyph, as the note under
- * the amount is written (iOS parity). Announced politely when it appears, as
- * `InlineNotice` is.
+ * The balance, then the problem in a caution's words with no glyph, as the note
+ * under the amount is written (iOS parity). Announced politely when it appears,
+ * as `InlineNotice` is.
  */
 @Composable
 private fun ProblemLine(balanceText: String, problem: String, description: String) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val problemColor = MaterialTheme.colorScheme.error
+    val problemColor = noteColor(NoticeSeverity.Caution)
     val line = buildAnnotatedString {
         append(bitcoinAmountText("$balanceText · "))
         withStyle(SpanStyle(color = problemColor)) { append(problem) }
