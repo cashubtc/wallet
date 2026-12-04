@@ -227,6 +227,7 @@ private fun CashuAppContent(container: AppContainer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
+                    container.readPhoneClockFormat()
                     container.priceService.startAutoRefresh()
                     if (container.runtimePolicy.startExternalListeners) {
                         container.npcService.startBackgroundRefresh()

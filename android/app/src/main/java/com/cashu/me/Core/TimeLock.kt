@@ -92,9 +92,19 @@ sealed interface TimeLock {
         }
 
         /**
+         * Whether the phone is set to a 24-hour clock (Settings, Date and time),
+         * read on launch and on every return to the foreground. A locale's
+         * default clock isn't the phone's: an English phone can be set to
+         * 24 hours. Null follows the locale, as in tests and previews. iOS's
+         * formatter follows the setting by itself.
+         */
+        @Volatile
+        var systemUses24HourClock: Boolean? = null
+
+        /**
          * "Tuesday 8 December", or with the time when it's today or tomorrow:
          * "today at 14:05", "tomorrow at 09:00". The weekday, day and month
-         * follow the locale's own order.
+         * follow the locale's own order, the time the phone's clock.
          */
         fun arrivalText(
             unlocksAtEpochMillis: Long,
@@ -102,6 +112,7 @@ sealed interface TimeLock {
             zone: ZoneId = ZoneId.systemDefault(),
             locale: Locale = Locale.getDefault(),
             weekdayDayMonthPattern: (Locale) -> String = ::localWeekdayDayMonthPattern,
+            timePattern: (Locale) -> String? = ::phoneClockTimePattern,
         ): String {
             val arrives = Instant.ofEpochMilli(unlocksAtEpochMillis).atZone(zone)
             val today = Instant.ofEpochMilli(nowEpochMillis).atZone(zone).toLocalDate()
@@ -111,7 +122,8 @@ sealed interface TimeLock {
                 else -> null
             }
             return if (day != null) {
-                val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+                val time = timePattern(locale)?.let { DateTimeFormatter.ofPattern(it, locale) }
+                    ?: DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
                 "$day at ${time.format(arrives)}"
             } else {
                 DateTimeFormatter.ofPattern(weekdayDayMonthPattern(locale), locale).format(arrives)
@@ -120,6 +132,12 @@ sealed interface TimeLock {
 
         private fun localWeekdayDayMonthPattern(locale: Locale): String =
             android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM")
+
+        /** The locale's short time on the phone's clock; null to follow the locale. */
+        private fun phoneClockTimePattern(locale: Locale): String? = systemUses24HourClock?.let { uses24Hours ->
+            android.text.format.DateFormat.getBestDateTimePattern(locale, if (uses24Hours) "Hm" else "hm")
+                ?.takeIf { it.isNotBlank() }
+        }
     }
 }
 

@@ -171,6 +171,22 @@ class TimeLockTest {
     }
 
     @Test
+    fun arrivalTextFollowsThePhonesClockRatherThanTheLocales() {
+        val now = at(2026, 12, 4, 10, 0)
+        val unlocks = at(2026, 12, 4, 14, 5)
+        fun on(clock: String) = TimeLock.arrivalText(
+            unlocks,
+            nowEpochMillis = now,
+            zone = ZoneOffset.UTC,
+            locale = Locale.US,
+            timePattern = { clock },
+        )
+        // An American phone switched to 24 hours, and a 12-hour one.
+        assertEquals("today at 14:05", on("HH:mm"))
+        assertEquals("today at 2:05 PM", on("h:mm a"))
+    }
+
+    @Test
     fun refusalSaysWhenItCanBeReceived() {
         val error = TimeLockedEcashException(at(2026, 12, 8, 9, 0), arrivalText = "Tuesday 8 December")
         assertEquals(
