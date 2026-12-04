@@ -1,6 +1,9 @@
 package com.cashu.me.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -77,8 +80,13 @@ fun DetailNotes(
     AnimatedVisibility(
         visible = notes.isNotEmpty(),
         modifier = modifier,
-        enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec<IntSize>()),
-        exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.fastSpatialSpec<IntSize>()),
+        // The height on springs with no bounce: Expressive's spatial springs are
+        // under-damped (0.6 to 0.8), and a note opening or closing overshot its
+        // height, bouncing whatever sits below it. A reveal is a state flip, not
+        // a gesture (History's reveal is the same). It closes faster than it
+        // opens.
+        enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(NoteRevealSpec),
+        exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(NoteDismissSpec),
     ) {
         Column(
             modifier = Modifier
@@ -172,6 +180,18 @@ internal fun DetailNote.spokenText(): String {
     val lead = prefix + (title?.let { "$it. " } ?: "") + text
     return listOfNotNull(lead, detail).joinToString(" ")
 }
+
+private val NoteRevealSpec = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMediumLow,
+    visibilityThreshold = IntSize.VisibilityThreshold,
+)
+
+private val NoteDismissSpec = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMedium,
+    visibilityThreshold = IntSize.VisibilityThreshold,
+)
 
 /** Above the hairline: with the last row's own padding, the gap a row group leaves. */
 internal val DetailNotesRuleTopGap: Dp = 8.dp

@@ -150,7 +150,12 @@ struct CurrencyAmountDisplay: View {
                     .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.5 : 1)
                     .cashuText(.bodyEmphasis)
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(sats)))
+                    // Where it can scale, the conversion cross-fades instead of
+                    // rolling: mid-roll the digits report a tiny width and the
+                    // scale factor shrinks the line toward its floor and back.
+                    .contentTransition(
+                        typeSize.isAccessibilitySize ? .opacity : .numericText(value: Double(sats))
+                    )
                     .foregroundStyle(.secondary)
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
