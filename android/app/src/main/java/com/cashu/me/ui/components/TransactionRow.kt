@@ -116,7 +116,9 @@ fun TransactionRow(
             .padding(horizontal = CashuTheme.spacing.comfortable, vertical = 18.dp),
     ) {
         // The row's own description already says "Amount hidden"; keep the
-        // fading-out digits from being read alongside it.
+        // fading-out digits from being read alongside it. On a wrapper, not on
+        // the text: on the text itself it would also drop the text's own
+        // semantics, so the hidden "****" could no longer be found in the tree.
         val amountSemantics = if (hidden) Modifier.clearAndSetSemantics {} else Modifier
         LedgerRowLayout(
             icon = {
@@ -142,30 +144,32 @@ fun TransactionRow(
                 )
             },
             amount = {
-                if (showsAmount) AmountText(
-                    text = amountText,
-                    style = MaterialTheme.typography.bodyLarge
-                        .copy(fontWeight = FontWeight.Medium)
-                        .withMonoDigits(),
-                    color = amountColor,
-                    animated = false,
-                    maxLines = 1,
-                    modifier = amountSemantics,
-                )
+                if (showsAmount) Box(amountSemantics) {
+                    AmountText(
+                        text = amountText,
+                        style = MaterialTheme.typography.bodyLarge
+                            .copy(fontWeight = FontWeight.Medium)
+                            .withMonoDigits(),
+                        color = amountColor,
+                        animated = false,
+                        maxLines = 1,
+                    )
+                }
             },
             secondaryAmount = {
-                if (showsAmount && model.secondaryAmount != null) AmountText(
-                    // A no-break space, not nothing: the line keeps its height
-                    // and the fiat value fades out rather than snapping away.
-                    text = if (hidden) "\u00A0" else model.secondaryAmount,
-                    style = MaterialTheme.typography.bodyMedium
-                        .copy(fontWeight = FontWeight.Normal)
-                        .withMonoDigits(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    animated = false,
-                    maxLines = 1,
-                    modifier = amountSemantics,
-                )
+                if (showsAmount && model.secondaryAmount != null) Box(amountSemantics) {
+                    AmountText(
+                        // A no-break space, not nothing: the line keeps its height
+                        // and the fiat value fades out rather than snapping away.
+                        text = if (hidden) "\u00A0" else model.secondaryAmount,
+                        style = MaterialTheme.typography.bodyMedium
+                            .copy(fontWeight = FontWeight.Normal)
+                            .withMonoDigits(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        animated = false,
+                        maxLines = 1,
+                    )
+                }
             },
         )
     }
