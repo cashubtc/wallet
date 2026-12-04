@@ -164,6 +164,21 @@ reserved for state, never for brand. Numbers get the typographic care of a
 chronograph face. Pending values stay quiet; only confirmed values are allowed
 green.
 
+- **Where content scrolls under fixed buttons or a bar, the system's scroll edge
+  effect shows it running on behind them.** On iOS 26 and later, pinned buttons
+  over scrolling content go in `safeAreaBar(edge: .bottom)` with
+  `.scrollEdgeEffectStyle(.soft, for: .bottom)` (`PayFlowScaffold`), not the
+  automatic style, which laid a grey band behind the buttons in dark mode; tab and
+  navigation bars apply the effect themselves, so a mask must never stop content
+  at a system bar's edge (`scrollEdgeFade(underTabBar:)`). The app's own
+  `scrollEdgeFade` is only the fallback below iOS 26. The soft edge is kept even
+  at the largest text sizes, where the details behind the buttons can meet the
+  "Receive Later" label.
+  Why: with the soft edge you can see there is more to scroll; a fade above the
+  buttons only hints at it. Android has no such effect and uses Material's own
+  signs instead (`docs/android/DESIGN-ANDROID.md`, the charter).
+  <!-- 2026-12-04: "with the app's own fade you can't see that there is more info under to scroll? with Apple's soft edge you can? that seems better to me"; "I agree Apple soft edge is the way to go"; earlier "ideally using the iOS native fade if we have it" -->
+
 What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.md:
 
 - Gamified crypto consumer apps (MetaMask, Coinbase Wallet, Trust Wallet)
@@ -1131,20 +1146,12 @@ The canonical list pattern. Defined in
   title, time, then the amount and its fiat line at the start, and a stacked
   iOS amount scales down rather than being cut. iOS `TransactionRowView`,
   Android `LedgerRowLayout`.
-- **Edges** *(2026-12-04)*: where content meets a bar, each platform does what
-  it does natively. On iOS, History's and Home's rows run on under the tab bar,
-  which fades them with the system's own scroll edge effect (Home's top mask
-  reaches under the bar, `scrollEdgeFade(underTabBar:)`; it used to stop at the
-  bar and cut the last row). On iOS 26 and later a pay flow's buttons are a bar
-  over its details (`PayFlowScaffold`, `safeAreaBar`), so details below them
-  run on behind the buttons under the system's soft scroll edge effect: a New
-  mint note down there can be seen to be there, where a fade above the buttons
-  only hinted at more. Before iOS 26 the details fade into the buttons. The
-  system's hard style was turned down: it laid a grey band behind the buttons
-  in dark mode. Android has no such effect, so it uses Material's own signs:
-  lists meet the navigation bar at its hairline, with no fade, and a pay flow
-  draws a hairline over its buttons while the details run on below them, as
-  Material's dialogs and lifted app bars do (`scrollEndDivider`).
+- **Edges** *(2026-12-04)*: History's and Home's rows run on under the tab bar,
+  which fades them itself (Home's top mask reaches under the bar,
+  `scrollEdgeFade(underTabBar:)`; it used to stop at the bar and cut the last
+  row). On Android they meet the navigation bar at its hairline, with no fade.
+  The rule behind both is in the Overview (scroll edge effect) and the Android
+  charter.
 - **A date ahead of the clock** *(2026-12-04)* reads as the time or date it
   carries, never "Now" until it comes (a payment made on a phone whose clock
   was wrong). "Now" is within a minute either way.

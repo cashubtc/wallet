@@ -7,6 +7,19 @@ copy intent, feature semantics. It never governs how Android looks, moves, or
 feels. Android is a first-class native app: if a choice would make the app feel
 like a port, make the Android-native choice instead.
 
+- **Parity is the same result, not the same effect.** Never recreate an iOS system
+  effect that Material doesn't have (the scroll edge effect, Liquid Glass) on
+  Android with custom drawing. Use Material's pattern for the same job, and if
+  Material has none, add nothing.
+  Scroll edges: lists meet the navigation bar at its hairline, with no fade, and
+  fixed buttons over scrolling content get `scrollEndDivider` (a hairline while
+  there's more below, as Material's dialogs and lifted app bars do).
+  `ScrollEdgeFadeGuardTest` fails on any new `scrollEdgeFade` call; the four
+  that predate this rule (Home under the pinned balance, three in the Restore
+  flow) are allowed until they are settled on their own.
+  Why: use whatever native option Android has.
+  <!-- 2026-12-04: "no let's just use whatever android native option they have"; then "yes" to Android being native everywhere -->
+
 ---
 
 ## 1. Foundations
