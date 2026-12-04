@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Models.TokenInfo
+import org.cashudevkit.SpendingConditions
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.Token as CdkToken
 
@@ -44,6 +45,16 @@ object TokenParser {
         val token = extractToken(from) ?: return emptyList()
         val decoded = runCatching { CdkToken.decode(token) }.getOrNull() ?: return emptyList()
         return runCatching { decoded.p2pkPubkeys() }.getOrDefault(emptyList())
+    }
+
+    /**
+     * The token's distinct NUT-10 spending conditions (P2PK, HTLC). Proofs
+     * without any are left out, so plain ecash reads as an empty list.
+     */
+    fun spendingConditions(from: String): List<SpendingConditions> {
+        val token = extractToken(from) ?: return emptyList()
+        val decoded = runCatching { CdkToken.decode(token) }.getOrNull() ?: return emptyList()
+        return runCatching { decoded.spendingConditions() }.getOrDefault(emptyList())
     }
 
     /**

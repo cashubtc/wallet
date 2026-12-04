@@ -44,6 +44,7 @@ import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.TimeLock
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.ui.components.AmountFlipDisplay
@@ -97,6 +98,11 @@ fun ReceiveEcashDetailScreen(
     // Parse synchronously so the hero renders on the first frame (iOS parses
     // eagerly in init — no spurious 0 → N roll on mount).
     val parsed = remember(payload) { parseToken(payload) }
+    // Read with the parse, not with the async review, so time-locked ecash
+    // opens on its own rows and button rather than switching in a beat later.
+    val timeLock = remember(parsed) {
+        (parsed as? TokenParseOutcome.Ok)?.let { timeLockOf(it.token, settingsManager) } ?: TimeLock.None
+    }
     var review by remember(payload) { mutableStateOf<TokenReview?>(null) }
     var isLoadingFee by remember(payload) { mutableStateOf(true) }
     var feeAttempt by remember(payload) { mutableStateOf(0) }
@@ -141,6 +147,13 @@ fun ReceiveEcashDetailScreen(
 
     val heldPayment = walletState.pendingReceiveTokens.firstOrNull {
         it.token == (parsed as? TokenParseOutcome.Ok)?.token && it.isCashuRequestPayment
+    }
+    // Time-locked ecash already kept (opened again from History): nothing to
+    // do but wait. Read once on open (iOS `claim != nil`), so keeping it
+    // doesn't relabel the button while the page fades out.
+    val alreadyKept = remember(parsed) {
+        val token = (parsed as? TokenParseOutcome.Ok)?.token
+        token != null && walletManager.state.value.pendingReceiveTokens.any { it.token == token }
     }
 
     // Surface (not a bare Box): the overlay renders outside any Material
@@ -192,9 +205,19 @@ fun ReceiveEcashDetailScreen(
                     onFlipPrimary = { settingsManager.setAmountDisplayPrimary(it.rawValue) },
                     mintTrust = mintTrust,
                     mintName = mintDisplayName(parsed.info.mint, walletState.mints),
+                    timeLock = timeLock,
+                    alreadyKept = alreadyKept,
                     onClose = onDone,
                     onReceive = { review?.let { target -> claim(target) } },
                     onRetryFee = { isLoadingFee = true; feeAttempt += 1 },
+                    onKeepUntilUnlocked = {
+                        if (timeLock is TimeLock.Until) {
+                            walletManager.keepTimeLockedToken(
+                                pendingReceiveTokenFrom(parsed.token, parsed.info, timeLock),
+                            )
+                            onDone()
+                        }
+                    },
                     secondaryActionText = if (heldPayment != null) "Decline" else "Receive later",
                     onSecondaryAction = {
                         if (heldPayment != null) {
@@ -230,9 +253,12 @@ private fun ConfirmContent(
     onFlipPrimary: (AmountDisplayPrimary) -> Unit,
     mintTrust: ReceiveMintTrust?,
     mintName: String,
+    timeLock: TimeLock,
+    alreadyKept: Boolean,
     onClose: () -> Unit,
     onReceive: () -> Unit,
     onRetryFee: () -> Unit,
+    onKeepUntilUnlocked: () -> Unit,
     secondaryActionText: String,
     onSecondaryAction: () -> Unit,
 ) {
@@ -307,7 +333,15 @@ private fun ConfirmContent(
             formatter = formatter,
             useBitcoinSymbol = useBitcoinSymbol,
             modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
+            timeLock = timeLock,
         )
+        if (timeLock is TimeLock.Until) {
+            Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+            TimeLockedNotice(
+                alreadyKept = alreadyKept,
+                modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
+            )
+        }
         if (review?.fee != null && !isLoadingFee && mintTrust?.showWarning == true) {
             Spacer(Modifier.height(CashuTheme.spacing.comfortable))
             UnknownMintTrustNotice(
@@ -322,25 +356,40 @@ private fun ConfirmContent(
                 .padding(horizontal = CashuTheme.spacing.comfortable),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            PrimaryButton(
-                text = if (review?.feeFailure != null) {
-                    if (isLoadingFee) "Retrying…" else "Retry"
-                } else "Receive",
-                onClick = if (review?.feeFailure != null) onRetryFee else onReceive,
-                // Disabled until the fee/lock preview lands (net amount must be
-                // known before committing) and while P2PK-locked to foreign keys.
-                enabled = !isLoadingFee && (review?.feeFailure != null || review?.canClaim == true),
-                // Neutral capsule, not inverted ink: iOS renders this commit as a
-                // .glassButton() frosted capsule, and solid ink stays reserved for
-                // the Send/Pay commit. PrimaryButton's default neutral fill is the
-                // Android analogue of that glass.
-            )
-            Spacer(Modifier.height(CashuTheme.spacing.snug))
-            GhostButton(
-                context = TextButtonContext.Screen,
-                text = secondaryActionText,
-                onClick = onSecondaryAction,
-            )
+            if (timeLock is TimeLock.Until) {
+                // It can't be received before it unlocks, only kept; kept
+                // already, the button says when it arrives.
+                PrimaryButton(
+                    text = if (alreadyKept) {
+                        "Arrives ${TimeLock.arrivalText(timeLock.unlocksAtEpochMillis)}"
+                    } else {
+                        "Keep until it arrives"
+                    },
+                    onClick = onKeepUntilUnlocked,
+                    enabled = !alreadyKept,
+                    modifier = Modifier.testTag(UiTestTags.ReceiveKeepUntilUnlocked),
+                )
+            } else {
+                PrimaryButton(
+                    text = if (review?.feeFailure != null) {
+                        if (isLoadingFee) "Retrying…" else "Retry"
+                    } else "Receive",
+                    onClick = if (review?.feeFailure != null) onRetryFee else onReceive,
+                    // Disabled until the fee/lock preview lands (net amount must be
+                    // known before committing) and while P2PK-locked to foreign keys.
+                    enabled = !isLoadingFee && (review?.feeFailure != null || review?.canClaim == true),
+                    // Neutral capsule, not inverted ink: iOS renders this commit as a
+                    // .glassButton() frosted capsule, and solid ink stays reserved for
+                    // the Send/Pay commit. PrimaryButton's default neutral fill is the
+                    // Android analogue of that glass.
+                )
+                Spacer(Modifier.height(CashuTheme.spacing.snug))
+                GhostButton(
+                    context = TextButtonContext.Screen,
+                    text = secondaryActionText,
+                    onClick = onSecondaryAction,
+                )
+            }
             Spacer(Modifier.navigationBarsPadding())
         }
     }
@@ -355,6 +404,24 @@ internal fun UnknownMintTrustNotice(
         text = "New mint: ${trust.host}",
         detail = "Receiving this token will add the mint to your wallet. Continue only if you trust it.",
         severity = NoticeSeverity.Caution,
+        modifier = modifier,
+    )
+}
+
+/** Time-locked ecash: its mint holds it until the day it arrives (iOS parity). */
+@Composable
+internal fun TimeLockedNotice(
+    alreadyKept: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    InlineNotice(
+        text = "Locked until it arrives",
+        detail = if (alreadyKept) {
+            "Its mint holds it until then. Cashu receives it as soon as it unlocks."
+        } else {
+            "Its mint holds it until then. Keep it, and Cashu receives it as soon as it unlocks."
+        },
+        severity = NoticeSeverity.Info,
         modifier = modifier,
     )
 }

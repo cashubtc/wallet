@@ -74,6 +74,40 @@ class TokenHistoryTransactionsTest {
         assertNull(rows.single().sagaId)
     }
 
+    @Test
+    fun timeLockedEcashStillLockedSaysWhenItArrives() {
+        val now = 1_800_000_000_000L
+        val rows = pendingReceiveTokenTransactions(
+            listOf(
+                PendingReceiveToken(
+                    tokenId = "locked",
+                    token = "cashu-locked",
+                    amount = 1_000,
+                    dateEpochMillis = now - 60_000,
+                    mintUrl = MintUrl,
+                    unit = "eur",
+                    unlocksAtEpochMillis = now + 3 * 86_400_000,
+                ),
+                PendingReceiveToken(
+                    tokenId = "unlocked",
+                    token = "cashu-unlocked",
+                    amount = 1_000,
+                    dateEpochMillis = now - 4 * 86_400_000,
+                    mintUrl = MintUrl,
+                    unit = "eur",
+                    unlocksAtEpochMillis = now - 1,
+                ),
+            ),
+            nowEpochMillis = now,
+            arrivalText = { if (it == now + 3 * 86_400_000) "Tuesday 8 December" else "unexpected" },
+        )
+
+        assertEquals("Arrives Tuesday 8 December", rows[0].statusNote)
+        // Unlocked but not claimed yet (its claim failed, or awaits consent).
+        assertEquals("Not claimed yet", rows[1].statusNote)
+        assertTrue(rows.all { it.isPendingReceiveToken })
+    }
+
     private companion object {
         const val MintUrl = "https://mint.example.com"
     }

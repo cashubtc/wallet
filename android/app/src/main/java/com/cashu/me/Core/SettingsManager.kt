@@ -421,6 +421,20 @@ class SettingsManager internal constructor(
         return allP2PKSigningKeyHexes()
     }
 
+    /**
+     * Whether this wallet can sign for [pubkey]: the seed-derived primary key,
+     * or a device key whose private key is still stored (iOS
+     * `isKnownP2PKPublicKey`).
+     */
+    fun isKnownP2PKPublicKey(pubkey: String): Boolean {
+        val target = normalizeP2PKForComparison(pubkey)
+        val primary = primaryP2PKKey()
+        if (primary != null && normalizeP2PKForComparison(primary.publicKey) == target) return true
+        return p2pkStore.keys.any {
+            normalizeP2PKForComparison(it.publicKey) == target && availableP2PKPrivateKey(it) != null
+        }
+    }
+
     /** Primary seed-derived key + every device key with a stored secret, deduped (iOS parity). */
     fun allP2PKSigningKeyHexes(): List<String> {
         val stored = p2pkStore.keys.mapNotNull(::availableP2PKPrivateKey)

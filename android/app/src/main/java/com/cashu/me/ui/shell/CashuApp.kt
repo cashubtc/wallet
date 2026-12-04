@@ -208,7 +208,7 @@ private fun CashuAppContent(container: AppContainer) {
             }
         } else {
             container.cashuRequestListener.stop()
-            container.walletManager.stopPendingQuoteForegroundPolling()
+            container.walletManager.stopForegroundWork()
         }
     }
     LaunchedEffect(shouldListenForRequests) {
@@ -236,7 +236,7 @@ private fun CashuAppContent(container: AppContainer) {
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
-                    container.walletManager.stopPendingQuoteForegroundPolling()
+                    container.walletManager.stopForegroundWork()
                     container.priceService.stopAutoRefresh()
                     container.npcService.stopBackgroundRefresh()
                 }
@@ -246,7 +246,7 @@ private fun CashuAppContent(container: AppContainer) {
         processLifecycle.addObserver(observer)
         onDispose {
             processLifecycle.removeObserver(observer)
-            container.walletManager.stopPendingQuoteForegroundPolling()
+            container.walletManager.stopForegroundWork()
             container.priceService.stopAutoRefresh()
             container.npcService.stopBackgroundRefresh()
         }

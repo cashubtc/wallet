@@ -158,6 +158,14 @@ class WalletManager(
     private var pendingQuotePollJob: Job? = null
     private var startupMaintenanceJob: Job? = null
 
+    // Kept time-locked ecash: one claim pass at a time, and the foreground-only
+    // timer that starts the next pass at the next unlock (iOS
+    // WalletManager+Tokens time-locked ecash parity). The timer is armed from
+    // the main thread and from startup maintenance on Dispatchers.IO.
+    private val timeLockedClaimMutex = Mutex()
+    private val timeLockedClaimTimerLock = Any()
+    private var timeLockedClaimTimer: Job? = null
+
     suspend fun initialize() {
         initializationMutex.withLock {
             if (mutableState.value.isRuntimeReady) return@withLock
@@ -293,6 +301,9 @@ class WalletManager(
                     .onFailure { AppLogger.wallet.error("Startup pending melt sync failed", it) }
                 runCatching { syncPendingMintQuotes() }
                     .onFailure { AppLogger.wallet.error("Startup pending mint quote sync failed", it) }
+                // Time-locked ecash whose lock ran out while the app was closed.
+                runCatching { claimSettledTimeLockedTokens() }
+                    .onFailure { AppLogger.wallet.error("Startup time-locked ecash claim failed", it) }
             }
             if (startNwc) {
                 runCatching { nwcManager.startIfEnabled() }
@@ -1074,6 +1085,20 @@ class WalletManager(
                 AppLogger.wallet.error("Foreground melt quote sync failed", error)
             }
         }
+        // Kept time-locked ecash that unlocked while the app was away; this
+        // also re-arms the timer for the next one.
+        scope.launch { claimSettledTimeLockedTokens() }
+    }
+
+    /**
+     * The app left the foreground (or the wallet runtime went away): stop the
+     * work that only runs while it is open, the quote poll and the timer that
+     * claims time-locked ecash at its unlock. [onAppEnteredForeground] re-arms
+     * both.
+     */
+    fun stopForegroundWork() {
+        stopPendingQuoteForegroundPolling()
+        cancelTimeLockedClaimTimer()
     }
 
     /**
@@ -1186,7 +1211,7 @@ class WalletManager(
         val unit = tokenInfo?.unit ?: "sat"
         val amount = withLoadingResult {
             val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
-            val signingKeys = settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
+            val signingKeys = receiveSigningKeys(tokenString, p2pkPubkeys)
             // This receive has passed approval. Its receipt may reconnect a
             // removed mint, including when the swap response is lost.
             tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
@@ -1257,7 +1282,7 @@ class WalletManager(
         val receipt = withLoadingResult {
             require(processedId !in walletStore.loadProcessedCashuRequests()) { "This payment was already received." }
             val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
-            val signingKeys = settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
+            val signingKeys = receiveSigningKeys(tokenString, p2pkPubkeys)
             tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
             gateway.receiveNfcEcashToken(tokenString, signingKeys).also {
                 p2pkPubkeys.forEach(settingsManager::markP2PKKeyUsed)
@@ -1326,12 +1351,21 @@ class WalletManager(
         update { copy(pendingReceiveTokens = updated) }
     }
 
-    suspend fun claimPendingReceiveToken(token: PendingReceiveToken): Long {
+    suspend fun claimPendingReceiveToken(token: PendingReceiveToken): Long =
+        claimPendingReceiveToken(token, ReceiveConfirmationOwner.InFlow)
+
+    // An overload rather than a default argument: callers pass the one-argument
+    // form as a `suspend (PendingReceiveToken) -> Long` reference.
+    suspend fun claimPendingReceiveToken(
+        token: PendingReceiveToken,
+        confirmationOwner: ReceiveConfirmationOwner,
+    ): Long {
         val amount = if (token.cashuRequestId != null || token.processedId != null) {
             receiveCashuRequestPayment(
                 tokenString = token.token,
                 requestId = token.cashuRequestId,
                 processedId = token.processedId,
+                confirmationOwner = confirmationOwner,
             ).also { received ->
                 if (received > 0 && !token.cashuRequestId.isNullOrBlank()) {
                     cashuRequestStore.attachPayment(
@@ -1342,10 +1376,112 @@ class WalletManager(
                 }
             }
         } else {
-            receiveTokens(token.token, ReceiveConfirmationOwner.InFlow)
+            receiveTokens(token.token, confirmationOwner)
         }
         removePendingReceiveToken(token.tokenId)
         return amount
+    }
+
+    // MARK: - Time-locked ecash
+
+    /**
+     * Signing keys for a receive. Time-locked ecash ([TimeLock]) names a key
+     * nobody holds and anyone may spend it once its lock runs out, so it needs
+     * none; until then it can't be received at all, only kept. Everything else
+     * keeps the usual rule: a P2PK lock needs a key this wallet holds.
+     */
+    private fun receiveSigningKeys(tokenString: String, p2pkPubkeys: List<String>): List<String> =
+        when (val lock = TimeLock.of(tokenString, isOwnKey = settingsManager::isKnownP2PKPublicKey)) {
+            is TimeLock.Until -> throw TimeLockedEcashException(lock.unlocksAtEpochMillis)
+            TimeLock.Open -> emptyList()
+            TimeLock.None -> settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
+        }
+
+    /**
+     * Keep time-locked ecash as pending, to be received as soon as its lock
+     * runs out ([claimSettledTimeLockedTokens]). The same token kept twice is
+     * kept once.
+     */
+    fun keepTimeLockedToken(pending: PendingReceiveToken) {
+        if (walletStore.loadPendingReceiveTokens().none { it.token == pending.token }) {
+            savePendingReceiveToken(pending)
+            scheduleTimeLockedClaims()
+        }
+        scope.launch {
+            runCatching { loadTransactions() }
+                .onFailure { AppLogger.wallet.error("History reload after keeping time-locked ecash failed", it) }
+        }
+    }
+
+    /**
+     * Claim kept time-locked ecash ([TimeLock]) whose lock has run out. Runs at
+     * launch, on every return to the foreground, and when the next one unlocks
+     * while the app is open. A payment that arrived over Nostr from a mint the
+     * user hasn't added still waits for their consent, as any held payment
+     * does: it stays in History as ecash to claim. A failed claim stays pending
+     * for the next pass.
+     */
+    suspend fun claimSettledTimeLockedTokens() {
+        if (!mutableState.value.isRuntimeReady) return
+        // Startup maintenance, the foreground hook and the unlock timer can
+        // overlap; one pass at a time, each reading what is still pending.
+        timeLockedClaimMutex.withLock {
+            val settled = settledTimeLockedTokens(
+                tokens = mutableState.value.pendingReceiveTokens,
+                nowEpochMillis = System.currentTimeMillis(),
+                isMintKnown = ::isMintKnown,
+            )
+            var anyFailed = false
+            for (pending in settled) {
+                // Claimed meanwhile from its History row or the approval prompt.
+                if (mutableState.value.pendingReceiveTokens.none { it.tokenId == pending.tokenId }) continue
+                try {
+                    // No receive screen is open: Home shows the credit and owns
+                    // the success haptic.
+                    claimPendingReceiveToken(pending, ReceiveConfirmationOwner.Home)
+                    AppLogger.wallet.info("Time-locked ecash claimed on unlock")
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    anyFailed = true
+                    AppLogger.wallet.error("Time-locked ecash: claim failed, stays pending", error)
+                }
+            }
+            // The History row of one that failed still says when it arrives.
+            if (anyFailed) {
+                runCatching { loadTransactions() }
+                    .onFailure { AppLogger.wallet.error("History reload after a time-locked claim failed", it) }
+            }
+        }
+        scheduleTimeLockedClaims()
+    }
+
+    /**
+     * While the app is open, claim the next kept time-locked ecash the moment
+     * it unlocks. Each call replaces the previous timer. A lock that runs out
+     * while the app is in the background is claimed on its return to the
+     * foreground, as on iOS.
+     */
+    fun scheduleTimeLockedClaims() {
+        val next = nextTimeLockedUnlock(mutableState.value.pendingReceiveTokens, System.currentTimeMillis())
+        synchronized(timeLockedClaimTimerLock) {
+            timeLockedClaimTimer?.cancel()
+            timeLockedClaimTimer = next?.let { unlocksAt ->
+                scope.launch {
+                    delay((unlocksAt - System.currentTimeMillis()).coerceAtLeast(0L))
+                    // The claim runs outside the timer job, so re-arming the
+                    // timer mid-claim never cancels a receive in flight.
+                    scope.launch { claimSettledTimeLockedTokens() }
+                }
+            }
+        }
+    }
+
+    private fun cancelTimeLockedClaimTimer() {
+        synchronized(timeLockedClaimTimerLock) {
+            timeLockedClaimTimer?.cancel()
+            timeLockedClaimTimer = null
+        }
     }
 
     suspend fun checkPendingTokenStatus(transaction: WalletTransaction): Boolean =

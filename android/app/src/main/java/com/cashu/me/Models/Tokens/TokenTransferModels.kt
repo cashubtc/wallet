@@ -24,9 +24,19 @@ data class PendingReceiveToken(
     val cashuRequestId: String? = null,
     val processedId: String? = null,
     val memo: String? = null,
+    /**
+     * Time-locked ecash (`TimeLock`): when its lock runs out and it can be
+     * claimed. Null for ecash that can be claimed now, and for every entry
+     * saved before time-locked ecash existed.
+     */
+    val unlocksAtEpochMillis: Long? = null,
 ) {
     val id: String get() = tokenId
     val isCashuRequestPayment: Boolean get() = cashuRequestId != null || processedId != null
+
+    /** Still locked: it can't be claimed yet, only kept. */
+    fun isLocked(nowEpochMillis: Long = System.currentTimeMillis()): Boolean =
+        unlocksAtEpochMillis?.let { it > nowEpochMillis } ?: false
 
     companion object {
         fun idFor(token: String): String = MessageDigest.getInstance("SHA-256")

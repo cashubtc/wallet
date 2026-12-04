@@ -68,6 +68,10 @@ object WalletErrorMessages {
             return WalletMessage("The delivery outcome is uncertain. Check the pending send before paying again.", WalletMessageSeverity.Caution, isTerminal = true)
         }
         if (error is MintTransferException) return transferMessage(error)
+        // Not a failure of the token: it can be received from its unlock day.
+        if (error is com.cashu.me.Core.TimeLockedEcashException) {
+            return WalletMessage(checkNotNull(error.message), WalletMessageSeverity.Caution)
+        }
         if (error is com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
             return WalletMessage(
                 text = checkNotNull(error.message),
