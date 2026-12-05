@@ -22,12 +22,13 @@ struct ComponentCatalogView: View {
     enum Page {
         case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint
         case sendRecovery(SendRecoveryCatalog.Variant)
-        case receiveEcash(CatalogData), transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab)
+        case receiveEcash(CatalogData), receiveEcashRetry, transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab)
 
         init(rawValue: String?) {
             switch rawValue {
             case "receive-ecash": self = .receiveEcash(.demo)
             case "receive-ecash-worst": self = .receiveEcash(.worst)
+            case "receive-ecash-retry": self = .receiveEcashRetry
             case "history-rows": self = .historyRows(.demo)
             case "history-rows-worst": self = .historyRows(.worst)
             case "tabs": self = .tabs(.wallet)
@@ -52,7 +53,7 @@ struct ComponentCatalogView: View {
 
         var fillsScreen: Bool {
             switch self {
-            case .awaitingMint, .sendRecovery, .receiveEcash, .tabs: return true
+            case .awaitingMint, .sendRecovery, .receiveEcash, .receiveEcashRetry, .tabs: return true
             default: return false
             }
         }
@@ -78,6 +79,8 @@ struct ComponentCatalogView: View {
                 MintTransferCatalog(typedAmount: "30000")
             case .receiveEcash(let data):
                 ReceiveEcashCatalog(data: data)
+            case .receiveEcashRetry:
+                ReceiveEcashCatalog(failsFirstCheck: true)
             case .historyRows(let data):
                 HistoryRowsCatalog(data: data)
             case .tabs(let tab):
@@ -563,13 +566,17 @@ private struct CatalogDataSwitch: ViewModifier {
 /// fixture data: the page renders as it does in the app, with no wallet or
 /// network. `SHOW_COMPONENT_CATALOG=receive-ecash`, or `receive-ecash-worst`
 /// for a nine-digit amount, a long memo and a mint with a long host.
+/// `receive-ecash-retry` opens on "Mint unreachable", as if offline, and answers
+/// Retry: the way to see the warning give way to the amount.
 struct ReceiveEcashCatalog: View {
     @EnvironmentObject private var walletManager: WalletManager
     @State private var staged = false
     @State private var data: CatalogData
+    private let failsFirstCheck: Bool
 
-    init(data: CatalogData = .demo) {
+    init(data: CatalogData = .demo, failsFirstCheck: Bool = false) {
         _data = State(initialValue: data)
+        self.failsFirstCheck = failsFirstCheck
     }
 
     private static let knownMint = "https://testnut.cashu.space"
@@ -598,7 +605,12 @@ struct ReceiveEcashCatalog: View {
         .modifier(CatalogDataSwitch(data: $data))
         .task {
             walletManager.mints = [MintInfo(url: Self.knownMint, name: "Testnut", isActive: true, balance: 21_000)]
+            var unanswered = failsFirstCheck ? 1 : 0
             WalletManager.catalogReceivePreview = { token in
+                if unanswered > 0 {
+                    unanswered -= 1
+                    throw URLError(.notConnectedToInternet)
+                }
                 guard let info = TokenParser.tokenInfo(from: token) else { throw URLError(.cannotDecodeContentData) }
                 return ReceiveTokenPreview(info: info, fee: info.amount > 1_000_000 ? 3 : 0)
             }

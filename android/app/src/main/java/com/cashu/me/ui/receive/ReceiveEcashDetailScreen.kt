@@ -2,6 +2,9 @@ package com.cashu.me.ui.receive
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -37,8 +40,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.cashu.me.ui.theme.fadeThrough
 import com.cashu.me.ui.theme.statusSwap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountParts
@@ -58,7 +65,6 @@ import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
-import com.cashu.me.ui.components.SpinnerRing
 import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.minHeightWithEndRoom
@@ -114,12 +120,18 @@ fun ReceiveEcashDetailScreen(
     LaunchedEffect(parsed, feeAttempt) {
         isLoadingFee = true
         val ok = parsed as? TokenParseOutcome.Ok ?: return@LaunchedEffect
-        review = tokenReviewDetails(
+        val started = TimeSource.Monotonic.markNow()
+        val next = tokenReviewDetails(
             token = ok.token,
             info = ok.info,
             walletManager = walletManager,
             settingsManager = settingsManager,
         )
+        // A retry shows "Retrying…" for at least this long, so one that fails at
+        // once (offline) reads as a check rather than a flicker, as on iOS. The
+        // first load isn't held: it has no button to answer.
+        if (feeAttempt > 0) delay(RetryHold - started.elapsedNow())
+        review = next
         isLoadingFee = false
     }
 
@@ -194,6 +206,7 @@ fun ReceiveEcashDetailScreen(
                     onClose = onDone,
                     onReceive = { review?.let { target -> claim(target) } },
                     onRetryFee = { isLoadingFee = true; feeAttempt += 1 },
+                    fadesFeeOutcome = feeAttempt > 0,
                     secondaryActionText = if (heldPayment != null) "Decline" else "Receive later",
                     onSecondaryAction = {
                         if (heldPayment != null) {
@@ -234,6 +247,9 @@ internal fun ConfirmContent(
     onRetryFee: () -> Unit,
     secondaryActionText: String,
     onSecondaryAction: () -> Unit,
+    // After a Retry the answer fades through (warning to amount, Amount to Fee)
+    // instead of cutting. The first load has nothing to fade from.
+    fadesFeeOutcome: Boolean = false,
 ) {
     val info = parsed.info
     val isSatToken = info.unit.equals("sat", ignoreCase = true)
@@ -277,20 +293,27 @@ internal fun ConfirmContent(
             ) {
                 // Hero sits in the upper third (iOS PayFlowScaffold proportions).
                 Spacer(Modifier.weight(HeroTopWeight))
-                Box(
+                // One slot: the warning and the amount fade through each other
+                // in place, the warning leaving before the amount arrives (iOS
+                // `SharedAxis.fadeThrough`).
+                AnimatedContent(
+                    targetState = review?.feeFailure,
+                    transitionSpec = {
+                        if (fadesFeeOutcome) fadeThrough() else EnterTransition.None togetherWith ExitTransition.None
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
-                ) {
-                    if (review?.feeFailure != null) {
-                        if (isLoadingFee) {
-                            SpinnerRing()
-                        } else {
-                            Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-                                ConfirmCautionFace(
-                                    message = review.feeFailure.title,
-                                    detail = review.feeFailure.message,
-                                )
-                            }
+                    label = "receive-fee-outcome",
+                ) { feeFailure ->
+                    if (feeFailure != null) {
+                        // Holds still through Retry: only the button says
+                        // "Retrying…". Swapping in a spinner flashed it for a
+                        // frame when the retry failed at once (offline).
+                        Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                            ConfirmCautionFace(
+                                message = feeFailure.title,
+                                detail = feeFailure.message,
+                            )
                         }
                     } else if (isSatToken) {
                         AmountFlipDisplay(
@@ -320,6 +343,7 @@ internal fun ConfirmContent(
                 }
                 Spacer(Modifier.weight(HeroBottomWeight))
                 TokenInspectorRows(
+                    fadesFeeOutcome = fadesFeeOutcome,
                     info = info,
                     mintName = mintName,
                     fee = fee,
@@ -354,6 +378,11 @@ internal fun ConfirmContent(
                     if (isLoadingFee) "Retrying…" else "Retry"
                 } else "Receive",
                 onClick = if (review?.feeFailure != null) onRetryFee else onReceive,
+                // The failure stays on screen through a retry, so TalkBack hears
+                // the button go to "Retrying…" and back instead.
+                modifier = if (review?.feeFailure != null) {
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                } else Modifier,
                 // Disabled until the fee/lock preview lands (net amount must be
                 // known before committing) and while P2PK-locked to foreign keys.
                 enabled = !isLoadingFee && (review?.feeFailure != null || review?.canClaim == true),
@@ -394,5 +423,7 @@ internal fun ReceiveMintTrust.newMintNote(): DetailNote? = if (showWarning) {
 // Vertical rhythm of the confirm page (approximates the iOS screenshot:
 // hero ~1/3 down, rows mid, CTA bottom-anchored).
 private const val HeroTopWeight = 0.8f
+/** The least time a fee retry shows "Retrying…"; iOS holds the same. */
+private val RetryHold = 500.milliseconds
 private const val HeroBottomWeight = 0.6f
 private const val FooterWeight = 1.4f
