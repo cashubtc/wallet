@@ -89,6 +89,28 @@ fun balanceHeaderDarkScreenshot() {
     }
 }
 
+/**
+ * A nine-digit balance as Home shows it: in Home's 16 dp side padding, never
+ * wider than 80% of a 390 dp window (312 dp), so it shrinks to fit that rather
+ * than running to the edges (DESIGN.md, the Balance Column Rule).
+ */
+@PreviewTest
+@Preview(name = "balance-long", widthDp = 390, heightDp = 180, showBackground = true)
+@Composable
+fun balanceHeaderLongScreenshot() {
+    PreviewFrame(contentPadding = 16.dp) {
+        BalanceDisplay(
+            amount = AmountDisplayText(
+                primary = "₿123,456,789",
+                secondary = "\$63,638.47",
+                effectivePrimary = AmountDisplayPrimary.Sats,
+            ),
+            primaryMaxWidth = 312.dp,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
 @PreviewTest
 @Preview(name = "amount-entry", widthDp = 390, heightDp = 180, showBackground = true)
 @Composable
