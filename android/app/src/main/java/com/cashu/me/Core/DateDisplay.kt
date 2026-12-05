@@ -3,6 +3,7 @@ package com.cashu.me.Core
 import androidx.compose.runtime.mutableStateOf
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -26,32 +27,48 @@ class DateDisplay(
     val uses24HourClock: Boolean? = systemUses24HourClock,
     val zone: ZoneId = ZoneId.systemDefault(),
 ) {
-    fun time(epochMillis: Long): String = format(epochMillis, clock("m"))
+    fun time(epochMillis: Long): String = format(epochMillis, clockSkeleton(withSeconds = false))
 
-    fun timeWithSeconds(epochMillis: Long): String = format(epochMillis, clock("ms"))
+    fun timeWithSeconds(epochMillis: Long): String = format(epochMillis, clockSkeleton(withSeconds = true))
 
     fun monthDay(epochMillis: Long): String = format(epochMillis, "MMMd")
 
     fun date(epochMillis: Long): String = format(epochMillis, "yMMMd")
 
-    fun dateAndTime(epochMillis: Long): String = "${date(epochMillis)} at ${time(epochMillis)}"
+    fun dateAndTime(epochMillis: Long): String {
+        val zoned = Instant.ofEpochMilli(epochMillis).atZone(zone)
+        return "${date(zoned)} at ${time(zoned)}"
+    }
 
-    fun dateAndTimeWithSeconds(epochMillis: Long): String =
-        "${date(epochMillis)} at ${timeWithSeconds(epochMillis)}"
+    fun dateAndTimeWithSeconds(epochMillis: Long): String {
+        val zoned = Instant.ofEpochMilli(epochMillis).atZone(zone)
+        return "${date(zoned)} at ${timeWithSeconds(zoned)}"
+    }
+
+    internal fun time(zoned: ZonedDateTime): String = format(zoned, clockSkeleton(withSeconds = false))
+
+    internal fun timeWithSeconds(zoned: ZonedDateTime): String = format(zoned, clockSkeleton(withSeconds = true))
+
+    internal fun monthDay(zoned: ZonedDateTime): String = format(zoned, "MMMd")
+
+    internal fun date(zoned: ZonedDateTime): String = format(zoned, "yMMMd")
 
     /** The hour on the phone's clock: H is 0 to 23, h is 1 to 12 with AM and PM, j the locale's. */
-    private fun clock(minutesAndSeconds: String): String = when (uses24HourClock) {
-        true -> "H"
-        false -> "h"
-        null -> "j"
-    } + minutesAndSeconds
+    private fun clockSkeleton(withSeconds: Boolean): String = when (uses24HourClock) {
+        true -> if (withSeconds) "Hms" else "Hm"
+        false -> if (withSeconds) "hms" else "hm"
+        null -> if (withSeconds) "jms" else "jm"
+    }
 
-    private fun format(epochMillis: Long, skeleton: String): String {
+    private fun format(epochMillis: Long, skeleton: String): String =
+        format(Instant.ofEpochMilli(epochMillis).atZone(zone), skeleton)
+
+    private fun format(zoned: ZonedDateTime, skeleton: String): String {
         val pattern = bestPattern(locale, skeleton)
         val formatter = formatters.computeIfAbsent(pattern to locale) {
             DateTimeFormatter.ofPattern(pattern, locale)
         }
-        return formatter.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
+        return formatter.format(zoned)
     }
 
     companion object {
@@ -80,8 +97,10 @@ class DateDisplay(
          * region. Once the app is translated, this is the language its text is in.
          */
         fun dateLocale(phone: Locale = Locale.getDefault()): Locale =
-            runCatching { Locale.Builder().setLanguage("en").setRegion(phone.country).build() }
-                .getOrDefault(Locale.ENGLISH)
+            dateLocales.computeIfAbsent(phone.country) { region ->
+                runCatching { Locale.Builder().setLanguage("en").setRegion(region).build() }
+                    .getOrDefault(Locale.ENGLISH)
+            }
 
         /**
          * ICU's pattern for a skeleton in a locale, as Android's own date formats
@@ -90,6 +109,7 @@ class DateDisplay(
         @Volatile
         internal var bestPattern: (Locale, String) -> String = ::icuBestPattern
 
+        private val dateLocales = ConcurrentHashMap<String, Locale>()
         private val icuPatterns = ConcurrentHashMap<Pair<Locale, String>, String>()
         private val formatters = ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
 

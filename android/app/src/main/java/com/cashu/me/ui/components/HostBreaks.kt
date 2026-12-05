@@ -18,16 +18,28 @@ import androidx.compose.ui.text.AnnotatedString
  * ([plainTextSemantics]).
  */
 internal fun withHostBreaks(text: String): String {
-    if ('.' !in text && '-' !in text) return text
-    val out = StringBuilder(text.length + 8)
-    text.forEachIndexed { index, char ->
-        val before = text.getOrNull(index - 1)
-        val after = text.getOrNull(index + 1)
-        if (char == '.' && before?.isLetterOrDigit() == true && after?.isLetter() == true) out.append(ZeroWidthSpace)
-        out.append(char)
-        if (char == '-' && before?.isLetter() == true && after?.isLetter() == true) out.append(ZeroWidthSpace)
+    var out: StringBuilder? = null
+    for (index in text.indices) {
+        val char = text[index]
+        val breakBefore = char == '.' &&
+            index > 0 && text[index - 1].isLetterOrDigit() &&
+            index + 1 < text.length && text[index + 1].isLetter()
+        val breakAfter = char == '-' &&
+            index > 0 && text[index - 1].isLetter() &&
+            index + 1 < text.length && text[index + 1].isLetter()
+        if (breakBefore || breakAfter) {
+            val builder = out ?: StringBuilder(text.length + 8).also {
+                it.append(text, 0, index)
+                out = it
+            }
+            if (breakBefore) builder.append(ZeroWidthSpace)
+            builder.append(char)
+            if (breakAfter) builder.append(ZeroWidthSpace)
+        } else {
+            out?.append(char)
+        }
     }
-    return out.toString()
+    return out?.toString() ?: text
 }
 
 private const val ZeroWidthSpace = '\u200B'
@@ -35,7 +47,8 @@ private const val ZeroWidthSpace = '\u200B'
 /**
  * Keeps a [Text][androidx.compose.material3.Text] drawn with [withHostBreaks]
  * reading as [plain] to TalkBack and to tests: set on the Text's own modifier,
- * it takes the place of the drawn text's semantics.
+ * it takes the place of the drawn text's semantics. When [drawn] is unchanged
+ * (no break points inserted), the text's default semantics already match.
  */
-internal fun Modifier.plainTextSemantics(plain: String): Modifier =
-    this.semantics { text = AnnotatedString(plain) }
+internal fun Modifier.plainTextSemantics(plain: String, drawn: String = ""): Modifier =
+    if (drawn === plain) this else this.semantics { text = AnnotatedString(plain) }

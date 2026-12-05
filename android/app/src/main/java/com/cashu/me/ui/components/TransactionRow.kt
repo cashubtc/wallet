@@ -100,7 +100,12 @@ fun TransactionRow(
         model.secondaryAmount?.takeIf { showsAmount && !hidden },
         model.timestamp,
     )
-    Box(
+    // The row's own description already says "Amount hidden"; keep the
+    // fading-out digits from being read alongside it. On a wrapper, not on
+    // the text: on the text itself it would also drop the text's own
+    // semantics, so the hidden "****" could no longer be found in the tree.
+    val amountSemantics = if (hidden) Modifier.clearAndSetSemantics {} else Modifier
+    LedgerRowLayout(
         modifier = modifier
             .fillMaxWidth()
             .semantics {
@@ -114,65 +119,57 @@ fun TransactionRow(
             // Slightly looser than the original 16pt so home Recent + History
             // breathe between rows without going sparse.
             .padding(horizontal = CashuTheme.spacing.comfortable, vertical = 18.dp),
-    ) {
-        // The row's own description already says "Amount hidden"; keep the
-        // fading-out digits from being read alongside it. On a wrapper, not on
-        // the text: on the text itself it would also drop the text's own
-        // semantics, so the hidden "****" could no longer be found in the tree.
-        val amountSemantics = if (hidden) Modifier.clearAndSetSemantics {} else Modifier
-        LedgerRowLayout(
-            icon = {
-                DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.status == TransactionStatus.Failed)
-            },
-            title = {
-                Text(
-                    text = model.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
+        icon = {
+            DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.status == TransactionStatus.Failed)
+        },
+        title = {
+            Text(
+                text = model.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        subtitle = {
+            Text(
+                // A deposit still on its way says so where its time sits; the time
+                // stays in the spoken label (iOS `TransactionRowView` parity).
+                text = TransactionDisplay.rowSubtitle(tx, model.timestamp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        amount = {
+            if (showsAmount) Box(amountSemantics) {
+                AmountText(
+                    text = amountText,
+                    style = MaterialTheme.typography.bodyLarge
+                        .copy(fontWeight = FontWeight.Medium)
+                        .withMonoDigits(),
+                    color = amountColor,
+                    animated = false,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-            },
-            subtitle = {
-                Text(
-                    // A deposit still on its way says so where its time sits; the time
-                    // stays in the spoken label (iOS `TransactionRowView` parity).
-                    text = TransactionDisplay.rowSubtitle(tx, model.timestamp),
-                    style = MaterialTheme.typography.bodySmall,
+            }
+        },
+        secondaryAmount = {
+            if (showsAmount && model.secondaryAmount != null) Box(amountSemantics) {
+                AmountText(
+                    // A no-break space, not nothing: the line keeps its height
+                    // and the fiat value fades out rather than snapping away.
+                    text = if (hidden) "\u00A0" else model.secondaryAmount,
+                    style = MaterialTheme.typography.bodyMedium
+                        .copy(fontWeight = FontWeight.Normal)
+                        .withMonoDigits(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    animated = false,
+                    maxLines = 1,
                 )
-            },
-            amount = {
-                if (showsAmount) Box(amountSemantics) {
-                    AmountText(
-                        text = amountText,
-                        style = MaterialTheme.typography.bodyLarge
-                            .copy(fontWeight = FontWeight.Medium)
-                            .withMonoDigits(),
-                        color = amountColor,
-                        animated = false,
-                        maxLines = 1,
-                    )
-                }
-            },
-            secondaryAmount = {
-                if (showsAmount && model.secondaryAmount != null) Box(amountSemantics) {
-                    AmountText(
-                        // A no-break space, not nothing: the line keeps its height
-                        // and the fiat value fades out rather than snapping away.
-                        text = if (hidden) "\u00A0" else model.secondaryAmount,
-                        style = MaterialTheme.typography.bodyMedium
-                            .copy(fontWeight = FontWeight.Normal)
-                            .withMonoDigits(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        animated = false,
-                        maxLines = 1,
-                    )
-                }
-            },
-        )
-    }
+            }
+        },
+    )
 }
 
 /**
@@ -190,10 +187,14 @@ private fun LedgerRowLayout(
     subtitle: @Composable () -> Unit,
     amount: @Composable () -> Unit,
     secondaryAmount: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val gap = CashuTheme.spacing.default
     val stackedGap = CashuTheme.spacing.micro
-    Layout(contents = listOf(icon, title, subtitle, amount, secondaryAmount)) { slots, constraints ->
+    Layout(
+        contents = listOf(icon, title, subtitle, amount, secondaryAmount),
+        modifier = modifier,
+    ) { slots, constraints ->
         val (iconSlot, titleSlot, subtitleSlot, amountSlot, secondarySlot) = slots
         val width = constraints.maxWidth
         val gapPx = gap.roundToPx()

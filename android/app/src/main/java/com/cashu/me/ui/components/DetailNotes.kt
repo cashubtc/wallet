@@ -16,12 +16,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -71,11 +68,13 @@ fun DetailNotes(
     style: InspectorRowStyle = InspectorRowStyle.Payment,
 ) {
     // Keep the last notes so the exit fade shows them, not an empty rule.
-    var lastNotes by remember { mutableStateOf(notes) }
-    LaunchedEffect(notes) {
-        if (notes.isNotEmpty()) lastNotes = notes
+    // Stored in a plain holder (not Compose state) so remembering new notes
+    // never schedules a redundant second recomposition.
+    val lastNotes = remember { NoteCache(notes) }
+    SideEffect {
+        if (notes.isNotEmpty()) lastNotes.notes = notes
     }
-    val shown = notes.ifEmpty { lastNotes }
+    val shown = notes.ifEmpty { lastNotes.notes }
     val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
         visible = notes.isNotEmpty(),
@@ -120,29 +119,34 @@ private fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
     ) {
         // A mint's host in a note wraps at its dots and hyphens, not mid-word.
         note.title?.let { title ->
+            val drawnTitle = withHostBreaks(title)
             Text(
-                text = withHostBreaks(title),
-                modifier = Modifier.plainTextSemantics(title),
+                text = drawnTitle,
+                modifier = Modifier.plainTextSemantics(title, drawnTitle),
                 style = type.copy(fontWeight = FontWeight.SemiBold),
                 color = detailNoteTitleInk(note.severity).color(note.severity),
             )
         }
+        val drawnText = withHostBreaks(note.text)
         Text(
-            text = withHostBreaks(note.text),
-            modifier = Modifier.plainTextSemantics(note.text),
+            text = drawnText,
+            modifier = Modifier.plainTextSemantics(note.text, drawnText),
             style = type,
             color = detailNoteTextInk(note.severity, hasTitle = note.title != null).color(note.severity),
         )
         note.detail?.let { detail ->
+            val drawnDetail = withHostBreaks(detail)
             Text(
-                text = withHostBreaks(detail),
-                modifier = Modifier.plainTextSemantics(detail),
+                text = drawnDetail,
+                modifier = Modifier.plainTextSemantics(detail, drawnDetail),
                 style = type,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
+
+private class NoteCache(var notes: List<DetailNote>)
 
 /**
  * How a note after detail rows inks its words (iOS `DetailNoteInk`). It has no

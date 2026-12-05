@@ -68,6 +68,9 @@ struct ReceiveTokenDetailView: View {
     @State private var mintUrl: String = ""
     @State private var errorMessage: String?
     @State private var isLoadingFee = true
+    /// Incremented on Retry so the fee retry runs inside `.task(id:)` and
+    /// cancels automatically if the sheet is dismissed mid-retry.
+    @State private var feeAttempt = 0
     /// Set when Retry is first tapped: from then on the answer fades through
     /// (the warning giving way to the amount, Amount to Fee) instead of
     /// cutting. The first load stays as it was, with nothing to fade from.
@@ -203,6 +206,10 @@ struct ReceiveTokenDetailView: View {
         .task(id: tokenString) {
             await parseToken()
         }
+        .task(id: feeAttempt) {
+            guard feeAttempt > 0 else { return }
+            await calculateFee()
+        }
         .interactiveDismissDisabled(phase == .processing)
     }
 
@@ -271,9 +278,7 @@ struct ReceiveTokenDetailView: View {
                             .transition(feeAnswerTransition)
                         } else {
                             PaymentDetailPair(label: feeFailure?.title ?? "Fee unavailable") {
-                                Button {
-                                    Task { await calculateFee() }
-                                } label: {
+                                Button(action: retryFee) {
                                     Text("Retry")
                                         .frame(minHeight: PaymentDetailMetrics.minimumTouchHeight)
                                 }
@@ -313,7 +318,7 @@ struct ReceiveTokenDetailView: View {
                 // answer comes in (calculateFee animates that).
                 let retries = feeFailure != nil
                 Button {
-                    if retries { Task { await calculateFee() } } else { receiveToken() }
+                    if retries { retryFee() } else { receiveToken() }
                 } label: {
                     Text(retries ? (isLoadingFee ? "Retrying…" : "Retry") : reviewPresentation.claimActionTitle)
                         .contentTransition(.opacity)
@@ -451,6 +456,7 @@ struct ReceiveTokenDetailView: View {
     // MARK: - Actions
 
     private func parseToken() async {
+        feeAttempt = 0
         isValidToken = false
         do {
             let token = try walletManager.decodeToken(tokenString: tokenString)
@@ -476,24 +482,54 @@ struct ReceiveTokenDetailView: View {
         }
     }
 
+    private func retryFee() {
+        isLoadingFee = true
+        feeAttempt += 1
+    }
+
+    /// Runs a fee preview check, holding retries for at least `retryHold` so an
+    /// instant offline failure reads as a check rather than a flicker. Returns
+    /// `nil` if cancelled while awaiting the mint or the hold.
+    static func awaitFeePreview<T>(
+        isRetry: Bool,
+        retryHold: Duration = .milliseconds(500),
+        fetch: () async throws -> T
+    ) async -> Result<T, Error>? {
+        guard !Task.isCancelled else { return nil }
+        let hold: Duration? = isRetry ? retryHold : nil
+        let started = ContinuousClock.now
+        let outcome: Result<T, Error>
+        do {
+            outcome = .success(try await fetch())
+        } catch {
+            outcome = .failure(error)
+        }
+        if let hold {
+            try? await Task.sleep(until: started + hold, clock: .continuous)
+        }
+        guard !Task.isCancelled else { return nil }
+        return outcome
+    }
+
     private func calculateFee() async {
         guard !Task.isCancelled else { return }
-        // A retry shows "Retrying…" for at least this long, so one that fails at
-        // once (offline) reads as a check rather than a flicker. The first load
-        // isn't held: it has no button to answer.
+        // A retry shows "Retrying…" for at least half a second, so one that
+        // fails at once (offline) reads as a check rather than a flicker. The
+        // first load isn't held: it has no button to answer.
         let isRetry = feeFailure != nil
-        let retryHold: Duration? = isRetry ? .milliseconds(500) : nil
-        let started = ContinuousClock.now
         if isRetry { feeOutcomeFades = true }
         isLoadingFee = true
         receiveFee = nil
         // A retry's answer lands as one change: the warning fading through to the
         // amount, Amount to Fee, and Retrying… to Receive (or back to Retry).
         let land: Animation? = isRetry ? SharedAxis.animation(reduceMotion: reduceMotion) : nil
-        do {
-            let preview = try await walletManager.previewReceiveToken(tokenString: tokenString)
-            if let retryHold { try? await Task.sleep(until: started + retryHold, clock: .continuous) }
-            guard !Task.isCancelled else { return }
+        guard let outcome = await Self.awaitFeePreview(isRetry: isRetry, fetch: {
+            try await walletManager.previewReceiveToken(tokenString: tokenString)
+        }) else {
+            return
+        }
+        switch outcome {
+        case .success(let preview):
             withAnimation(land) {
                 tokenAmount = preview.info.amount
                 tokenUnit = preview.info.unit
@@ -503,9 +539,7 @@ struct ReceiveTokenDetailView: View {
                 feeFailure = nil
                 isLoadingFee = false
             }
-        } catch {
-            if let retryHold { try? await Task.sleep(until: started + retryHold, clock: .continuous) }
-            guard !Task.isCancelled else { return }
+        case .failure(let error):
             let failure = ReceiveFeeFailure.classify(error)
             withAnimation(land) {
                 feeFailure = failure

@@ -313,7 +313,7 @@ internal fun TokenInspectorRows(
         AnimatedContent(
             targetState = feeFailure != null,
             transitionSpec = {
-                if (fadesFeeOutcome) fadeThrough() else EnterTransition.None togetherWith ExitTransition.None
+                if (fadesFeeOutcome) fadeThrough() else (EnterTransition.None togetherWith ExitTransition.None).using(null)
             },
             modifier = Modifier.fillMaxWidth(),
             label = "receive-fee-row",

@@ -226,9 +226,10 @@ private fun InspectorRowContent(
                     Column(horizontalAlignment = if (stacked) Alignment.Start else Alignment.End) {
                         // Stacked, a long value wraps: a mint's host at its dots and
                         // hyphens, not mid-word.
+                        val drawnValue = if (stacked) withHostBreaks(value) else value
                         Text(
-                            text = if (stacked) withHostBreaks(value) else value,
-                            modifier = if (stacked) Modifier.fillMaxWidth().plainTextSemantics(value) else Modifier,
+                            text = drawnValue,
+                            modifier = if (stacked) Modifier.fillMaxWidth().plainTextSemantics(value, drawnValue) else Modifier,
                             style = if (valueMonospaced) {
                                 rowStyle.withMonoDigits()
                             } else rowStyle,

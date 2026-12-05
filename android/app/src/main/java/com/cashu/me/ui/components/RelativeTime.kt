@@ -29,18 +29,19 @@ fun formatRelativeTimestamp(
     if (TimeUnit.MILLISECONDS.toSeconds(abs(deltaMs)) < 60) return "Now"
 
     val nowDate: LocalDate = Instant.ofEpochMilli(nowMillis).atZone(dates.zone).toLocalDate()
-    val thenDate: LocalDate = Instant.ofEpochMilli(epochMillis).atZone(dates.zone).toLocalDate()
+    val thenZoned = Instant.ofEpochMilli(epochMillis).atZone(dates.zone)
+    val thenDate: LocalDate = thenZoned.toLocalDate()
 
     if (thenDate == nowDate) {
         val minutes = TimeUnit.MILLISECONDS.toMinutes(deltaMs)
         if (minutes in 0 until 60) return "$minutes min ago"
-        return dates.time(epochMillis)
+        return dates.time(thenZoned)
     }
 
     return when {
-        thenDate == nowDate.minusDays(1) -> "Yesterday ${dates.time(epochMillis)}"
-        thenDate.year == nowDate.year -> dates.monthDay(epochMillis)
-        else -> dates.date(epochMillis)
+        thenDate == nowDate.minusDays(1) -> "Yesterday ${dates.time(thenZoned)}"
+        thenDate.year == nowDate.year -> dates.monthDay(thenZoned)
+        else -> dates.date(thenZoned)
     }
 }
 

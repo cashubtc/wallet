@@ -66,6 +66,7 @@ import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.Core.HomeBalance
 import com.cashu.me.Core.HomeBalanceCycle
@@ -272,6 +273,7 @@ fun HomeScreen(
         // top edge so rows dissolve into the pinned region as they scroll up,
         // matching the iOS LinearGradient scroll mask.
         val body = subcompose(HomeSlot.Body) {
+            val dates = DateDisplay()
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -334,7 +336,7 @@ fun HomeScreen(
                                 model = TransactionRowModel(
                                     transaction = tx,
                                     title = TransactionDisplay.title(tx, walletState.mints),
-                                    timestamp = formatRelativeTimestamp(tx.dateEpochMillis),
+                                    timestamp = formatRelativeTimestamp(tx.dateEpochMillis, dates = dates),
                                     primaryAmount = amountDisplay.primary,
                                     secondaryAmount = amountDisplay.secondary,
                                     amountHidden = settings.hideBalances,

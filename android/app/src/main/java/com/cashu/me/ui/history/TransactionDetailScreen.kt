@@ -56,6 +56,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayText
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.PendingTokenClaimCheckResult
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.OnchainExplorer
@@ -186,7 +187,8 @@ fun TransactionReceiptSheet(
     LaunchedEffect(current.mintUrl, pendingDeposit != null) {
         if (pendingDeposit != null) current.mintUrl?.let(walletManager::refreshOnchainConfirmations)
     }
-    val fields = remember(current, walletState.mints) {
+    val uses24HourClock = DateDisplay.systemUses24HourClock
+    val fields = remember(current, walletState.mints, uses24HourClock) {
         TransactionDisplay.detailFields(current) { com.cashu.me.Core.mintDisplayName(it, walletState.mints) }
             .filterNot { it.label == "Memo" }
             .filterNot { it.label == "Status" && current.isPendingOnchainDeposit && current.onchainDeposit?.isSeen == true }

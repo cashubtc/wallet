@@ -538,15 +538,6 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
     private let footer: Footer
     private let contentLayout: PayFlowContentLayout
 
-    /// Before iOS 26: how far the content still runs on under the footer,
-    /// capped at the fade band. A long memo or the largest text puts the
-    /// details (a New mint note among them) below the buttons, where a hard
-    /// edge gave no sign of them: they fade out into the footer instead, and
-    /// the fade shrinks to nothing as the last line arrives. iOS 26 shows them
-    /// behind the buttons instead, and Android draws Material's hairline over
-    /// its buttons (`scrollEndDivider`).
-    @State private var fadeBelow: CGFloat = 0
-
     init(
         contentLayout: PayFlowContentLayout = .anchoredScrollable,
         @ViewBuilder hero: () -> Hero,
@@ -575,14 +566,7 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                             .safeAreaBar(edge: .bottom, spacing: 0) { footer }
                     } else {
                         anchoredScroll(height: geo.size.height)
-                            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                                let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
-                                let contentBottom = geometry.contentSize.height + geometry.contentInsets.bottom
-                                return min(ScrollFadeMetrics.band, max(0, contentBottom - visibleBottom))
-                            } action: { _, below in
-                                fadeBelow = below
-                            }
-                            .scrollEdgeFade(bottom: 0, band: fadeBelow)
+                            .modifier(PayFlowBottomScrollFade())
                         footer
                     }
                 } else {
@@ -630,6 +614,39 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
             // leaves opacity/scale transitions (the spinner→check morph) untouched.
             .geometryGroup()
         }
+    }
+}
+
+/// Before iOS 26: fades the bottom of the scroll view while content still runs
+/// on under the footer, shrinking to nothing as the last line arrives. Isolated
+/// in its own modifier so scroll-frame updates don't re-evaluate `PayFlowScaffold`.
+struct PayFlowBottomScrollFade: ViewModifier {
+    @State private var fadeBelow: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                Self.fadeBand(
+                    contentOffsetY: geometry.contentOffset.y,
+                    containerHeight: geometry.containerSize.height,
+                    contentHeight: geometry.contentSize.height,
+                    bottomInset: geometry.contentInsets.bottom
+                )
+            } action: { _, below in
+                fadeBelow = below
+            }
+            .scrollEdgeFade(bottom: 0, band: fadeBelow)
+    }
+
+    static func fadeBand(
+        contentOffsetY: CGFloat,
+        containerHeight: CGFloat,
+        contentHeight: CGFloat,
+        bottomInset: CGFloat
+    ) -> CGFloat {
+        let visibleBottom = contentOffsetY + containerHeight
+        let contentBottom = contentHeight + bottomInset
+        return min(ScrollFadeMetrics.band, max(0, contentBottom - visibleBottom))
     }
 }
 

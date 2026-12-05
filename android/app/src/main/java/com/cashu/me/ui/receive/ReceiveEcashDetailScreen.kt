@@ -299,7 +299,7 @@ internal fun ConfirmContent(
                 AnimatedContent(
                     targetState = review?.feeFailure,
                     transitionSpec = {
-                        if (fadesFeeOutcome) fadeThrough() else EnterTransition.None togetherWith ExitTransition.None
+                        if (fadesFeeOutcome) fadeThrough() else (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
