@@ -361,15 +361,17 @@ struct MainWalletView: View {
         return Button {
             cycleHomeBalance(to: next)
         } label: {
-            ZStack {
-                if hidden {
-                    AmountLockup(parts: AmountFormatter.hiddenBalanceParts)
-                        .transition(balanceMaskTransition)
-                } else {
-                    // Bitcoin ↔ fiat stays inside this branch, so the digits
-                    // still roll; only hiding and showing blur.
-                    AmountLockup(parts: parts, value: value, accessibilityPrefix: "Balance")
-                        .transition(balanceMaskTransition)
+            HomeBalanceColumn {
+                ZStack {
+                    if hidden {
+                        AmountLockup(parts: AmountFormatter.hiddenBalanceParts)
+                            .transition(balanceMaskTransition)
+                    } else {
+                        // Bitcoin ↔ fiat stays inside this branch, so the digits
+                        // still roll; only hiding and showing blur.
+                        AmountLockup(parts: parts, value: value, accessibilityPrefix: "Balance")
+                            .transition(balanceMaskTransition)
+                    }
                 }
             }
             // The swap happens inside the Button's label, where the button's
@@ -910,6 +912,38 @@ struct MainWalletView: View {
 private struct LiveHomeState: Equatable {
     let snapshot: HomeSnapshot
     let loaded: Bool
+}
+
+/// Home's balance takes at most 80% of the width it sits in: the screen, on a
+/// phone. A short balance stays at full size well inside it; a long one shrinks
+/// to fit it (the hero's own `minimumScaleFactor`) instead of running to the
+/// screen's edges, so ₿17,042,542 settles near 52 pt on a 390 pt phone rather
+/// than filling it at 64. Android caps the hero the same way
+/// (`HomeBalanceWidthFraction`).
+private struct HomeBalanceColumn: Layout {
+    static let fraction: CGFloat = 0.8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let size = content.sizeThatFits(narrowed(proposal))
+        // Keeps the whole width for itself, so the button's tap area and the
+        // centring are what they were.
+        guard let width = proposal.width, width.isFinite else { return size }
+        return CGSize(width: width, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: narrowed(ProposedViewSize(width: bounds.width, height: bounds.height))
+        )
+    }
+
+    private func narrowed(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        guard let width = proposal.width, width.isFinite else { return proposal }
+        return ProposedViewSize(width: width * Self.fraction, height: proposal.height)
+    }
 }
 
 private struct TopInsetHeightKey: PreferenceKey {

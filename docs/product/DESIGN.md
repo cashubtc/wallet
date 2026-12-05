@@ -1628,6 +1628,21 @@ Figure Rule (`.monospacedDigit()` +
 and fiat sub-line, non-sat pages show the amount in its own currency (no fiat
 conversion — eur is already fiat).
 
+**The Balance Column Rule (2026-12-05).** The home balance runs at most 80%
+of the screen's width (`HomeBalanceColumn` on iOS, `HomeBalanceWidthFraction`
+on Android). A short balance stays at the full hero size well inside it; a
+long one shrinks to fit it, through the platforms' own shrink-to-fit
+(`minimumScaleFactor`, Compose `TextAutoSize`), which also covers the largest
+text sizes. Before, the shrink only began at the screen's edges, so an
+eight-digit balance filled the phone at 64 pt; it now settles near 52 pt on a
+390 pt phone, a nine-digit one near 47 pt. One continuous rule, no steps by
+digit count, so a balance never jumps a size as it crosses a threshold. The
+debug catalog's `tabs-worst` page shows Home with a nine-digit balance.
+<!-- From review on a phone, with ₿17,042,542 on Home: "when we have large
+amounts like this the font is way too large for the big amount". Chosen from
+three drawn side by side: the 80% column, the 28 pt page margin, and today's
+edge to edge. -->
+
 **The Private Balance Rule (2026-10-25).** Tapping the home balance steps
 through bitcoin → fiat → private → bitcoin on the sat page, skipping fiat when
 there's no fiat line (fiat off, no price, under 1¢), and unit → private → unit

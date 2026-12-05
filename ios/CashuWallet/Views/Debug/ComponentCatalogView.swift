@@ -22,7 +22,7 @@ struct ComponentCatalogView: View {
     enum Page {
         case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint
         case sendRecovery(SendRecoveryCatalog.Variant)
-        case receiveEcash(CatalogData), receiveEcashRetry, transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab)
+        case receiveEcash(CatalogData), receiveEcashRetry, transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab), tabsWorst
 
         init(rawValue: String?) {
             switch rawValue {
@@ -33,6 +33,7 @@ struct ComponentCatalogView: View {
             case "history-rows-worst": self = .historyRows(.worst)
             case "tabs": self = .tabs(.wallet)
             case "tabs-history": self = .tabs(.history)
+            case "tabs-worst": self = .tabsWorst
             case "transfer-amount": self = .transferAmount
             case "activity": self = .activity
             case "history": self = .history
@@ -53,7 +54,7 @@ struct ComponentCatalogView: View {
 
         var fillsScreen: Bool {
             switch self {
-            case .awaitingMint, .sendRecovery, .receiveEcash, .receiveEcashRetry, .tabs: return true
+            case .awaitingMint, .sendRecovery, .receiveEcash, .receiveEcashRetry, .tabs, .tabsWorst: return true
             default: return false
             }
         }
@@ -85,6 +86,8 @@ struct ComponentCatalogView: View {
                 HistoryRowsCatalog(data: data)
             case .tabs(let tab):
                 TabsCatalog(tab: tab)
+            case .tabsWorst:
+                TabsCatalog(balance: 123_456_789)
             case .matrix:
                 noticeMatrix
                 bannerSection
@@ -703,8 +706,11 @@ private struct HistoryRowsCatalog: View {
 /// The app's tabs over thirty fixture payments, enough for Home's and
 /// History's rows to run under the tab bar: how they meet the bars at either
 /// edge. `SHOW_COMPONENT_CATALOG=tabs`, or `tabs-history` to open on History.
+/// `tabs-worst` gives Home a nine-digit balance, to see it shrink inside its
+/// column rather than run to the screen's edges.
 private struct TabsCatalog: View {
     var tab: MainTabView.Tab = .wallet
+    var balance: UInt64 = 0
     @EnvironmentObject private var walletManager: WalletManager
     @StateObject private var navigationManager = NavigationManager()
     @State private var staged = false
@@ -720,6 +726,10 @@ private struct TabsCatalog: View {
         .task {
             let now = Date()
             walletManager.mints = [MintInfo(url: "https://testnut.cashu.space", name: "Testnut", isActive: true, balance: 210_000)]
+            if balance > 0 {
+                walletManager.balance = balance
+                walletManager.balancesByUnit = ["sat": balance]
+            }
             walletManager.transactionService.transactions = (0..<30).map { index in
                 WalletTransaction(
                     id: "tabs-\(index)", amount: UInt64(1_000 + index * 137),
