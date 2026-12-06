@@ -23,6 +23,9 @@ struct CashuRequestDetailView: View {
     @State private var regenerationError: String?
     /// Amount of the payment that just landed, for the shared success screen.
     @State private var receivedAmount: UInt64?
+    /// Wallet transaction of that payment, so the receipt names the mint it
+    /// was credited to.
+    @State private var receivedTransactionId: String?
     @State private var showPaymentSuccess = false
     /// VoiceOver Share action for the QR: ShareLink can't be invoked
     /// imperatively, so the accessibility action presents the share sheet.
@@ -157,6 +160,7 @@ struct CashuRequestDetailView: View {
         guard !showPaymentSuccess, let request,
               let payment = paymentObservation.newlyLinkedPayment(in: request.receivedPayments) else { return }
         receivedAmount = payment.amount
+        receivedTransactionId = payment.transactionId
         // PaymentStatusView owns the success haptic on appear — don't buzz here.
         showPaymentSuccess = true
     }
@@ -190,11 +194,14 @@ struct CashuRequestDetailView: View {
                     ?? AmountFormatter.sats(receivedAmount, useBitcoinSymbol: settings.useBitcoinSymbol)
             ))
         }
-        if let request {
-            rows.append(.init(
-                label: "Mint",
-                value: mintDisplayValue(for: request)
-            ))
+        if let request,
+           let mintName = CashuRequestReceiptMint.displayName(
+               transactionId: receivedTransactionId,
+               requestMints: request.mints,
+               transactions: walletManager.transactions,
+               mints: walletManager.mints
+           ) {
+            rows.append(.init(label: "Mint", value: mintName))
         }
         return rows
     }
@@ -423,6 +430,26 @@ struct CashuRequestDetailView: View {
     /// more than one unit.
     private func unitEditable(for request: CashuRequest) -> Bool {
         request.rail == .ecash && (requestMint(for: request)?.supportsMultipleUnits ?? false)
+    }
+}
+
+/// Names the mint a request payment was credited to, for its receipt: the
+/// payment's own transaction when the wallet has loaded it, else the request's
+/// only mint. Nil when neither says, so the receipt omits the row rather than
+/// guessing (a multi-mint or unlocked request can land in any of its mints).
+enum CashuRequestReceiptMint {
+    static func displayName(
+        transactionId: String?,
+        requestMints: [String],
+        transactions: [WalletTransaction],
+        mints: [MintInfo]
+    ) -> String? {
+        let transactionMintUrl = transactionId.flatMap { id in
+            transactions.first { $0.id == id }?.mintUrl
+        }
+        let singleRequestMint = requestMints.count == 1 ? requestMints.first : nil
+        guard let mintUrl = transactionMintUrl ?? singleRequestMint else { return nil }
+        return MintInfo.displayName(for: mintUrl, in: mints)
     }
 }
 

@@ -155,3 +155,64 @@ final class ReusableMintPaymentObservationTests: XCTestCase {
         XCTAssertEqual(observation.newlyIssuedAmount(28), 21)
     }
 }
+
+final class CashuRequestReceiptMintTests: XCTestCase {
+    private let mints = [
+        MintInfo(url: "https://first.example", name: "First Mint", isActive: true, balance: 0),
+        MintInfo(url: "https://second.example", name: "Second Mint", isActive: true, balance: 0),
+    ]
+
+    private func transaction(id: String, mintUrl: String?) -> WalletTransaction {
+        var tx = WalletTransaction(
+            id: id, amount: 21, type: .incoming, kind: .ecash,
+            date: Date(), memo: nil, status: .completed
+        )
+        tx.mintUrl = mintUrl
+        return tx
+    }
+
+    func testNamesTheMintThePaymentWasCreditedTo() {
+        let name = CashuRequestReceiptMint.displayName(
+            transactionId: "paid",
+            requestMints: ["https://first.example", "https://second.example"],
+            transactions: [transaction(id: "paid", mintUrl: "https://second.example")],
+            mints: mints
+        )
+        XCTAssertEqual(name, "Second Mint", "A multi-mint request must not name its first mint")
+    }
+
+    func testCreditedMintOutsideTheWalletShowsItsHost() {
+        let name = CashuRequestReceiptMint.displayName(
+            transactionId: "paid",
+            requestMints: [],
+            transactions: [transaction(id: "paid", mintUrl: "https://unknown.example/")],
+            mints: mints
+        )
+        XCTAssertEqual(name, "unknown.example")
+    }
+
+    func testFallsBackToTheRequestsOnlyMintBeforeTheTransactionLoads() {
+        let name = CashuRequestReceiptMint.displayName(
+            transactionId: "paid",
+            requestMints: ["https://first.example"],
+            transactions: [],
+            mints: mints
+        )
+        XCTAssertEqual(name, "First Mint")
+    }
+
+    func testOmitsTheRowWhenTheCreditedMintIsUnknown() {
+        XCTAssertNil(CashuRequestReceiptMint.displayName(
+            transactionId: "paid",
+            requestMints: [],
+            transactions: [],
+            mints: mints
+        ), "An unlocked request must not show \"Any mint\" on a receipt")
+        XCTAssertNil(CashuRequestReceiptMint.displayName(
+            transactionId: "paid",
+            requestMints: ["https://first.example", "https://second.example"],
+            transactions: [transaction(id: "other", mintUrl: "https://first.example")],
+            mints: mints
+        ))
+    }
+}
