@@ -84,7 +84,6 @@ struct AmountParts: Equatable {
 }
 
 enum AmountFormatter {
-    private static let canonicalFiatLocale = Locale(identifier: "en_US_POSIX")
     private static let formatterCache = AmountNumberFormatterCache()
 
     /// Private mode's stand-in for numerals: always four asterisks, whatever the
@@ -138,25 +137,14 @@ enum AmountFormatter {
         }
     }
 
-    /// Canonical fiat presentation for wallet amounts. A fixed POSIX/US
-    /// presentation keeps the ISO currency's symbol and placement stable across
-    /// device locales (USD is always "$60.00", never "US$60.00" or "60.00 $").
-    static func fiat(_ amount: Double, currencyCode: String) -> String {
-        formatterCache.formatCurrency(
-            amount,
-            currencyCode: currencyCode,
-            locale: canonicalFiatLocale,
-            fractionDigits: fiatDecimals
-        )
-    }
-
-    /// Locale- and precision-parameterized currency formatting backed by the
-    /// same thread-safe formatter cache.
+    /// Fiat the way the device's region writes it: its separators, and where
+    /// it puts the currency symbol. USD reads "$1,234.50" in the US,
+    /// "1.234,50 $" in Germany and "US$1,234.50" in Britain.
     static func fiat(
         _ amount: Double,
         currencyCode: String,
-        locale: Locale,
-        fractionDigits: Int = 2
+        locale: Locale = .current,
+        fractionDigits: Int = fiatDecimals
     ) -> String {
         formatterCache.formatCurrency(
             amount,
@@ -168,27 +156,29 @@ enum AmountFormatter {
 
     /// Fiat decomposed for typesetting.
     ///
-    /// Kept alongside `fiat(_:currencyCode:)` rather than replacing it: a
-    /// currency whose symbol trails the number joins without a space, while a
-    /// unit *word* like `sat` joins with one, and collapsing both conventions
-    /// into `AmountParts.joined` would quietly change the rendered string for
-    /// some currency codes. `testFiatPartsJoinMatchesFiat` asserts the two
-    /// agree for every currency the app offers, so a divergence fails a test
-    /// rather than shipping.
-    static func fiatParts(_ amount: Double, currencyCode: String) -> AmountParts {
+    /// Kept alongside `fiat(_:currencyCode:)` rather than replacing it: the
+    /// region decides the spacing between symbol and number ("1.234,50 €",
+    /// "CHF 60.00"), which the lockup sets with its own gap, so the joined
+    /// parts match the full string up to that space.
+    /// `testFiatPartsMatchFiatForEveryCurrency` holds the two together.
+    static func fiatParts(
+        _ amount: Double,
+        currencyCode: String,
+        locale: Locale = .current
+    ) -> AmountParts {
         formatterCache.formatCurrencyParts(
             amount,
             currencyCode: currencyCode,
-            locale: canonicalFiatLocale,
+            locale: locale,
             fractionDigits: fiatDecimals
         )
     }
 
-    /// Where this currency's symbol sits, and what it is.
-    static func currencyAffix(currencyCode: String) -> AmountParts.Affix {
+    /// Where this currency's symbol sits in the device's region, and what it is.
+    static func currencyAffix(currencyCode: String, locale: Locale = .current) -> AmountParts.Affix {
         formatterCache.currencyAffix(
             currencyCode: currencyCode,
-            locale: canonicalFiatLocale,
+            locale: locale,
             fractionDigits: fiatDecimals
         )
     }
@@ -306,7 +296,7 @@ enum AmountFormatter {
     // (mirrors Android BitcoinAmountEntry -> UnitAmountEntry).
 
     /// Fraction digits in a typed fiat amount.
-    private static let fiatDecimals = 2
+    static let fiatDecimals = 2
 
     /// The locale's decimal separator ("," or "."), shown on the keypad's
     /// decimal key and when rendering a partially typed amount.
@@ -572,13 +562,13 @@ enum AmountFormatter {
         return entryString(baseUnits: UInt64(cents), decimals: fiatDecimals)
     }
 
-    /// Wrap a partial numeric entry with the canonical currency prefix/suffix.
+    /// Wrap a partial numeric entry with the region's currency prefix/suffix.
     @MainActor
     private static func wrapWithCurrencySymbol(_ number: String) -> String {
         formatterCache.wrapCurrency(
             number,
             currencyCode: PriceService.shared.currencyCode,
-            locale: canonicalFiatLocale,
+            locale: .current,
             fractionDigits: fiatDecimals
         )
     }
@@ -707,11 +697,14 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
         )
         let positivePrefix = fullFormatter.positivePrefix ?? ""
         let positiveSuffix = fullFormatter.positiveSuffix ?? ""
+        // The affix is the bare symbol; the lockup sets its own gap.
+        let prefixSymbol = positivePrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffixSymbol = positiveSuffix.trimmingCharacters(in: .whitespacesAndNewlines)
         let affix: AmountParts.Affix
-        if !positivePrefix.isEmpty {
-            affix = .prefix(positivePrefix)
-        } else if !positiveSuffix.isEmpty {
-            affix = .suffix(positiveSuffix)
+        if !prefixSymbol.isEmpty {
+            affix = .prefix(prefixSymbol)
+        } else if !suffixSymbol.isEmpty {
+            affix = .suffix(suffixSymbol)
         } else {
             affix = .none
         }
@@ -746,17 +739,6 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
         formatter.currencyCode = currencyCode
         formatter.minimumFractionDigits = fractionDigits
         formatter.maximumFractionDigits = fractionDigits
-        // NumberFormatter can inject a regular or non-breaking space between a
-        // currency symbol and the number. Wallet-native currency amounts use a
-        // compact affix ("$12.23"), so converted BTC amounts must match it.
-        formatter.positivePrefix = formatter.positivePrefix?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        formatter.positiveSuffix = formatter.positiveSuffix?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        formatter.negativePrefix = formatter.negativePrefix?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        formatter.negativeSuffix = formatter.negativeSuffix?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
         return formatter
     }
 }

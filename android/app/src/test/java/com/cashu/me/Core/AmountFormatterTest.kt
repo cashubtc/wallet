@@ -113,18 +113,21 @@ class AmountFormatterTest {
         assertEquals("$1,234.50", formatter.entryFiatDisplay(raw = "1234.50", currencyCode = "USD"))
     }
 
+    /** Fiat follows the device's region like sats do. iOS `FiatLocaleTests` pins the same strings. */
     @Test
-    fun usdUsesBareLeadingDollarSymbolRegardlessOfDeviceLocale() {
-        val germanFormatter = AmountFormatter(Locale.GERMANY)
+    fun fiatTakesTheRegionsSeparatorsAndSymbolPlacement() {
+        val german = AmountFormatter(Locale.GERMANY)
+        val british = AmountFormatter(Locale.UK)
 
+        assertEquals("1.234,56\u00A0€", german.formatFiat(6_172_800, 20_000.0, "EUR"))
+        assertEquals("1.234,56\u00A0$", german.formatFiat(6_172_800, 20_000.0, "USD"))
+        assertEquals("US$1,234.56", british.formatFiat(6_172_800, 20_000.0, "USD"))
         assertEquals(
-            "$60.00",
-            germanFormatter.formatFiat(
-                amountSats = 300_000,
-                btcPrice = 20_000.0,
-                currencyCode = "USD",
-            ),
+            AmountParts("1.234,56", AmountParts.Affix.Suffix("€")),
+            german.fiatParts(6_172_800, 20_000.0, "EUR"),
         )
+        assertEquals(AmountParts.Affix.Suffix("€"), german.currencyAffix("EUR"))
+        assertEquals("12,5\u00A0€", german.entryFiatDisplay(raw = "12.5", currencyCode = "EUR"))
     }
 
     // ---------------------------------------------------------------------
@@ -178,25 +181,23 @@ class AmountFormatterTest {
     }
 
     /**
-     * Guards the one place the two conventions could diverge: a unit *word*
-     * joins with a space, a trailing currency *symbol* joins without one. Every
-     * currency the app offers is prefix-positioned under the pinned US locale,
-     * so this holds today — and fails loudly if that ever changes.
+     * The region decides the spacing between symbol and number, which the
+     * lockup sets with its own gap, so the split must match the full string
+     * up to whitespace, for every currency the app offers in several regions.
      */
     @Test
-    fun fiatPartsJoinMatchesFormatFiat() {
-        for (code in SettingsManager.supportedFiatCurrencies) {
-            val expected = formatter.formatFiat(
-                amountSats = 300_000,
-                btcPrice = 20_000.0,
-                currencyCode = code,
-            )
-            val parts = formatter.fiatParts(
-                amountSats = 300_000,
-                btcPrice = 20_000.0,
-                currencyCode = code,
-            )
-            assertEquals("split diverged from formatFiat for $code", expected, parts?.joined)
+    fun fiatPartsMatchFormatFiat() {
+        for (region in listOf(Locale.US, Locale.GERMANY, Locale.UK)) {
+            val regional = AmountFormatter(region)
+            for (code in SettingsManager.supportedFiatCurrencies) {
+                val expected = regional.formatFiat(amountSats = 300_000, btcPrice = 20_000.0, currencyCode = code)
+                val parts = regional.fiatParts(amountSats = 300_000, btcPrice = 20_000.0, currencyCode = code)
+                assertEquals(
+                    "split diverged from formatFiat for $code in $region",
+                    expected?.filterNot { it.isWhitespace() },
+                    parts?.joined?.filterNot { it.isWhitespace() },
+                )
+            }
         }
     }
 
@@ -277,7 +278,7 @@ class AmountFormatterTest {
             Locale.setDefault(Locale.GERMANY)
             assertEquals("1.234 sat", dynamicFormatter.formatWalletSats(1_234, useBitcoinSymbol = false))
             assertEquals(",", dynamicFormatter.decimalSeparator)
-            assertEquals("$60.00", dynamicFormatter.formatFiat(300_000, 20_000.0, "USD"))
+            assertEquals("60,00\u00A0$", dynamicFormatter.formatFiat(300_000, 20_000.0, "USD"))
 
             Locale.setDefault(Locale.US)
             assertEquals("1,234 sat", dynamicFormatter.formatWalletSats(1_234, useBitcoinSymbol = false))
@@ -292,7 +293,8 @@ class AmountFormatterTest {
         assertEquals("₿12,345", CurrencyAmount.sats(12_345).formatted(locale = Locale.US))
         assertEquals("₿12.345", CurrencyAmount.sats(12_345).formatted(locale = Locale.GERMANY))
         assertEquals("$1,234.56", CurrencyAmount.usdCents(123_456).formatted(locale = Locale.US))
-        assertEquals("$1.234,56", CurrencyAmount.usdCents(123_456).formatted(locale = Locale.GERMANY))
+        assertEquals("1.234,56\u00A0$", CurrencyAmount.usdCents(123_456).formatted(locale = Locale.GERMANY))
+        assertEquals("1.234,56", CurrencyAmount.usdCents(123_456).formatted(showSymbol = false, locale = Locale.GERMANY))
         assertEquals(
             "4,200 PTS",
             CurrencyAmount(4_200, CurrencyRegistry.currencyForMintUnit("pts")).formatted(locale = Locale.US),
