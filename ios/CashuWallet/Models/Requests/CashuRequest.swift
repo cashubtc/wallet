@@ -4,6 +4,10 @@ struct CashuRequestPayment: Codable, Hashable {
     let transactionId: String
     let amount: UInt64
     let receivedAt: Date
+    /// Mint the payment was credited to, recorded as it is attached so the
+    /// receipt can name it before the wallet's transaction list reloads.
+    /// Optional: payments stored before this field decode with nil.
+    var mintUrl: String? = nil
 }
 
 /// A "receive intent" — anything the user holds out to get paid, across every

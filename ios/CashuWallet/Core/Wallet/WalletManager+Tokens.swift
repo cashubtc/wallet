@@ -117,7 +117,7 @@ extension WalletManager {
     /// both by the review screen and automatic Cashu Request claims.
     private func performTokenReceive(
         tokenString: String
-    ) async throws -> (amount: UInt64, transactionID: String?) {
+    ) async throws -> (amount: UInt64, transactionID: String?, mintURL: String?) {
         let recoveryContext: (mintURL: String, unit: Cdk.CurrencyUnit)? = {
             guard let token = try? tokenService.decodeToken(tokenString: tokenString),
                   let mintURL = try? token.mintUrl().url else { return nil }
@@ -151,7 +151,7 @@ extension WalletManager {
                     self.mintService.trackReceivedMintLocally(url: recoveryContext.mintURL, unit: recoveryContext.unit)
                 }
                 try? await self.ensureMintTrackedForToken(tokenString)
-                return (amount, newTransactionID)
+                return (amount, newTransactionID, recoveryContext?.mintURL)
             } catch {
                 await self.reconcileReceivedAccountsAssumingLease()
                 await self.captureWalletFailureDiagnostics(kind: .receive)
@@ -188,7 +188,8 @@ extension WalletManager {
             CashuRequestStore.shared.attachPayment(
                 requestId: requestId,
                 transactionId: txId,
-                amount: outcome.amount
+                amount: outcome.amount,
+                mintUrl: outcome.mintURL
             )
         }
 

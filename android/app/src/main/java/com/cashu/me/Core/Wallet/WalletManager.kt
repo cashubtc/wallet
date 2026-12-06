@@ -1338,6 +1338,7 @@ class WalletManager(
                         requestId = token.cashuRequestId,
                         transactionId = token.processedId ?: token.cashuRequestId,
                         amount = received,
+                        mintUrl = com.cashu.me.Models.TokenInfo.parse(token.token)?.mint,
                     )
                 }
             }

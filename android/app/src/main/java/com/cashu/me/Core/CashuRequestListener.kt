@@ -234,6 +234,7 @@ class CashuRequestListener(
                     requestId = payload.requestId,
                     transactionId = eventId,
                     amount = amount,
+                    mintUrl = info.mint,
                 )
             }
             ClaimOutcome.Claimed
