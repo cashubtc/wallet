@@ -302,7 +302,7 @@ struct MainWalletView: View {
                     unit: unit,
                     parts: display.primaryParts,
                     value: primaryValue,
-                    label: "Balance: \(display.primary)",
+                    label: "Balance: \(display.primaryParts.spoken)",
                     next: next,
                     phrase: HomeBalanceCycle.actionPhrase(
                         for: next,
