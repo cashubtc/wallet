@@ -790,7 +790,7 @@ struct SendView: View {
     private var generatedIsSat: Bool { generatedTokenUnit.lowercased() == "sat" }
     private var generatedUnitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: generatedTokenUnit) }
     private var generatedFeeText: String {
-        generatedIsSat ? "\(tokenFee) sat" : CurrencyAmount(value: tokenFee, currency: generatedUnitCurrency).formatted()
+        generatedIsSat ? AmountFormatter.sats(tokenFee, useBitcoinSymbol: false) : CurrencyAmount(value: tokenFee, currency: generatedUnitCurrency).formatted()
     }
 
     private func detailRow(label: String, value: String) -> some View {

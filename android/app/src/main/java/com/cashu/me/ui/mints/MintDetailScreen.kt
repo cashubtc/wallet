@@ -190,7 +190,7 @@ fun MintDetailScreen(
                 InspectorRow(
                     style = InspectorRowStyle.Standard,
                     label = "Balance",
-                    value = "${mint.balance} sat",
+                    value = AmountFormatter().formatSats(mint.balance, useBitcoinSymbol = settings.useBitcoinSymbol),
                     // iOS parity: the fiat conversion rides beneath the sat
                     // balance when the user enabled it — sats only, never the
                     // non-sat unit rows below.

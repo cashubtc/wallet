@@ -803,7 +803,7 @@ struct RestoreWalletView: View {
                     .padding(.horizontal)
 
                 if restoreTotalRecovered > 0 {
-                    Label("Recovered: \(restoreTotalRecovered) sats", systemImage: "checkmark.circle.fill")
+                    Label("Recovered: \(AmountFormatter.grouped(restoreTotalRecovered)) sats", systemImage: "checkmark.circle.fill")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.green)

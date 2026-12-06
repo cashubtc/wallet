@@ -121,3 +121,34 @@ final class AmountFormatterCachingTests: XCTestCase {
         XCTAssertEqual(CurrencyAmount.usdCents(100).formatted(), "$1.00")
     }
 }
+
+/// Sat amounts group the way the device's region writes numbers, never with a
+/// fixed comma. Android's `AmountFormatterLocaleInstrumentedTest` pins the same
+/// cases, so the two platforms render one locale identically.
+final class AmountLocaleGroupingTests: XCTestCase {
+    private func grouped(_ value: UInt64, _ identifier: String) -> String {
+        AmountFormatter.grouped(value, locale: Locale(identifier: identifier))
+    }
+
+    func testGroupsWithTheLocaleSeparator() {
+        XCTAssertEqual(grouped(1_337, "en_US"), "1,337")
+        XCTAssertEqual(grouped(1_234_567, "en_US"), "1,234,567")
+        XCTAssertEqual(grouped(1_337, "de_DE"), "1.337")
+        XCTAssertEqual(grouped(1_234_567, "de_DE"), "1.234.567")
+        XCTAssertEqual(grouped(1_337, "sv_SE"), "1\u{00A0}337")
+    }
+
+    func testHonoursTheLocaleGroupSizes() {
+        XCTAssertEqual(grouped(1_234_567, "en_IN"), "12,34,567")
+    }
+
+    func testSatsCarryTheLocaleGroupingInBothUnitModes() {
+        let german = Locale(identifier: "de_DE")
+        XCTAssertEqual(AmountFormatter.sats(1_337, useBitcoinSymbol: true, locale: german), "₿1.337")
+        XCTAssertEqual(AmountFormatter.sats(1_337, useBitcoinSymbol: false, locale: german), "1.337 sat")
+        XCTAssertEqual(
+            AmountFormatter.satsParts(1_337, useBitcoinSymbol: false, locale: german),
+            AmountParts(value: "1.337", affix: .suffix("sat"))
+        )
+    }
+}

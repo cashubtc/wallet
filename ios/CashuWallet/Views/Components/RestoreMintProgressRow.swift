@@ -45,7 +45,7 @@ struct RestoreMintProgressRow: View {
                     Image(systemName: result.totalRecovered > 0 ? "checkmark.circle.fill" : "minus.circle")
                         .foregroundStyle(result.totalRecovered > 0 ? .green : .secondary)
                         .contentTransition(.symbolEffect(.replace))
-                    Text("\(result.unspent) sats")
+                    Text("\(AmountFormatter.grouped(result.unspent)) sats")
                         .font(.subheadline.weight(result.unspent > 0 ? .semibold : .regular))
                         .monospacedDigit()
                         .foregroundStyle(result.unspent > 0 ? .primary : .secondary)

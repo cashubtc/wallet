@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
+import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
@@ -96,6 +97,8 @@ fun MintsScreen(
     onScannedMintUrlConsumed: () -> Unit = {},
 ) {
     val walletState by walletManager.state.collectAsState()
+    val settings by settingsManager.state.collectAsState()
+    val balanceFormatter = remember { AmountFormatter() }
     val scope = rememberCoroutineScope()
 
     var pendingRemoval by remember { mutableStateOf<MintInfo?>(null) }
@@ -194,6 +197,10 @@ fun MintsScreen(
                     Column(modifier = Modifier.animateItem()) {
                         SwipeableMintRow(
                             mint = mint,
+                            balanceLabel = balanceFormatter.formatSats(
+                                mint.balance,
+                                useBitcoinSymbol = settings.useBitcoinSymbol,
+                            ),
                             isActive = isActive,
                             shape = shape,
                             onOpen = { onOpenMint(mint) },
@@ -340,6 +347,7 @@ fun MintsScreen(
 @Composable
 private fun SwipeableMintRow(
     mint: MintInfo,
+    balanceLabel: String,
     isActive: Boolean,
     shape: Shape,
     onOpen: () -> Unit,
@@ -419,6 +427,7 @@ private fun SwipeableMintRow(
     ) {
         MintRow(
             mint = mint,
+            balanceLabel = balanceLabel,
             isActive = isActive,
             shape = shape,
             onClick = onOpen,
@@ -433,6 +442,7 @@ private fun SwipeableMintRow(
 @Composable
 private fun MintRow(
     mint: MintInfo,
+    balanceLabel: String,
     isActive: Boolean,
     shape: Shape,
     onClick: () -> Unit,
@@ -506,7 +516,7 @@ private fun MintRow(
             // Quiet trailing balance (iOS: "N sat" subheadline secondary).
             // Payment-method chips live in Mint Detail, not on list rows.
             Text(
-                text = "${mint.balance} sat",
+                text = balanceLabel,
                 style = MaterialTheme.typography.bodyMedium.withMonoDigits(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

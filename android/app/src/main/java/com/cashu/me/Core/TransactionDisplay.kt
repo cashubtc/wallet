@@ -185,7 +185,7 @@ object TransactionDisplay {
 
     internal fun formatNativeAmount(amount: Long, unit: String): String =
         if (CurrencyRegistry.isSatoshiUnit(unit)) {
-            "$amount sat"
+            AmountFormatter().formatSats(amount, includeUnit = true, useBitcoinSymbol = false)
         } else {
             CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
         }

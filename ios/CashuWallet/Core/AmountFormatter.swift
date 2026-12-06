@@ -99,17 +99,22 @@ enum AmountFormatter {
     /// digits to anchor on, `AmountParts.parse` would read it all as a prefix.
     static let hiddenBalanceParts = AmountParts(value: hiddenDigits, affix: .none)
 
+    /// A whole number grouped the way the device's region writes it: "1,337"
+    /// in the US, "1.337" in Germany and Spain, "1 337" in Sweden. Never a
+    /// fixed separator, which reads as a decimal point on comma-decimal locales.
+    static func grouped(_ value: UInt64, locale: Locale = .current) -> String {
+        formatterCache.formatInteger(value, locale: locale)
+    }
+
     /// Sats decomposed for typesetting. The canonical source; `sats(_:…)` is
     /// this joined back up.
-    static func satsParts(_ sats: UInt64, useBitcoinSymbol: Bool) -> AmountParts {
-        let formatted = formatterCache.formatDecimal(
-            sats,
-            locale: Locale.current,
-            groupingSeparator: ",",
-            maximumFractionDigits: 0
-        )
-        return AmountParts(
-            value: formatted,
+    static func satsParts(
+        _ sats: UInt64,
+        useBitcoinSymbol: Bool,
+        locale: Locale = .current
+    ) -> AmountParts {
+        AmountParts(
+            value: grouped(sats, locale: locale),
             affix: useBitcoinSymbol ? .prefix("₿") : .suffix("sat")
         )
     }
@@ -118,8 +123,13 @@ enum AmountFormatter {
     ///   The `₿` prefix is the unit in symbol mode and is kept either way, so a
     ///   caller appending its own suffix never renders a doubled unit. This is
     ///   a deliberate contract, pinned by `testNoUnitBitcoinSymbolMode`.
-    static func sats(_ sats: UInt64, useBitcoinSymbol: Bool, includeUnit: Bool = true) -> String {
-        let parts = satsParts(sats, useBitcoinSymbol: useBitcoinSymbol)
+    static func sats(
+        _ sats: UInt64,
+        useBitcoinSymbol: Bool,
+        includeUnit: Bool = true,
+        locale: Locale = .current
+    ) -> String {
+        let parts = satsParts(sats, useBitcoinSymbol: useBitcoinSymbol, locale: locale)
         switch parts.affix {
         case .suffix where !includeUnit:
             return parts.value
@@ -545,12 +555,7 @@ enum AmountFormatter {
         )
         let intRaw = parts.first.map(String.init) ?? ""
         let intValue = entryBaseUnits(raw: intRaw, decimals: 0)
-        let groupedInt = formatterCache.formatDecimal(
-            intValue,
-            locale: Locale.current,
-            groupingSeparator: nil,
-            maximumFractionDigits: 0
-        )
+        let groupedInt = grouped(intValue)
 
         guard raw.contains(entrySeparator) else { return groupedInt }
         let fracRaw = parts.count > 1 ? String(parts[1]) : ""
@@ -583,11 +588,6 @@ enum AmountFormatter {
 /// locale identifier, and fraction digits. Formatting runs inside `NSLock.withLock`
 /// so mutable `NumberFormatter` instances are never exposed or shared unsafely.
 private final class AmountNumberFormatterCache: @unchecked Sendable {
-    private struct DecimalKey: Hashable {
-        let localeIdentifier: String
-        let groupingSeparator: String?
-        let maximumFractionDigits: Int
-    }
 
     private struct CurrencyKey: Hashable {
         let currencyCode: String
@@ -604,33 +604,22 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    private var decimalFormatters: [DecimalKey: NumberFormatter] = [:]
+    private var integerFormatters: [String: NumberFormatter] = [:]
     private var currencyEntries: [CurrencyKey: CurrencyEntry] = [:]
 
-    func formatDecimal(
-        _ value: UInt64,
-        locale: Locale,
-        groupingSeparator: String?,
-        maximumFractionDigits: Int
-    ) -> String {
-        let key = DecimalKey(
-            localeIdentifier: locale.identifier,
-            groupingSeparator: groupingSeparator,
-            maximumFractionDigits: maximumFractionDigits
-        )
-        return lock.withLock {
+    /// Whole numbers in the locale's own grouping: its separator, its group
+    /// sizes (Indian lakhs), and its minimum grouping digits.
+    func formatInteger(_ value: UInt64, locale: Locale) -> String {
+        lock.withLock {
             let formatter: NumberFormatter
-            if let cached = decimalFormatters[key] {
+            if let cached = integerFormatters[locale.identifier] {
                 formatter = cached
             } else {
                 let created = NumberFormatter()
                 created.locale = locale
                 created.numberStyle = .decimal
-                created.maximumFractionDigits = maximumFractionDigits
-                if let groupingSeparator {
-                    created.groupingSeparator = groupingSeparator
-                }
-                decimalFormatters[key] = created
+                created.maximumFractionDigits = 0
+                integerFormatters[locale.identifier] = created
                 formatter = created
             }
             return formatter.string(from: NSNumber(value: value)) ?? "\(value)"

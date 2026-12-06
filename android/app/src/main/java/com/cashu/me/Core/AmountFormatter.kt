@@ -37,11 +37,18 @@ class AmountFormatter(
     }
 
     /**
+     * A whole number grouped the way the device's region writes it: "1,337" in
+     * the US, "1.337" in Germany and Spain, "1 337" in Sweden. Matches iOS
+     * `AmountFormatter.grouped`.
+     */
+    fun grouped(amount: Long): String = integerFormat(locale).format(amount)
+
+    /**
      * Sats decomposed for typesetting — the canonical source, of which
      * [formatSatsValue] is just the joined form.
      */
     fun satsParts(amount: Long, useBitcoinSymbol: Boolean): AmountParts = AmountParts(
-        value = integerFormat(locale).format(amount),
+        value = grouped(amount),
         affix = if (useBitcoinSymbol) {
             AmountParts.Affix.Prefix("₿")
         } else {
@@ -136,9 +143,9 @@ class AmountFormatter(
     private fun partialNumber(raw: String): String {
         val parts = raw.split(UnitAmountEntry.SEPARATOR)
         val intValue = parts.getOrNull(0)?.toLongOrNull() ?: 0L
-        val grouped = integerFormat(locale).format(intValue)
-        if (!raw.contains(UnitAmountEntry.SEPARATOR)) return grouped
-        return grouped + decimalSeparator + parts.getOrNull(1).orEmpty()
+        val groupedInt = grouped(intValue)
+        if (!raw.contains(UnitAmountEntry.SEPARATOR)) return groupedInt
+        return groupedInt + decimalSeparator + parts.getOrNull(1).orEmpty()
     }
 
     /**

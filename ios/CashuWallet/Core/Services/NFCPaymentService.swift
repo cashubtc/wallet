@@ -167,7 +167,7 @@ final class NFCPaymentService {
                     approve: { total in
                         let host = URL(string: selectedMint.url)?.host ?? selectedMint.url
                         let memo = request.description()?.components(separatedBy: .newlines).joined(separator: " ").prefix(120)
-                        self.showPayment("Amount: \(amount) sat\nMint: \(host)\nMemo: \(memo.map(String.init) ?? "None")\nTotal: \(total) sat")
+                        self.showPayment("Amount: \(AmountFormatter.grouped(amount)) sat\nMint: \(host)\nMemo: \(memo.map(String.init) ?? "None")\nTotal: \(AmountFormatter.grouped(total)) sat")
                         await Task.yield()
                         try await self.policy.authorizeAndRecord(total: total,
                             isActive: self.isActive, authenticate: self.authenticate)
