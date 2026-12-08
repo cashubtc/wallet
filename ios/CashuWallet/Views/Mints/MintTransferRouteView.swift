@@ -252,11 +252,11 @@ struct MintTransferRouteView: View {
             .accessibilityLabel(label)
     }
 
-    /// The balance, then the problem in red words with no glyph, as the note
-    /// under the amount is written.
+    /// The balance, then the problem in the caution's words with no glyph, as
+    /// the note under the amount is written.
     private func problemLine(_ balance: String, _ problem: String) -> Text {
         let words = Text(problem).foregroundStyle(ErrorSeverity.caution.noteForeground)
-        return Text("\(balance) · \(words)")
+        return Text("\(balance), \(words)")
     }
 
     private func supportText(_ text: String) -> some View {

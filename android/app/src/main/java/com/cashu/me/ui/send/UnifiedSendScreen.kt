@@ -112,6 +112,8 @@ import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.EmptyStateSize
 import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.InlineNoticeHost
 import com.cashu.me.ui.components.InspectorRow
@@ -1574,7 +1576,9 @@ private fun ConfirmFace(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
+                .padding(bottom = CashuTheme.spacing.section),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
@@ -1706,57 +1710,46 @@ private fun ConfirmFace(
                 }
             }
         }
-        when (cashuRoute) {
-            is CashuPaymentRequestRoute.UnsupportedUnit -> {
-                Spacer(Modifier.height(CashuTheme.spacing.default))
-                InlineNotice(
-                    text = unsupportedCashuRequestUnit,
-                    severity = NoticeSeverity.Caution,
-                )
-            }
-            CashuPaymentRequestRoute.MissingAmount -> {
-                Spacer(Modifier.height(CashuTheme.spacing.default))
-                InlineNotice(
-                    text = "This Cashu Request does not include an amount. Enter an amount before paying.",
-                    severity = NoticeSeverity.Caution,
-                )
-            }
+        // The route's note and a failed payment follow the rows, in their
+        // column (iOS `DetailNotes`).
+        val routeNote = when (cashuRoute) {
+            is CashuPaymentRequestRoute.UnsupportedUnit -> DetailNote(
+                text = unsupportedCashuRequestUnit,
+                severity = NoticeSeverity.Caution,
+            )
+            CashuPaymentRequestRoute.MissingAmount -> DetailNote(
+                text = "This Cashu Request does not include an amount. Enter an amount before paying.",
+                severity = NoticeSeverity.Caution,
+            )
             is CashuPaymentRequestRoute.AcquireThenPay -> {
-                Spacer(Modifier.height(CashuTheme.spacing.default))
-                InlineNotice(
+                val noMintCanFund = cashuRoute.targetMintUrl == null && cashuRoute.mintUrls.isEmpty()
+                DetailNote(
                     text = when {
-                        cashuRoute.targetMintUrl == null && cashuRoute.mintUrls.isEmpty() ->
+                        noMintCanFund ->
                             "This request does not name a mint and no wallet mint can fund it."
                         cashuRoute.addsNewMint ->
                             "The requested mint will be added and funded before payment."
                         else ->
                             "The target mint will be funded before payment."
                     },
-                    severity = if (
-                        cashuRoute.targetMintUrl == null && cashuRoute.mintUrls.isEmpty()
-                    ) {
-                        NoticeSeverity.Caution
-                    } else {
-                        NoticeSeverity.Info
-                    },
-                )
-                if (!cashuRoute.addsNewMint && canPickMint) {
-                    GhostButton(context = TextButtonContext.Compact, text = "Choose another mint", onClick = onPickMint)
-                }
-            }
-            is CashuPaymentRequestRoute.PayBolt11Fallback -> {
-                Spacer(Modifier.height(CashuTheme.spacing.default))
-                InlineNotice(
-                    text = lightningFallback,
-                    severity = NoticeSeverity.Info,
+                    severity = if (noMintCanFund) NoticeSeverity.Caution else NoticeSeverity.Info,
                 )
             }
+            is CashuPaymentRequestRoute.PayBolt11Fallback -> DetailNote(
+                text = lightningFallback,
+                severity = NoticeSeverity.Info,
+            )
             is CashuPaymentRequestRoute.PayWithEcash,
-            null -> Unit
+            null -> null
         }
-        if (confirmError != null) {
-            Spacer(Modifier.height(CashuTheme.spacing.default))
-            InlineNotice(text = confirmError, severity = NoticeSeverity.Error)
+        DetailNotes(
+            notes = listOfNotNull(
+                routeNote,
+                confirmError?.let { DetailNote(text = it, severity = NoticeSeverity.Error) },
+            ),
+        )
+        if (cashuRoute is CashuPaymentRequestRoute.AcquireThenPay && !cashuRoute.addsNewMint && canPickMint) {
+            GhostButton(context = TextButtonContext.Compact, text = "Choose another mint", onClick = onPickMint)
         }
         }
         }
@@ -1837,7 +1830,9 @@ private fun AmountlessBlockedFace(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
+                    .padding(bottom = CashuTheme.spacing.section),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The confirm face's hero position, so the caution sits where

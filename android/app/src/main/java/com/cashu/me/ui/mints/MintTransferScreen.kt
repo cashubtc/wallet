@@ -84,7 +84,8 @@ import com.cashu.me.ui.components.AmountNoteStyle
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.EmptyStateSize
 import com.cashu.me.ui.components.FlowSheetTitle
-import com.cashu.me.ui.components.InlineNotice
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.NoticeSeverity
@@ -748,8 +749,9 @@ private fun WalletMessageSeverity.toNoticeSeverity(): NoticeSeverity = when (thi
     WalletMessageSeverity.Info -> NoticeSeverity.Info
 }
 
+// Internal so the screenshot test can render it.
 @Composable
-private fun EntryFace(
+internal fun EntryFace(
     source: MintInfo,
     destination: MintInfo,
     amount: String,
@@ -974,7 +976,9 @@ private fun ReviewFace(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
+                    .padding(bottom = CashuTheme.spacing.section),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
@@ -1061,20 +1065,19 @@ private fun ReviewFace(
                         }
                     }
                 }
-            }
-            // Beside the button just pressed: the commit found its quotes
-            // lapsed and this is the fee that applies now. The notice's own
-            // polite live region announces it.
-            AnimatedVisibility(
-                visible = content.requoted && content.plan != null && !content.pending && content.failure == null,
-                enter = fadeIn(quietSpec()),
-                exit = fadeOut(quietSpec()),
-            ) {
-                InlineNotice(
-                    text = "The fee was updated. Check it and transfer again.",
-                    severity = NoticeSeverity.Info,
-                    centered = true,
-                    modifier = Modifier.padding(bottom = CashuTheme.spacing.snug),
+                // The commit found its quotes lapsed and this is the fee that
+                // applies now: said under the rows whose fee it is about, in
+                // their column, as iOS places it. The note's own polite live
+                // region announces it.
+                DetailNotes(
+                    notes = listOfNotNull(
+                        DetailNote(
+                            text = "The fee was updated. Check it and transfer again.",
+                            severity = NoticeSeverity.Info,
+                        ).takeIf {
+                            content.requoted && content.plan != null && !content.pending && content.failure == null
+                        },
+                    ),
                 )
             }
             // The button fades with the hero, keyed on which button it is.

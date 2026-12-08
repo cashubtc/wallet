@@ -68,9 +68,16 @@ struct ReceiveTokenDetailView: View {
     @State private var mintUrl: String = ""
     @State private var errorMessage: String?
     @State private var isLoadingFee = true
+    /// Incremented on Retry so the fee retry runs inside `.task(id:)` and
+    /// cancels automatically if the sheet is dismissed mid-retry.
+    @State private var feeAttempt = 0
+    /// Set when Retry is first tapped: from then on the answer fades through
+    /// (the warning giving way to the amount, Amount to Fee) instead of
+    /// cutting. The first load stays as it was, with nothing to fade from.
+    @State private var feeOutcomeFades = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var p2pkPubkeys: [String] = []
     @State private var tokenLockedToKnownKey = true
-    @State private var mintIsKnown = true
 
     /// Drives the shared full-screen status view once the user taps Receive:
     /// nil = confirm screen, .processing = "Claiming…", .success = "Payment
@@ -97,15 +104,41 @@ struct ReceiveTokenDetailView: View {
         // parseToken() in .onAppear would otherwise make, which fires
         // CurrencyAmountDisplay's .animation(value: sats) while PayFlowScaffold's
         // GeometryReader is still resolving — sliding the hero in from the
-        // top-left. Env-dependent state (mintIsKnown / tokenLockedToKnownKey /
-        // fee) still resolves in onAppear; the hero may tick down by the fee
-        // once the preview lands (netReceiveAmount), which animates in place.
+        // top-left. Env-dependent state (tokenLockedToKnownKey / fee) still
+        // resolves in onAppear; the hero may tick down by the fee once the
+        // preview lands (netReceiveAmount), which animates in place. The mint is
+        // read here too, so the "New mint" notice is right on frame 1.
         let decoded = try? Token.decode(encodedToken: tokenString)
         let amount = decoded.flatMap { try? $0.value().value } ?? 0
         _tokenAmount = State(initialValue: amount)
         let unit = (decoded?.unit() ?? nil).map(PaymentRequestDecoder.unitDescription) ?? "sat"
         _tokenUnit = State(initialValue: unit)
         _reviewPresentation = State(initialValue: ReceiveTokenReviewPresentation(rawMemo: decoded?.memo()))
+        _mintUrl = State(initialValue: Self.tokenMintUrl(decoded))
+    }
+
+    /// The mint a token is from, read as the page is made; empty when the token doesn't decode.
+    static func tokenMintUrl(_ token: Token?) -> String {
+        (token.flatMap { try? $0.mintUrl() })?.url ?? ""
+    }
+
+    /// Whether the page says "New mint". Only the mint decides it, so it shows from the first
+    /// frame: while the fee preview loads, once it lands, and if it fails (the mint is no less
+    /// new, and the page holds still through Retry). Waiting for the fee put it in after
+    /// Receive was live.
+    static func warnsOfNewMint(mintUrl: String, mintIsKnown: Bool) -> Bool {
+        !mintUrl.isEmpty && !mintIsKnown
+    }
+
+    /// The body under "New mint", word for word as Android says it.
+    static func newMintMessage(host: String) -> String {
+        "You haven't used \(host) before. Receiving adds it to your wallet, so only continue if you trust it."
+    }
+
+    /// Read live, as Android does: a mint added meanwhile (a claim that got that far before
+    /// failing) is no longer new.
+    private var mintIsKnown: Bool {
+        walletManager.isMintKnown(url: mintUrl)
     }
 
     /// Whether the token is denominated in sats (the common path — keep the
@@ -173,6 +206,10 @@ struct ReceiveTokenDetailView: View {
         .task(id: tokenString) {
             await parseToken()
         }
+        .task(id: feeAttempt) {
+            guard feeAttempt > 0 else { return }
+            await calculateFee()
+        }
         .interactiveDismissDisabled(phase == .processing)
     }
 
@@ -183,60 +220,72 @@ struct ReceiveTokenDetailView: View {
     /// rows are hairline-on-canvas, matching every other detail surface.
     private var confirmContent: some View {
         PayFlowScaffold {
-            if let feeFailure {
-                if isLoadingFee {
-                    SpinnerRing()
-                        .accessibilityLabel("Retrying fee preview")
-                } else {
+            // One slot: the warning and the amount fade through each other in
+            // place rather than stacking for the length of the swap.
+            ZStack {
+                if let feeFailure {
+                    // Holds still through Retry: only the button says "Retrying…".
+                    // Swapping in a spinner flashed it for a frame when the retry
+                    // failed at once (offline).
                     ConfirmCautionFace(message: feeFailure.title, detail: feeFailure.message)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("receive-token-fee-failure")
                         .onAppear {
                             AccessibilityNotification.Announcement(feeFailure.title + ". " + feeFailure.message).post()
                         }
+                        .transition(feeWarningTransition)
+                } else if isSatUnit {
+                    CurrencyAmountDisplay(
+                        sats: netReceiveAmount,
+                        primary: $settings.amountDisplayPrimary
+                    )
+                    // A nine-digit amount scales down before it reaches the screen's
+                    // edges, as on Android (`spacing.page`).
+                    .padding(.horizontal, 28)
+                    .transition(feeAnswerTransition)
+                } else {
+                    // Non-sat account unit: show it directly, no BTC-price flip.
+                    AmountLockup(
+                        parts: AmountParts.parse(formatAmount(netReceiveAmount)),
+                        role: .amountHero,
+                        value: Double(netReceiveAmount)
+                    )
+                    .padding(.horizontal, 28)
+                    .transition(feeAnswerTransition)
                 }
-            } else if isSatUnit {
-                CurrencyAmountDisplay(
-                    sats: netReceiveAmount,
-                    primary: $settings.amountDisplayPrimary
-                )
-            } else {
-                // Non-sat account unit: show it directly, no BTC-price flip.
-                AmountLockup(
-                    parts: AmountParts.parse(formatAmount(netReceiveAmount)),
-                    role: .amountHero,
-                    value: Double(netReceiveAmount)
-                )
             }
         } details: {
-            VStack(spacing: 16) {
+            VStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    if feeFailure != nil {
-                        detailRow(label: "Amount", value: formatAmount(tokenAmount))
-                    } else if isLoadingFee {
-                        PaymentDetailPair(label: "Fee") {
-                            ProgressView().scaleEffect(0.8)
-                        }
-                        .paymentDetailRow()
-                    } else if let receiveFee {
-                        // Prospective charge (docs/product/copy-guidance.md):
-                        // "No fee" states the user is charged nothing; a bare
-                        // "0 sat" reads as an accounting figure.
-                        detailRow(
-                            label: "Fee",
-                            value: receiveFee == 0 ? "No fee" : formatFee(receiveFee)
-                        )
-                    } else {
-                        PaymentDetailPair(label: feeFailure?.title ?? "Fee unavailable") {
-                            Button {
-                                Task { await calculateFee() }
-                            } label: {
-                                Text("Retry")
-                                    .frame(minHeight: PaymentDetailMetrics.minimumTouchHeight)
+                    // Amount gives way to Fee in place, like the warning above it.
+                    ZStack {
+                        if feeFailure != nil {
+                            detailRow(label: "Amount", value: formatAmount(tokenAmount))
+                                .transition(feeWarningTransition)
+                        } else if isLoadingFee {
+                            PaymentDetailPair(label: "Fee") {
+                                ProgressView().scaleEffect(0.8)
                             }
-                            .disabled(!isValidToken)
+                            .paymentDetailRow()
+                        } else if let receiveFee {
+                            // Prospective charge (docs/product/copy-guidance.md):
+                            // "No fee" states the user is charged nothing; a bare
+                            // "0 sat" reads as an accounting figure.
+                            detailRow(
+                                label: "Fee",
+                                value: receiveFee == 0 ? "No fee" : formatFee(receiveFee)
+                            )
+                            .transition(feeAnswerTransition)
+                        } else {
+                            PaymentDetailPair(label: feeFailure?.title ?? "Fee unavailable") {
+                                Button(action: retryFee) {
+                                    Text("Retry")
+                                        .frame(minHeight: PaymentDetailMetrics.minimumTouchHeight)
+                                }
+                                .disabled(!isValidToken)
+                            }
+                            .paymentDetailRow()
                         }
-                        .paymentDetailRow()
                     }
                     detailRow(label: "Mint", value: MintInfo.displayName(for: mintUrl, in: walletManager.mints))
                     if let memo = reviewPresentation.memo {
@@ -246,41 +295,39 @@ struct ReceiveTokenDetailView: View {
                         lockedToRow
                     }
                 }
-                .padding(.horizontal)
 
-                if receiveFee != nil && !isLoadingFee && !mintIsKnown && !mintUrl.isEmpty {
-                    InlineNotice(
-                        message: "You haven't used \(shortMintUrl(mintUrl)) before. Receiving adds it to your wallet — only continue if you trust it.",
-                        title: "New mint",
-                        severity: .caution
-                    )
-                    .padding(.horizontal)
-                }
+                DetailNotes {
+                    if Self.warnsOfNewMint(mintUrl: mintUrl, mintIsKnown: mintIsKnown) {
+                        InlineNotice(
+                            message: Self.newMintMessage(host: shortMintUrl(mintUrl)),
+                            title: "New mint",
+                            severity: .caution
+                        )
+                    }
 
-                if let error = errorMessage {
-                    InlineNotice(message: error, severity: .error)
-                        .padding(.horizontal)
+                    if let error = errorMessage {
+                        InlineNotice(message: error, severity: .error)
+                    }
                 }
             }
+            .padding(.horizontal)
         } footer: {
             VStack(spacing: 12) {
-                if feeFailure != nil {
-                    Button {
-                        Task { await calculateFee() }
-                    } label: {
-                        Text(isLoadingFee ? "Retrying…" : "Retry")
-                    }
-                    .accessibilityIdentifier("receive-token-retry")
-                    .glassButton()
-                    .disabled(isLoadingFee)
-                } else {
-                    Button(action: receiveToken) {
-                        Text(reviewPresentation.claimActionTitle)
-                    }
-                    .accessibilityIdentifier("receive-token-confirm")
-                    .glassButton()
-                    .disabled(!isValidToken || !tokenLockedToKnownKey || isLoadingFee || receiveFee == nil)
+                // One button for Retry and Receive, so its glass stays put and
+                // only the words change: at once when tapped, faded when the
+                // answer comes in (calculateFee animates that).
+                let retries = feeFailure != nil
+                Button {
+                    if retries { retryFee() } else { receiveToken() }
+                } label: {
+                    Text(retries ? (isLoadingFee ? "Retrying…" : "Retry") : reviewPresentation.claimActionTitle)
+                        .contentTransition(.opacity)
                 }
+                .accessibilityIdentifier(retries ? "receive-token-retry" : "receive-token-confirm")
+                .glassButton()
+                .disabled(retries
+                    ? isLoadingFee
+                    : !isValidToken || !tokenLockedToKnownKey || isLoadingFee || receiveFee == nil)
 
                 if let secondaryActionTitle, let onSecondaryAction {
                     Button(action: onSecondaryAction) {
@@ -409,6 +456,7 @@ struct ReceiveTokenDetailView: View {
     // MARK: - Actions
 
     private func parseToken() async {
+        feeAttempt = 0
         isValidToken = false
         do {
             let token = try walletManager.decodeToken(tokenString: tokenString)
@@ -417,7 +465,6 @@ struct ReceiveTokenDetailView: View {
             // would be a no-op at best and re-trigger the entry animation at worst.
             let mint = try token.mintUrl()
             self.mintUrl = mint.url
-            self.mintIsKnown = walletManager.isMintKnown(url: mint.url)
             isValidToken = true
 
             let tokenP2PKPubkeys = token.p2pkPubkeys()
@@ -435,24 +482,90 @@ struct ReceiveTokenDetailView: View {
         }
     }
 
+    private func retryFee() {
+        isLoadingFee = true
+        feeAttempt += 1
+    }
+
+    /// Runs a fee preview check, holding retries for at least `retryHold` so an
+    /// instant offline failure reads as a check rather than a flicker. Returns
+    /// `nil` if cancelled while awaiting the mint or the hold.
+    static func awaitFeePreview<T>(
+        isRetry: Bool,
+        retryHold: Duration = .milliseconds(500),
+        fetch: () async throws -> T
+    ) async -> Result<T, Error>? {
+        guard !Task.isCancelled else { return nil }
+        let hold: Duration? = isRetry ? retryHold : nil
+        let started = ContinuousClock.now
+        let outcome: Result<T, Error>
+        do {
+            outcome = .success(try await fetch())
+        } catch {
+            outcome = .failure(error)
+        }
+        if let hold {
+            try? await Task.sleep(until: started + hold, clock: .continuous)
+        }
+        guard !Task.isCancelled else { return nil }
+        return outcome
+    }
+
     private func calculateFee() async {
         guard !Task.isCancelled else { return }
+        // A retry shows "Retrying…" for at least half a second, so one that
+        // fails at once (offline) reads as a check rather than a flicker. The
+        // first load isn't held: it has no button to answer.
+        let isRetry = feeFailure != nil
+        if isRetry { feeOutcomeFades = true }
         isLoadingFee = true
         receiveFee = nil
-        do {
-            let preview = try await walletManager.previewReceiveToken(tokenString: tokenString)
-            guard !Task.isCancelled else { return }
-            tokenAmount = preview.info.amount
-            tokenUnit = preview.info.unit
-            mintUrl = preview.info.mint
-            reviewPresentation = ReceiveTokenReviewPresentation(rawMemo: preview.info.memo)
-            receiveFee = preview.fee
-            feeFailure = nil
-        } catch {
-            guard !Task.isCancelled else { return }
-            feeFailure = ReceiveFeeFailure.classify(error)
+        // A retry's answer lands as one change: the warning fading through to the
+        // amount, Amount to Fee, and Retrying… to Receive (or back to Retry).
+        let land: Animation? = isRetry ? SharedAxis.animation(reduceMotion: reduceMotion) : nil
+        guard let outcome = await Self.awaitFeePreview(isRetry: isRetry, fetch: {
+            try await walletManager.previewReceiveToken(tokenString: tokenString)
+        }) else {
+            return
         }
-        isLoadingFee = false
+        switch outcome {
+        case .success(let preview):
+            withAnimation(land) {
+                tokenAmount = preview.info.amount
+                tokenUnit = preview.info.unit
+                mintUrl = preview.info.mint
+                reviewPresentation = ReceiveTokenReviewPresentation(rawMemo: preview.info.memo)
+                receiveFee = preview.fee
+                feeFailure = nil
+                isLoadingFee = false
+            }
+        case .failure(let error):
+            let failure = ReceiveFeeFailure.classify(error)
+            withAnimation(land) {
+                feeFailure = failure
+                isLoadingFee = false
+            }
+            // The face stayed on screen, so its own announcement doesn't run again.
+            if isRetry {
+                AccessibilityNotification.Announcement(failure.title + ". " + failure.message).post()
+            }
+        }
+    }
+
+    /// The warning and the Amount row. They only leave when a Retry is
+    /// answered, so they always fade out (the first half of
+    /// `SharedAxis.fadeThrough`), and they arrive at once on the first load.
+    private var feeWarningTransition: AnyTransition {
+        .asymmetric(insertion: feeOutcomeFades ? SharedAxis.fadeThroughIn : .identity,
+                    removal: SharedAxis.fadeThroughOut)
+    }
+
+    /// The amount and the Fee row: faded in once the warning has gone after a
+    /// Retry, so the two never share the slot; in place on the first load. They
+    /// only leave when the first load fails, which stays a cut.
+    private var feeAnswerTransition: AnyTransition {
+        .asymmetric(insertion: feeOutcomeFades ? SharedAxis.fadeThroughIn : .identity,
+                    removal: .identity)
     }
 
     func receiveToken() {

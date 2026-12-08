@@ -224,7 +224,9 @@ fun PaymentStatusScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
+                    .padding(bottom = CashuTheme.spacing.section),
             ) {
                 Spacer(Modifier.height(scaffoldHeight * StatusTopFraction))
                 Column(

@@ -374,7 +374,7 @@ extension WalletManager {
 
         for tx in transactionService.transactions where tx.type == .incoming {
             guard let quoteId = tx.quoteId, ownedQuoteIds.contains(quoteId) else { continue }
-            store.attachPayment(quoteId: quoteId, transactionId: tx.id, amount: tx.amount)
+            store.attachPayment(quoteId: quoteId, transactionId: tx.id, amount: tx.amount, mintUrl: tx.mintUrl)
         }
     }
 

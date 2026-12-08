@@ -203,7 +203,7 @@ class FunctionalWalletJourneyTest {
         val fake = checkNotNull(fixture.fakeGateway)
 
         robot.awaitTag(UiTestTags.ReceiveEcashDetail)
-            .awaitText("New mint: mint.minibits.cash")
+            .awaitText("You haven't used mint.minibits.cash before.", substring = true)
             .tapTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive")
             .awaitText("Payment Received!")
             .tapText("Done")

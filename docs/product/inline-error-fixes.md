@@ -126,15 +126,28 @@ Two corollaries worth stating explicitly:
 - **Under an amount being entered, the note takes the conversion line.** On the
   Send and Transfer amount screens, a note about the amount ("Insufficient
   balance", "Not enough left for the fee. Use Max.", a failed Max quote) is
-  said in the fiat line's place, as words with no glyph: red for `error` and
-  `caution` alike, secondary for `info`. Orange text fails contrast on a light
-  background, so the tiers share red; iOS uses the red it shows under Increase
-  Contrast in light mode, since the standard red is short of 4.5:1 on white.
+  said in the fiat line's place, as words with no glyph: red for `error`,
+  secondary for `info`. iOS uses the red it shows under Increase Contrast in
+  light mode, since the standard red is short of 4.5:1 on white. *(2026-12-04:
+  `caution` is no longer red. A caution is never red, and its colour is a
+  native one: the system orange in dark mode, and in light mode, where plain
+  orange is 2.2:1 on white, the label's ink, as Apple's own apps write it.
+  Custom ambers were tried and turned down. iOS `ErrorSeverity.noteForeground`,
+  Android `noteColor` from `CashuColors.cautionText`. Caution glyphs elsewhere
+  stay orange.)*
   The line is already there, so the note costs no room and the amount does not
   move. It wraps rather than truncating. The component is `AmountNoteLine`,
   reached through `CurrencyAmountDisplay(note:)` on iOS and
   `AmountFlipDisplay(note =)` on Android. VoiceOver announces it with its
   severity; TalkBack hears it through a polite live region.
+- **After detail rows, the notice takes the rows' column** *(2026-12-04)*. A
+  notice that follows a screen's Fee / Mint / Memo rows is set in their width
+  and type, its text on the labels' edge, with no glyph, under one hairline:
+  `DetailNotes` on both platforms (DESIGN.md, The Aligned-Note Rule). Its
+  first line carries the tier in colour, as the amount note does: red for an
+  `error`, the caution's ink for a `caution`. VoiceOver and TalkBack both hear
+  the tier first. The channel is still in-context; only its look follows the
+  rows.
 
 ### 1c. Copy
 
@@ -185,6 +198,7 @@ Recorded so a future reviewer doesn't "fix" it back into uniformity.
 | Type | M3 type scale (`bodySmall` / `labelMedium`) | Dynamic Type (`.footnote` / `.caption`) |
 | Transient channel | `Snackbar` | bottom-pinned banner |
 | Screen-level | container + retry | `ContentUnavailableView` |
+| Notes after detail rows *(2026-12-04)* | no glyph, the rows' `bodyMedium` | no glyph, the rows' `.footnote` |
 
 **The glyphs are inverted between platforms, and that is correct.** Material uses
 the filled circle for field errors and reserves the triangle for warnings; Apple

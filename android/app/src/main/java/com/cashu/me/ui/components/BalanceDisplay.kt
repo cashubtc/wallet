@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.sp
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountParts
@@ -90,6 +91,8 @@ private sealed interface BalanceStatusLine {
  * @param hidden private mode: [amount] is already masked, the hero reads
  *   "Balance hidden", and the fiat line stays empty. A delta beat and a
  *   status message still show.
+ * @param primaryMaxWidth the widest the amount may run. A longer one shrinks to
+ *   fit it (the hero's own auto-size) rather than reaching the screen's edges.
  */
 @Composable
 fun BalanceDisplay(
@@ -101,6 +104,7 @@ fun BalanceDisplay(
     onPrimaryClick: (() -> Unit)? = null,
     primaryClickLabel: String? = null,
     hidden: Boolean = false,
+    primaryMaxWidth: Dp = Dp.Unspecified,
 ) {
     val reduceMotion = rememberReducedMotion()
     val primaryClickModifier = if (onPrimaryClick != null) {
@@ -130,7 +134,7 @@ fun BalanceDisplay(
         AmountHero(
             parts = amount.primaryParts,
             scale = AmountScale.Hero,
-            modifier = primaryClickModifier,
+            modifier = Modifier.widthIn(max = primaryMaxWidth).then(primaryClickModifier),
             rollDigits = true,
             accessibilityPrefix = "Balance",
             accessibilityLabel = HomeBalanceCycle.HiddenLabel.takeIf { hidden },

@@ -1,5 +1,9 @@
 package com.cashu.me.ui.receive
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -29,6 +33,7 @@ import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.settings.P2PKKeyDisplay
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.fadeThrough
 
 /**
  * Shared review/claim core for ecash tokens — one implementation behind both
@@ -129,9 +134,9 @@ internal fun P2PKLockState.presentation(): P2PKLockPresentation? = when (this) {
     is P2PKLockState.Locked -> P2PKLockPresentation(
         targetLabels = targets.map(P2PKKeyDisplay::shortLabel),
         statusText = if (claimable) {
-            "Claimable · Your key"
+            "Claimable, your key"
         } else {
-            "Unclaimable · Key unavailable"
+            "Unclaimable, key unavailable"
         },
         claimable = claimable,
     )
@@ -297,28 +302,40 @@ internal fun TokenInspectorRows(
     modifier: Modifier = Modifier,
     mintName: String = mintDisplayName(info.mint, emptyList()),
     feeFailure: ReceiveFeeFailure? = null,
+    // After a Retry, Amount gives way to Fee by fading through, in step with
+    // the hero above; otherwise the row changes in place.
+    fadesFeeOutcome: Boolean = false,
 ) {
     val isSatToken = info.unit.equals("sat", ignoreCase = true)
     val tokenCurrency = CurrencyRegistry.currencyForMintUnit(info.unit)
     val lockPresentation = p2pkLock?.presentation()
     Column(modifier = modifier.fillMaxWidth()) {
-        if (feeFailure != null) {
-            InspectorRow(
-                label = "Amount",
-                value = if (isSatToken) formatter.formatWalletSats(info.amount, useBitcoinSymbol)
-                    else CurrencyAmount(info.amount, tokenCurrency).formatted(),
-            )
-        } else {
-            InspectorRow(
-                label = "Fee",
-                value = when {
-                    fee == null -> ""
-                    fee == 0L -> "No fee"
-                    isSatToken -> formatter.formatWalletSats(fee, useBitcoinSymbol)
-                    else -> CurrencyAmount(fee, tokenCurrency).formatted()
-                },
-                loading = fee == null,
-            )
+        AnimatedContent(
+            targetState = feeFailure != null,
+            transitionSpec = {
+                if (fadesFeeOutcome) fadeThrough() else (EnterTransition.None togetherWith ExitTransition.None).using(null)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = "receive-fee-row",
+        ) { failed ->
+            if (failed) {
+                InspectorRow(
+                    label = "Amount",
+                    value = if (isSatToken) formatter.formatWalletSats(info.amount, useBitcoinSymbol)
+                        else CurrencyAmount(info.amount, tokenCurrency).formatted(),
+                )
+            } else {
+                InspectorRow(
+                    label = "Fee",
+                    value = when {
+                        fee == null -> ""
+                        fee == 0L -> "No fee"
+                        isSatToken -> formatter.formatWalletSats(fee, useBitcoinSymbol)
+                        else -> CurrencyAmount(fee, tokenCurrency).formatted()
+                    },
+                    loading = fee == null,
+                )
+            }
         }
         InspectorRow(
             label = "Mint",

@@ -121,7 +121,7 @@ struct SettingsView: View {
     /// metadata so a version bump never leaves Settings showing a stale literal.
     private var versionFooter: String {
         if let version = AppVersion.displayString() {
-            return "Cashu Wallet · \(version)"
+            return "Cashu Wallet \(version)"
         }
         return "Cashu Wallet"
     }
@@ -1350,12 +1350,12 @@ struct ICloudBackupSettingsView: View {
             Section {
                 iCloudRow(
                     title: "Seed phrase",
-                    detail: "iCloud Keychain · End-to-end encrypted",
+                    detail: "iCloud Keychain, end-to-end encrypted",
                     systemImage: "key.fill"
                 )
                 iCloudRow(
                     title: "Mint list",
-                    detail: "iCloud · Apple-encrypted",
+                    detail: "iCloud, Apple-encrypted",
                     systemImage: "bitcoinsign.bank.building"
                 )
             } header: {

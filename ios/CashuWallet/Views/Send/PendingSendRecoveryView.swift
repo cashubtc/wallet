@@ -254,14 +254,14 @@ struct PendingSendRecoveryView: View {
         }
     }
 
-    @ViewBuilder
+    /// A failed check or reclaim, after the rows it is about.
     private var noticeLine: some View {
-        if let notice {
-            InlineNotice(message: notice.message, title: notice.title, severity: notice.severity)
-                .frame(maxWidth: PaymentDetailMetrics.maxWidth, alignment: .leading)
-                .id(Self.noticeID)
-                .transition(.opacity)
+        DetailNotes {
+            if let notice {
+                InlineNotice(message: notice.message, title: notice.title, severity: notice.severity)
+            }
         }
+        .id(Self.noticeID)
     }
 
     private func tokenFacts(_ send: PendingSend) -> some View {
@@ -290,12 +290,12 @@ struct PendingSendRecoveryView: View {
                         symbol: "doc.on.doc", hint: "Copies the ecash token to clipboard"
                     ) { copy(token) }
                 }
+
+                if send.id == shownSend?.id {
+                    noticeLine
+                }
             }
             .padding(.horizontal, 4)
-
-            if send.id == shownSend?.id {
-                noticeLine
-            }
         }
     }
 

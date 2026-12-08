@@ -34,11 +34,11 @@ sealed interface OnchainDepositStatus {
         Waiting -> StatusText("Waiting for deposit", "Waiting for deposit")
         Expired -> StatusText("Expired", "Expired")
         is InMempool -> format(amount).let {
-            StatusText("${it.joined} · in mempool", "${it.spoken}, in mempool")
+            StatusText("${it.joined}, in mempool", "${it.spoken}, in mempool")
         }
         is Confirming -> format(amount).let {
             val count = confirmationText(confirmations)
-            StatusText("${it.joined} · $count", "${it.spoken}, $count")
+            StatusText("${it.joined}, $count", "${it.spoken}, $count")
         }
         is Adding -> format(amount).let {
             StatusText("Adding ${it.joined} to wallet…", "Adding ${it.spoken} to wallet")
@@ -48,11 +48,11 @@ sealed interface OnchainDepositStatus {
             // The reassurance is spoken; on screen the row's retry glyph carries it.
             if (needsAttention) {
                 StatusText(
-                    "${it.joined} · not added yet",
+                    "${it.joined}, not added yet",
                     "${it.spoken}, not added to your wallet yet. It's safe and we'll keep trying.",
                 )
             } else {
-                StatusText("${it.joined} · retrying", "${it.spoken}, retrying")
+                StatusText("${it.joined}, retrying", "${it.spoken}, retrying")
             }
         }
         is Received -> format(amount).let {

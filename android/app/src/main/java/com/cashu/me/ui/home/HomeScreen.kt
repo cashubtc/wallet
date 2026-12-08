@@ -49,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,12 +59,14 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.testTag as semanticsTestTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.Core.HomeBalance
 import com.cashu.me.Core.HomeBalanceCycle
@@ -269,6 +273,7 @@ fun HomeScreen(
         // top edge so rows dissolve into the pinned region as they scroll up,
         // matching the iOS LinearGradient scroll mask.
         val body = subcompose(HomeSlot.Body) {
+            val dates = DateDisplay()
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -331,7 +336,7 @@ fun HomeScreen(
                                 model = TransactionRowModel(
                                     transaction = tx,
                                     title = TransactionDisplay.title(tx, walletState.mints),
-                                    timestamp = formatRelativeTimestamp(tx.dateEpochMillis),
+                                    timestamp = formatRelativeTimestamp(tx.dateEpochMillis, dates = dates),
                                     primaryAmount = amountDisplay.primary,
                                     secondaryAmount = amountDisplay.secondary,
                                     amountHidden = settings.hideBalances,
@@ -608,8 +613,22 @@ private fun UnitBalancePage(
         onPrimaryClick = { onCycle(next) },
         primaryClickLabel = phrase.replaceFirstChar { it.uppercase() },
         hidden = hidden,
+        primaryMaxWidth = homeBalanceMaxWidth(),
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/**
+ * Home's balance runs at most this share of the window's width. A short
+ * balance stays at full size well inside it; a long one shrinks to fit it
+ * instead of reaching the screen's edges (iOS `HomeBalanceColumn`, the same 80%).
+ */
+private const val HomeBalanceWidthFraction = 0.8f
+
+@Composable
+private fun homeBalanceMaxWidth(): Dp {
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    return with(LocalDensity.current) { windowWidth.toDp() } * HomeBalanceWidthFraction
 }
 
 private fun receivedDeltaText(

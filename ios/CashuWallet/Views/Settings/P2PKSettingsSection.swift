@@ -411,13 +411,11 @@ private struct AdvancedKeysView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    HStack(spacing: 6) {
-                        Text(isUsable ? "Device only" : "Repair required")
-                        if isUsable, key.usedCount > 0 {
-                            Text("·")
-                            Text(key.usedCount == 1 ? "Used once" : "Used \(key.usedCount) times")
-                        }
-                    }
+                    Text(isUsable
+                         ? (key.usedCount == 0 ? "Device only"
+                            : key.usedCount == 1 ? "Device only, used once"
+                            : "Device only, used \(key.usedCount) times")
+                         : "Repair required")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }

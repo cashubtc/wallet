@@ -118,7 +118,7 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                         imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
             }
-            NavRow(title = "Options", subtitle = "${method.friendlyTitle} · $unitLabel", enabled = !working,
+            NavRow(title = "Options", subtitle = "${method.friendlyTitle}, $unitLabel", enabled = !working,
                 trailingIcon = if (showOptions) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                 modifier = Modifier.padding(top = CashuTheme.spacing.snug).testTag("depositRecoveryOptions")
                     .semantics { stateDescription = if (showOptions) "Expanded" else "Collapsed" },

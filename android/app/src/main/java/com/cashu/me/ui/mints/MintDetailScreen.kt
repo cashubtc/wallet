@@ -303,7 +303,7 @@ fun MintDetailScreen(
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
-                            text = "Locked ecash (${locks.joinToString(" · ")})",
+                            text = "Locked ecash (${locks.joinToString(", ")})",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -325,7 +325,7 @@ fun MintDetailScreen(
                         InspectorRow(
                             style = InspectorRowStyle.Standard,
                             label = "Receive",
-                            value = receiveMethods.joinToString(" · ") { it.displayName },
+                            value = receiveMethods.joinToString(", ") { it.displayName },
                             leadingIcon = Icons.Outlined.ArrowDownward,
                         )
                     }
@@ -333,7 +333,7 @@ fun MintDetailScreen(
                         InspectorRow(
                             style = InspectorRowStyle.Standard,
                             label = "Send",
-                            value = sendMethods.joinToString(" · ") { it.displayName },
+                            value = sendMethods.joinToString(", ") { it.displayName },
                             leadingIcon = Icons.Outlined.ArrowUpward,
                         )
                     }

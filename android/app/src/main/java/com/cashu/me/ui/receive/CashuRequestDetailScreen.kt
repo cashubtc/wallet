@@ -51,18 +51,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.cashu.me.ui.theme.statusSwap
-import java.text.DateFormat
-import java.util.Date
 import java.net.URI
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.CashuRequestNostrReadiness
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
 import com.cashu.me.Core.NfcReceive.NfcReceivePhase
 import com.cashu.me.Core.NfcReceive.shouldOfferNfcReceive
 import com.cashu.me.Core.PaymentRequestBuilder
 import com.cashu.me.Core.ReceiveConfirmationOwner
+import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
@@ -70,13 +70,16 @@ import com.cashu.me.Core.UnitAmountEntry
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.CashuRequestPayment
+import com.cashu.me.Models.MintInfo
+import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.ActivityDetailSheet
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.DetailActionFooter
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.InlineNoticeHost
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.history.RequestTechnicalDetailsSheet
@@ -265,15 +268,13 @@ fun CashuRequestDetailScreen(
                 if (isSatRequest) formatter.formatWalletSats(it, settings.useBitcoinSymbol)
                 else CurrencyAmount(it, requestCurrency).formatted()
             }
-            val transactionMintUrl = walletState.transactions
-                .firstOrNull { it.id == successPayment.transactionId }
-                ?.mintUrl
-            val creditedMintUrl = transactionMintUrl
-                ?: nfcState.settlementMint.takeIf { nfcState.phase == NfcReceivePhase.Success }
-                ?: request.mints.singleOrNull()
-            val mintName = creditedMintUrl?.let { url ->
-                walletState.mints.firstOrNull { it.url == url }?.name ?: url
-            }
+            val mintName = receiptMintName(
+                payment = successPayment,
+                transactions = walletState.transactions,
+                nfcSettlementMint = nfcState.settlementMint.takeIf { nfcState.phase == NfcReceivePhase.Success },
+                requestMints = request.mints,
+                mints = walletState.mints,
+            )
             CashuRequestDetailContainer(
                 title = request.displayTitle,
                 onClose = onClose,
@@ -412,9 +413,7 @@ fun CashuRequestDetailScreen(
                         }
                         InspectorRow(
                             label = "Created",
-                            value = DateFormat.getDateInstance(
-                                DateFormat.MEDIUM, LocalConfiguration.current.locales[0],
-                            ).format(Date(request.createdAtEpochMillis)),
+                            value = DateDisplay().date(request.createdAtEpochMillis),
                         )
                         if (request.totalReceived > 0L) {
                             InspectorRow(
@@ -430,13 +429,15 @@ fun CashuRequestDetailScreen(
                             trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                             modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
                         )
-                    }
 
-                    InlineNoticeHost(
-                        text = regenerateError,
-                        modifier = Modifier.fillMaxWidth(),
-                        severity = NoticeSeverity.Error,
-                    )
+                        // New Request failed: after the rows, by the actions
+                        // (iOS places it the same).
+                        DetailNotes(
+                            notes = listOfNotNull(
+                                regenerateError?.let { DetailNote(text = it, severity = NoticeSeverity.Error) },
+                            ),
+                        )
+                    }
 
                 }
 
@@ -538,7 +539,7 @@ fun CashuRequestDetailScreen(
                 }
             }
             val nfcSuccessMintName = nfcState.settlementMint?.let { url ->
-                com.cashu.me.Core.mintDisplayName(url, walletState.mints)
+                mintDisplayName(url, walletState.mints)
             }
             NfcReceiveOverlay(
                 coordinator = nfcReceiveCoordinator,
@@ -752,4 +753,26 @@ internal fun newestUnseenPayment(
     currentPayments: List<CashuRequestPayment>,
 ): CashuRequestPayment? = observedPaymentIds?.let { observed ->
     currentPayments.lastOrNull { it.transactionId !in observed }
+}
+
+/**
+ * Names the mint a request payment was credited to, for its receipt: the mint
+ * recorded on the payment, else its transaction's mint, else the NFC
+ * settlement mint, else the request's only mint. Null when none says, so the
+ * receipt leaves the row out rather than guessing. A blank URL counts as unknown.
+ */
+internal fun receiptMintName(
+    payment: CashuRequestPayment,
+    transactions: List<WalletTransaction>,
+    nfcSettlementMint: String?,
+    requestMints: List<String>,
+    mints: List<MintInfo>,
+): String? {
+    fun known(url: String?) = url?.takeIf { it.isNotBlank() }
+    val creditedMintUrl = known(payment.mintUrl)
+        ?: known(transactions.firstOrNull { it.id == payment.transactionId }?.mintUrl)
+        ?: known(nfcSettlementMint)
+        ?: known(requestMints.singleOrNull())
+        ?: return null
+    return mintDisplayName(creditedMintUrl, mints)
 }

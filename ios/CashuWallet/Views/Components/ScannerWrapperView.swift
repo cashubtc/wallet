@@ -697,20 +697,19 @@ struct CashuPaymentRequestPayView: View {
 
                     // Transient warnings sit below the request facts (flexible zone)
                     // so they never push the details anchor.
-                    if !request.isSatUnit {
-                        InlineNotice(
-                            message: "This wallet can only pay sat-denominated Cashu Requests.",
-                            severity: .caution
-                        )
-                        .padding(.top, 12)
-                        .padding(.horizontal)
-                    }
+                    DetailNotes {
+                        if !request.isSatUnit {
+                            InlineNotice(
+                                message: "This wallet can only pay sat-denominated Cashu Requests.",
+                                severity: .caution
+                            )
+                        }
 
-                    if let errorMessage {
-                        InlineNotice(message: errorMessage, severity: errorSeverity)
-                            .padding(.top, 12)
-                            .padding(.horizontal)
+                        if let errorMessage {
+                            InlineNotice(message: errorMessage, severity: errorSeverity)
+                        }
                     }
+                    .padding(.horizontal)
                 } footer: {
                     VStack(spacing: 16) {
                         if request.amount == nil {

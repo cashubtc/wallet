@@ -118,3 +118,31 @@ final class HistorySearchTests: XCTestCase {
         XCTAssertNil(totals["req-empty"])
     }
 }
+
+final class HistoryRelativeDateTests: XCTestCase {
+    /// History used to read "Now" for anything ahead of the phone's clock.
+    func testADateAheadOfTheClockReadsAsItsTimeOrDateNotNow() {
+        let calendar = Calendar.current
+        let now = calendar.date(from: DateComponents(year: 2026, month: 8, day: 2, hour: 12))!
+        let soon = now.addingTimeInterval(30)
+        let laterToday = now.addingTimeInterval(20 * 60)
+        let inThreeDays = calendar.date(byAdding: .day, value: 3, to: now)!
+
+        XCTAssertEqual(TransactionRowView.formatRelativeDate(soon, now: now), "Now")
+        XCTAssertNotEqual(TransactionRowView.formatRelativeDate(laterToday, now: now), "Now")
+        XCTAssertFalse(TransactionRowView.formatRelativeDate(laterToday, now: now).contains("ago"))
+        XCTAssertNotEqual(TransactionRowView.formatRelativeDate(inThreeDays, now: now), "Now")
+        XCTAssertFalse(TransactionRowView.formatRelativeDate(inThreeDays, now: now).contains("ago"))
+    }
+
+    func testThePastStillReadsAsBefore() {
+        let calendar = Calendar.current
+        let now = calendar.date(from: DateComponents(year: 2026, month: 8, day: 2, hour: 12))!
+        XCTAssertEqual(TransactionRowView.formatRelativeDate(now.addingTimeInterval(-30), now: now), "Now")
+        XCTAssertEqual(TransactionRowView.formatRelativeDate(now.addingTimeInterval(-15 * 60), now: now), "15 min ago")
+        XCTAssertTrue(
+            TransactionRowView.formatRelativeDate(calendar.date(byAdding: .day, value: -1, to: now)!, now: now)
+                .hasPrefix("Yesterday ")
+        )
+    }
+}
