@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -227,13 +228,11 @@ fun HistoryScreen(
             onRefresh = {
                 scope.launch {
                     refreshing = true
-                    // Manual re-check lives here (iOS parity): resume unissued
-                    // mint quotes and pending (NUT-05) melts, then re-verify
-                    // pending sent tokens.
+                    // Manual re-check lives here (iOS parity): syncPendingMintQuotes(force = true)
+                    // recovers incomplete sagas, resumes unissued mint quotes, and reloads balance
+                    // and transactions; then re-verify pending sent tokens.
                     runCatching {
                         walletManager.syncPendingMintQuotes(force = true)
-                        walletManager.syncPendingMeltQuotes()
-                        walletManager.loadTransactions()
                         walletManager.checkAllPendingTokens()
                     }
                     refreshing = false
@@ -466,12 +465,22 @@ private fun HistoryEmptyState(
             "Your first payment will show up here.",
         )
     }
-    EmptyState(
-        icon = icon,
-        title = title,
-        supporting = supporting,
+    LazyColumn(
         modifier = modifier,
-    )
+    ) {
+        item {
+            Box(
+                modifier = Modifier.fillParentMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                EmptyState(
+                    icon = icon,
+                    title = title,
+                    supporting = supporting,
+                )
+            }
+        }
+    }
 }
 
 /** The first section seen last composition, without being state. */

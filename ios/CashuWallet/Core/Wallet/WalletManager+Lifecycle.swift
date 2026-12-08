@@ -1368,7 +1368,29 @@ extension WalletManager {
         }
     }
 
-    private func recoverIncompleteSagasIfNeeded(wallet: Wallet, mintUrl: String) async -> Bool {
+    func recoverIncompleteSagasAssumingWalletOperationLease() async -> Bool {
+        guard walletRepository != nil else { return false }
+        let mintUrls = trackedMintUrlsForWalletAccess()
+        guard !mintUrls.isEmpty else { return false }
+
+        var recoveredAny = false
+        let wallets = await trackedWalletsAssumingWalletOperationLease()
+        for mintUrlString in mintUrls {
+            guard !Task.isCancelled else { break }
+            let mintWallets = wallets.filter {
+                MintURLIdentity.normalized($0.mintUrl().url) == MintURLIdentity.normalized(mintUrlString)
+            }
+            for wallet in mintWallets {
+                guard !Task.isCancelled else { break }
+                if await recoverIncompleteSagasIfNeeded(wallet: wallet, mintUrl: mintUrlString) {
+                    recoveredAny = true
+                }
+            }
+        }
+        return recoveredAny
+    }
+
+    func recoverIncompleteSagasIfNeeded(wallet: Wallet, mintUrl: String) async -> Bool {
         do {
             let beforeSagaCount = (try? await db?.getIncompleteSagas().count) ?? -1
             let beforeReservedBalance = (try? await wallet.totalReservedBalance().value) ?? UInt64.max

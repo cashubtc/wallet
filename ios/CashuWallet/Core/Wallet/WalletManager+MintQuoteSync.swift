@@ -147,6 +147,23 @@ extension WalletManager {
         pendingQuotePollTask = nil
     }
 
+    struct MintQuoteSweepRefreshDecision: Equatable {
+        let shouldRefreshBalance: Bool
+        let shouldReloadTransactions: Bool
+    }
+
+    nonisolated static func sweepRefreshDecision(
+        force: Bool,
+        mintedAny: Bool,
+        recoveredAny: Bool,
+        selectedQuoteCount: Int
+    ) -> MintQuoteSweepRefreshDecision {
+        MintQuoteSweepRefreshDecision(
+            shouldRefreshBalance: force || mintedAny || recoveredAny,
+            shouldReloadTransactions: force || mintedAny || recoveredAny || selectedQuoteCount > 0
+        )
+    }
+
     /// Check every persisted, reconcilable quote and mint its outstanding
     /// counter delta. CDK keeps every BOLT12 quote in this list permanently,
     /// including fully-issued reusable offers, so later payments are still
@@ -156,13 +173,19 @@ extension WalletManager {
     func syncPendingMintQuotes(force: Bool = false) async {
         guard force || !focusedMintQuoteMonitor.isActive else { return }
         if force {
-            do {
-                try await operationCoordinator.perform(kind: .quotePoll) {
-                    await self.mintUnissuedQuotesAcrossWallets(force: true)
+            // Run in an unstructured task so SwiftUI `.refreshable` cancellation
+            // cannot abort a mid-flight mint before balance & history refresh.
+            let task = Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    try await self.operationCoordinator.perform(kind: .quotePoll) {
+                        await self.mintUnissuedQuotesAcrossWallets(force: true)
+                    }
+                } catch {
+                    // Best-effort: coordinator may reject if the wallet is shutting down.
                 }
-            } catch {
-                // Explicit refresh cancellation is expected when its view exits.
             }
+            await task.value
             return
         }
 
@@ -179,6 +202,11 @@ extension WalletManager {
         guard walletRepository != nil else { return }
         guard force || !focusedMintQuoteMonitor.isActive else { return }
         lastMintQuoteSyncAt = Date()
+
+        var recoveredAny = false
+        if force {
+            recoveredAny = await recoverIncompleteSagasAssumingWalletOperationLease()
+        }
 
         await failEndedMintTransfersAssumingWalletOperationLease()
         let transfers = walletStore.loadMintTransfers()
@@ -224,11 +252,10 @@ extension WalletManager {
             reopenedQuoteIDs: reopenedQuoteIDs
         )
         walletStore.saveMintQuoteSchedules(selection.records)
-        guard !selection.quoteIDs.isEmpty else { return }
 
         var mintedAny = false
         for quoteID in selection.quoteIDs {
-            guard !Task.isCancelled else { break }
+            if !force && Task.isCancelled { break }
             guard force || !focusedMintQuoteMonitor.isActive else { break }
             guard let result = await reconcileMintQuoteAssumingLease(quoteId: quoteID, force: force) else { continue }
             if result.newlyIssued > 0 {
@@ -246,13 +273,22 @@ extension WalletManager {
             if await operationCoordinator.hasWaitingUserOperation() { break }
         }
 
-        if mintedAny {
+        let decision = Self.sweepRefreshDecision(
+            force: force,
+            mintedAny: mintedAny,
+            recoveredAny: recoveredAny,
+            selectedQuoteCount: selection.quoteIDs.count
+        )
+
+        if decision.shouldRefreshBalance {
             await refreshBalanceAssumingWalletOperationLease()
         }
 
-        await loadTransactionsAssumingWalletOperationLease(
-            includeRemoteObservations: !focusedMintQuoteMonitor.isActive
-        )
+        if decision.shouldReloadTransactions {
+            await loadTransactionsAssumingWalletOperationLease(
+                includeRemoteObservations: !focusedMintQuoteMonitor.isActive
+            )
+        }
     }
 
     /// Check → mint → verify one quote while the wallet operation lane is held.

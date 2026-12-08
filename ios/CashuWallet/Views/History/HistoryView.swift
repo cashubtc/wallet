@@ -89,7 +89,14 @@ struct HistoryView: View {
                     // the .task that performs the initial load, deadlocking a
                     // fresh wallet on a blank screen.
                     if didInitialLoad {
-                        emptyStateView
+                        ScrollView {
+                            emptyStateView
+                                .containerRelativeFrame([.horizontal, .vertical])
+                        }
+                        .scrollIndicators(.hidden)
+                        .refreshable {
+                            await performRefresh()
+                        }
                     } else {
                         Color.clear
                     }
@@ -272,9 +279,7 @@ struct HistoryView: View {
                 value: timelineKey
             )
             .refreshable {
-                await walletManager.syncPendingMintQuotes(force: true)
-                await walletManager.syncPendingMeltQuotes()
-                await walletManager.checkAllPendingTokens()
+                await performRefresh()
             }
             .onChange(of: scrollResetToken) { _, _ in
                 if let firstId = visible.first?.id {
@@ -288,6 +293,18 @@ struct HistoryView: View {
                 }
             }
         }
+    }
+
+    private func performRefresh() async {
+        // Run in an unstructured task so that if syncPendingMintQuotes(force: true)
+        // causes the empty-state ScrollView to be replaced by historyList (cancelling
+        // its .refreshable), checkAllPendingTokens() still completes. Saga recovery
+        // already runs inside syncPendingMintQuotes(force: true).
+        let task = Task { @MainActor in
+            await walletManager.syncPendingMintQuotes(force: true)
+            await walletManager.checkAllPendingTokens()
+        }
+        await task.value
     }
 
     private func extendWindow() {

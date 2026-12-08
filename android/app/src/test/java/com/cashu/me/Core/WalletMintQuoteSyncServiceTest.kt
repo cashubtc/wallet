@@ -371,4 +371,69 @@ class WalletMintQuoteSyncServiceTest {
             )
         }
     }
+
+    @Test
+    fun forcedSweepAlwaysRefreshesBalanceAndHistoryEvenWhenIdle() {
+        val decision = mintQuoteSweepRefreshDecision(
+            force = true,
+            mintedAny = false,
+            recoveredAny = false,
+            selectedQuoteCount = 0,
+        )
+        assertEquals(
+            MintQuoteSweepRefreshDecision(
+                shouldRefreshBalance = true,
+                shouldReloadTransactions = true,
+            ),
+            decision,
+        )
+    }
+
+    @Test
+    fun recoveredSagaCountsAsActivityForBalanceAndHistoryRefresh() {
+        val decision = mintQuoteSweepRefreshDecision(
+            force = false,
+            mintedAny = false,
+            recoveredAny = true,
+            selectedQuoteCount = 0,
+        )
+        assertEquals(
+            MintQuoteSweepRefreshDecision(
+                shouldRefreshBalance = true,
+                shouldReloadTransactions = true,
+            ),
+            decision,
+        )
+    }
+
+    @Test
+    fun passiveSweepWithUnchangedQuotesSkipsBalanceRefresh() {
+        val withQuotes = mintQuoteSweepRefreshDecision(
+            force = false,
+            mintedAny = false,
+            recoveredAny = false,
+            selectedQuoteCount = 2,
+        )
+        assertEquals(
+            MintQuoteSweepRefreshDecision(
+                shouldRefreshBalance = false,
+                shouldReloadTransactions = true,
+            ),
+            withQuotes,
+        )
+
+        val idle = mintQuoteSweepRefreshDecision(
+            force = false,
+            mintedAny = false,
+            recoveredAny = false,
+            selectedQuoteCount = 0,
+        )
+        assertEquals(
+            MintQuoteSweepRefreshDecision(
+                shouldRefreshBalance = false,
+                shouldReloadTransactions = false,
+            ),
+            idle,
+        )
+    }
 }
