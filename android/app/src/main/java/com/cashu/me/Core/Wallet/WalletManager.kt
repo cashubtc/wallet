@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
@@ -866,7 +867,21 @@ class WalletManager(
             return 0
         }
         lastMintQuoteSyncAtMs.set(System.currentTimeMillis())
+        var recoveredAny = false
+        var mintedQuotes = 0
+        var selectedQuoteCount = 0
+        var completedNormally = false
         try {
+            if (force) {
+                mutableState.value.mints.forEach { mint ->
+                    val report = runCatching { gateway.recoverIncompleteSagas(mint.url) }
+                        .onFailure { AppLogger.wallet.error("Mint quote refresh saga recovery failed for ${mint.url}", it) }
+                        .getOrNull()
+                    if (report != null && (report.recovered > 0L || report.compensated > 0L)) {
+                        recoveredAny = true
+                    }
+                }
+            }
             mintTransferService.failEndedTransfers(excluding = mintTransfersInFlight)
             val databaseQuotes = runCatching { gateway.listUnissuedMintQuotes() }
                 .onFailure { AppLogger.wallet.error("Mint quote ledger scan failed", it) }
@@ -898,9 +913,8 @@ class WalletManager(
                     // A transfer's payment can settle after its invoice expired.
                     awaitingIssuanceQuoteIds,
             )
-            if (selectedQuoteIds.isEmpty()) return 0
+            selectedQuoteCount = selectedQuoteIds.size
 
-            var mintedQuotes = 0
             for (quoteId in selectedQuoteIds) {
                 if (!force && focusedMintQuoteMonitor.isActive) break
                 val result = reconcileMintQuote(quoteId, force)
@@ -918,11 +932,29 @@ class WalletManager(
                 // maintenance quote; the passive batch itself is capped at two.
                 if (!force) yield()
             }
-            if (mintedQuotes > 0) refreshBalance()
-            loadTransactions(includeRemoteObservations = !focusedMintQuoteMonitor.isActive)
+            completedNormally = true
             return mintedQuotes
         } finally {
-            mintQuoteSweepMutex.unlock()
+            try {
+                val decision = mintQuoteSweepRefreshDecision(
+                    force = force,
+                    mintedAny = mintedQuotes > 0,
+                    recoveredAny = recoveredAny,
+                    selectedQuoteCount = if (completedNormally) selectedQuoteCount else 0,
+                )
+                if (decision.shouldRefreshBalance || decision.shouldReloadTransactions) {
+                    // Protect the post-sync balance & history tail from caller
+                    // cancellation (e.g. leaving the screen mid-mint) — iOS parity.
+                    withContext(NonCancellable) {
+                        if (decision.shouldRefreshBalance) refreshBalance()
+                        if (decision.shouldReloadTransactions) {
+                            loadTransactions(includeRemoteObservations = !focusedMintQuoteMonitor.isActive)
+                        }
+                    }
+                }
+            } finally {
+                mintQuoteSweepMutex.unlock()
+            }
         }
     }
 
@@ -2219,3 +2251,19 @@ internal fun walletBip39Seed(mnemonic: String, passphrase: String = ""): ByteArr
     }
     return (generator.generateDerivedParameters(512) as KeyParameter).key
 }
+
+internal data class MintQuoteSweepRefreshDecision(
+    val shouldRefreshBalance: Boolean,
+    val shouldReloadTransactions: Boolean,
+)
+
+internal fun mintQuoteSweepRefreshDecision(
+    force: Boolean,
+    mintedAny: Boolean,
+    recoveredAny: Boolean,
+    selectedQuoteCount: Int,
+): MintQuoteSweepRefreshDecision =
+    MintQuoteSweepRefreshDecision(
+        shouldRefreshBalance = force || mintedAny || recoveredAny,
+        shouldReloadTransactions = force || mintedAny || recoveredAny || selectedQuoteCount > 0,
+    )

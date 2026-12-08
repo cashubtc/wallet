@@ -410,4 +410,66 @@ final class AmountlessBolt11MeltTests: XCTestCase {
         XCTAssertNil(try meltOptionsForLightningRequest(requestAmountMsat: 2_500_000, amountSats: 21))
         XCTAssertThrowsError(try meltOptionsForLightningRequest(requestAmountMsat: nil, amountSats: nil))
     }
+
+    func testForcedSweepAlwaysRefreshesBalanceAndHistoryEvenWhenIdle() {
+        let decision = WalletManager.sweepRefreshDecision(
+            force: true,
+            mintedAny: false,
+            recoveredAny: false,
+            selectedQuoteCount: 0
+        )
+        XCTAssertEqual(
+            decision,
+            WalletManager.MintQuoteSweepRefreshDecision(
+                shouldRefreshBalance: true,
+                shouldReloadTransactions: true
+            )
+        )
+    }
+
+    func testRecoveredSagaCountsAsActivityForBalanceAndHistoryRefresh() {
+        let decision = WalletManager.sweepRefreshDecision(
+            force: false,
+            mintedAny: false,
+            recoveredAny: true,
+            selectedQuoteCount: 0
+        )
+        XCTAssertEqual(
+            decision,
+            WalletManager.MintQuoteSweepRefreshDecision(
+                shouldRefreshBalance: true,
+                shouldReloadTransactions: true
+            )
+        )
+    }
+
+    func testPassiveSweepWithUnchangedQuotesSkipsBalanceRefresh() {
+        let withQuotes = WalletManager.sweepRefreshDecision(
+            force: false,
+            mintedAny: false,
+            recoveredAny: false,
+            selectedQuoteCount: 2
+        )
+        XCTAssertEqual(
+            withQuotes,
+            WalletManager.MintQuoteSweepRefreshDecision(
+                shouldRefreshBalance: false,
+                shouldReloadTransactions: true
+            )
+        )
+
+        let idle = WalletManager.sweepRefreshDecision(
+            force: false,
+            mintedAny: false,
+            recoveredAny: false,
+            selectedQuoteCount: 0
+        )
+        XCTAssertEqual(
+            idle,
+            WalletManager.MintQuoteSweepRefreshDecision(
+                shouldRefreshBalance: false,
+                shouldReloadTransactions: false
+            )
+        )
+    }
 }
