@@ -99,7 +99,7 @@ final class AmountFormatterCachingTests: XCTestCase {
         let zeroFraction = AmountFormatter.fiat(1_234.5, currencyCode: "JPY", locale: posix, fractionDigits: 0)
         let twoFraction = AmountFormatter.fiat(1_234.5, currencyCode: "JPY", locale: posix, fractionDigits: 2)
 
-        XCTAssertEqual(posixEur, "€1,234.50")
+        XCTAssertEqual(posixEur.filter { !$0.isWhitespace }, "€1234.50")
         XCTAssertTrue(germanEur.contains("1.234,50"), "German locale should group with '.' and decimal ',' (got \(germanEur))")
         XCTAssertFalse(zeroFraction.contains("."), "0 fraction digits must omit decimal separator (got \(zeroFraction))")
         XCTAssertTrue(twoFraction.contains(".50"), "2 fraction digits must retain decimals (got \(twoFraction))")
@@ -119,5 +119,75 @@ final class AmountFormatterCachingTests: XCTestCase {
         // Re-verify interleaved cached formatter entries preserve their fraction digits.
         XCTAssertEqual(CurrencyAmount.sats(999_999).formatted(), "₿999,999")
         XCTAssertEqual(CurrencyAmount.usdCents(100).formatted(), "$1.00")
+    }
+}
+
+/// Sat amounts group the way the device's region writes numbers, never with a
+/// fixed comma. Android's `AmountFormatterLocaleInstrumentedTest` pins the same
+/// cases, so the two platforms render one locale identically.
+final class AmountLocaleGroupingTests: XCTestCase {
+    private func grouped(_ value: UInt64, _ identifier: String) -> String {
+        AmountFormatter.grouped(value, locale: Locale(identifier: identifier))
+    }
+
+    func testGroupsWithTheLocaleSeparator() {
+        XCTAssertEqual(grouped(1_337, "en_US"), "1,337")
+        XCTAssertEqual(grouped(1_234_567, "en_US"), "1,234,567")
+        XCTAssertEqual(grouped(1_337, "de_DE"), "1.337")
+        XCTAssertEqual(grouped(1_234_567, "de_DE"), "1.234.567")
+        XCTAssertEqual(grouped(1_337, "sv_SE"), "1\u{00A0}337")
+    }
+
+    func testHonoursTheLocaleGroupSizes() {
+        XCTAssertEqual(grouped(1_234_567, "en_IN"), "12,34,567")
+    }
+
+    func testSatsCarryTheLocaleGroupingInBothUnitModes() {
+        let german = Locale(identifier: "de_DE")
+        XCTAssertEqual(AmountFormatter.sats(1_337, useBitcoinSymbol: true, locale: german), "₿1.337")
+        XCTAssertEqual(AmountFormatter.sats(1_337, useBitcoinSymbol: false, locale: german), "1.337 sat")
+        XCTAssertEqual(
+            AmountFormatter.satsParts(1_337, useBitcoinSymbol: false, locale: german),
+            AmountParts(value: "1.337", affix: .suffix("sat"))
+        )
+    }
+}
+
+/// Fiat follows the device's region like sats do: its separators and where it
+/// puts the currency symbol. Android's `AmountFormatterTest` pins the same
+/// strings.
+final class FiatLocaleTests: XCTestCase {
+    private let german = Locale(identifier: "de_DE")
+    private let british = Locale(identifier: "en_GB")
+
+    func testFiatTakesTheRegionsSeparatorsAndSymbolPlacement() {
+        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "EUR", locale: german), "1.234,56\u{00A0}€")
+        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "USD", locale: german), "1.234,56\u{00A0}$")
+        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "USD", locale: british), "US$1,234.56")
+    }
+
+    func testFiatPartsCarryTheBareSymbolOnTheRegionsSide() {
+        XCTAssertEqual(
+            AmountFormatter.fiatParts(1_234.56, currencyCode: "EUR", locale: german),
+            AmountParts(value: "1.234,56", affix: .suffix("€"))
+        )
+        XCTAssertEqual(AmountFormatter.currencyAffix(currencyCode: "EUR", locale: german), .suffix("€"))
+    }
+
+    @MainActor func testFiatPartsMatchFiatForEveryCurrency() {
+        for locale in [Locale(identifier: "en_US"), german, british] {
+            for code in SettingsManager.supportedFiatCurrencies {
+                let full = AmountFormatter.fiat(60, currencyCode: code, locale: locale)
+                let parts = AmountFormatter.fiatParts(60, currencyCode: code, locale: locale)
+                let squashed = full.filter { !$0.isWhitespace }
+                XCTAssertEqual(squashed, parts.joined.filter { !$0.isWhitespace }, "\(code) in \(locale.identifier)")
+            }
+        }
+    }
+
+    func testFiatMintUnitsFollowTheRegion() {
+        XCTAssertEqual(CurrencyAmount.eurCents(123_456).formatted(locale: german), "1.234,56\u{00A0}€")
+        XCTAssertEqual(CurrencyAmount.usdCents(123_456).formatted(showSymbol: false, locale: german), "1.234,56")
+        XCTAssertEqual(CurrencyAmount.sats(12_345).formatted(locale: german), "₿12.345")
     }
 }

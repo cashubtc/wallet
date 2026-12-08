@@ -1,5 +1,6 @@
 package com.cashu.me.Core.Services
 
+import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.LightningRequestParser
@@ -82,7 +83,10 @@ class NFCPaymentService(
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                         val host = runCatching { java.net.URI(selectedMint.url).host }.getOrNull() ?: selectedMint.url
                         val memo = summary.description?.lineSequence()?.joinToString(" ")?.take(120) ?: "None"
-                        showPayment("Amount: $amount sat\nMint: $host\nMemo: $memo\nTotal: $total sat")
+                        val formatter = AmountFormatter()
+                        showPayment(
+                            "Amount: ${formatter.grouped(amount)} sat\nMint: $host\nMemo: $memo\nTotal: ${formatter.grouped(total)} sat",
+                        )
                         policy.authorizeAndRecord(total, isActive, authenticate)
                     }
                 },

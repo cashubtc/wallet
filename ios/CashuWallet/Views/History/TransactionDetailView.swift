@@ -477,7 +477,7 @@ struct TransactionDetailView: View {
     }
 
     private var formattedNativeFee: String {
-        if isSatUnit { return "\(transaction.fee) sat" }
+        if isSatUnit { return AmountFormatter.sats(transaction.fee, useBitcoinSymbol: false) }
         return CurrencyAmount(
             value: transaction.fee,
             currency: CurrencyRegistry.currency(forMintUnit: transaction.unit)

@@ -38,7 +38,7 @@ struct ClipboardPaymentChip: View {
                                 .tracking(0.5)
 
                             if let sats = amountSats {
-                                Text("\(sats) sat")
+                                Text(AmountFormatter.sats(sats, useBitcoinSymbol: SettingsManager.shared.useBitcoinSymbol))
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                             }

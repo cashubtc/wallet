@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MintsListView: View {
     @EnvironmentObject var walletManager: WalletManager
+    @ObservedObject private var settings = SettingsManager.shared
 
     @State private var mintToRemove: MintInfo?
     @State private var showAddMintSheet = false
@@ -142,7 +143,7 @@ struct MintsListView: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                Text("\(mint.balance) sat")
+                Text(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

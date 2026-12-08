@@ -37,11 +37,18 @@ class AmountFormatter(
     }
 
     /**
+     * A whole number grouped the way the device's region writes it: "1,337" in
+     * the US, "1.337" in Germany and Spain, "1 337" in Sweden. Matches iOS
+     * `AmountFormatter.grouped`.
+     */
+    fun grouped(amount: Long): String = integerFormat(locale).format(amount)
+
+    /**
      * Sats decomposed for typesetting — the canonical source, of which
      * [formatSatsValue] is just the joined form.
      */
     fun satsParts(amount: Long, useBitcoinSymbol: Boolean): AmountParts = AmountParts(
-        value = integerFormat(locale).format(amount),
+        value = grouped(amount),
         affix = if (useBitcoinSymbol) {
             AmountParts.Affix.Prefix("₿")
         } else {
@@ -60,11 +67,12 @@ class AmountFormatter(
         return if (parts.affix is AmountParts.Affix.Suffix && !includeUnit) parts.value else parts.joined
     }
 
-    /** Where this currency's symbol sits, and what it is. */
+    /** Where this currency's symbol sits in the device's region, and what it is. */
     fun currencyAffix(currencyCode: String): AmountParts.Affix {
         val normalizedCode = currencyCode.uppercase(Locale.US)
-        return currencyAffixCache.computeIfAbsent(normalizedCode) { code ->
-            val decimalFormat = currencyFormat(code, bare = false) as? DecimalFormat
+        val region = locale
+        return currencyAffixCache.computeIfAbsent(region.toLanguageTag() + "|" + normalizedCode) {
+            val decimalFormat = currencyFormat(normalizedCode, bare = false, locale = region) as? DecimalFormat
             val prefix = decimalFormat?.positivePrefix?.trim().orEmpty()
             val suffix = decimalFormat?.positiveSuffix?.trim().orEmpty()
             when {
@@ -79,11 +87,11 @@ class AmountFormatter(
      * Converted fiat decomposed for typesetting. Null on the same terms as
      * [formatFiat] — no price, or a sub-cent dust result.
      *
-     * Kept alongside [formatFiat] rather than replacing it: a trailing currency
-     * symbol joins tight while a unit *word* joins with a space, and collapsing
-     * both into [AmountParts.joined] would quietly change the rendered string
-     * for some currency codes. `fiatPartsJoinMatchesFormatFiat` asserts the two
-     * agree across every currency the app offers.
+     * Kept alongside [formatFiat] rather than replacing it: the region decides
+     * the spacing between symbol and number ("1.234,56 €", "CHF 60.00"), which
+     * the lockup sets with its own gap, so the joined parts match the full
+     * string up to that space. `fiatPartsMatchFormatFiat` holds the two
+     * together across every currency the app offers.
      */
     fun fiatParts(amountSats: Long, btcPrice: Double?, currencyCode: String): AmountParts? {
         val price = btcPrice ?: return null
@@ -91,7 +99,7 @@ class AmountFormatter(
         if (fiat < 0.01) return null
         val normalizedCode = currencyCode.uppercase(Locale.US)
         val affix = currencyAffix(normalizedCode)
-        val format = currencyFormat(normalizedCode, bare = true)
+        val format = currencyFormat(normalizedCode, bare = true, locale = locale)
         return AmountParts(value = format.format(fiat), affix = affix)
     }
 
@@ -136,24 +144,21 @@ class AmountFormatter(
     private fun partialNumber(raw: String): String {
         val parts = raw.split(UnitAmountEntry.SEPARATOR)
         val intValue = parts.getOrNull(0)?.toLongOrNull() ?: 0L
-        val grouped = integerFormat(locale).format(intValue)
-        if (!raw.contains(UnitAmountEntry.SEPARATOR)) return grouped
-        return grouped + decimalSeparator + parts.getOrNull(1).orEmpty()
+        val groupedInt = grouped(intValue)
+        if (!raw.contains(UnitAmountEntry.SEPARATOR)) return groupedInt
+        return groupedInt + decimalSeparator + parts.getOrNull(1).orEmpty()
     }
 
     /**
      * Partial-aware fiat entry presentation. The keypad owns the decimal
-     * fraction, so keep its trailing zeroes while applying the saved currency's
-     * canonical symbol and integer grouping.
+     * fraction, so keep its trailing zeroes while applying the region's
+     * currency prefix or suffix and integer grouping.
      */
     fun entryFiatDisplay(raw: String, currencyCode: String): String {
-        val parts = entryFiatParts(raw, currencyCode)
-        // A currency symbol tucks tight on both sides, unlike a unit word.
-        return when (val affix = parts.affix) {
-            is AmountParts.Affix.None -> parts.value
-            is AmountParts.Affix.Prefix -> affix.symbol + parts.value
-            is AmountParts.Affix.Suffix -> parts.value + affix.word
-        }
+        val number = partialNumber(raw)
+        val format = currencyFormat(currencyCode.uppercase(Locale.US), bare = false, locale = locale)
+            as? DecimalFormat ?: return number
+        return format.positivePrefix + number + format.positiveSuffix
     }
 
     /** The live fiat entry hero, decomposed for typesetting. */
@@ -174,10 +179,9 @@ class AmountFormatter(
         // Sub-cent conversions are never displayed — dust would render as a
         // misleading "$0.00". Mirrors iOS AmountFormatter.fiat(sats:btcPrice:).
         if (fiat < 0.01) return null
-        // Wallet amounts use one stable currency presentation regardless of the
-        // device locale. In particular, USD must be "$60.00", not "US$60.00"
-        // or "60.00 $" on devices whose locale is outside the US.
-        val format = currencyFormat(currencyCode.uppercase(Locale.US), bare = false)
+        // The device's region decides separators and where the symbol goes:
+        // "$60.00" in the US, "60,00 $" in Germany. Matches iOS.
+        val format = currencyFormat(currencyCode.uppercase(Locale.US), bare = false, locale = locale)
         return format.format(fiat)
     }
 
@@ -220,9 +224,9 @@ class AmountFormatter(
                 NumberFormat.getIntegerInstance(locale)
             }
 
-        private fun currencyFormat(currencyCode: String, bare: Boolean): NumberFormat =
-            getOrCreateFormat(FormatCacheKey.Currency(Locale.US, currencyCode, bare)) {
-                NumberFormat.getCurrencyInstance(Locale.US).apply {
+        private fun currencyFormat(currencyCode: String, bare: Boolean, locale: Locale): NumberFormat =
+            getOrCreateFormat(FormatCacheKey.Currency(locale, currencyCode, bare)) {
+                NumberFormat.getCurrencyInstance(locale).apply {
                     minimumFractionDigits = 2
                     maximumFractionDigits = 2
                     runCatching { currency = java.util.Currency.getInstance(currencyCode) }
@@ -439,17 +443,18 @@ fun AmountFormatter.displayMintUnitAmount(
             return display
         }
 
+        val oneCent = "0" + decimalSeparator + "01"
         val thresholdParts = when (val affix = currencyAffix(currencyCode)) {
             is AmountParts.Affix.Prefix -> AmountParts(
-                value = "0.01",
+                value = oneCent,
                 affix = AmountParts.Affix.Prefix("<${affix.symbol}"),
             )
             is AmountParts.Affix.Suffix -> AmountParts(
-                value = "<0.01",
+                value = "<$oneCent",
                 affix = affix,
             )
             AmountParts.Affix.None -> AmountParts(
-                value = "<0.01",
+                value = "<$oneCent",
                 affix = AmountParts.Affix.None,
             )
         }

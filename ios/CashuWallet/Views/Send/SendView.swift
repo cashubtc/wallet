@@ -790,7 +790,7 @@ struct SendView: View {
     private var generatedIsSat: Bool { generatedTokenUnit.lowercased() == "sat" }
     private var generatedUnitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: generatedTokenUnit) }
     private var generatedFeeText: String {
-        generatedIsSat ? "\(tokenFee) sat" : CurrencyAmount(value: tokenFee, currency: generatedUnitCurrency).formatted()
+        generatedIsSat ? AmountFormatter.sats(tokenFee, useBitcoinSymbol: false) : CurrencyAmount(value: tokenFee, currency: generatedUnitCurrency).formatted()
     }
 
     private func detailRow(label: String, value: String) -> some View {
@@ -2124,6 +2124,8 @@ struct UnifiedSendView: View {
     private var meltConfirmBody: some View {
         let displayAmount = meltQuote?.amount ?? knownMeltAmount ?? 0
         let payButtonTitle = "Pay \(AmountFormatter.sats(displayAmount, useBitcoinSymbol: settings.useBitcoinSymbol))"
+        // VoiceOver reads the unit as a word, never a bare ₿.
+        let payButtonSpoken = "Pay \(AmountFormatter.satsParts(displayAmount, useBitcoinSymbol: settings.useBitcoinSymbol).spoken)"
         let canPay = meltQuote.map { hasSufficientBalance(for: $0) } ?? false
         let quotePending = meltQuote == nil && errorMessage == nil
         // A quote that landed but exceeds the mint's balance is the same user
@@ -2212,6 +2214,7 @@ struct UnifiedSendView: View {
                         // visible on the disabled commit.
                         Button(action: payMelt) { Text(payButtonTitle) }
                             .flatSheetSecondaryButton()
+                            .accessibilityLabel(payButtonSpoken)
                             .disabled(true)
                     }
                 } else if meltQuote == nil {
@@ -2224,6 +2227,7 @@ struct UnifiedSendView: View {
                     // commit; Android's neutral fill is the same.
                     Button(action: payMelt) { Text(payButtonTitle) }
                         .flatSheetSecondaryButton()
+                        .accessibilityLabel(payButtonSpoken)
                         .disabled(isWorking || !canPay)
                 }
             }

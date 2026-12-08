@@ -852,7 +852,7 @@ struct CashuPaymentRequestPayView: View {
             )
         } else if let amount = request.amount {
             VStack(spacing: 6) {
-                Text("\(amount)")
+                Text(AmountFormatter.grouped(amount))
                     .cashuAmount(.amountHero, value: Double(amount))
                 Text(request.unit ?? "unknown unit")
                     .font(.headline)
@@ -1394,7 +1394,9 @@ struct CashuPaymentRequestPayView: View {
             .init(
                 label: "Amount",
                 isAmount: true,
-                value: paymentAmount.map { "\($0) sat" } ?? "",
+                value: paymentAmount.map {
+                    AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
+                } ?? "",
                 isPending: paymentAmount == nil
             ),
             statusMintRow,

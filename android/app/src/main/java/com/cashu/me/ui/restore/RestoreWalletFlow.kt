@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.CommitOutcome
 import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.PasteOutcome
@@ -1037,7 +1038,7 @@ fun RestoreRecoveredTotal(
         )
         RestoreProgressTransition(value = totalRecovered, direction = { from, to -> if (to >= from) 1 else -1 }) { total ->
             Text(
-                text = "Recovered: $total sats",
+                text = "Recovered: ${AmountFormatter().grouped(total)} sats",
                 style = MaterialTheme.typography.bodyMedium
                     .copy(fontWeight = FontWeight.SemiBold)
                     .withMonoDigits(),
@@ -1260,7 +1261,7 @@ private fun RestoreProgressRow(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "${displayPhase.result.unspent} sats",
+                            text = "${AmountFormatter().grouped(displayPhase.result.unspent)} sats",
                             style = MaterialTheme.typography.bodyMedium
                                 .copy(
                                     fontWeight = if (displayPhase.result.unspent > 0) {

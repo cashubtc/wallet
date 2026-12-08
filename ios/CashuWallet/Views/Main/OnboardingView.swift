@@ -1857,7 +1857,7 @@ struct OnboardingView: View {
             // The recovered total is a money value — it keeps its monospaced
             // digits and numeric content transition (Numbers Are Sacred).
             if restoreTotalRecovered > 0 {
-                Label("Recovered: \(restoreTotalRecovered) sats", systemImage: "checkmark.circle.fill")
+                Label("Recovered: \(AmountFormatter.grouped(restoreTotalRecovered)) sats", systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(.green)
