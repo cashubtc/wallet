@@ -177,8 +177,8 @@ private fun DeviceKeyRow(key: P2PKKeyInfo, isUsable: Boolean, onClick: () -> Uni
         subtitle = buildString {
             append(if (isUsable) "Device only" else "Repair required")
             if (isUsable && key.usedCount > 0) {
-                append(" · ")
-                append(if (key.usedCount == 1) "Used once" else "Used ${key.usedCount} times")
+                append(", ")
+                append(if (key.usedCount == 1) "used once" else "used ${key.usedCount} times")
             }
         },
         leadingIcon = Icons.Outlined.Key,

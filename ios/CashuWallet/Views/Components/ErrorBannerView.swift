@@ -40,13 +40,22 @@ enum ErrorSeverity {
     }
 
     /// Ink for a note written in colour with no glyph: the line under an
-    /// amount. A problem is red whether it is an error or a caution, since
-    /// orange text fails contrast on a light background; anything else stays
-    /// secondary.
+    /// amount, the first line of a note after detail rows, a mint's problem
+    /// on Transfer. An error is red. A caution is never red: no orange is
+    /// both native and legible as text on white, so in light mode its words
+    /// are the plain label ink, and in dark mode the system orange. Anything
+    /// else stays secondary.
     var noteForeground: Color {
+        noteColor.map { Color(uiColor: $0) } ?? .secondary
+    }
+
+    /// The colour behind `noteForeground` for the tiers that are said in
+    /// colour, nil for the ones that stay secondary. System colours only.
+    var noteColor: UIColor? {
         switch self {
-        case .error, .caution: return Color(uiColor: .legibleRed)
-        case .info, .success:  return .secondary
+        case .error:          return .legibleRed
+        case .caution:        return .cautionWords
+        case .info, .success: return nil
         }
     }
 
@@ -68,6 +77,16 @@ private extension UIColor {
     static let legibleRed = UIColor { traits in
         guard traits.userInterfaceStyle != .dark else { return .systemRed.resolvedColor(with: traits) }
         return .systemRed.resolvedColor(with: traits.modifyingTraits { $0.accessibilityContrast = .high })
+    }
+
+    /// Caution in words. The system orange is 2.2:1 as text on white, so in
+    /// light mode the words are the label's ink, as Apple's own apps write
+    /// them, and the orange stays on the glyphs. Dark mode carries the system
+    /// orange itself.
+    static let cautionWords = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? .systemOrange.resolvedColor(with: traits)
+            : .label.resolvedColor(with: traits)
     }
 }
 
@@ -98,7 +117,53 @@ struct InlineNotice: View {
     /// centred amount rather than sitting in a left-aligned form.
     var isCentered: Bool = false
 
+    /// Set by `DetailNotes`: the note follows a screen's detail rows, so it
+    /// takes their type and has no glyph.
+    @Environment(\.noticeFollowsDetailRows) private var followsDetailRows
+
     var body: some View {
+        Group {
+            if followsDetailRows {
+                detailNote
+            } else {
+                standalone
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText)
+        .onChange(of: accessibilityText, initial: true) { _, _ in
+            // Owned here so no call site can forget it. This is exactly what the
+            // hand-rolled copy in SendView used to drop.
+            guard severity != .info else { return }
+            AccessibilityNotification.Announcement(accessibilityText).post()
+        }
+    }
+
+    /// A note after detail rows: the rows' `.footnote`, the title on its own
+    /// line, and no glyph, so the words carry the tier (`DetailNoteInk`).
+    private var detailNote: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let title {
+                Text(title)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(DetailNoteInk.title(severity).style)
+            }
+
+            Text(message)
+                .foregroundStyle(DetailNoteInk.message(severity, hasTitle: title != nil).style)
+
+            if let detail {
+                Text(detail)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var standalone: some View {
         HStack(alignment: .top, spacing: 6) {
             if showsIcon {
                 Image(systemName: severity.icon)
@@ -134,20 +199,51 @@ struct InlineNotice: View {
         }
         .multilineTextAlignment(isCentered ? .center : .leading)
         .frame(maxWidth: .infinity, alignment: isCentered ? .center : .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
-        .onChange(of: accessibilityText, initial: true) { _, _ in
-            // Owned here so no call site can forget it. This is exactly what the
-            // hand-rolled copy in SendView used to drop.
-            guard severity != .info else { return }
-            AccessibilityNotification.Announcement(accessibilityText).post()
-        }
     }
 
     private var accessibilityText: String {
+        Self.spokenText(message: message, title: title, severity: severity, detail: detail)
+    }
+
+    /// What VoiceOver hears, with the tier first: "Caution. New mint. You
+    /// haven't used…". The same with a glyph or without one.
+    static func spokenText(message: String, title: String?, severity: ErrorSeverity, detail: String?) -> String {
         var parts = [severity.announcementPrefix + (title.map { "\($0). " } ?? "") + message]
         if let detail { parts.append(detail) }
         return parts.joined(separator: " ")
+    }
+}
+
+extension EnvironmentValues {
+    /// True inside `DetailNotes`: an `InlineNotice` there follows detail rows.
+    @Entry var noticeFollowsDetailRows = false
+}
+
+/// How a note after detail rows colours its words. It has no glyph, so a
+/// tier said in colour (`ErrorSeverity.noteColor`: an error's red, a
+/// caution's ink) goes on its first line: the title, or the message when
+/// there is none. Everything else is the rows' own ink: a title primary, a
+/// body secondary, like a row's value and label.
+enum DetailNoteInk: Equatable {
+    case primary
+    case secondary
+    case tier(ErrorSeverity)
+
+    static func title(_ severity: ErrorSeverity) -> DetailNoteInk {
+        severity.noteColor == nil ? .primary : .tier(severity)
+    }
+
+    static func message(_ severity: ErrorSeverity, hasTitle: Bool) -> DetailNoteInk {
+        guard !hasTitle, severity.noteColor != nil else { return .secondary }
+        return .tier(severity)
+    }
+
+    var style: AnyShapeStyle {
+        switch self {
+        case .primary:            AnyShapeStyle(.primary)
+        case .secondary:          AnyShapeStyle(.secondary)
+        case .tier(let severity): AnyShapeStyle(severity.noteForeground)
+        }
     }
 }
 

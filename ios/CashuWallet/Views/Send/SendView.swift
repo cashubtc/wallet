@@ -2170,11 +2170,12 @@ struct UnifiedSendView: View {
                     // Post-payment-failure context (Try Again returns here with
                     // the quote intact) — the hero stays the amount, so the
                     // message rides inline under the rows.
-                    if let errorMessage {
-                        errorNotice(errorMessage)
-                            .padding(.top, 12)
-                            .padding(.horizontal)
+                    DetailNotes {
+                        if let errorMessage {
+                            errorNotice(errorMessage)
+                        }
                     }
+                    .padding(.horizontal)
                 }
             } footer: {
                 EmptyView()
@@ -2691,20 +2692,19 @@ struct UnifiedSendView: View {
         } details: {
             creqRequestDetails(creq)
 
-            if !creq.isSatUnit {
-                InlineNotice(
-                    message: SendPaymentCopy.unsupportedCashuRequestUnit,
-                    severity: .caution
-                )
-                .padding(.top, 12)
-                .padding(.horizontal)
-            }
+            DetailNotes {
+                if !creq.isSatUnit {
+                    InlineNotice(
+                        message: SendPaymentCopy.unsupportedCashuRequestUnit,
+                        severity: .caution
+                    )
+                }
 
-            if let errorMessage {
-                errorNotice(errorMessage)
-                    .padding(.top, 12)
-                    .padding(.horizontal)
+                if let errorMessage {
+                    errorNotice(errorMessage)
+                }
             }
+            .padding(.horizontal)
         } footer: {
             Button(action: payCreq) {
                 Text(creqPayButtonTitle)

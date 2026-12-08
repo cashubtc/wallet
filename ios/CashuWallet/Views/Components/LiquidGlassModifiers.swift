@@ -227,10 +227,16 @@ extension View {
     /// One mask with one stop list, never two stacked masks — overlapping masks
     /// multiply their alpha and the shared band comes out twice as dark as
     /// either edge alone. Android mirrors this in `Modifier.scrollEdgeFade`.
+    ///
+    /// `underTabBar`: the content runs on under a tab bar, which draws iOS's
+    /// own scroll edge effect over it. The mask reaches down under the bar
+    /// with it; without that it stopped at the bar's edge and cut the rows
+    /// there (Home). Leave `bottom` nil with it: the bar is the bottom edge.
     func scrollEdgeFade(
         top: CGFloat? = nil,
         bottom: CGFloat? = nil,
-        band: CGFloat = ScrollFadeMetrics.band
+        band: CGFloat = ScrollFadeMetrics.band,
+        underTabBar: Bool = false
     ) -> some View {
         mask {
             GeometryReader { proxy in
@@ -245,6 +251,7 @@ extension View {
                     endPoint: .bottom
                 )
             }
+            .ignoresSafeArea(.container, edges: underTabBar ? .bottom : [])
         }
     }
 
@@ -470,10 +477,14 @@ enum SharedAxis {
     /// one status title and the next. Crossed, they shared a slot mid-swap
     /// ("Processing…" over the amount, then over "Payment Sent!"). Nothing
     /// moves, so Reduce Motion keeps it.
-    static let fadeThrough: AnyTransition = .asymmetric(
-        insertion: .opacity.animation(.easeOut(duration: incomingFade).delay(outgoingFade)),
-        removal: .opacity.animation(.easeIn(duration: outgoingFade))
-    )
+    static let fadeThrough: AnyTransition = .asymmetric(insertion: fadeThroughIn, removal: fadeThroughOut)
+
+    /// `fadeThrough`'s two halves, for a face that only ever arrives or only
+    /// ever leaves that way. A transition chosen at run time sticks to the view
+    /// from when it appeared, so one that appeared without a fade leaves
+    /// without one unless its leaving half is fixed (Receive Ecash's warning).
+    static let fadeThroughIn: AnyTransition = .opacity.animation(.easeOut(duration: incomingFade).delay(outgoingFade))
+    static let fadeThroughOut: AnyTransition = .opacity.animation(.easeIn(duration: outgoingFade))
 
     /// Drives the swap — the content transition *and* the sheet detent moving
     /// alongside it, so they are one motion rather than two.

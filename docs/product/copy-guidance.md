@@ -97,11 +97,13 @@ Cashu Request payment, and NFC receive (Android-only surface).
   "Using Max" until the amount changes; that is the whole explanation of an
   amount that came out under the balance, so no note says it. A problem with
   a mint is said on that mint's line in the route, after its balance and in
-  red words, never under the amount: "2 sat · too little to cover the fee"
+  a caution's words (the label's ink in light mode, orange in dark; never
+  red), never under the amount: "2 sat · too little to cover the fee"
   (the maximum came out at nothing after fees; Max then goes), "2 sat · can't
   send over Lightning", "1 sat · can't receive over Lightning".
   The note under the amount is for the amount only. It takes the conversion
-  line, so it is written to fit one line: red words for a problem, no glyph. A
+  line, so it is written to fit one line, with no glyph: red words for an
+  error, a caution's words for a caution. A
   wallet error shows its {what broke} sentence alone ("Couldn't reach the
   mint."), since tapping Max again is the retry, and screen readers hear the
   whole message. Over the balance it says "Insufficient balance", as Send

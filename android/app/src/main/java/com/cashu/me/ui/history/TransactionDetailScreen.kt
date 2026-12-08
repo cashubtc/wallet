@@ -4,7 +4,8 @@ import com.cashu.me.Models.MintUrlIdentity
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.ui.send.PendingSendRecoveryContent
 
-import com.cashu.me.ui.components.PendingTokenClaimNotice
+import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.detailNote
 import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayText
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.PendingTokenClaimCheckResult
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.OnchainExplorer
@@ -185,7 +187,8 @@ fun TransactionReceiptSheet(
     LaunchedEffect(current.mintUrl, pendingDeposit != null) {
         if (pendingDeposit != null) current.mintUrl?.let(walletManager::refreshOnchainConfirmations)
     }
-    val fields = remember(current, walletState.mints) {
+    val uses24HourClock = DateDisplay.systemUses24HourClock
+    val fields = remember(current, walletState.mints, uses24HourClock) {
         TransactionDisplay.detailFields(current) { com.cashu.me.Core.mintDisplayName(it, walletState.mints) }
             .filterNot { it.label == "Memo" }
             .filterNot { it.label == "Status" && current.isPendingOnchainDeposit && current.onchainDeposit?.isSeen == true }
@@ -307,10 +310,10 @@ fun TransactionReceiptSheet(
                     onClick = { showTechnicalDetails = true },
                     modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
                 )
-            }
-
-            if (offersManualClaimCheck) {
-                PendingTokenClaimNotice(manualCheckResult)
+                DetailNotes(
+                    notes = listOfNotNull(manualCheckResult.detailNote().takeIf { offersManualClaimCheck }),
+                    style = InspectorRowStyle.History,
+                )
             }
         }
     }

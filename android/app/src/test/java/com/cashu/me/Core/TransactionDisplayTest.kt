@@ -8,9 +8,14 @@ import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class TransactionDisplayTest {
+    // Detail rows carry a date, which needs ICU.
+    @get:Rule
+    val icu = IcuDatePatternsRule()
+
     @Test
     fun outgoingLightningTransactionUsesPaymentLabels() {
         val paymentProof = "0123456789abcdef0123456789abcdef"

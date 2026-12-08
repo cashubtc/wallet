@@ -32,7 +32,7 @@ class ReceiveP2PKLockReviewComposeTest {
         compose.onNodeWithText("Locked to").assertIsDisplayed()
         compose.onNodeWithText(P2PK_TARGET_LABEL).assertIsDisplayed()
         compose.onNodeWithText("Status").assertIsDisplayed()
-        compose.onNodeWithText("Claimable · Your key").assertIsDisplayed()
+        compose.onNodeWithText("Claimable, your key").assertIsDisplayed()
     }
 
     @Test
@@ -46,7 +46,7 @@ class ReceiveP2PKLockReviewComposeTest {
         compose.onNodeWithText("Locked to").assertIsDisplayed()
         compose.onNodeWithText(P2PK_TARGET_LABEL).assertIsDisplayed()
         compose.onNodeWithText("Status").assertIsDisplayed()
-        compose.onNodeWithText("Unclaimable · Key unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Unclaimable, key unavailable").assertIsDisplayed()
     }
 
     private fun setLockContent(lock: P2PKLockState.Locked) {

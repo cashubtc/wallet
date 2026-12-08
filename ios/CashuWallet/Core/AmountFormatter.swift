@@ -757,6 +757,14 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
         formatter.currencyCode = currencyCode
         formatter.minimumFractionDigits = fractionDigits
         formatter.maximumFractionDigits = fractionDigits
+        // POSIX, the canonical locale, has no grouping, so a conversion read
+        // "$63638.47" beside "₿123,456,789". Group it as sats and fiat-unit
+        // amounts are grouped ("$1,234.56"), and as Android writes it.
+        if locale.identifier == "en_US_POSIX" {
+            formatter.usesGroupingSeparator = true
+            formatter.groupingSeparator = ","
+            formatter.groupingSize = 3
+        }
         // NumberFormatter can inject a regular or non-breaking space between a
         // currency symbol and the number. Wallet-native currency amounts use a
         // compact affix ("$12.23"), so converted BTC amounts must match it.

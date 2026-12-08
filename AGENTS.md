@@ -4,6 +4,10 @@
 - Use `gh` for GitHub operations.
 - Never override the Git author or committer identity to Codex.
 
+## Design
+
+- Before building or changing UI, read `docs/product/DESIGN.md`, and `docs/android/DESIGN-ANDROID.md` for Android.
+
 ## Cross-platform parity
 
 - Always aim for cross-platform compatibility and the same level of quality across the iOS and Android apps, including behavior, UX polish, accessibility, tests, and documentation.

@@ -15,9 +15,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class TransactionTechnicalDetailsTest {
+    // Detail rows carry a date, which needs ICU.
+    @get:Rule
+    val icu = IcuDatePatternsRule()
+
     private val cdkId = "a".repeat(64)
     private val proof = "b".repeat(64)
     private val dateMillis = 1_790_000_000_000L

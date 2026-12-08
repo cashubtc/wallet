@@ -31,14 +31,14 @@ struct ClipboardPaymentChip: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
-                            Text("On clipboard")
+                            Text(amountSats == nil ? "On clipboard" : "On clipboard:")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .textCase(.uppercase)
                                 .tracking(0.5)
 
                             if let sats = amountSats {
-                                Text("· \(sats) sat")
+                                Text("\(sats) sat")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                             }

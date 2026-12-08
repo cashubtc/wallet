@@ -60,22 +60,22 @@ enum OnchainDepositStatus: Equatable {
             return ("Expired", "Expired")
         case .inMempool(let amount):
             let parts = format(amount)
-            return ("\(parts.joined) · in mempool", "\(parts.spoken), in mempool")
+            return ("\(parts.joined), in mempool", "\(parts.spoken), in mempool")
         case .confirming(let amount, let confirmations):
             let parts = format(amount)
             let count = Self.confirmationText(confirmations)
-            return ("\(parts.joined) · \(count)", "\(parts.spoken), \(count)")
+            return ("\(parts.joined), \(count)", "\(parts.spoken), \(count)")
         case .adding(let amount):
             let parts = format(amount)
             return ("Adding \(parts.joined) to wallet…", "Adding \(parts.spoken) to wallet")
         case .retrying(let amount, false):
             let parts = format(amount)
-            return ("\(parts.joined) · retrying", "\(parts.spoken), retrying")
+            return ("\(parts.joined), retrying", "\(parts.spoken), retrying")
         case .retrying(let amount, true):
             // Repeated failures: say where the money is, not that we're stuck.
             // The reassurance is spoken; on screen the row's retry glyph carries it.
             let parts = format(amount)
-            return ("\(parts.joined) · not added yet",
+            return ("\(parts.joined), not added yet",
                     "\(parts.spoken), not added to your wallet yet. It's safe and we'll keep trying.")
         case .received(let amount):
             let parts = format(amount)

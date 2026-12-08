@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.TechnicalDetailSection
 import com.cashu.me.Core.TransactionTechnicalDetails
 import com.cashu.me.Models.CashuRequest
@@ -64,8 +65,9 @@ fun TransactionTechnicalDetailsSheet(
 ) {
     val walletState by walletManager.state.collectAsState()
     val current = walletState.transactions.firstOrNull { it.id == transaction.id } ?: transaction
-    var sections by remember(current) { mutableStateOf(TransactionTechnicalDetails.sections(current)) }
-    LaunchedEffect(current) {
+    val uses24HourClock = DateDisplay.systemUses24HourClock
+    var sections by remember(current, uses24HourClock) { mutableStateOf(TransactionTechnicalDetails.sections(current)) }
+    LaunchedEffect(current, uses24HourClock) {
         sections = walletManager.transactionTechnicalDetails(current)
     }
     TechnicalDetailsContent(sections, TransactionTechnicalDetails.explorerUrl(current, sections), walletManager, onDismissRequest)

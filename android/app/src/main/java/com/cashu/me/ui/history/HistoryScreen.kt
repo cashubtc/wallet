@@ -63,6 +63,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.HistoryFilter
@@ -310,6 +311,7 @@ fun HistoryScreen(
                             listState.animateScrollToItem(0)
                         }
                     }
+                    val dates = DateDisplay()
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -353,7 +355,7 @@ fun HistoryScreen(
                                             model = TransactionRowModel(
                                                 transaction = tx,
                                                 title = TransactionDisplay.title(tx, walletState.mints),
-                                                timestamp = formatRelativeTimestamp(tx.dateEpochMillis),
+                                                timestamp = formatRelativeTimestamp(tx.dateEpochMillis, dates = dates),
                                                 primaryAmount = amountDisplay.primary,
                                                 secondaryAmount = amountDisplay.secondary,
                                                 amountHidden = settings.hideBalances,
@@ -389,7 +391,7 @@ fun HistoryScreen(
                                         )
                                         CashuRequestRow(
                                             request = item.request,
-                                            timestamp = formatRelativeTimestamp(item.date),
+                                            timestamp = formatRelativeTimestamp(item.date, dates = dates),
                                             primaryAmountText = amountDisplay?.primary,
                                             secondaryAmountText = amountDisplay?.secondary,
                                             onClick = {

@@ -229,55 +229,60 @@ struct TransactionDetailView: View {
             // omitted — the nav title names it.
             let rows = detailRows
             let visibleDescription = transaction.descriptionHash == nil ? transaction.displayDescription : nil
+            // The notes stay with the rows they follow, not a block apart.
             VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    if let copyValue = row.copyValue {
-                        PaymentMetadataRow(label: row.label, value: row.value, layout: .history,
-                                           symbol: "doc.on.doc", hint: "Copies the \(row.label.lowercased()) to clipboard") {
-                            UIPasteboard.general.string = copyValue
-                            HapticFeedback.notification(.success)
-                            ConfirmationToast.show(copyConfirmationMessage(for: row.label))
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        if let copyValue = row.copyValue {
+                            PaymentMetadataRow(label: row.label, value: row.value, layout: .history,
+                                               symbol: "doc.on.doc", hint: "Copies the \(row.label.lowercased()) to clipboard") {
+                                UIPasteboard.general.string = copyValue
+                                HapticFeedback.notification(.success)
+                                ConfirmationToast.show(copyConfirmationMessage(for: row.label))
+                            }
+                        } else {
+                            PaymentMetadataRow(label: row.label, value: row.value, layout: .history)
                         }
-                    } else {
-                        PaymentMetadataRow(label: row.label, value: row.value, layout: .history)
+                        if row.label == "Mint", let description = visibleDescription {
+                            DescriptionDetailRow(description: description, layout: .history)
+                        }
                     }
-                    if row.label == "Mint", let description = visibleDescription {
+                    if !rows.contains(where: { $0.label == "Mint" }),
+                       let description = visibleDescription {
                         DescriptionDetailRow(description: description, layout: .history)
                     }
+                    if let explorerURL = onchainExplorerURL {
+                        PaymentExplorerLink(label: "View in block explorer", url: explorerURL, layout: .history)
+                    }
+                    PaymentDetailsButton(layout: .history) {
+                        HapticFeedback.selection()
+                        showTechnicalDetails = true
+                    }
                 }
-                if !rows.contains(where: { $0.label == "Mint" }),
-                   let description = visibleDescription {
-                    DescriptionDetailRow(description: description, layout: .history)
-                }
-                if let explorerURL = onchainExplorerURL {
-                    PaymentExplorerLink(label: "View in block explorer", url: explorerURL, layout: .history)
-                }
-                PaymentDetailsButton(layout: .history) {
-                    HapticFeedback.selection()
-                    showTechnicalDetails = true
+                .padding(.top, transaction.isUnfundedAddress && heroSlotIsEmpty ? 16 : 0)
+
+                DetailNotes(layout: .history) {
+                    if offersManualClaimCheck {
+                        switch manualClaimCheckResult {
+                        case .notClaimed:
+                            InlineNotice(
+                                message: "This token has not been claimed yet.",
+                                title: "Status checked",
+                                severity: .info
+                            )
+                        case .failed(let message):
+                            InlineNotice(
+                                message: message.text,
+                                title: "Couldn't check status",
+                                severity: message.severity
+                            )
+                        case .claimed, nil:
+                            EmptyView()
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 4)
-            .padding(.top, transaction.isUnfundedAddress && heroSlotIsEmpty ? 16 : 0)
-
-            if offersManualClaimCheck {
-                switch manualClaimCheckResult {
-                case .notClaimed:
-                    InlineNotice(
-                        message: "This token has not been claimed yet.",
-                        title: "Status checked",
-                        severity: .info
-                    )
-                case .failed(let message):
-                    InlineNotice(
-                        message: message.text,
-                        title: "Couldn't check status",
-                        severity: message.severity
-                    )
-                case .claimed, nil:
-                    EmptyView()
-                }
-            }
         }
     }
 

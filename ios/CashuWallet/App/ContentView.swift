@@ -141,12 +141,18 @@ struct LoadingView: View {
 
 struct MainTabView: View {
     @EnvironmentObject var walletManager: WalletManager
-    @State private var selectedTab: Tab = .wallet
-    
+    @State private var selectedTab: Tab
+
     enum Tab {
         case wallet
         case history
         case mints
+    }
+
+    /// `initialTab` is for the debug catalog's `tabs-history`; the app opens on
+    /// the wallet.
+    init(initialTab: Tab = .wallet) {
+        _selectedTab = State(initialValue: initialTab)
     }
     
     var body: some View {

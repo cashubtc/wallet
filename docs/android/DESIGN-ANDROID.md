@@ -7,6 +7,21 @@ copy intent, feature semantics. It never governs how Android looks, moves, or
 feels. Android is a first-class native app: if a choice would make the app feel
 like a port, make the Android-native choice instead.
 
+- **Parity is the same result, not the same effect.** Never recreate an iOS system
+  effect that Material doesn't have (the scroll edge effect, Liquid Glass) on
+  Android with custom drawing. Use Material's pattern for the same job, and if
+  Material has none, add nothing.
+  Scroll edges: lists meet the navigation bar at its hairline, with no fade, and
+  fixed buttons over scrolling content get `scrollEndDivider` (a hairline while
+  there's more below, as Material's dialogs and lifted app bars do). Once such a
+  page scrolls, it ends with `spacing.section` (24 dp) of room after its last
+  line, as on iOS (`minHeightWithEndRoom`, or bottom padding inside the scroll).
+  `ScrollEdgeFadeGuardTest` fails on any new `scrollEdgeFade` call; the four
+  that predate this rule (Home under the pinned balance, three in the Restore
+  flow) are allowed until they are settled on their own.
+  Why: use whatever native option Android has.
+  <!-- 2026-12-04: "no let's just use whatever android native option they have"; then "yes" to Android being native everywhere -->
+
 ---
 
 ## 1. Foundations
@@ -25,6 +40,11 @@ like a port, make the Android-native choice instead.
 - **Semantic state hues stay fixed** (received green / pending orange / error
   red via `CashuColors` + the `error` role) — chromatic color is reserved
   exclusively for payment state.
+- **A caution in words is never red** (2026-12-04): the note under an amount,
+  the title of a note after detail rows and a mint's problem on Transfer take
+  `CashuColors.cautionText` through `noteColor`: the plain ink in light mode,
+  systemOrange (`#FF9F0A`) in dark. `onPendingContainer` (`#96500A`) keeps its
+  other jobs, the caution glyphs, pending status values and filled notices.
 
 ### Type — Geist on the M3 scale
 *Rewritten 2026-08-03.*
@@ -270,6 +290,28 @@ like a port, make the Android-native choice instead.
   with white text. Every sheet passes `scrimColor = CashuTheme.colors.sheetScrim`:
   black at 20% in light, the amount iOS dims its sheets by, and Material's 32%
   in dark. `SheetScrimGuardTest` fails on a sheet that omits it.
+- **Notes after detail rows go through `DetailNotes`** (2026-12-04, iOS
+  parity): a list of `DetailNote(text, severity, title, detail)` set in the
+  rows' column (`paymentDetailWidth`, or full width for
+  `InspectorRowStyle.History`) and their `bodyMedium`, with no glyph, under one
+  `CanvasDivider(leadingInset = 0.dp, trailingInset = 0.dp)`. Each note is one
+  TalkBack stop that says its tier first ("Caution. New mint. …") through a
+  polite live region; the group fades in and out with the motion scheme.
+  `InlineNotice` stays the component for a note under a field or an amount.
+  Rationale in `docs/product/DESIGN.md`, The Aligned-Note Rule.
+- **Laid out left to right, as its text reads** (2026-12-04, iOS parity):
+  `CashuTheme` provides `LocalLayoutDirection` as `AppLayoutDirection`, left to
+  right while all of the app's text is English. Following an Arabic or Hebrew
+  phone mirrored English sentences: values swapped sides with their labels and
+  a note's closing period landed at the start of its line. iOS lays out an app
+  that is only in English left to right by itself. When the app is translated
+  into a right-to-left language, make it follow that language.
+- **A web address wraps at its dots and hyphens** (2026-12-04): Android's line
+  breaker splits a long host wherever the line runs out
+  ("mint.northwind-industr" / "ies"). Notes after detail rows and stacked
+  `InspectorRow` values draw through `withHostBreaks`, which adds a zero-width
+  space before each dot and after each hyphen inside a host, and keep their
+  plain text for TalkBack and tests with `plainTextSemantics`.
 - Text inputs go through `CashuTextField`. **One carve-out (2026-08-08):** the
   seed-entry card in `SeedWordEntry.kt` uses a bare `BasicTextField`, because
   `CashuTextField`'s job is to supply the container and here the *card is* the

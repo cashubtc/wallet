@@ -78,7 +78,7 @@ struct RecoverDepositView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Options").foregroundStyle(.primary)
-                            Text("\(method.friendlyTitle) · \(unitLabel)")
+                            Text("\(method.friendlyTitle), \(unitLabel)")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
