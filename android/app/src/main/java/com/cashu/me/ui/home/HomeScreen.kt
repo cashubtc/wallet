@@ -242,6 +242,7 @@ fun HomeScreen(
                         onCycle = onBalanceCycle,
                         receivedDeltas = arrival.receivedDeltas,
                         formatter = formatter,
+                        useBitcoinSymbol = settings.useBitcoinSymbol,
                         statusMessage = PREPARING_WALLET_LABEL.takeIf {
                             paymentActions.isPreparingWallet
                         },
@@ -478,6 +479,7 @@ private fun HomeBalanceHero(
     receivedDeltas: Map<String, Long>,
     formatter: AmountFormatter,
     statusMessage: String?,
+    useBitcoinSymbol: Boolean = false,
 ) {
     val units = HomeBalance.homeBalanceUnits(balancesByUnit)
     val resolvedUnit = HomeBalance.resolvedUnit(persistedUnit, units)
@@ -533,6 +535,7 @@ private fun HomeBalanceHero(
                         hidden = hidden,
                         receivedDelta = receivedDeltas[unit.lowercase()],
                         formatter = formatter,
+                        useBitcoinSymbol = useBitcoinSymbol,
                         statusMessage = statusMessage,
                         onCycle = onCycle,
                     )
@@ -544,6 +547,7 @@ private fun HomeBalanceHero(
                     hidden = hidden,
                     receivedDelta = receivedDeltas["sat"],
                     formatter = formatter,
+                    useBitcoinSymbol = useBitcoinSymbol,
                     statusMessage = statusMessage,
                     onCycle = onCycle,
                 )
@@ -599,6 +603,7 @@ private fun UnitBalancePage(
     formatter: AmountFormatter,
     statusMessage: String?,
     onCycle: (HomeBalanceStep) -> Unit,
+    useBitcoinSymbol: Boolean = false,
 ) {
     val isSat = unit.equals("sat", ignoreCase = true)
     val current = HomeBalanceCycle.current(
@@ -618,7 +623,7 @@ private fun UnitBalancePage(
     )
     BalanceDisplay(
         amount = if (hidden) AmountFormatter.HiddenBalance else amount,
-        receivedDelta = receivedDelta?.let { receivedDeltaText(it, unit, formatter, hidden) },
+        receivedDelta = receivedDelta?.let { receivedDeltaText(it, unit, formatter, hidden, useBitcoinSymbol) },
         statusMessage = statusMessage,
         onPrimaryClick = { onCycle(next) },
         primaryClickLabel = phrase.replaceFirstChar { it.uppercase() },
@@ -646,11 +651,13 @@ private fun receivedDeltaText(
     unit: String,
     formatter: AmountFormatter,
     hidden: Boolean,
+    useBitcoinSymbol: Boolean,
 ): String =
     if (hidden) {
         AmountFormatter.HiddenDelta
     } else if (unit.equals("sat", ignoreCase = true)) {
-        "+" + formatter.formatSats(amount, includeUnit = false)
+        // iOS `formatAmountShort`: the ₿ prefix when the symbol is on, no word.
+        "+" + formatter.formatSats(amount, includeUnit = false, useBitcoinSymbol = useBitcoinSymbol)
     } else {
         "+" + CurrencyAmount(
             amount,
