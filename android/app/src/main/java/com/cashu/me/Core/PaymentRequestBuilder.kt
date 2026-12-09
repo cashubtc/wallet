@@ -133,26 +133,26 @@ sealed interface CashuRequestNostrReadiness {
         return when (recoveryMessage) {
             NOSTR_KEY_RECOVERY -> DeliveryNotice(
                 title = "Nostr key unavailable",
-                message = "This wallet can't receive payments for this request. Check Settings → Nostr → Nostr key.",
+                message = "This wallet can't receive payments for this request. Check your Nostr key under Nostr in Settings.",
             )
             RELAY_RECOVERY -> DeliveryNotice(
                 title = "No usable relay",
-                message = "This wallet can't receive payments for this request. Add a ws:// or wss:// relay in Settings → Nostr → Relays.",
+                message = "This wallet can't receive payments for this request. Add a ws:// or wss:// relay under Nostr in Settings.",
             )
             else -> DeliveryNotice(
                 title = "Payment requests are off",
-                message = "You can share this request, but this wallet won't receive payments until you turn on Settings → Privacy → Listen for payment requests.",
+                message = "You can share this request, but this wallet won't receive payments until you turn on Listen for payment requests under Privacy in Settings.",
             )
         }
     }
 
     companion object {
         const val NOSTR_KEY_RECOVERY =
-            "Your Nostr key isn't ready. Check Settings → Nostr → Nostr key, then try again."
+            "Your Nostr key isn't ready. Check it under Nostr in Settings, then try again."
         const val RELAY_RECOVERY =
-            "No usable Nostr relay is configured. Add a ws:// or wss:// relay in Settings → Nostr → Relays, then try again."
+            "No usable Nostr relay is configured. Add a ws:// or wss:// relay under Nostr in Settings, then try again."
         const val LISTENER_RECOVERY =
-            "Cashu Request listening is off. Turn on Settings → Privacy → Listen for payment requests, then try again."
+            "Cashu Request listening is off. Turn on Listen for payment requests under Privacy in Settings, then try again."
 
         fun current(
             nostrService: NostrService,
