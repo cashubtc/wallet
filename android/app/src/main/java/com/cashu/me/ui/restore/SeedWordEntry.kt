@@ -310,9 +310,10 @@ private fun HelperLine(state: SeedPhraseEntryState, rejected: Boolean) {
         // commit, so the line only speaks when it has news.
         state.isComplete -> Text(
             text = SeedEntryCopy.COMPLETE,
-            // iOS: the metadata role in system green.
+            // iOS: the metadata role in green. Android uses its text green:
+            // the bright fill green is under 3:1 on white.
             style = CashuTheme.type.metadata,
-            color = CashuTheme.colors.received,
+            color = CashuTheme.colors.onReceivedContainer,
         )
     }
 }

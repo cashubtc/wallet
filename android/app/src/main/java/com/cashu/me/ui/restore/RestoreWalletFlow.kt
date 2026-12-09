@@ -1038,7 +1038,7 @@ fun RestoreRecoveredTotal(
         Icon(
             imageVector = Icons.Filled.CheckCircle,
             contentDescription = null,
-            tint = CashuTheme.colors.received,
+            tint = CashuTheme.colors.onReceivedContainer,
             modifier = Modifier.size(18.dp),
         )
         RestoreProgressTransition(value = totalRecovered, direction = { from, to -> if (to >= from) 1 else -1 }) { total ->
@@ -1047,7 +1047,9 @@ fun RestoreRecoveredTotal(
                 style = MaterialTheme.typography.bodyMedium
                     .copy(fontWeight = FontWeight.SemiBold)
                     .withMonoDigits(),
-                color = CashuTheme.colors.received,
+                // The text green, not the fill green: the bright green is
+                // under 3:1 on white, too faint for words.
+                color = CashuTheme.colors.onReceivedContainer,
             )
         }
         if (centered) {
@@ -1259,7 +1261,7 @@ private fun RestoreProgressRow(
                             },
                             contentDescription = null,
                             tint = if (displayPhase.result.totalRecovered > 0) {
-                                CashuTheme.colors.received
+                                CashuTheme.colors.onReceivedContainer
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
