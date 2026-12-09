@@ -30,7 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
@@ -46,7 +46,6 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -1842,6 +1841,7 @@ internal fun GeneratedInvoiceAmount(
  * A spinner means an operation is active, while scheduled/attention states
  * come from durable retry metadata and always retain an explicit manual retry.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MintQuoteSettlementStatus(
     state: MintQuoteSettlementState,
@@ -1867,26 +1867,23 @@ private fun MintQuoteSettlementStatus(
             MintQuoteSettlementState.Waiting -> Unit
             MintQuoteSettlementState.PaymentDetected -> Text(
                 text = "Adding to wallet…",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             MintQuoteSettlementState.Issuing -> Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(CashuTheme.spacing.loose),
-                    strokeWidth = 2.dp,
-                )
+                LoadingIndicator(modifier = Modifier.size(CashuTheme.spacing.loose))
                 Text(
                     text = "Adding to wallet…",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             MintQuoteSettlementState.RetryScheduled -> Text(
                 text = "Payment received, retrying",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             // Repeated failures: the status line itself retries, with the same
@@ -1901,7 +1898,7 @@ private fun MintQuoteSettlementStatus(
                     role = Role.Button
                     onClick(label = "Retry now") { onRetry(); true }
                 }.clickable(onClick = onRetry),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
@@ -1909,16 +1906,18 @@ private fun MintQuoteSettlementStatus(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
             ) {
+                // iOS: a filled seal and the words in secondary ink, not green;
+                // green is kept for the Payment Received celebration.
                 Icon(
-                    imageVector = Icons.Outlined.CheckCircle,
+                    imageVector = Icons.Filled.Verified,
                     contentDescription = null,
-                    tint = CashuTheme.colors.onReceivedContainer,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(CashuTheme.spacing.loose),
                 )
                 Text(
                     text = "Ready for another payment",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CashuTheme.colors.onReceivedContainer,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
