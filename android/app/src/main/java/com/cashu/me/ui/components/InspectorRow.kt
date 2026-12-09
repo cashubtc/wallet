@@ -382,17 +382,19 @@ fun DisclosureRow(
  * start where iOS starts them.
  */
 internal fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
-    val extra = (bleed * 2).roundToPx()
-    val widened = if (constraints.hasBoundedWidth) {
-        constraints.copy(
-            minWidth = constraints.minWidth + extra,
-            maxWidth = constraints.maxWidth + extra,
-        )
-    } else {
-        constraints
+    if (!constraints.hasBoundedWidth) {
+        // Nothing to bleed past: lay the content out as given.
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
     }
-    val placeable = measurable.measure(widened)
-    val width = (placeable.width - extra).coerceAtLeast(0)
+    val extra = (bleed * 2).roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(
+            minWidth = if (constraints.minWidth == 0) 0 else constraints.minWidth + extra,
+            maxWidth = constraints.maxWidth + extra,
+        ),
+    )
+    val width = (placeable.width - extra).coerceIn(constraints.minWidth, constraints.maxWidth)
     layout(width, placeable.height) {
         placeable.placeRelative(-bleed.roundToPx(), 0)
     }
