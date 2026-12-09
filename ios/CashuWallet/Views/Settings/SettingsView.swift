@@ -239,7 +239,6 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    /// A row with a trailing value + chevron (a tap target that opens a sheet).
     /// A row's title and its trailing value ("USD", "On"). The value is
     /// never broken mid-word: at the accessibility sizes it moves under the
     /// title, as in the system Settings app; beside it, the title gives way.
@@ -265,11 +264,12 @@ struct SettingsView: View {
             Text(value)
                 .font(.body)
                 .foregroundStyle(.secondary)
-                .fixedSize()
+                .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(1)
         }
     }
 
+    /// A row with a trailing value + chevron (a tap target that opens a sheet).
     private func valueRow(_ title: String, icon: String, value: String) -> some View {
         HStack(spacing: 14) {
             SettingsRowIcon(systemName: icon)
