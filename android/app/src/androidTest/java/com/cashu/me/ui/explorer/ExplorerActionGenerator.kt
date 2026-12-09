@@ -21,6 +21,8 @@ class ExplorerActionGenerator(private val random: Random) {
     private val denied = listOf(
         "share", "open in", "browser", "website", "view on", "explorer", "mempool", "email", "e-mail",
         "github", "twitter", "telegram", "contact", "privacy policy", "terms of", "learn about",
+        // Discovery reads public Nostr relays and real mints; the run stays offline.
+        "discover",
         "delete", "remove", "reset", "erase", "wipe", "sign out", "log out", "replace", "forget",
         "copy", "paste", "tap to pay", "contactless", "nfc", "system settings", "open settings",
     )
@@ -75,7 +77,9 @@ class ExplorerActionGenerator(private val random: Random) {
                 candidates += XAction.Scroll(n, random.nextDouble() < 0.7, "scroll") to 1.5
             }
         }
-        candidates += XAction.Back(if (stuck) "escape" else "back") to (if (stuck) 12.0 else 1.2)
+        // Back on Home's root leaves the app, which ends the walk's usefulness.
+        val atRoot = s.screenTag == "cashu.screen.wallet" && !s.modal && !s.keyboard
+        if (!atRoot) candidates += XAction.Back(if (stuck) "escape" else "back") to (if (stuck) 12.0 else 1.2)
         candidates += XAction.Recreate("chaos: recreate") to 0.5
         candidates += XAction.BackgroundForeground("chaos: background") to 0.35
         // A tap on a spot that holds no control: overlays must not pass it through.

@@ -159,6 +159,61 @@ class ExplorerTest {
         Log.i(Tag, "Explorer $runId finished: ${signatures.size} signatures, violations=$counts, stopped=$stoppedFor")
     }
 
+    /**
+     * Deterministic sweep: walks to every listed screen on purpose and runs
+     * the same property checker there. Run it once per environment (text
+     * size, dark mode, data) with `-e explorerFixture worst` and friends.
+     */
+    @Test
+    fun sweepScreens() {
+        val fixture = args.getString("explorerFixture") ?: "worst"
+        val runId = args.getString("explorerRun") ?: "sweep-$fixture"
+        val only = args.getString("explorerRoutes")?.split(",")?.toSet()
+        val out = outputDir(runId)
+        val trace = TraceWriter(out)
+        val d = launch(fixture)
+        d.settle(maxMillis = 6_000)
+        val counts = HashMap<String, Int>()
+        val reached = mutableListOf<String>()
+        val missed = mutableListOf<String>()
+        for ((name, steps) in SweepRoutes.all) {
+            if (only != null && name !in only) continue
+            returnHome(d)
+            var failedAt: String? = null
+            for (step in steps) {
+                if (!SweepRoutes.perform(d, step)) { failedAt = step; break }
+                d.settle()
+            }
+            val (snap, settled) = d.settle()
+            d.frames.drain()
+            val violations = if (failedAt == null) ExplorerInvariants.always(snap) else emptyList()
+            val shot = screenshot(d, out, name)
+            if (failedAt == null) reached += name else missed += "$name ($failedAt)"
+            violations.forEach { counts.merge(it.severity.name, 1, Int::plus) }
+            trace.write(JSONObject().apply {
+                put("run", runId); put("route", name); put("signature", snap.signature); put("settled", settled)
+                failedAt?.let { put("failedAt", it) }
+                put("violations", violations.toJsonArray())
+                shot?.let { put("screenshot", it) }
+            })
+            if (crash.get() != null) break
+        }
+        trace.writeSummary(JSONObject().apply {
+            put("run", runId); put("fixture", fixture)
+            put("reached", JSONArray(reached)); put("missed", JSONArray(missed))
+            put("violationsBySeverity", JSONObject(counts as Map<*, *>))
+        })
+    }
+
+    private fun returnHome(d: ExplorerDriver) {
+        repeat(7) {
+            val s = d.snapshot()
+            if (s.screenTag == "cashu.screen.wallet" && !s.modal && !s.keyboard) return
+            d.back()
+            d.settle(maxMillis = 2_000)
+        }
+    }
+
     private fun perform(d: ExplorerDriver, action: XAction) {
         when (action) {
             is XAction.Tap -> d.tap(action.node, d.lastViewport)
