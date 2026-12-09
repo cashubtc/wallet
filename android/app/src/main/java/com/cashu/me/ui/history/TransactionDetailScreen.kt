@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.cashu.me.ui.components.OnchainDepositProgress
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboard
@@ -80,6 +79,7 @@ import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.InspectorRow
+import com.cashu.me.ui.components.bleedHorizontally
 import com.cashu.me.ui.components.InspectorRowStyle
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.LocalConfirmationToastController
@@ -550,21 +550,3 @@ internal fun WalletTransaction.explorerUrl(): String? {
 }
 
 private val ReceiptRowBleed = 8.dp
-
-/** Lays the content out [bleed] wider on each side than the space it is given. */
-private fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
-    val extra = (bleed * 2).roundToPx()
-    val widened = if (constraints.hasBoundedWidth) {
-        constraints.copy(
-            minWidth = constraints.minWidth + extra,
-            maxWidth = constraints.maxWidth + extra,
-        )
-    } else {
-        constraints
-    }
-    val placeable = measurable.measure(widened)
-    val width = (placeable.width - extra).coerceAtLeast(0)
-    layout(width, placeable.height) {
-        placeable.placeRelative(-bleed.roundToPx(), 0)
-    }
-}

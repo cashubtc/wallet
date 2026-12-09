@@ -23,10 +23,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.OfflineBolt
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -298,7 +298,7 @@ fun NostrScreen(
             SectionHeader("Apps")
             NavRow(
                 title = "Wallet Connect",
-                leadingIcon = Icons.Outlined.Bolt,
+                leadingIcon = Icons.Outlined.OfflineBolt,
                 trailingValue = if (nwcState.isEnabled) "On" else "Off",
                 onClick = onOpenWalletConnect,
             )

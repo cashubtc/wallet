@@ -24,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.components.bleedHorizontally
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -128,7 +130,9 @@ private fun TechnicalDetailsContent(
         ) {
             SheetHeader(title = "Details")
             sections.forEachIndexed { index, section ->
-                Column(modifier = Modifier.fillMaxWidth()) {
+                // iOS starts these rows and headers 20pt from the sheet edge; the
+                // sheet's 16dp plus each row's 16dp put them at 32.
+                Column(modifier = Modifier.fillMaxWidth().bleedHorizontally(DetailsRowBleed)) {
                     SectionHeader(
                         text = section.title,
                         contentPadding = PaddingValues(
@@ -160,8 +164,15 @@ private fun TechnicalDetailsContent(
                 }
             }
             if (payments.isNotEmpty()) {
-                Column {
-                    SectionHeader(text = "Payment details")
+                Column(modifier = Modifier.bleedHorizontally(DetailsRowBleed)) {
+                    SectionHeader(
+                        text = "Payment details",
+                        contentPadding = PaddingValues(
+                            start = CashuTheme.spacing.comfortable,
+                            end = CashuTheme.spacing.comfortable,
+                            bottom = CashuTheme.spacing.snug,
+                        ),
+                    )
                     payments.forEach { (number, payment) ->
                         DisclosureRow(
                             label = "Payment $number",
@@ -193,3 +204,5 @@ private fun TechnicalDetailsContent(
         TransactionTechnicalDetailsSheet(payment, walletManager, onDismissRequest = { selectedPayment = null })
     }
 }
+
+private val DetailsRowBleed = 12.dp
