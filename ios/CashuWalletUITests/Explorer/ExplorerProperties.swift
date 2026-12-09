@@ -35,6 +35,7 @@ enum ExplorerProperties {
         found += controlsAreLabelled(snapshot)
         found += copyRules(snapshot)
         found += scrollAreasHaveRoom(snapshot)
+        found += textDoesNotOverlap(snapshot)
         return found.map { var v = $0; v.screenSignature = snapshot.signature; return v }
     }
 
@@ -271,6 +272,35 @@ enum ExplorerProperties {
             return ExplorerViolation(property: "P13", severity: .high, summary: "Amount area squeezed to \(Int(max(usable, 0))) pt",
                                      details: "scroll=\(fmt(scroll.frame)) navBottom=\(barBottom)")
         }
+    }
+
+    /// P14. Two pieces of text are never drawn on top of each other. A
+    /// layout taller than the screen squeezes its stack and its lines spill
+    /// over their neighbours (and the title) instead of scrolling.
+    static func textDoesNotOverlap(_ snapshot: ExplorerSnapshot) -> [ExplorerViolation] {
+        guard !snapshot.hasAlert else { return [] }
+        let texts = Array(snapshot.visibleNodes.filter { $0.isText && !$0.label.isEmpty && $0.frame.height >= 6 }.prefix(120))
+        var found: [ExplorerViolation] = []
+        for i in texts.indices {
+            for j in texts.indices where j > i {
+                let a = texts[i], b = texts[j]
+                if snapshot.isAncestor(a, of: b) || snapshot.isAncestor(b, of: a) { continue }
+                if nearlyEqual(a.frame, b.frame) { continue }
+                // Scrolled content passes under a bar's title by design.
+                if (a.inSystemBar && !b.clip.isInfinite) || (b.inSystemBar && !a.clip.isInfinite) { continue }
+                let overlap = a.frame.intersection(a.clip).intersection(b.frame.intersection(b.clip))
+                guard !overlap.isNull, overlap.width >= 4, overlap.height >= 4 else { continue }
+                let smaller = min(a.frame.width * a.frame.height, b.frame.width * b.frame.height)
+                guard overlap.width * overlap.height > smaller * 0.3 else { continue }
+                let money = isAmount(a.label) || isAmount(b.label)
+                found.append(ExplorerViolation(
+                    property: "P14", severity: money ? .high : .medium,
+                    summary: "Text drawn over text (\(short(a.label)) x \(short(b.label)))",
+                    details: "a=\(fmt(a.frame)) b=\(fmt(b.frame)) overlap=\(fmt(overlap))"
+                ))
+            }
+        }
+        return found
     }
 
     static let bracketLabel = try! NSRegularExpression(pattern: #"\[\s*[A-Za-z][A-Za-z ]*\s*\]"#)

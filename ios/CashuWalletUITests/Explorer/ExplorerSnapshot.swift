@@ -154,7 +154,8 @@ enum ExplorerExtractor {
         let type = typeName(element.elementType)
         // The keyboard's prediction bar and input views are system UI.
         let inKeyboard = keyboard || type == "keyboard"
-            || ["SystemInputAssistantView", "inputView", "UIKeyboardLayoutStar"].contains(element.identifier)
+            || ["SystemInputAssistantView", "inputView", "UIKeyboardLayoutStar", "dictation", "Emoji", "Next keyboard"]
+                .contains(element.identifier.isEmpty ? element.label : element.identifier)
         let inBar = systemBar || type == "tabBar" || type == "navigationBar" || type == "toolbar" || type == "segmentedControl"
             || type == "menu" || ["Previous Page", "Next Page"].contains(element.label)
         let inAlert = alert || type == "alert"

@@ -197,6 +197,8 @@ final class ExplorerUITests: UITestBase {
         }
         if tapIf(app.buttons["wallet-action-send"]) {
             check("send")
+            let ecash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ecash'")).firstMatch
+            if tapIf(ecash) { check("send-ecash") }
             closeSheet()
         }
         app.tabBars.firstMatch.buttons["History"].tap(); check("history")

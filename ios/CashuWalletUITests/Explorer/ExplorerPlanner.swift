@@ -35,6 +35,8 @@ struct ExplorerPlanner {
         "scan", "camera", "nfc", "tap to pay", "contactless", "icloud", "notification", "face id", "passcode",
         "app lock", "paste", "export", "restore from", "documentation", "docs", "source code", "donate",
         "cashu.space", "cashu.me", "x.com",
+        // System passcode sheets sit outside the app's tree and hold the walk.
+        "reveal", "show seed", "seed phrase",
     ]
 
     static func isDenied(_ node: ExplorerNode) -> Bool {
