@@ -228,8 +228,8 @@ fun MintsScreen(
                             Icon(
                                 imageVector = Icons.Outlined.SwapHoriz,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(CashuTheme.spacing.loose),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(CashuTheme.spacing.section),
                             )
                         },
                         title = "Transfer",
@@ -243,11 +243,12 @@ fun MintsScreen(
                 ListEntryRow(
                     shape = groupItemShape(actionOffset, actionCount, MaterialTheme.shapes.medium),
                     leadingIcon = {
+                        // iOS `Label`: a body-size glyph in primary ink.
                         Icon(
                             imageVector = Icons.Outlined.Add,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(CashuTheme.spacing.loose),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(CashuTheme.spacing.section),
                         )
                     },
                     title = "Add mint",
@@ -264,11 +265,12 @@ fun MintsScreen(
                 ListEntryRow(
                     shape = groupItemShape(actionOffset + 1, actionCount, MaterialTheme.shapes.medium),
                     leadingIcon = {
+                        // iOS `Label`: a body-size glyph in primary ink.
                         Icon(
                             imageVector = Icons.Outlined.Search,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(CashuTheme.spacing.loose),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(CashuTheme.spacing.section),
                         )
                     },
                     title = "Discover mints",
