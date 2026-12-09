@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.cashu.me.ui.components.OnchainDepositProgress
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboard
@@ -213,13 +214,14 @@ fun TransactionReceiptSheet(
                 imageVector = Icons.Filled.CheckCircle,
                 contentDescription = "Completed",
                 tint = CashuTheme.colors.received,
-                modifier = Modifier.size(COMPLETED_RECEIPT_GLYPH_SIZE),
+                // iOS sets the receipt's check 16pt under the title.
+                modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(COMPLETED_RECEIPT_GLYPH_SIZE),
             )
             current.status == TransactionStatus.Failed -> Icon(
                 imageVector = Icons.Filled.Cancel,
                 contentDescription = "Failed",
                 tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(FAILED_GLYPH_SIZE),
+                modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(FAILED_GLYPH_SIZE),
             )
             else -> Unit
         }
@@ -263,7 +265,10 @@ fun TransactionReceiptSheet(
                 }
             }
 
-            Column(modifier = Modifier.fillMaxWidth()) {
+            // iOS starts the receipt's rows 24pt from the sheet edge; the sheet's
+            // 16dp plus each row's own 16dp put them at 32, so the group bleeds
+            // 8dp into the sheet's margin on both sides.
+            Column(modifier = Modifier.fillMaxWidth().bleedHorizontally(ReceiptRowBleed)) {
                 fields.forEach { field ->
                     InspectorRow(
                         style = InspectorRowStyle.History,
@@ -541,5 +546,25 @@ internal fun WalletTransaction.explorerUrl(): String? {
         OnchainExplorer.transactionWebUrl(txid = it, address = invoice, mintUrl = mintUrl)
     } ?: invoice?.let {
         OnchainExplorer.addressWebUrl(address = it, mintUrl = mintUrl)
+    }
+}
+
+private val ReceiptRowBleed = 8.dp
+
+/** Lays the content out [bleed] wider on each side than the space it is given. */
+private fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
+    val extra = (bleed * 2).roundToPx()
+    val widened = if (constraints.hasBoundedWidth) {
+        constraints.copy(
+            minWidth = constraints.minWidth + extra,
+            maxWidth = constraints.maxWidth + extra,
+        )
+    } else {
+        constraints
+    }
+    val placeable = measurable.measure(widened)
+    val width = (placeable.width - extra).coerceAtLeast(0)
+    layout(width, placeable.height) {
+        placeable.placeRelative(-bleed.roundToPx(), 0)
     }
 }
