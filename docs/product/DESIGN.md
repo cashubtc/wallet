@@ -1885,6 +1885,13 @@ in the app. Anything tapped often takes `flip`, a quarter second; that covers
 each digit typed on the number pad, the bitcoin and fiat flip on an amount,
 the home balance step and the unit pager dots.)*
 
+**Taps during a swap** *(added 2026-12-09)*. A leaving face, page or button
+stops taking taps as soon as it starts to leave (`AnyTransition.leavesInert`).
+A control that arrives in the spot the user just tapped ignores taps for the
+length of the swap (`settlesBeforeTaps()`, `SharedAxis.duration`, kept under
+Reduce Motion), so the second tap of a double tap lands on nothing; it looks
+as it always does while it waits.
+
 **Carve-outs** *(added 2026-07-06 — motion audit, design-motion-principles /
 Jakub-Krehel production-polish lens; both refine the seven, neither adds a new
 curve or a delight beat):*

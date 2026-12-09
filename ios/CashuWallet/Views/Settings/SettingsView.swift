@@ -524,6 +524,8 @@ struct RestoreWalletView: View {
     @State private var isRestoringSeed = false
     @State private var seedError: String?
     @State private var completionError: String?
+    /// Set on the Continue tap until the restore is finished or has failed.
+    @State private var isFinishing = false
 
     @State private var mintError: String?
     @State private var mintNoticeSeverity: ErrorSeverity = .info
@@ -547,17 +549,19 @@ struct RestoreWalletView: View {
             // Quiet cross-fade between restore steps — no lateral slide. This mirrors
             // OnboardingView's restore twin (which documents the horizontal push as
             // "jarring here"), and honors DESIGN.md rule #6: an in-place flow swap
-            // cross-fades; only cross-screen pushes slide.
+            // cross-fades; only cross-screen pushes slide. The outgoing step
+            // stops taking touches as it starts to go, so a quick tap cannot
+            // focus its field and raise the keyboard over the arriving step.
             switch step {
             case .seed:
                 seedStep
-                    .transition(.opacity)
+                    .transition(stepTransition)
             case .mints:
                 mintStep
-                    .transition(.opacity)
+                    .transition(stepTransition)
             case .progress:
                 progressStep
-                    .transition(.opacity)
+                    .transition(stepTransition)
             }
         }
         .animation(CashuMotion.stepSwap, value: step)
@@ -576,9 +580,16 @@ struct RestoreWalletView: View {
                     }
                     .disabled(isRestoringSeed)
                     .accessibilityLabel(step == .seed ? "Back" : "Back to seed phrase")
+                    // Back from the mints becomes the leave on the seed step,
+                    // in the same spot; a double tap goes back one step only.
+                    .settlesBeforeTaps(after: step)
                 }
             }
         }
+    }
+
+    private var stepTransition: AnyTransition {
+        AnyTransition.opacity.combined(with: .leavesInert)
     }
 
     private var seedStep: some View {
@@ -726,6 +737,9 @@ struct RestoreWalletView: View {
                 }
                 .glassButton()
                 .disabled(restore.mintsToRestore.isEmpty)
+                // Each step's CTA sits where the last step's was, so it waits
+                // out the step swap, as onboarding's restore does.
+                .settlesBeforeTaps()
                 .padding(.horizontal)
             }
             .padding(.horizontal)
@@ -861,6 +875,7 @@ struct RestoreWalletView: View {
                 }
                 .glassButton()
                 .disabled(!restoreAllSettled)
+                .settlesBeforeTaps()
                 .padding(.horizontal)
             }
             .padding(.horizontal)
@@ -1049,8 +1064,11 @@ struct RestoreWalletView: View {
     }
 
     private func retry(_ url: String) {
+        // One restore per tap: a second tap on the leaving Retry finds the
+        // mint already restoring.
+        guard case .failed = restore.restorePhases[url] else { return }
+        withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
         Task { @MainActor in
-            withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
             do {
                 let result = try await walletManager.restoreFromMint(url: url)
                 withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .recovered(result) }
@@ -1062,10 +1080,17 @@ struct RestoreWalletView: View {
     }
 
     private func finishRestore() {
+        // One finish per tap: a second Continue while the first is still
+        // finishing would run the wallet switch again and close the page twice.
+        guard !isFinishing else { return }
+        isFinishing = true
+        completionError = nil
         Task { @MainActor in
-            completionError = nil
             if await walletManager.completeRestore() { dismiss() }
-            else { completionError = walletManager.errorMessage }
+            else {
+                completionError = walletManager.errorMessage
+                isFinishing = false
+            }
         }
     }
 
@@ -1173,6 +1198,7 @@ struct ImportP2PKSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var nsecText = ""
     @State private var validationError: String?
+    @State private var submitted = false
 
     private var trimmed: String {
         nsecText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1255,9 +1281,12 @@ struct ImportP2PKSheet: View {
     }
 
     private func importKey() {
-        guard validate() else { return }
+        // One import per sheet: a cheap guard against a second submit
+        // importing the key again and failing as a duplicate.
+        guard !submitted, validate() else { return }
         do {
             try onImport(trimmed)
+            submitted = true
             dismiss()
         } catch {
             validationError = ActionErrorMessages.message(for: error, context: .keyImport)
@@ -1590,6 +1619,12 @@ struct ImportNsecSheet: View {
         .animation(reduceMotion ? nil : CashuMotion.flip, value: errorMessage)
     }
 
+    /// The face on its way out stops taking touches, so a second tap on
+    /// Import cannot run the import again on the field it just cleared.
+    private var faceTransition: AnyTransition {
+        AnyTransition.opacity.combined(with: .leavesInert)
+    }
+
     @ViewBuilder private var entryFace: some View {
         Group {
             Text("Import Key")
@@ -1647,8 +1682,11 @@ struct ImportNsecSheet: View {
                     .glassButton()
                     .disabled(!canImport)
             }
+            // Back from the confirm face, Paste and Review Import land where
+            // Cancel and Import were, so they wait out the swap.
+            .settlesBeforeTaps()
         }
-        .transition(.opacity)
+        .transition(faceTransition)
     }
 
     @ViewBuilder private var confirmFace: some View {
@@ -1667,8 +1705,11 @@ struct ImportNsecSheet: View {
                 Button("Import", action: confirmImport)
                     .glassButton()
             }
+            // Import sits where Review Import was: the second tap of a double
+            // tap must not replace the key.
+            .settlesBeforeTaps()
         }
-        .transition(.opacity)
+        .transition(faceTransition)
     }
 
     @ViewBuilder private var successFace: some View {
@@ -1687,8 +1728,10 @@ struct ImportNsecSheet: View {
 
             Button("Done") { dismiss() }
                 .flatSheetSecondaryButton()
+                // Arrives under the finger that pressed Import.
+                .settlesBeforeTaps()
         }
-        .transition(.opacity)
+        .transition(faceTransition)
     }
 
     private func pasteFromClipboard() {
@@ -1710,6 +1753,8 @@ struct ImportNsecSheet: View {
     }
 
     private func confirmImport() {
+        // The key is imported once; the confirm face is gone after that.
+        guard step == .confirm else { return }
         if let failure = onImport() {
             // Import failed: morph back to the entry face with the error
             // inline, where the field is available to fix it.

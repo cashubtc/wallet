@@ -149,7 +149,7 @@ struct OnboardingView: View {
             // The chassis container never animates (brief §3) — only its text
             // and labels cross-fade in place, choreographed inside
             // OnboardingChassisView with value-scoped animations.
-            OnboardingChassisView(model: chassisModel) {
+            OnboardingChassisView(model: chassisModel, step: currentStep) {
                 chassisAccessory
             }
             // The chassis ground: solid on scrolling steps (content must not
@@ -349,9 +349,11 @@ struct OnboardingView: View {
     // read as jarring here; the incoming stage scales 0.96 → 1 while resolving
     // from blur (onboarding-restyle-brief §5), the outgoing stage just blurs
     // and fades (exits subtler than entrances). The entrance overlaps the tail
-    // of the exit by ~80 ms. Reduce Motion is a plain crossfade.
+    // of the exit by ~80 ms. Reduce Motion is a plain crossfade. The outgoing
+    // stage stops taking touches as it starts to go, so a quick tap cannot
+    // focus its seed field and raise the keyboard over the arriving step.
     private var stepTransition: AnyTransition {
-        guard !reduceMotion else { return .opacity }
+        guard !reduceMotion else { return AnyTransition.opacity.combined(with: .leavesInert) }
         return .asymmetric(
             insertion: AnyTransition.scale(scale: 0.96)
                 .combined(with: .materializeBlur(radius: 6))
@@ -359,6 +361,7 @@ struct OnboardingView: View {
                 .animation(.smooth(duration: 0.28).delay(0.10)),
             removal: AnyTransition.materializeBlur(radius: 6)
                 .combined(with: .opacity)
+                .combined(with: .leavesInert)
                 .animation(.easeOut(duration: 0.18))
         )
     }
@@ -1266,10 +1269,14 @@ struct OnboardingView: View {
             .padding(.top, 12)
 
             if showCustomMintInput {
+                // The row stops taking touches once its mint is added, so a
+                // second tap on its button cannot paste the clipboard into a
+                // field that is already going.
                 customMintInputRow
                     .padding(.horizontal, 28)
                     .padding(.top, 12)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                    .transition((reduceMotion ? AnyTransition.opacity : .opacity.combined(with: .move(edge: .top)))
+                        .combined(with: .leavesInert))
             } else {
                 Button(action: {
                     HapticFeedback.selection()
@@ -2140,8 +2147,11 @@ struct OnboardingView: View {
     }
 
     private func retry(_ url: String) {
+        // One restore per tap: a second tap on the leaving Retry finds the
+        // mint already restoring.
+        guard case .failed = restore.restorePhases[url] else { return }
+        withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
         Task { @MainActor in
-            withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
             do {
                 let result = try await walletManager.restoreFromMint(url: url)
                 withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .recovered(result) }

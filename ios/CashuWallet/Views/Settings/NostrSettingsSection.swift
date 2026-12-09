@@ -86,7 +86,11 @@ struct NostrKeysSettingsSection: View {
                 action: resetToSeedKey
             )
         }
-        .backdropSheet(isPresented: $showSwitchConfirm, onDismiss: { pendingSignerType = nil }) {
+        // A row tapped again while the sheet slides away asks for it once more;
+        // clearing the key it names then would bring that one up empty.
+        .backdropSheet(isPresented: $showSwitchConfirm, onDismiss: {
+            if !showSwitchConfirm { pendingSignerType = nil }
+        }) {
             if let type = pendingSignerType {
                 ActionConfirmationSheet(
                     title: "Switch Nostr key?",

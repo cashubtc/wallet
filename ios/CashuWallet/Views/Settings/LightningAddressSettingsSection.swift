@@ -403,9 +403,11 @@ struct LightningAddressReceiveContent: View {
                         onRetry: {}
                     )
                     .accessibilityIdentifier("lightning-address-payment-received")
-                    .transition(.opacity)
+                    .transition(faceTransition)
                 } else {
-                    waitingContent.transition(.opacity)
+                    // Copy and Share sit where Done lands, so the waiting face
+                    // stops taking touches as a payment fades it out.
+                    waitingContent.transition(faceTransition)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -427,6 +429,10 @@ struct LightningAddressReceiveContent: View {
                 announce("Payment received. \(amount)")
             }
         }
+    }
+
+    private var faceTransition: AnyTransition {
+        AnyTransition.opacity.combined(with: .leavesInert)
     }
 
     static func showsQRCodeAndActions(for address: String) -> Bool {

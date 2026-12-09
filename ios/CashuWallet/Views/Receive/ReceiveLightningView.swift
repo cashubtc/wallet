@@ -112,22 +112,25 @@ struct ReceiveLightningView: View {
     var body: some View {
         NavigationStack {
             Group {
+                // Every face stops taking touches as it leaves: Copy and Share
+                // on the request sit where Done lands when the payment arrives.
                 if let failure = requestFailure {
                     requestFailureView(failure)
-                        .transition(.opacity)
+                        .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 } else if isPaid, let quote = mintQuote {
                     // Payment received → the same full-screen success the pay/send
                     // flows use, replacing the (now-useless) QR entirely.
                     receiveSuccessView(quote: quote)
-                        .transition(.opacity)
+                        .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 } else if let quote = mintQuote {
                     requestDisplayView(quote: quote)
-                        .transition(reduceMotion ? .opacity : .asymmetric(
+                        .transition(reduceMotion ? AnyTransition.opacity.combined(with: .leavesInert) : .asymmetric(
                             insertion: .move(edge: .trailing).combined(with: .opacity),
                             // Fast exit: when the payment lands, the QR clears
                             // quickly so the success terminal's staged check
                             // owns the moment.
-                            removal: .opacity.animation(CashuMotion.crossFade)
+                            removal: AnyTransition.opacity.animation(CashuMotion.crossFade)
+                                .combined(with: .leavesInert)
                         ))
                 } else if isCreatingRequest && (isAmountlessOffer || selectedMethod == .onchain) {
                     // Auto-creating requests (amountless BOLT12 or onchain) have no
@@ -135,10 +138,12 @@ struct ReceiveLightningView: View {
                     creatingOverlay
                         .transition(.opacity)
                 } else {
+                    // The keypad stops taking touches as it slides away, so a
+                    // late digit cannot land on an amount already requested.
                     amountInputView
-                        .transition(reduceMotion ? .opacity : .asymmetric(
+                        .transition(reduceMotion ? AnyTransition.opacity.combined(with: .leavesInert) : .asymmetric(
                             insertion: .move(edge: .leading).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)
+                            removal: .move(edge: .leading).combined(with: .opacity).combined(with: .leavesInert)
                         ))
                 }
             }
@@ -752,6 +757,9 @@ struct ReceiveLightningView: View {
             }
             .flatSheetSecondaryButton()
             .disabled(isCreatingRequest)
+            // Arrives where the amount's Create button was, so it waits out
+            // the swap before taking a tap.
+            .settlesBeforeTaps()
             .padding(.horizontal)
             .padding(.bottom, 16)
             .fixedSize(horizontal: false, vertical: true)
@@ -1002,7 +1010,7 @@ struct ReceiveLightningView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Payment received, not added to your wallet yet. It's safe and we'll keep trying.")
                 .accessibilityHint("Tries to add the payment to your wallet again")
-                .transition(.opacity)
+                .transition(AnyTransition.opacity.combined(with: .leavesInert))
             } else if (mintQuote?.mintableAmount ?? 0) > 0,
                       mintRetryStatus.state == .retryScheduled {
                 Text("Payment received, retrying")

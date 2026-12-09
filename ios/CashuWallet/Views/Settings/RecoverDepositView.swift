@@ -117,6 +117,9 @@ struct RecoverDepositView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(working)
+                    // Recover deposit rises into this space as Options closes;
+                    // the closing menus stop taking touches so the tap reaches it.
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 }
 
                 if let error {

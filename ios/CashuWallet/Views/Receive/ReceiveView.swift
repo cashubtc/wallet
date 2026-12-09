@@ -31,6 +31,8 @@ struct UnifiedReceiveView: View {
     @State private var route: ReceiveRoute?
     @State private var showingScanner = false
     @State private var autoRouteTask: Task<Void, Never>?
+    /// A typed token was still settling when the sheet started to close.
+    @State private var routeHeldForClose = false
 
     /// Measured height of the input body (field + methods). Drives a content-fit
     /// detent so the actions stay thumb-reachable — same technique as
@@ -64,6 +66,20 @@ struct UnifiedReceiveView: View {
                 .fullScreenCover(item: $route) { routeView($0).canvasSheetBackground() }
                 .onChange(of: tokenInput) { handleInputChange() }
                 .onDisappear { autoRouteTask?.cancel() }
+        }
+        // A typed token still settling waits on the close: a close that
+        // finishes drops it, so the claim page never opens over a Receive the
+        // user has just put away, and a swipe let go of routes it.
+        .onSheetClosingChange { closing in
+            if closing {
+                guard autoRouteTask != nil else { return }
+                autoRouteTask?.cancel()
+                autoRouteTask = nil
+                routeHeldForClose = true
+            } else if routeHeldForClose {
+                routeHeldForClose = false
+                handleInputChange()
+            }
         }
         .contentFitDetent(compactContentHeight)
         .presentationDragIndicator(.visible)
@@ -110,11 +126,14 @@ struct UnifiedReceiveView: View {
                 .autocorrectionDisabled()
 
             if tokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Paste and Clear trade places in one spot, so each waits out
+                // the swap before it takes a tap.
                 Button("Paste", action: pasteFromClipboard)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .buttonStyle(.plain)
                     .accessibilityLabel("Paste from clipboard")
+                    .settlesBeforeTaps()
             } else {
                 Button {
                     HapticFeedback.selection()
@@ -129,6 +148,7 @@ struct UnifiedReceiveView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear")
+                .settlesBeforeTaps()
             }
         }
         .padding()
@@ -230,6 +250,7 @@ struct UnifiedReceiveView: View {
     /// scan are discrete high-confidence events and skip the debounce.
     private func handleInputChange() {
         autoRouteTask?.cancel()
+        autoRouteTask = nil
         inputHint = nil
         let trimmed = tokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -237,12 +258,14 @@ struct UnifiedReceiveView: View {
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled,
                   tokenInput.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
+            autoRouteTask = nil
             autoRoute(trimmed)
         }
     }
 
     private func autoRouteNow(_ raw: String) {
         autoRouteTask?.cancel()
+        autoRouteTask = nil
         autoRoute(raw.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 

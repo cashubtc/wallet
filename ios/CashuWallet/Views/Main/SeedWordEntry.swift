@@ -89,9 +89,14 @@ struct SeedWordEntryField: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rejected = false
+    /// The rail is being dragged; the ordinal then follows the finger
+    /// without its morph.
+    @State private var isScrubbing = false
 
     var body: some View {
         Group {
+            // Whichever face leaves stops taking touches, so a quick tap
+            // cannot focus the field going away or jump from a closing grid.
             if entry.isReviewing {
                 VStack(alignment: .leading, spacing: 12) {
                     SeedWordReviewGrid(words: entry.words) { slot in
@@ -101,6 +106,7 @@ struct SeedWordEntryField: View {
                     }
                     helperLine
                 }
+                .transition(AnyTransition.opacity.combined(with: .leavesInert))
             } else {
                 // The rail sizes this row, but chips and helper belong to the
                 // card's own column — hung below the rail's extent they landed
@@ -109,10 +115,14 @@ struct SeedWordEntryField: View {
                 HStack(alignment: .center, spacing: SeedEntryMetrics.railToCard) {
                     // The rail owns its haptics — touch acknowledgment and
                     // per-word ticks are its voice, not the host's.
-                    SeedWordProgressRail(entry: entry) { slot in
-                        entry.jump(to: slot)
-                        isFocused = true
-                    }
+                    SeedWordProgressRail(
+                        entry: entry,
+                        onSelect: { slot in
+                            entry.jump(to: slot)
+                            isFocused = true
+                        },
+                        onScrubbingChange: { isScrubbing = $0 }
+                    )
                     VStack(alignment: .leading, spacing: 12) {
                         card
                         SeedWordChipRow(
@@ -123,6 +133,7 @@ struct SeedWordEntryField: View {
                         helperLine
                     }
                 }
+                .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
         }
         .padding(.horizontal, OnboardingMetrics.gutter)
@@ -164,12 +175,20 @@ struct SeedWordEntryField: View {
         HStack(spacing: SeedEntryMetrics.ordinalGap) {
             // The ordinal is the only thing that morphs on advance — the field
             // beside it must keep its identity or the keyboard drops.
-            Text("\(entry.index + 1)")
-                .font(.system(.footnote, design: .monospaced))
-                .foregroundStyle(.tertiary)
-                .frame(width: SeedEntryMetrics.ordinalWidth, alignment: .trailing)
-                .id(entry.index)
-                .transition(ordinalMorph)
+            ZStack {
+                Text("\(entry.index + 1)")
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: SeedEntryMetrics.ordinalWidth, alignment: .trailing)
+                    .id(entry.index)
+                    .transition(ordinalMorph)
+            }
+            // Dragged along the rail, the number changes at once: a morph per
+            // word passed would stack the numbers on top of each other. A tap
+            // on the rail and typing keep the morph.
+            .transaction { transaction in
+                if isScrubbing { transaction.animation = nil }
+            }
 
             SeedWordTextField(
                 text: draftBinding,
@@ -283,6 +302,8 @@ struct SeedWordEntryField: View {
 private struct SeedWordProgressRail: View {
     let entry: SeedPhraseEntry
     let onSelect: (Int) -> Void
+    /// True from the hold that starts a scrub until the finger lifts.
+    var onScrubbingChange: (Bool) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -327,7 +348,8 @@ private struct SeedWordProgressRail: View {
                     onSelect(slot(at: y - SeedEntryMetrics.railCaptureInset))
                 },
                 onScrubBegan: { y in beginScrub(at: y - SeedEntryMetrics.railCaptureInset) },
-                onScrubMoved: { y in continueScrub(at: y - SeedEntryMetrics.railCaptureInset) }
+                onScrubMoved: { y in continueScrub(at: y - SeedEntryMetrics.railCaptureInset) },
+                onScrubEnded: { onScrubbingChange(false) }
             )
             .padding(-SeedEntryMetrics.railCaptureInset)
         }
@@ -355,6 +377,7 @@ private struct SeedWordProgressRail: View {
     /// One voice per event, never both.
     private func beginScrub(at y: CGFloat) {
         HapticFeedback.impact(.light)
+        onScrubbingChange(true)
         let target = slot(at: y)
         guard target != entry.index else { return }
         onSelect(target)
@@ -415,11 +438,18 @@ private struct SeedWordChipRow: View {
                     }
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityIdentifier("onboarding-seed-paste")
+                    // Leaves on the first keystroke; a tap as it goes must not
+                    // paste a phrase over the letter just typed.
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 } else {
+                    // A chip leaving as the next letter narrows the list stops
+                    // taking touches, so a quick tap on the chip now in its
+                    // place cannot commit the word that was there before.
                     ForEach(words, id: \.self) { word in
                         Button { onSelect(word) } label: { chipLabel(word) }
                             .buttonStyle(PressableButtonStyle())
                             .accessibilityLabel(word)
+                            .transition(AnyTransition.opacity.combined(with: .leavesInert))
                     }
                 }
                 Spacer(minLength: 0)
@@ -468,6 +498,8 @@ private struct RailGestureSurface: UIViewRepresentable {
     let onTap: (CGFloat) -> Void
     let onScrubBegan: (CGFloat) -> Void
     let onScrubMoved: (CGFloat) -> Void
+    /// The finger lifted, or the scrub was cancelled.
+    let onScrubEnded: () -> Void
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -516,6 +548,7 @@ private struct RailGestureSurface: UIViewRepresentable {
             switch recognizer.state {
             case .began: parent.onScrubBegan(y)
             case .changed: parent.onScrubMoved(y)
+            case .ended, .cancelled, .failed: parent.onScrubEnded()
             default: break
             }
         }

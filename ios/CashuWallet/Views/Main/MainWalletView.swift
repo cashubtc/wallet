@@ -152,7 +152,7 @@ struct MainWalletView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        navigationManager.activeWalletSheet = .scanner
+                        navigationManager.openFromHome(.scanner)
                     } label: {
                         Image(systemName: "viewfinder")
                             .font(.body.weight(.semibold))
@@ -172,7 +172,9 @@ struct MainWalletView: View {
                 sheetView(for: sheet)
                     .observeBottomSheetDismissal { isSheetDismissing = $0 }
             }
-            .sheet(item: $selectedTransaction, onDismiss: { isDetailSheetUp = false }) { transaction in
+            // A row tapped while the last detail sheet slides away has already
+            // picked the next one when this runs; home stays covered by it.
+            .sheet(item: $selectedTransaction, onDismiss: { isDetailSheetUp = selectedTransaction != nil }) { transaction in
                 TransactionDetailView(transaction: transaction)
                     .environmentObject(walletManager)
                     .observeBottomSheetDismissal { isSheetDismissing = $0 }
@@ -547,26 +549,26 @@ struct MainWalletView: View {
                         "Receive",
                         identifier: "wallet-action-receive",
                         hint: HomeActionAccessibility.receiveHint
-                    ) { navigationManager.activeWalletSheet = .receive }
+                    ) { navigationManager.openFromHome(.receive) }
 
                     actionButton(
                         "Send",
                         identifier: "wallet-action-send",
                         hint: HomeActionAccessibility.sendHint
-                    ) { navigationManager.activeWalletSheet = .send(prefill: nil) }
+                    ) { navigationManager.openFromHome(.send(prefill: nil)) }
                 }
             }
             .disabled(!walletManager.isRuntimeReady)
         } else {
             actionStack {
-                Button { navigationManager.activeWalletSheet = .receive } label: {
+                Button { navigationManager.openFromHome(.receive) } label: {
                     Text("Receive")
                 }
                 .glassButton()
                 .accessibilityIdentifier("wallet-action-receive")
                 .accessibilityHint(HomeActionAccessibility.receiveHint)
 
-                Button { navigationManager.activeWalletSheet = .send(prefill: nil) } label: {
+                Button { navigationManager.openFromHome(.send(prefill: nil)) } label: {
                     Text("Send")
                 }
                 .glassButton()
@@ -625,7 +627,7 @@ struct MainWalletView: View {
                         systemImage: "bitcoinsign.bank.building",
                         description: "Mints custody your ecash. Add one to begin.",
                         actionTitle: "Add mint",
-                        action: { navigationManager.activeWalletSheet = .connectMint }
+                        action: { navigationManager.openFromHome(.connectMint) }
                     )
                 } else if Self.showsNoActivityEmptyState(
                     hasMints: !walletManager.mints.isEmpty,
@@ -656,9 +658,10 @@ struct MainWalletView: View {
                     .padding(.top, 8)
                     .padding(.horizontal, 16)
                     // Reduce motion: the list cross-fades as a whole instead
-                    // of rows sliding to make room.
+                    // of rows sliding to make room. The old list stops taking
+                    // touches as it fades, so a tap opens the row now shown.
                     .id(reduceMotion ? items.map(\.id) : [])
-                    .transition(.opacity)
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
 
                 // Tail spacer so the last row can scroll under the
                 // Liquid Glass tab bar without sitting flush against it.
@@ -674,6 +677,9 @@ struct MainWalletView: View {
             ForEach(items) { item in
                 TransactionRowView(transaction: item, mints: walletManager.mints) {
                     HapticFeedback.selection()
+                    // A row tapped while a sheet hands off wins: the page it
+                    // was handing off to never opens over this one.
+                    navigationManager.cancelPendingSurface()
                     isDetailSheetUp = true
                     selectedTransaction = item
                 }

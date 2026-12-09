@@ -129,6 +129,72 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
         XCTAssertNil(nav.activeFlowCover)
     }
 
+    // MARK: Home taps during a hand-off
+
+    func testHomeTapDuringHandoffDropsTheParkedPage() {
+        let nav = NavigationManager()
+        nav.activeWalletSheet = .scanner
+        nav.present(.cover(.receiveToken("cashuAparked")))
+        XCTAssertTrue(nav.hasPendingSurface)
+
+        // A Recent row or the History tab, tapped while the scanner closes.
+        nav.cancelPendingSurface()
+        nav.sheetDidDismiss()
+
+        XCTAssertNil(nav.activeFlowCover, "the page handed off to must not appear later")
+        XCTAssertNil(nav.activeWalletSheet)
+        XCTAssertFalse(nav.isFlowSurfaceOpen)
+        XCTAssertFalse(nav.hasPendingSurface)
+    }
+
+    func testHomeButtonDuringHandoffWinsOverTheParkedPage() {
+        let nav = NavigationManager()
+        nav.activeWalletSheet = .send(prefill: nil)
+        nav.present(.cover(.receiveToken("cashuAparked")))
+
+        nav.openFromHome(.receive)
+        nav.sheetDidDismiss()
+
+        XCTAssertEqual(nav.activeWalletSheet?.id, "receive")
+        XCTAssertNil(nav.activeFlowCover)
+    }
+
+    func testHomeButtonWhenIdleOpensItsSheet() {
+        let nav = NavigationManager()
+
+        nav.openFromHome(.scanner)
+
+        XCTAssertEqual(nav.activeWalletSheet?.id, "scanner")
+    }
+
+    func testDroppingAParkedPageKeepsHeldDeepLinks() {
+        let nav = NavigationManager()
+        nav.activeWalletSheet = .scanner
+        nav.handleDeepLink(url: URL(string: "cashu:cashuAheldlink")!)
+        nav.present(.cover(.receiveToken("cashuAparked")))
+
+        nav.cancelPendingSurface()
+        nav.sheetDidDismiss()
+
+        // Queued on its own, the deep link still presents once home is idle.
+        XCTAssertFalse(nav.isFlowSurfaceOpen)
+        XCTAssertEqual(nav.consumeHeldDeepLinkToken(), "cashuAheldlink")
+    }
+
+    func testParkingStillWorksAfterADroppedHandoff() {
+        let nav = NavigationManager()
+        nav.activeWalletSheet = .scanner
+        nav.present(.cover(.receiveToken("cashuAdropped")))
+        nav.cancelPendingSurface()
+        nav.sheetDidDismiss()
+
+        nav.activeWalletSheet = .receive
+        nav.present(.cover(.receiveToken("cashuAnext")))
+        nav.sheetDidDismiss()
+
+        XCTAssertEqual(nav.activeFlowCover?.id, FlowCover.receiveToken("cashuAnext").id)
+    }
+
     func testDeepLinkTokensQueueAndConsumeInOrder() {
         let nav = NavigationManager()
 

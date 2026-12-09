@@ -302,6 +302,9 @@ struct PaymentStatusView: View {
             // the check instead of before it.
             guard staged, !entered else { return }
             try? await Task.sleep(for: .milliseconds(100))
+            // Done is live from the first frame; a face closed inside the
+            // beat gets no late success haptic on its way out.
+            guard !Task.isCancelled else { return }
             entered = true
             HapticFeedback.notification(.success)
         }

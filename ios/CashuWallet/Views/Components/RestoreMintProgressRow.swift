@@ -51,8 +51,10 @@ struct RestoreMintProgressRow: View {
                         .foregroundStyle(result.unspent > 0 ? .primary : .secondary)
                 }
             case .failed:
+                // Stops taking touches as the spinner replaces it.
                 Button("Retry") { onRetry() }
                     .textLinkButton()
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
         }
         .padding(.horizontal, 4)

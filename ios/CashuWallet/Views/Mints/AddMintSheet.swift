@@ -198,11 +198,16 @@ struct AddMintSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var contentHeight: CGFloat = 0
+    @State private var presence = SheetPresence()
 
     var body: some View {
+        let presence = self.presence
+        let dismiss = self.dismiss
         NavigationStack {
             AddMintFormView(
-                onAdded: { dismiss() },
+                // An add that finishes after the sheet was swiped away must not
+                // close the Add mint sheet opened again since.
+                onAdded: { if presence.isShown { dismiss() } },
                 onHeightChange: { contentHeight = $0 }
             )
         }
@@ -210,6 +215,7 @@ struct AddMintSheet: View {
         .contentFitDetent(contentHeight, estimate: 260)
         .presentationDragIndicator(.visible)
         .compactBottomSheetSurface()
+        .onDisappear { presence.isShown = false }
     }
 }
 

@@ -708,11 +708,18 @@ struct PrivateKeyRevealSheet: View {
             // Reveal is the sheet's one primary action; once the key is showing,
             // Copy is a quieter follow-up and drops to the secondary style.
             if revealed {
+                // Arrives where Reveal was: the second tap of a double tap
+                // must not copy the key.
                 Button("Copy Private Key") { copyKey() }
                     .flatSheetSecondaryButton()
+                    .settlesBeforeTaps()
             } else {
+                // Copy takes this spot once the key shows; the leaving Reveal
+                // stops taking touches, so a tap meant for Copy is not taken
+                // as a second Reveal.
                 Button("Reveal Private Key") { revealKey() }
                     .glassButton()
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
         }
         .padding(.horizontal, 24)

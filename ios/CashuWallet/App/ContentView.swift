@@ -20,12 +20,14 @@ struct ContentView: View {
         // cold-launch LoadingView → root swap stays instant for returning users.
         ZStack {
             if walletManager.isInitialized {
+                // The root on its way out stops taking touches, so a tap in the
+                // fade cannot open a sheet on a wallet that was just deleted.
                 if walletManager.needsOnboarding {
                     OnboardingView()
-                        .transition(.opacity)
+                        .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 } else {
                     MainTabView()
-                        .transition(.opacity)
+                        .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 }
             } else {
                 LoadingView()
@@ -62,6 +64,10 @@ struct ContentView: View {
         .onChange(of: walletManager.isRuntimeReady, initial: true) { presentInterruptsIfIdle() }
         .onChange(of: cashuRequestListener.heldForApproval) { presentInterruptsIfIdle() }
         .onChange(of: appLock.isLocked) { presentInterruptsIfIdle() }
+        // A token deep-linked during onboarding waits for the wallet, and for
+        // the handoff curtain to clear, rather than covering it mid-play.
+        .onChange(of: walletManager.needsOnboarding) { presentInterruptsIfIdle() }
+        .onChange(of: handoff.session == nil) { presentInterruptsIfIdle() }
         .onAppear { presentInterruptsIfIdle() }
         .environmentObject(handoff)
     }
@@ -117,6 +123,7 @@ struct ContentView: View {
     private func presentInterruptsIfIdle() {
         guard walletManager.isRuntimeReady,
               !walletManager.needsOnboarding,
+              handoff.session == nil,
               !appLock.isLocked,
               !navigationManager.isFlowSurfaceOpen else { return }
         if let token = navigationManager.consumeHeldDeepLinkToken() {
@@ -141,6 +148,7 @@ struct LoadingView: View {
 
 struct MainTabView: View {
     @EnvironmentObject var walletManager: WalletManager
+    @EnvironmentObject var navigationManager: NavigationManager
     @State private var selectedTab: Tab
 
     enum Tab {
@@ -182,6 +190,12 @@ struct MainTabView: View {
                 }
                 .tag(Tab.mints)
             
+        }
+        // Leaving the wallet (the History tab, View all activity) while a
+        // sheet hands off drops the page it was handing off to, so it does
+        // not open on the way back to the wallet.
+        .onChange(of: selectedTab) { _, tab in
+            if tab != .wallet { navigationManager.cancelPendingSurface() }
         }
     }
 

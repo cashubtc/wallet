@@ -55,16 +55,25 @@ struct CashuRequestDetailView: View {
     var body: some View {
         Group {
             if showPaymentSuccess {
+                // One receipt per payment: a second payment shown after Done
+                // mounts a fresh receipt, so its check draws in and the
+                // success haptic plays as the first one's did. Its Done lands
+                // under the finger that pressed the last one, so it waits out
+                // the swap.
                 paymentSuccessView
-                    .transition(.opacity)
+                    .id(receivedPayment?.transactionId)
+                    .settlesBeforeTaps()
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             } else if let request {
                 content(request: request)
                     // Fast exit: when the payment lands, the request face
                     // clears quickly so the success terminal's staged check
-                    // owns the moment.
+                    // owns the moment. Copy and New Request sit where Done
+                    // lands, so the face stops taking touches as it goes.
                     .transition(.asymmetric(
                         insertion: .opacity,
-                        removal: .opacity.animation(CashuMotion.crossFade)
+                        removal: AnyTransition.opacity.animation(CashuMotion.crossFade)
+                            .combined(with: .leavesInert)
                     ))
             } else {
                 Text("Request not found")
@@ -307,6 +316,9 @@ struct CashuRequestDetailView: View {
                 }
             }
             .multilineTextAlignment(.center)
+            // Copy and New Request come back where the receipt's Done was, so
+            // they wait out the swap before taking a tap.
+            .settlesBeforeTaps()
             .padding(.horizontal)
             .padding(.bottom, 16)
         }

@@ -283,6 +283,14 @@ struct ConnectMintBackButton: View {
 
 // MARK: - Standalone sheet
 
+/// Whether a sheet is still on screen. Adding a mint can finish after its sheet
+/// was swiped away, and a dismiss from a sheet that has already gone closes
+/// whichever sheet has opened in its place since, so the close that follows an
+/// add asks this first.
+final class SheetPresence {
+    var isShown = true
+}
+
 /// The wallet-home "Add mint" entry point. The Send flow renders
 /// `ConnectMintPicker` inside its own sheet instead of presenting this.
 struct ConnectMintSheet: View {
@@ -300,10 +308,18 @@ struct ConnectMintSheet: View {
     @State private var pickerHeight: CGFloat = 0
     @State private var stepHeight: CGFloat = 0
     @State private var addMintError: String?
+    @State private var presence = SheetPresence()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Each step hugs its own content, matching Android.
     private var contentHeight: CGFloat { route == nil ? pickerHeight : stepHeight }
+
+    /// Closes the sheet once a mint is added, unless it has already gone.
+    private var closeAfterAdd: () -> Void {
+        let presence = self.presence
+        let dismiss = self.dismiss
+        return { if presence.isShown { dismiss() } }
+    }
 
     var body: some View {
         NavigationStack {
@@ -314,7 +330,7 @@ struct ConnectMintSheet: View {
                 if let route {
                     connectMintDestination(
                         route,
-                        onAdded: { dismiss() },
+                        onAdded: closeAfterAdd,
                         onHeightChange: { stepHeight = $0 }
                     )
                     .transition(SharedAxis.transition(forward: true, reduceMotion: reduceMotion))
@@ -356,14 +372,16 @@ struct ConnectMintSheet: View {
         )
         .presentationDragIndicator(.visible)
         .compactBottomSheetSurface()
+        .onDisappear { presence.isShown = false }
     }
 
     private func addMint(_ url: String) {
         addMintError = nil
+        let close = closeAfterAdd
         Task { @MainActor in
             do {
                 try await walletManager.addMint(url: url)
-                dismiss()
+                close()
             } catch {
                 // Same mapper Android's quick-add uses. The old string blamed
                 // this wallet's own shortlist for what is usually the network.

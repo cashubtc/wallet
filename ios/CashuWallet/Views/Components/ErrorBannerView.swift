@@ -284,6 +284,17 @@ extension View {
         }
     }
 
+    /// Reports `true` when the sheet this view sits in starts to close (a
+    /// swipe, a tap outside, or a close in code) and `false` if a swipe is let
+    /// go of and the sheet stays. Reads only the sheet's own appearance, so it
+    /// can sit inside a sheet that `observeBottomSheetDismissal` also watches.
+    func onSheetClosingChange(_ action: @escaping (Bool) -> Void) -> some View {
+        background {
+            SheetClosingObserver(onChange: action)
+                .frame(width: 0, height: 0)
+        }
+    }
+
     /// `.sheet(isPresented:)` that also softens the presenting screen.
     ///
     /// Home and History hand-wire `bottomSheetBackdrop` because they own every
@@ -406,6 +417,40 @@ private struct BottomSheetBackdropModifier: ViewModifier {
         content
             .blur(radius: isPresented ? 2.5 : 0)
             .animation(animation, value: isPresented)
+    }
+}
+
+private struct SheetClosingObserver: UIViewControllerRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> ObserverViewController {
+        let controller = ObserverViewController()
+        controller.onChange = onChange
+        return controller
+    }
+
+    func updateUIViewController(_ controller: ObserverViewController, context: Context) {
+        controller.onChange = onChange
+    }
+
+    final class ObserverViewController: UIViewController {
+        var onChange: ((Bool) -> Void)?
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            // Covered by another page is not closing; only a dismissal counts.
+            var ancestor: UIViewController? = self
+            while let current = ancestor {
+                if current.isBeingDismissed || current.navigationController?.isBeingDismissed == true {
+                    onChange?(true)
+                    current.transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] context in
+                        if context.isCancelled { self?.onChange?(false) }
+                    }
+                    return
+                }
+                ancestor = current.parent
+            }
+        }
     }
 }
 
@@ -763,13 +808,14 @@ private struct ErrorBannerModifier: ViewModifier {
                     .padding(.horizontal)
                     .padding(.bottom, 8)
                     // Enter slides up from the bottom edge; exit is a quiet fade
-                    // only — the user's focus has already moved on.
+                    // only — the user's focus has already moved on. The fading
+                    // banner lets taps through to whatever it uncovers.
                     .transition(
                         reduceMotion
-                            ? .opacity
+                            ? AnyTransition.opacity.combined(with: .leavesInert)
                             : .asymmetric(
                                 insertion: .move(edge: .bottom).combined(with: .opacity),
-                                removal: .opacity
+                                removal: AnyTransition.opacity.combined(with: .leavesInert)
                             )
                     )
                 }
