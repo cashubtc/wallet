@@ -41,6 +41,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -94,6 +96,7 @@ import com.cashu.me.ui.components.ConfirmationToastController
 import com.cashu.me.ui.components.ConfirmationToastHost
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.animatedBlur
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.navigation.Routes
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.navigation.cashuRequestDetailRouteFor
@@ -373,6 +376,8 @@ private fun AuthenticatedShell(container: AppContainer) {
     LaunchedEffect(activeFlow) {
         flowDismissLocked = false
         isFlowBackdropVisible = activeFlow != null
+        // With no flow there is no sheet on its way down.
+        if (activeFlow == null) flowHandoff.sheetClosing = false
     }
     LaunchedEffect(receiveTokenDetail) { receiveDetailDismissLocked = false }
     LaunchedEffect(walletState.isRuntimeReady) {
@@ -387,6 +392,25 @@ private fun AuthenticatedShell(container: AppContainer) {
     }
     val openReceiveDetail: (String) -> Unit = { payload ->
         if (isRuntimeReadyRef) receiveTokenDetail = payload
+    }
+    // A flow the user opened from the screen behind while the last sheet slid
+    // away. It opens once that sheet has left composition, as a fresh sheet:
+    // set in the same frame the old flow cleared, it would reuse the old,
+    // hidden sheet.
+    var flowAfterClose by remember { mutableStateOf<WalletFlow?>(null) }
+    LaunchedEffect(activeFlow, flowAfterClose) {
+        val next = flowAfterClose ?: return@LaunchedEffect
+        if (activeFlow == null) {
+            flowAfterClose = null
+            openPaymentFlow(next)
+        }
+    }
+    // While a flow sheet slides away for a hand-off, the screen behind takes
+    // presses (see WalletFlowSheetHost). What a press opens there waits for
+    // the sheet to go, in place of the page that was waiting, rather than
+    // opening under (or into) the sheet still on its way down.
+    fun openFromBehindSheet(destination: FlowHandoffDestination, open: () -> Unit) {
+        if (activeFlow != null && flowHandoff.sheetClosing) flowHandoff.park(destination) else open()
     }
 
     val pendingDeepLink by container.navigationManager.pendingDeepLink.collectAsState()
@@ -552,19 +576,55 @@ private fun AuthenticatedShell(container: AppContainer) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .animatedBlur(sheetBackdropBlur),
+            .animatedBlur(sheetBackdropBlur)
+            // A press here while a flow sheet slides away to open a waiting
+            // page wins over that page: the page is dropped, and the press
+            // does what it does on the screen it lands on.
+            .pointerInput(flowHandoff) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (flowHandoff.handingOff &&
+                            event.changes.any { it.changedToDownIgnoreConsumed() }
+                        ) {
+                            flowHandoff.cancel()
+                        }
+                    }
+                }
+            },
     ) {
         WalletScaffold(
             container = container,
-            onScan = { scannerTarget = ScannerTarget.Auto },
-            onReceiveEcash = { openPaymentFlow(WalletFlow.ReceiveEcash) },
-            onSend = { openPaymentFlow(WalletFlow.Send) },
-            onAddMint = { openPaymentFlow(WalletFlow.ConnectMint) },
-            onTransfer = { fromMintUrl -> openPaymentFlow(WalletFlow.Transfer(fromMintUrl)) },
+            onScan = {
+                openFromBehindSheet(FlowHandoffDestination.Scanner(ScannerTarget.Auto)) {
+                    scannerTarget = ScannerTarget.Auto
+                }
+            },
+            onReceiveEcash = {
+                openFromBehindSheet(FlowHandoffDestination.Flow(WalletFlow.ReceiveEcash)) {
+                    openPaymentFlow(WalletFlow.ReceiveEcash)
+                }
+            },
+            onSend = {
+                openFromBehindSheet(FlowHandoffDestination.Flow(WalletFlow.Send)) {
+                    openPaymentFlow(WalletFlow.Send)
+                }
+            },
+            onAddMint = {
+                openFromBehindSheet(FlowHandoffDestination.Flow(WalletFlow.ConnectMint)) {
+                    openPaymentFlow(WalletFlow.ConnectMint)
+                }
+            },
+            onTransfer = { fromMintUrl ->
+                val transfer = WalletFlow.Transfer(fromMintUrl)
+                openFromBehindSheet(FlowHandoffDestination.Flow(transfer)) { openPaymentFlow(transfer) }
+            },
             pendingMintScan = pendingMintScan,
             onPendingMintScanConsumed = { pendingMintScan = null },
             // Pending "Receive later" tokens claim on the full-screen page.
-            onClaimReceiveToken = openReceiveDetail,
+            onClaimReceiveToken = { token ->
+                openFromBehindSheet(FlowHandoffDestination.ReceiveDetail(token)) { openReceiveDetail(token) }
+            },
             homeArrival = homeArrival,
             onReceiptSheetChanged = { receiptSheetOpen = it },
             navController = navController,
@@ -616,43 +676,48 @@ private fun AuthenticatedShell(container: AppContainer) {
             } else {
                 emptyList()
             }
-            ScannerView(
-                onClose = closeScanner,
-                useDeterministicPermission =
-                    container.runtimePolicy.useDeterministicCameraPermission,
-                promptText = if (scanningP2pkKey) LockEcashCopy.ScanPrompt else ScannerDefaultPrompt,
-                quickActions = p2pkQuickActions,
-                sessionId = scannerSessionId,
-                onScanned = { payload ->
-                    scannerTarget = null
-                    routeScannedPayload(
-                        target = lastScannerTarget,
-                        payload = payload,
-                        // Main scan button: tokens read as a brand-new full
-                        // screen, never the home sheet (iOS scanner parity).
-                        onReceiveDetail = openReceiveDetail,
-                        onSend = {
-                            if (isRuntimeReadyRef) {
-                                pendingSendScan = it
-                                openPaymentFlow(WalletFlow.Send)
-                            }
-                        },
-                        onMint = {
-                            pendingMintScan = it
-                            navController.navigateToTab(TopTab.Mints)
-                        },
-                        // A key scanned for the ecash lock reopens Send Ecash;
-                        // the sheet judges validity on return (its single
-                        // validation path for every key intake).
-                        onP2pkKey = {
-                            if (isRuntimeReadyRef) {
-                                pendingP2pkScan = it
-                                openPaymentFlow(WalletFlow.SendEcash)
-                            }
-                        },
-                    )
-                },
-            )
+            // On its way out the scanner answers nothing: a quick action or
+            // Close tapped as it fades would open a second flow or close twice.
+            Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+                ScannerView(
+                    onClose = closeScanner,
+                    useDeterministicPermission =
+                        container.runtimePolicy.useDeterministicCameraPermission,
+                    promptText = if (scanningP2pkKey) LockEcashCopy.ScanPrompt else ScannerDefaultPrompt,
+                    quickActions = p2pkQuickActions,
+                    sessionId = scannerSessionId,
+                    armed = activeScannerTarget != null,
+                    onScanned = { payload ->
+                        scannerTarget = null
+                        routeScannedPayload(
+                            target = lastScannerTarget,
+                            payload = payload,
+                            // Main scan button: tokens read as a brand-new full
+                            // screen, never the home sheet (iOS scanner parity).
+                            onReceiveDetail = openReceiveDetail,
+                            onSend = {
+                                if (isRuntimeReadyRef) {
+                                    pendingSendScan = it
+                                    openPaymentFlow(WalletFlow.Send)
+                                }
+                            },
+                            onMint = {
+                                pendingMintScan = it
+                                navController.navigateToTab(TopTab.Mints)
+                            },
+                            // A key scanned for the ecash lock reopens Send Ecash;
+                            // the sheet judges validity on return (its single
+                            // validation path for every key intake).
+                            onP2pkKey = {
+                                if (isRuntimeReadyRef) {
+                                    pendingP2pkScan = it
+                                    openPaymentFlow(WalletFlow.SendEcash)
+                                }
+                            },
+                        )
+                    },
+                )
+            }
         }
         // Full-screen Receive Ecash claim page — rendered above the camera
         // overlays (scanner closes before routing, so no live camera shows
@@ -665,22 +730,26 @@ private fun AuthenticatedShell(container: AppContainer) {
             enter = overlayEnter,
             exit = overlayExit,
         ) {
-            ReceiveEcashDetailScreen(
-                walletManager = container.walletManager,
-                settingsManager = container.settingsManager,
-                priceService = container.priceService,
-                payload = lastReceiveTokenDetail,
-                onDone = { receiveTokenDetail = null },
-                onDismissLockChanged = { receiveDetailDismissLocked = it },
-                claimPendingReceiveToken = { pending ->
-                    if (pending.isCashuRequestPayment) {
-                        container.cashuRequestListener.claimHeldPayment(pending)
-                    } else {
-                        container.walletManager.claimPendingReceiveToken(pending)
-                    }
-                },
-                onDeclinePendingReceiveToken = container.cashuRequestListener::declineHeldPayment,
-            )
+            // On its way out the page answers nothing: Receive tapped just after
+            // Receive later or Decline would still start the claim.
+            Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+                ReceiveEcashDetailScreen(
+                    walletManager = container.walletManager,
+                    settingsManager = container.settingsManager,
+                    priceService = container.priceService,
+                    payload = lastReceiveTokenDetail,
+                    onDone = { receiveTokenDetail = null },
+                    onDismissLockChanged = { receiveDetailDismissLocked = it },
+                    claimPendingReceiveToken = { pending ->
+                        if (pending.isCashuRequestPayment) {
+                            container.cashuRequestListener.claimHeldPayment(pending)
+                        } else {
+                            container.walletManager.claimPendingReceiveToken(pending)
+                        }
+                    },
+                    onDeclinePendingReceiveToken = container.cashuRequestListener::declineHeldPayment,
+                )
+            }
         }
         // System back (including predictive back) must dismiss the topmost overlay
         // instead of popping the NavHost — or exiting the app — underneath it.
@@ -706,7 +775,13 @@ private fun AuthenticatedShell(container: AppContainer) {
         flow = activeFlow.takeIf { walletState.isRuntimeReady },
         dismissLocked = flowDismissLocked,
         compactContent = flowUsesCompactSheet,
-        onBackdropVisibilityChanged = { isFlowBackdropVisible = it },
+        handingOff = flowHandoff.handingOff,
+        onBackdropVisibilityChanged = { visible ->
+            isFlowBackdropVisible = visible
+            // False from the frame the sheet starts down, true again if it is
+            // caught and pulled back up.
+            flowHandoff.sheetClosing = !visible
+        },
         onDismissed = {
             activeFlow = null
             flowHandoff.completeDismissal { destination ->
@@ -715,6 +790,7 @@ private fun AuthenticatedShell(container: AppContainer) {
                     is FlowHandoffDestination.ReceiveDetail -> openReceiveDetail(destination.token)
                     is FlowHandoffDestination.NavRoute -> navController.navigate(destination.route)
                     is FlowHandoffDestination.NavTab -> navController.navigateToTab(destination.tab)
+                    is FlowHandoffDestination.Flow -> flowAfterClose = destination.flow
                 }
             }
         },
@@ -747,9 +823,13 @@ private fun AuthenticatedShell(container: AppContainer) {
                 },
                 // A payable pasted into Receive is really a Send — swap the sheet
                 // content to the Send flow, pre-filled (inverse of onOpenReceiveToken).
+                // Routed after a typing pause, so it can land as the sheet
+                // closes; the close stands.
                 onSendPayable = { raw ->
-                    pendingSendScan = raw
-                    activeFlow = WalletFlow.Send
+                    if (!flowHandoff.sheetClosing) {
+                        pendingSendScan = raw
+                        activeFlow = WalletFlow.Send
+                    }
                 },
                 // Bitcoin opens the mint's Lightning / on-chain receive dialog.
                 onReceiveBitcoin = { activeFlow = WalletFlow.ReceiveLightning },
@@ -835,10 +915,15 @@ private fun AuthenticatedShell(container: AppContainer) {
                 onDone = close,
                 onLightningRequest = { invoice ->
                     // A read bolt11 is a Send: swap the sheet content, pre-filled.
-                    pendingSendScan = invoice
-                    activeFlow = WalletFlow.Send
+                    // A read that lands as the sheet closes leaves the close standing.
+                    if (!flowHandoff.sheetClosing) {
+                        pendingSendScan = invoice
+                        activeFlow = WalletFlow.Send
+                    }
                 },
                 onDismissLockChanged = { flowDismissLocked = it },
+                // A tag touched as the sheet closes pays nothing; the close stands.
+                acceptsReads = { !flowHandoff.sheetClosing },
             )
 
             is WalletFlow.Transfer -> MintTransferScreen(

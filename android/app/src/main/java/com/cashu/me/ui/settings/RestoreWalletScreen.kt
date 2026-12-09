@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -29,6 +30,7 @@ import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.components.ToolbarIcon
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.restore.RestoreMintsStep
 import com.cashu.me.ui.restore.RestoreProgressStep
 import com.cashu.me.ui.restore.RestoreSeedStep
@@ -109,69 +111,74 @@ fun RestoreWalletScreen(
             transitionSpec = { fadeIn(tween(280)).togetherWith(fadeOut(tween(280))) },
             label = "restore-wallet-step",
         ) { current ->
-            when (current) {
-                InAppRestoreStep.Seed -> RestoreSeedStep(
-                                        restoring = restoring,
-                    errorText = seedError,
-                    onClearError = { seedError = null },
-                    onBack = null,
-                    onValidateChecksum = { walletManager.validateMnemonic(it) },
-                    onNext = { mnemonic ->
-                        if (!restoring) {
-                            val generation = ++restoreGeneration
-                            scope.launch {
-                                restoring = true
-                                seedError = null
-                                val normalized = MnemonicInput.normalize(mnemonic)
-                                try {
-                                    walletManager.initializeRestoredWallet(normalized)
-                                    if (restoreGeneration == generation) {
-                                        step = InAppRestoreStep.Mints(normalized)
-                                    }
-                                } catch (t: Throwable) {
-                                    if (t is CancellationException) throw t
-                                    if (restoreGeneration == generation) {
-                                        seedError = restoreSeedInstallErrorMessage(t)
-                                    }
-                                } finally {
-                                    if (restoreGeneration == generation) {
-                                        restoring = false
+            // The step being left keeps no live controls while it fades, as in
+            // onboarding: a press where the arriving step has nothing focused
+            // the old seed field or picked a mint row that was on its way out.
+            Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+                when (current) {
+                    InAppRestoreStep.Seed -> RestoreSeedStep(
+                        restoring = restoring,
+                        errorText = seedError,
+                        onClearError = { seedError = null },
+                        onBack = null,
+                        onValidateChecksum = { walletManager.validateMnemonic(it) },
+                        onNext = { mnemonic ->
+                            if (!restoring) {
+                                val generation = ++restoreGeneration
+                                scope.launch {
+                                    restoring = true
+                                    seedError = null
+                                    val normalized = MnemonicInput.normalize(mnemonic)
+                                    try {
+                                        walletManager.initializeRestoredWallet(normalized)
+                                        if (restoreGeneration == generation) {
+                                            step = InAppRestoreStep.Mints(normalized)
+                                        }
+                                    } catch (t: Throwable) {
+                                        if (t is CancellationException) throw t
+                                        if (restoreGeneration == generation) {
+                                            seedError = restoreSeedInstallErrorMessage(t)
+                                        }
+                                    } finally {
+                                        if (restoreGeneration == generation) {
+                                            restoring = false
+                                        }
                                     }
                                 }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
 
-                is InAppRestoreStep.Mints -> RestoreMintsStep(
-                                        walletManager = walletManager,
-                    nostrMintBackupService = nostrMintBackupService,
-                    onBack = {
-                        seedError = null
-                        step = InAppRestoreStep.Seed
-                    },
-                    showBottomBack = false,
-                    onRestore = { mintUrls, previews ->
-                        step = InAppRestoreStep.Progress(current.mnemonic, mintUrls, previews)
-                    },
-                )
+                    is InAppRestoreStep.Mints -> RestoreMintsStep(
+                        walletManager = walletManager,
+                        nostrMintBackupService = nostrMintBackupService,
+                        onBack = {
+                            seedError = null
+                            step = InAppRestoreStep.Seed
+                        },
+                        showBottomBack = false,
+                        onRestore = { mintUrls, previews ->
+                            step = InAppRestoreStep.Progress(current.mnemonic, mintUrls, previews)
+                        },
+                    )
 
-                is InAppRestoreStep.Progress -> RestoreProgressStep(
-                                        walletManager = walletManager,
-                    mintUrls = current.mintUrls,
-                    stagedPreviews = current.previews,
-                    onContinue = {
-                        scope.launch {
-                            try {
-                                walletManager.completeRestore()
-                                onClose()
-                            } catch (t: Throwable) {
-                                if (t is CancellationException) throw t
-                                walletManager.reportRestoreCompletionFailure()
+                    is InAppRestoreStep.Progress -> RestoreProgressStep(
+                        walletManager = walletManager,
+                        mintUrls = current.mintUrls,
+                        stagedPreviews = current.previews,
+                        onContinue = {
+                            scope.launch {
+                                try {
+                                    walletManager.completeRestore()
+                                    onClose()
+                                } catch (t: Throwable) {
+                                    if (t is CancellationException) throw t
+                                    walletManager.reportRestoreCompletionFailure()
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         }
     }

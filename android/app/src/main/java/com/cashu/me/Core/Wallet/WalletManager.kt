@@ -412,55 +412,62 @@ class WalletManager(
         }
     }
 
+    /**
+     * Runs on the manager's scope: the sheet that asked can be swiped away
+     * mid-add, and the mint still joins the list. That caller is cancelled
+     * as it goes, so nothing it would do with the result runs.
+     */
     suspend fun addMint(url: String) {
-        var addedMintUrl: String? = null
-        withLoading {
-            val normalized = MintUrlIdentity.withDefaultScheme(url)
-            MintUrlIdentity.validationError(normalized, allowCleartextLocalTestMints)?.let { throw IllegalArgumentException(it) }
-            if (mutableState.value.mints.any { it.url == normalized }) {
-                throw IllegalArgumentException("Mint already exists.")
+        scope.async {
+            var addedMintUrl: String? = null
+            withLoading {
+                val normalized = MintUrlIdentity.withDefaultScheme(url)
+                MintUrlIdentity.validationError(normalized, allowCleartextLocalTestMints)?.let { throw IllegalArgumentException(it) }
+                if (mutableState.value.mints.any { it.url == normalized }) {
+                    throw IllegalArgumentException("Mint already exists.")
+                }
+                // Connect and commit first so the Mints view responds promptly.
+                // NUT-09 recovery starts below on the app-lifetime scope and
+                // refreshes balances/history after it completes.
+                gateway.ensureWallet(normalized)
+                val fetched = gateway.fetchMintInfo(normalized)
+                    ?: throw IllegalStateException("Mint did not return info via CDK.")
+                val updated = mutableState.value.mints + fetched
+                walletStore.setMintRemoved(normalized, removed = false)
+                mintInfoRefresher.recordChecked(fetched.url)
+                walletStore.saveMints(updated)
+                if (mutableState.value.activeMint == null) walletStore.activeMintURL = fetched.url
+                // Adding a mint never ends onboarding by itself: the first-mint
+                // step hands off through the ASCII curtain, which calls
+                // completeOnboarding() once it has full cover. Flipping the gate
+                // here let the wallet show through for the curtain's first frames.
+                loadCachedState(needsOnboarding = mutableState.value.needsOnboarding)
+                addedMintUrl = fetched.url
             }
-            // Connect and commit first so the Mints view responds promptly.
-            // NUT-09 recovery starts below on the app-lifetime scope and
-            // refreshes balances/history after it completes.
-            gateway.ensureWallet(normalized)
-            val fetched = gateway.fetchMintInfo(normalized)
-                ?: throw IllegalStateException("Mint did not return info via CDK.")
-            val updated = mutableState.value.mints + fetched
-            walletStore.setMintRemoved(normalized, removed = false)
-            mintInfoRefresher.recordChecked(fetched.url)
-            walletStore.saveMints(updated)
-            if (mutableState.value.activeMint == null) walletStore.activeMintURL = fetched.url
-            // Adding a mint never ends onboarding by itself: the first-mint
-            // step hands off through the ASCII curtain, which calls
-            // completeOnboarding() once it has full cover. Flipping the gate
-            // here let the wallet show through for the curtain's first frames.
-            loadCachedState(needsOnboarding = mutableState.value.needsOnboarding)
-            addedMintUrl = fetched.url
-        }
 
-        addedMintUrl?.let { mintUrl ->
-            scope.launch {
-                if (mutableState.value.mints.none { it.url == mintUrl }) return@launch
+            addedMintUrl?.let { mintUrl ->
+                scope.launch {
+                    if (mutableState.value.mints.none { it.url == mintUrl }) return@launch
 
-                runCatching {
-                    restoreProofsForAddedMint(
-                        mintUrl = mintUrl,
-                        restoreMint = { withContext(Dispatchers.IO) { gateway.restoreMint(it) } },
-                    )
-                    if (mutableState.value.mints.none { it.url == mintUrl }) return@runCatching
-                    refreshBalance()
-                    loadTransactions()
-                }.onSuccess {
-                    AppLogger.wallet.info("Background restore completed for added mint $mintUrl")
-                }.onFailure { error ->
-                    AppLogger.wallet.error("Background restore failed for added mint $mintUrl", error)
+                    runCatching {
+                        restoreProofsForAddedMint(
+                            mintUrl = mintUrl,
+                            restoreMint = { withContext(Dispatchers.IO) { gateway.restoreMint(it) } },
+                        )
+                        if (mutableState.value.mints.none { it.url == mintUrl }) return@runCatching
+                        refreshBalance()
+                        loadTransactions()
+                    }.onSuccess {
+                        AppLogger.wallet.info("Background restore completed for added mint $mintUrl")
+                    }.onFailure { error ->
+                        AppLogger.wallet.error("Background restore failed for added mint $mintUrl", error)
+                    }
                 }
             }
-        }
-        if (externalServicesEnabled) {
-            scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
-        }
+            if (externalServicesEnabled) {
+                scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
+            }
+        }.await()
     }
 
     suspend fun removeMint(mint: MintInfo) {

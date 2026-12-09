@@ -53,6 +53,12 @@ private const val UnavailableRowAlpha = 0.38f
  * [unavailableReason] keeps a mint that can't be chosen in the list, dimmed
  * and inert, with the reason in place of its balance, so the user can see why
  * (iOS `MintTransferMintPicker`). Null for every mint by default.
+ *
+ * [onSelect] applies the choice on the tap, so the screen behind shows it
+ * while the sheet slides away (iOS); the sheet then calls [onDismiss]. A
+ * choice that starts something rather than setting a value (paying through
+ * the chosen mint) sets [actsAfterClose] and runs once the sheet has gone,
+ * followed by [onDismiss].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,9 +71,20 @@ fun MintPickerSheet(
     allowAnyMint: Boolean = false,
     mintSubtitle: ((MintInfo) -> String)? = null,
     unavailableReason: ((MintInfo) -> String?)? = null,
+    actsAfterClose: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismissAction(sheetState)
+    fun choose(mint: MintInfo?) {
+        if (actsAfterClose) {
+            dismiss {
+                onSelect(mint)
+                onDismiss()
+            }
+        } else {
+            dismiss.choose({ onSelect(mint) }, onDismiss)
+        }
+    }
     val formatter = remember { AmountFormatter() }
     CashuModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -92,7 +109,7 @@ fun MintPickerSheet(
                         item(key = "any-mint") {
                             MintPickerAnyRow(
                                 selected = activeMintUrl == null,
-                                onClick = { dismiss { onSelect(null) } },
+                                onClick = { choose(null) },
                             )
                         }
                     }
@@ -110,7 +127,7 @@ fun MintPickerSheet(
                                 ?: formatter.formatSats(mint.balance),
                             selected = mint.url == activeMintUrl,
                             enabled = reason == null,
-                            onClick = { dismiss { onSelect(mint) } },
+                            onClick = { choose(mint) },
                         )
                     }
                 }

@@ -194,7 +194,11 @@ private fun TechnicalDetailsContent(
                 PrimaryButton(
                     "Done",
                     onClick = {
-                        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismissRequest() }
+                        // A sheet caught by the finger on its way down stays
+                        // open: the interrupted hide is not a dismissal.
+                        scope.launch { sheetState.hide() }.invokeOnCompletion {
+                            if (!sheetState.isVisible) onDismissRequest()
+                        }
                     },
                 )
             }

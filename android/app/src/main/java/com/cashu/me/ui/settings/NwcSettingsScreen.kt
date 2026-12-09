@@ -215,8 +215,8 @@ fun NwcSettingsScreen(
         MintPickerSheet(
             mints = walletState.mints,
             activeMintUrl = nwcState.selectedMintUrl,
+            // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
-                mintPickerOpen = false
                 mint?.let { selected ->
                     walletManager.launch { nwcManager.setSelectedMintUrl(selected.url) }
                 }

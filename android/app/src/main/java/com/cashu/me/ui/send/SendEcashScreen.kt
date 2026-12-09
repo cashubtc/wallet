@@ -1,6 +1,7 @@
 package com.cashu.me.ui.send
 
 import android.content.ClipboardManager
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.PendingTokenClaimNotice
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -567,7 +568,6 @@ fun SendEcashScreen(
                 amount = ""
                 nonSatBalance = null
                 errorText = null
-                pickerOpen = false
             },
             onDismiss = { pickerOpen = false },
         )
@@ -585,7 +585,6 @@ fun SendEcashScreen(
                     nonSatBalance = null
                     errorText = null
                 }
-                unitPickerOpen = false
             },
             onDismiss = { unitPickerOpen = false },
         )
@@ -1020,8 +1019,9 @@ private fun GeneratedFace(
         } else {
 
     // Scroll region + pinned footer, mirroring iOS (ScrollView with the Copy
-    // button outside it) and TransactionDetailScreen's Copy action.
-    Column(modifier = Modifier.fillMaxSize()) {
+    // button outside it) and TransactionDetailScreen's Copy action. Fading
+    // out under Claimed, its QR, Copy and Check Status take no taps.
+    Column(modifier = Modifier.fillMaxSize().then(inertWhileLeaving())) {
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -1119,10 +1119,15 @@ private fun GeneratedFace(
                                 mintUrl = mintUrl,
                             )
                             manualCheckResult = outcome
-                            claimState = if (outcome == PendingTokenClaimCheckResult.Claimed) {
-                                ClaimState.Claimed
-                            } else {
-                                ClaimState.Pending
+                            // The watcher may have seen the claim while this
+                            // check was out: its late "not yet" must not take
+                            // the Claimed receipt back to the token.
+                            if (claimState != ClaimState.Claimed) {
+                                claimState = if (outcome == PendingTokenClaimCheckResult.Claimed) {
+                                    ClaimState.Claimed
+                                } else {
+                                    ClaimState.Pending
+                                }
                             }
                         }
                     },

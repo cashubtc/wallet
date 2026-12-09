@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.SettingsManager
@@ -140,12 +141,17 @@ fun ConnectMintSheetContent(
         quickAddError = null
         isQuickAdding = true
         scope.launch {
+            // The add finishes even if the sheet is swiped away first (it runs
+            // on the wallet's scope); this coroutine ends with the sheet.
             runCatching { walletManager.addMint(url) }
                 .onSuccess {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onMintAdded()
                 }
-                .onFailure { quickAddError = it.userFacingWalletMessage }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    quickAddError = it.userFacingWalletMessage
+                }
             isQuickAdding = false
         }
     }

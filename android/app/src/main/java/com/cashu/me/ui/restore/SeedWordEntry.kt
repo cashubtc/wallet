@@ -1,6 +1,8 @@
 package com.cashu.me.ui.restore
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -60,6 +62,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -197,6 +201,9 @@ fun SeedWordEntryField(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var rejected by remember { mutableStateOf(false) }
+    // A press-and-drag along the rail: the ordinal follows the finger with no
+    // fade, so a fast scrub never stacks half-faded numbers.
+    var scrubbing by remember { mutableStateOf(false) }
 
     fun apply(outcome: CommitOutcome) {
         when (outcome) {
@@ -219,6 +226,7 @@ fun SeedWordEntryField(
     }
 
     var hasAutoFocused by remember { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(autoFocus, state.isReviewing) {
         // Word-by-word entry is keyboard-driven, so the field autofocuses — a
         // deliberate exception to the "land calm" rule the mint step keeps.
@@ -229,11 +237,18 @@ fun SeedWordEntryField(
         // immediate.
         if (autoFocus && !state.isReviewing) {
             if (!hasAutoFocused) {
-                hasAutoFocused = true
                 delay(350)
+                // Set after the wait: a step left and re-entered inside it
+                // still lets its swap land before the keyboard rises.
+                hasAutoFocused = true
             }
-            focusRequester.requestFocus()
-            keyboard?.show()
+            // A page popped inside the wait is still on screen, sliding away,
+            // and never resumes again: it must not raise the keyboard as it
+            // goes. A page still arriving focuses once its transition ends.
+            lifecycle.withResumed {
+                focusRequester.requestFocus()
+                keyboard?.show()
+            }
         }
     }
 
@@ -259,7 +274,10 @@ fun SeedWordEntryField(
             ) {
                 // The rail owns its haptics — touch acknowledgment and
                 // per-word ticks are its voice, not the host's.
-                SeedWordProgressRail(entry = state.entry) { slot ->
+                SeedWordProgressRail(
+                    entry = state.entry,
+                    onScrubbingChanged = { scrubbing = it },
+                ) { slot ->
                     state.entry = state.entry.jump(slot)
                 }
                 Column(
@@ -269,6 +287,7 @@ fun SeedWordEntryField(
                     SeedWordCard(
                         state = state,
                         rejected = rejected,
+                        ordinalFades = !scrubbing,
                         focusRequester = focusRequester,
                         onTyped = { text -> state.entry.typed(text).let { state.entry = it.entry; apply(it.outcome) } },
                         onCommit = { state.entry.commit().let { state.entry = it.entry; apply(it.outcome) } },
@@ -326,6 +345,7 @@ private fun HelperLine(state: SeedPhraseEntryState, rejected: Boolean) {
 private fun SeedWordCard(
     state: SeedPhraseEntryState,
     rejected: Boolean,
+    ordinalFades: Boolean,
     focusRequester: FocusRequester,
     onTyped: (String) -> Unit,
     onCommit: () -> Unit,
@@ -382,7 +402,13 @@ private fun SeedWordCard(
             // its identity or the keyboard drops.
             AnimatedContent(
                 targetState = entry.index,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = {
+                    if (ordinalFades) {
+                        fadeIn() togetherWith fadeOut()
+                    } else {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    }
+                },
                 label = "seed-ordinal",
             ) { index ->
                 Text(
@@ -457,7 +483,11 @@ private fun CardHeight(): Dp {
 /** Twelve ticks, one per word. Length carries the emphasis, never colour —
  *  green appears only once the whole phrase is in. */
 @Composable
-private fun SeedWordProgressRail(entry: SeedPhraseEntry, onSelect: (Int) -> Unit) {
+private fun SeedWordProgressRail(
+    entry: SeedPhraseEntry,
+    onScrubbingChanged: (Boolean) -> Unit,
+    onSelect: (Int) -> Unit,
+) {
     // Two haptic voices, deliberately distinct: ContextClick when the finger
     // engages the rail (tap or hold) — the "you've grabbed a control" cue —
     // and SegmentTick for each word change while scrubbing, which is exactly
@@ -496,9 +526,12 @@ private fun SeedWordProgressRail(entry: SeedPhraseEntry, onSelect: (Int) -> Unit
                 detectDragGesturesAfterLongPress(
                     onDragStart = { offset ->
                         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onScrubbingChanged(true)
                         last = slotAt(offset.y)
                         onSelect(last)
                     },
+                    onDragEnd = { onScrubbingChanged(false) },
+                    onDragCancel = { onScrubbingChanged(false) },
                     onDrag = { change, _ ->
                         change.consume()
                         val slot = slotAt(change.position.y)

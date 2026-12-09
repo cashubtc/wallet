@@ -53,6 +53,7 @@ import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.createNostrCashuRequest
+import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.FlowSheetTitle
 import com.cashu.me.ui.components.GhostButton
@@ -265,22 +266,32 @@ fun ReceiveEcashScreen(
                         },
                         label = "input-trailing",
                     ) { hasInput ->
+                        // Paste and Clear take each other's spot, so each one
+                        // settles first: a double tap on Paste must not clear.
                         if (hasInput) {
-                            IconButton(onClick = {
-                                input = ""
-                                inputHint = null
-                                routed = false
-                            }) {
+                            IconButton(
+                                onClick = {
+                                    input = ""
+                                    inputHint = null
+                                    routed = false
+                                },
+                                modifier = Modifier.settlesBeforePresses(),
+                            ) {
                                 Icon(Icons.Outlined.Cancel, contentDescription = "Clear")
                             }
                         } else {
-                            GhostButton(context = TextButtonContext.Compact, text = "Paste", onClick = {
-                                val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                if (clip.isNotEmpty()) {
-                                    input = clip
-                                    routeInput(clip)
-                                }
-                            })
+                            GhostButton(
+                                context = TextButtonContext.Compact,
+                                text = "Paste",
+                                onClick = {
+                                    val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                    if (clip.isNotEmpty()) {
+                                        input = clip
+                                        routeInput(clip)
+                                    }
+                                },
+                                modifier = Modifier.settlesBeforePresses(),
+                            )
                         }
                     }
                 },

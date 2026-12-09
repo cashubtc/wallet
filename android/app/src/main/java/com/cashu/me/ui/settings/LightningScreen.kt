@@ -256,9 +256,9 @@ fun LightningScreen(
         MintPickerSheet(
             mints = walletState.mints,
             activeMintUrl = npcState.selectedMintUrl,
+            // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
                 mint?.let { npcService.changeMint(it.url) }
-                mintPickerOpen = false
             },
             onDismiss = { mintPickerOpen = false },
             // Titled after the row that opened it, so the sheet reads as a

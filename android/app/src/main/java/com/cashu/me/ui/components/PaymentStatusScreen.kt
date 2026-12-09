@@ -129,6 +129,7 @@ fun PaymentStatusScreen(
     // while [onSuccessAction] is non-null.
     successActionLabel: String? = null,
     onSuccessAction: (() -> Unit)? = null,
+    doneModifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
     val walletHaptics = rememberWalletHaptics()
@@ -486,7 +487,8 @@ fun PaymentStatusScreen(
                     .navigationBarsPadding()
                     .padding(bottom = CashuTheme.spacing.comfortable)
                     .graphicsLayer { alpha = if (hasAction) terminalAlpha else 0f }
-                    .then(if (hasAction) Modifier else Modifier.clearAndSetSemantics {}),
+                    .then(if (hasAction) Modifier else Modifier.clearAndSetSemantics {})
+                    .then(doneModifier),
             )
         }
     }

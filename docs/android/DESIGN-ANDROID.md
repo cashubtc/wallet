@@ -125,8 +125,10 @@ like a port, make the Android-native choice instead.
   gestures, but uses a spatial spring for dismissal while Material3 applies an
   effects spring to that translation. Sheet content keeps the normal motion
   scheme. `rememberSheetDismissAction` waits for a completed hide before a
-  selection or navigation callback; repeated taps cannot dispatch twice and
-  interruption cancels the pending action. Receipt backdrop blur clears when
+  navigation callback; a picker's plain value choice applies on the tap
+  (`SheetDismissAction.choose`) so the screen behind shows it as the sheet
+  slides away. Repeated taps cannot dispatch twice and interruption cancels
+  the pending action. Receipt backdrop blur clears when
   dismissal starts and returns if the sheet settles open again.
 - **No hard cuts**: full-screen overlays (scanner, contactless) slide over the
   shell (`CashuApp.kt`); the bottom bar animates away on push
@@ -157,6 +159,10 @@ like a port, make the Android-native choice instead.
   *(2026-11-26, correction: number-pad keys do not scale. A key has no surface
   to compress, so it dims to 0.4 over 100 ms and returns the same way
   (`NumberPad.kt`). Only CTAs spring-scale.)*
+- **Presses during a swap**: a face, page or sheet stops taking presses as
+  soon as it starts to leave (`inertWhileLeaving`). A control that arrives in
+  the spot the user just tapped ignores presses for the length of the swap
+  (`settlesBeforePresses`), so the second tap of a double tap lands on nothing.
 - Lists animate placement (`Modifier.animateItem()` — History, Home recent,
   Mint discovery), reveals expand/shrink, page dots stretch into pills.
 - **Route swap (Transfer, 2026-09-30)**: *(the original recipe in this first

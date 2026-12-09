@@ -131,11 +131,12 @@ import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.scaledBy
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberAppeared
+import com.cashu.me.ui.components.inertWhileLeaving
+import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.theme.riseIn
 import com.cashu.me.ui.theme.withSlashedZero
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -547,14 +548,11 @@ internal fun OnboardingScreen(
                 if (!finishing) step = OnboardingStep.ShowMnemonic(current.mnemonic)
             OnboardingStep.RestoreMethod -> step = OnboardingStep.Welcome
             OnboardingStep.RestoreInput -> if (!restoring) {
-                // Same sequenced exit as the on-screen back button.
+                // The on-screen back button's exit: the step changes on the
+                // press and the keyboard drops alongside it. A delay here made
+                // Back wait, and a second Back inside it was lost.
                 focusManager.clearFocus()
-                scope.launch {
-                    delay(250)
-                    if (step == OnboardingStep.RestoreInput) {
-                        step = OnboardingStep.RestoreMethod
-                    }
-                }
+                step = OnboardingStep.RestoreMethod
             }
             is OnboardingStep.RestoreMints -> {
                 restoreMintsStaging.reset()
@@ -684,7 +682,11 @@ internal fun OnboardingScreen(
                                 enterSpec = stageEnterSpec,
                                 exitSpec = stageExitSpec,
                             ),
-                        ),
+                        )
+                        // The stage being left keeps no live controls while it
+                        // fades: a press where the arriving stage has nothing
+                        // focused the old seed field or picked an old mint row.
+                        .then(inertWhileLeaving()),
                 ) {
                     when (current) {
                         OnboardingStep.Welcome -> WelcomeStageContent(
@@ -790,6 +792,10 @@ internal fun OnboardingScreen(
                                     }
                                 },
                                 errorText = restoreError,
+                                // Off once Back has left the step: the stage
+                                // fading out must not take focus and raise
+                                // the keyboard when its delayed autofocus lands.
+                                autoFocus = step == OnboardingStep.RestoreInput,
                                 modifier = Modifier
                                     .riseIn(restoreInputAppeared, index = 1)
                                     .weight(1f)
@@ -1623,16 +1629,22 @@ private fun FirstMintList(
                     keyboardType = KeyboardType.Uri,
                 ),
                 trailingIcon = {
+                    // Paste and Add mint take each other's spot, so each one
+                    // settles first: a double tap on Paste must not add the
+                    // mint it pasted.
                     if (state.customDraft.input.isBlank()) {
-                        IconButton(onClick = {
-                            clipboard.getText()?.text?.let {
-                                state.customDraft = state.customDraft.updateInput(it.trim())
-                            }
-                        }) {
+                        IconButton(
+                            onClick = {
+                                clipboard.getText()?.text?.let {
+                                    state.customDraft = state.customDraft.updateInput(it.trim())
+                                }
+                            },
+                            modifier = Modifier.settlesBeforePresses(),
+                        ) {
                             Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste")
                         }
                     } else {
-                        IconButton(onClick = state::commitCustomUrl) {
+                        IconButton(onClick = state::commitCustomUrl, modifier = Modifier.settlesBeforePresses()) {
                             Icon(Icons.Outlined.ArrowCircleRight, contentDescription = "Add mint")
                         }
                     }

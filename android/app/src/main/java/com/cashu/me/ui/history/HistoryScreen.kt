@@ -80,6 +80,7 @@ import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuRequestRow
 import com.cashu.me.ui.components.requestRowDisplay
@@ -265,7 +266,10 @@ fun HistoryScreen(
                                 vertical = CashuTheme.spacing.snug,
                             )
                             .testTag(UiTestTags.HistorySearch)
-                            .focusRequester(searchFocusRequester),
+                            .focusRequester(searchFocusRequester)
+                            // A press on the field while it collapses would
+                            // focus it again and type into a hidden search.
+                            .then(inertWhileLeaving()),
                         placeholder = "Search history",
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
@@ -274,7 +278,12 @@ fun HistoryScreen(
                     )
                     // Focus + keyboard once the field is attached after the
                     // enter animation starts (iOS .searchFocused parity).
-                    LaunchedEffect(Unit) {
+                    // Keyed on the toggle, not the field: the field stays
+                    // composed while it collapses, so search reopened mid-
+                    // collapse focuses again, and one closed inside the wait
+                    // never raises the keyboard.
+                    LaunchedEffect(searching) {
+                        if (!searching) return@LaunchedEffect
                         delay(50)
                         searchFocusRequester.requestFocus()
                         keyboardController?.show()

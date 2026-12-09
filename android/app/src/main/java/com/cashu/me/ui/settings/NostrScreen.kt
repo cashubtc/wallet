@@ -74,6 +74,8 @@ import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.inertWhileLeaving
+import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.SettingsFooterText
@@ -530,140 +532,147 @@ private fun NsecImportSheet(
                     },
                     label = "nsec-import-step",
                 ) { current ->
-                    when (current) {
-                        NsecImportStep.Entry -> Column(
-                            modifier = Modifier.animateContentSize(
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
-                        ) {
-                            Text(
-                                text = "Enter your nsec (Nostr private key) to use it for " +
-                                    "your Lightning address.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            CashuTextField(
-                                value = input,
-                                onValueChange = {
-                                    onInputChange(it)
-                                    onErrorChange(null)
-                                },
-                                label = "Nostr private key",
-                                placeholder = "nsec1…",
-                                singleLine = true,
-                                isError = error != null,
-                                supportingText = error,
-                                keyboardOptions = KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.None,
+                    // The face being left keeps no live buttons while it fades:
+                    // a quick second tap on Import as the key landed imported
+                    // the now-cleared field and flipped the sheet back to an error.
+                    Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+                        when (current) {
+                            NsecImportStep.Entry -> Column(
+                                modifier = Modifier.animateContentSize(
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                 ),
-                                trailingIcon = if (input.isNotBlank()) {
-                                    {
-                                        IconButton(onClick = {
-                                            onInputChange("")
-                                            onErrorChange(null)
-                                        }) {
-                                            Icon(Icons.Outlined.Cancel, contentDescription = "Clear")
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+                                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
                             ) {
-                                SecondaryButton(
-                                    text = "Paste",
-                                    onClick = {
-                                        val text = clipboard.getText()?.text?.trim().orEmpty()
-                                        if (text.isEmpty()) {
-                                            onErrorChange("Clipboard is empty.")
-                                        } else {
-                                            onInputChange(text)
-                                            onErrorChange(null)
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
+                                Text(
+                                    text = "Enter your nsec (Nostr private key) to use it for " +
+                                        "your Lightning address.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
+                                CashuTextField(
+                                    value = input,
+                                    onValueChange = {
+                                        onInputChange(it)
+                                        onErrorChange(null)
+                                    },
+                                    label = "Nostr private key",
+                                    placeholder = "nsec1…",
+                                    singleLine = true,
+                                    isError = error != null,
+                                    supportingText = error,
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.None,
+                                    ),
+                                    trailingIcon = if (input.isNotBlank()) {
+                                        {
+                                            IconButton(onClick = {
+                                                onInputChange("")
+                                                onErrorChange(null)
+                                            }) {
+                                                Icon(Icons.Outlined.Cancel, contentDescription = "Clear")
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+                                ) {
+                                    SecondaryButton(
+                                        text = "Paste",
+                                        onClick = {
+                                            val text = clipboard.getText()?.text?.trim().orEmpty()
+                                            if (text.isEmpty()) {
+                                                onErrorChange("Clipboard is empty.")
+                                            } else {
+                                                onInputChange(text)
+                                                onErrorChange(null)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    PrimaryButton(
+                                        text = "Review Import",
+                                        onClick = ::review,
+                                        enabled = input.isNotBlank(),
+                                        colors = ButtonDefaults.buttonColors(),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            NsecImportStep.Confirm -> Column(
+                                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
+                            ) {
+                                Text(
+                                    text = NostrIdentityReplacementWarnings.Import,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+                                ) {
+                                    SecondaryButton(
+                                        text = "Cancel",
+                                        onClick = { step = NsecImportStep.Entry },
+                                        enabled = !importing,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    PrimaryButton(
+                                        text = "Import",
+                                        onClick = {
+                                            onConfirmImport(
+                                                input.trim(),
+                                                { step = NsecImportStep.Success },
+                                                { message ->
+                                                    onErrorChange(message)
+                                                    step = NsecImportStep.Entry
+                                                },
+                                            )
+                                        },
+                                        loading = importing,
+                                        colors = ButtonDefaults.buttonColors(),
+                                        // Arrives where Review Import was tapped.
+                                        modifier = Modifier.weight(1f).settlesBeforePresses(),
+                                    )
+                                }
+                            }
+                            NsecImportStep.Success -> Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = "Success",
+                                    tint = CashuTheme.colors.onReceivedContainer,
+                                    modifier = Modifier.size(ImportSuccessGlyphSize),
+                                )
+                                Text(
+                                    text = "Your Nostr key was replaced with the imported key. " +
+                                        "Your Lightning address and npub.cash now come from this key.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                                // Neutral fill, matching PaymentStatusScreen's terminal
+                                // Done. secondaryContainer (#262626) sits *above*
+                                // surfaceContainerHigh (#1C1C1C) in dark, so demoting
+                                // to SecondaryButton here made this Done the loudest.
                                 PrimaryButton(
-                                    text = "Review Import",
-                                    onClick = ::review,
-                                    enabled = input.isNotBlank(),
-                                    colors = ButtonDefaults.buttonColors(),
-                                    modifier = Modifier.weight(1f),
+                                    text = "Done",
+                                    onClick = onDismiss,
+                                    // Arrives where Import was tapped.
+                                    modifier = Modifier.fillMaxWidth().settlesBeforePresses(),
                                 )
                             }
-                        }
-                        NsecImportStep.Confirm -> Column(
-                            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
-                        ) {
-                            Text(
-                                text = NostrIdentityReplacementWarnings.Import,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-                            ) {
-                                SecondaryButton(
-                                    text = "Cancel",
-                                    onClick = { step = NsecImportStep.Entry },
-                                    enabled = !importing,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                PrimaryButton(
-                                    text = "Import",
-                                    onClick = {
-                                        onConfirmImport(
-                                            input.trim(),
-                                            { step = NsecImportStep.Success },
-                                            { message ->
-                                                onErrorChange(message)
-                                                step = NsecImportStep.Entry
-                                            },
-                                        )
-                                    },
-                                    loading = importing,
-                                    colors = ButtonDefaults.buttonColors(),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                        NsecImportStep.Success -> Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = "Success",
-                                tint = CashuTheme.colors.onReceivedContainer,
-                                modifier = Modifier.size(ImportSuccessGlyphSize),
-                            )
-                            Text(
-                                text = "Your Nostr key was replaced with the imported key. " +
-                                    "Your Lightning address and npub.cash now come from this key.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                            // Neutral fill, matching PaymentStatusScreen's terminal
-                            // Done. secondaryContainer (#262626) sits *above*
-                            // surfaceContainerHigh (#1C1C1C) in dark, so demoting
-                            // to SecondaryButton here made this Done the loudest.
-                            PrimaryButton(
-                                text = "Done",
-                                onClick = onDismiss,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
                         }
                     }
                 }

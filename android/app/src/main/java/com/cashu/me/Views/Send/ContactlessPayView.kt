@@ -88,6 +88,13 @@ fun ContactlessPayView(
     onDone: () -> Unit,
     onDismissLockChanged: (Boolean) -> Unit = {},
     onCompactSheetChanged: (Boolean) -> Unit = {},
+    /**
+     * False while the host sheet is on its way down. The reader stays on so
+     * the system doesn't hand the tag to another app, but a read then starts
+     * nothing: a payment begun during the close was cancelled when the sheet
+     * finished going, with the payer's terminal mid-exchange.
+     */
+    acceptsReads: () -> Boolean = { true },
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -99,6 +106,7 @@ fun ContactlessPayView(
     val inFlight = remember { AtomicBoolean(false) }
     var paymentJob by remember { mutableStateOf<Job?>(null) }
     val currentDismissLockChanged by rememberUpdatedState(onDismissLockChanged)
+    val currentAcceptsReads by rememberUpdatedState(acceptsReads)
     var nfcEnabled by remember(adapter) { mutableStateOf(adapter?.isEnabled == true) }
     var status by remember { mutableStateOf("Hold the phone near an NFC payment tag.") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -156,6 +164,11 @@ fun ContactlessPayView(
                     scope.launch {
                       paymentJob = coroutineContext[Job]
                       try {
+                        if (!currentAcceptsReads()) {
+                            // Free the reader for a sheet caught and pulled back up.
+                            inFlight.set(false)
+                            return@launch
+                        }
                         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                             || appLockManager.state.value.isLocked || currentPaymentComplete) return@launch
                         isProcessing = true

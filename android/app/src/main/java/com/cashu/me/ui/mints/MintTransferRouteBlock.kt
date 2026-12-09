@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.MintTransferRoute.Slot
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.CanvasDivider
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.bitcoinAmountText
@@ -242,7 +243,9 @@ private fun <T> SlotMorph(
         modifier = modifier,
         label = "transfer-slot-morph",
     ) { current ->
-        Box(modifier = morphBlur(SlotMorphBlur, enterSpec = enter, exitSpec = exit)) {
+        // The leaving line answers nothing: after a swap its Max is still drawn
+        // for the mint that left this slot.
+        Box(modifier = morphBlur(SlotMorphBlur, enterSpec = enter, exitSpec = exit).then(inertWhileLeaving())) {
             content(current)
         }
     }

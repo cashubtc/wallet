@@ -167,8 +167,8 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
             mints = walletState.mints,
             activeMintUrl = walletState.mints.firstOrNull { it.url.trimEnd('/') == mintUrl.trim().trimEnd('/') }?.url,
             mintSubtitle = { it.url.removePrefix("https://") },
+            // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
-                showMintPicker = false
                 mint?.let { mintUrl = it.url; clearResult() }
             },
             onDismiss = { showMintPicker = false },

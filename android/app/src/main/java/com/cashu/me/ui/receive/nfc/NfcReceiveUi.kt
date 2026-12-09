@@ -7,6 +7,7 @@ import android.content.Context
 import android.nfc.NfcAdapter
 import android.nfc.cardemulation.CardEmulation
 import android.os.Build
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -47,11 +48,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -276,6 +279,16 @@ fun NfcReceiveOverlay(
                 dismissOnClickOutside = false,
             ),
         ) {
+            // The window outlives the overlay's fade-out, full screen; once it
+            // starts to leave, taps and Back go to the screen it uncovers.
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            val leaving = !transitionState.targetState
+            DisposableEffect(window, leaving) {
+                val passThrough = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                if (leaving) window?.addFlags(passThrough) else window?.clearFlags(passThrough)
+                onDispose { }
+            }
             AnimatedVisibility(
                 visibleState = transitionState,
                 enter = fadeIn(quietSpec()),

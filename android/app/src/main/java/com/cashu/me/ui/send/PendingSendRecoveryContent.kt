@@ -72,6 +72,7 @@ import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
@@ -352,50 +353,53 @@ internal fun PendingSendRecoveryLayout(
         transitionSpec = { fadeThrough() },
         label = "send-recovery-face",
     ) { current ->
-        when (current) {
-            SendRecoveryFace.Tokens -> TokensFace(
-                recovery = recovery,
-                amounts = amounts,
-                checking = activity == SendRecoveryActivity.Checking,
-                working = working,
-                notice = notice,
-                mintName = mintName,
-                sentLabel = sentLabel,
-                onCheck = onCheck,
-                onReclaim = onReclaim,
-            )
-            SendRecoveryFace.Status -> PaymentStatusScreen(
-                phase = if (settled && !working) PaymentStatusPhase.Success else PaymentStatusPhase.Processing,
-                title = when {
-                    activity == SendRecoveryActivity.Reclaiming -> "Reclaiming…"
-                    working || !settled -> "Checking…"
-                    recovery.outcome == SendRecoveryOutcome.Completed -> "Payment complete"
-                    reclaimed != null -> "Ecash reclaimed"
-                    else -> "No pending ecash"
-                },
-                successAmount = reclaimed
-                    ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned }
-                    ?.let { amounts.text(it.amount) },
-                onDone = onDone,
-                rows = {
-                    reclaimed
-                        ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned && it.fee > 0 }
-                        ?.let {
-                            InspectorRow(
-                                label = "Fee",
-                                value = amounts.text(it.fee),
-                                valueMonospaced = true,
-                            )
-                        }
-                    InspectorRow(label = "Mint", value = mintName)
-                },
-            )
-            SendRecoveryFace.Unconfirmed -> UnconfirmedFace(
-                detail = notice?.message
-                    ?: "The wallet couldn't confirm what happened to this ecash. Check again before sending from this mint.",
-                mintName = mintName,
-                onCheck = onCheck,
-            )
+        // The face being left keeps no live buttons while it fades.
+        Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+            when (current) {
+                SendRecoveryFace.Tokens -> TokensFace(
+                    recovery = recovery,
+                    amounts = amounts,
+                    checking = activity == SendRecoveryActivity.Checking,
+                    working = working,
+                    notice = notice,
+                    mintName = mintName,
+                    sentLabel = sentLabel,
+                    onCheck = onCheck,
+                    onReclaim = onReclaim,
+                )
+                SendRecoveryFace.Status -> PaymentStatusScreen(
+                    phase = if (settled && !working) PaymentStatusPhase.Success else PaymentStatusPhase.Processing,
+                    title = when {
+                        activity == SendRecoveryActivity.Reclaiming -> "Reclaiming…"
+                        working || !settled -> "Checking…"
+                        recovery.outcome == SendRecoveryOutcome.Completed -> "Payment complete"
+                        reclaimed != null -> "Ecash reclaimed"
+                        else -> "No pending ecash"
+                    },
+                    successAmount = reclaimed
+                        ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned }
+                        ?.let { amounts.text(it.amount) },
+                    onDone = onDone,
+                    rows = {
+                        reclaimed
+                            ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned && it.fee > 0 }
+                            ?.let {
+                                InspectorRow(
+                                    label = "Fee",
+                                    value = amounts.text(it.fee),
+                                    valueMonospaced = true,
+                                )
+                            }
+                        InspectorRow(label = "Mint", value = mintName)
+                    },
+                )
+                SendRecoveryFace.Unconfirmed -> UnconfirmedFace(
+                    detail = notice?.message
+                        ?: "The wallet couldn't confirm what happened to this ecash. Check again before sending from this mint.",
+                    mintName = mintName,
+                    onCheck = onCheck,
+                )
+            }
         }
     }
 }

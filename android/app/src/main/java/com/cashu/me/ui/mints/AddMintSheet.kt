@@ -15,6 +15,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
@@ -41,6 +44,7 @@ import com.cashu.me.ui.components.FlowSheetTitle
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
+import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
 
@@ -101,13 +105,19 @@ fun AddMintFormBody(
         error = null
         isAdding = true
         scope.launch {
+            // The add itself finishes even if the sheet is swiped away first
+            // (it runs on the wallet's scope); this coroutine then ends with
+            // the sheet, so a late result closes nothing that is open by then.
             runCatching { walletManager.addMint(normalized) }
                 .onSuccess {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     url = ""
                     onAdded()
                 }
-                .onFailure { error = it.userFacingWalletMessage }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    error = it.userFacingWalletMessage
+                }
             isAdding = false
         }
     }
@@ -203,8 +213,15 @@ fun AddMintSheet(
     allowCleartextLocalTestMints: Boolean = false,
     onDismiss: () -> Unit,
 ) {
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    val dismiss = rememberSheetDismissAction(sheetState)
     CashuModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        sheetGesturesEnabled = !dismiss.isDismissing,
         containerColor = CashuTheme.colors.compactSheetContainer,
     ) {
         CompactSheetContent {
@@ -225,7 +242,11 @@ fun AddMintSheet(
                     walletManager = walletManager,
                     initialUrl = initialUrl,
                     allowCleartextLocalTestMints = allowCleartextLocalTestMints,
-                    onAdded = onDismiss,
+                    // A finished add closes the sheet on its way down, as the
+                    // home Add mint does. Dropping it from composition took the
+                    // window away in one frame, mid-slide if the user had
+                    // already started to swipe it away during a slow add.
+                    onAdded = { dismiss(onDismiss) },
                 )
             }
         }

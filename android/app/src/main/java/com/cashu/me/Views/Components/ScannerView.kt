@@ -119,6 +119,10 @@ fun ScannerView(
     // drops every scan. Keying the scan state to the opening guarantees a
     // visible scanner is always an armed scanner.
     sessionId: Int = 0,
+    // False once the scanner is on its way out. The camera keeps reading until
+    // the overlay has gone, and a code it caught after Close (or Back) still
+    // opened a claim page or the Send sheet the user had just turned down.
+    armed: Boolean = true,
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -235,7 +239,7 @@ fun ScannerView(
             sessionId = sessionId,
             animatedUrDecoder = animatedUrDecoder,
             onCode = { decoded ->
-                if (completedScan) return@CameraPreviewScanner
+                if (completedScan || !armed) return@CameraPreviewScanner
                 completedScan = true
                 haptics.perform(WalletHaptic.Success)
                 onScanned(decoded)

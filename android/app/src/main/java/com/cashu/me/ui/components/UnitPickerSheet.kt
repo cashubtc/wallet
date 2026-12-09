@@ -25,8 +25,9 @@ import com.cashu.me.ui.theme.CashuTheme
 
 /**
  * Ecash-unit chooser for multi-unit mints (Send / Receive Lightning), the
- * transient attribute-editor sibling of [MintPickerSheet]. Dismisses on
- * selection; the parent's context never leaves the screen.
+ * transient attribute-editor sibling of [MintPickerSheet]. [onSelect] applies
+ * the choice on the tap; the sheet then slides away and calls [onDismiss]. The
+ * parent's context never leaves the screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,7 +60,7 @@ fun UnitPickerSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { dismiss { onSelect(unit) } }
+                            .clickable { dismiss.choose({ onSelect(unit) }, onDismiss) }
                             .padding(
                                 horizontal = CashuTheme.spacing.snug,
                                 vertical = CashuTheme.spacing.default,

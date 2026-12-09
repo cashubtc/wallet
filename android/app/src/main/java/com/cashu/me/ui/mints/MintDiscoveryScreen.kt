@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.canonicalDiscoveredMintUrl
 import com.cashu.me.Core.shortenMintUrl
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.CashuSearchBar
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.MintAvatar
@@ -120,6 +122,10 @@ fun MintDiscoveryContent(
             }
         }
     }
+    // The list as it stands at the moment of a tap. A row the search has just
+    // filtered out stays on screen while it fades, with the list it was last
+    // composed with, so its Add would still add a mint the user had moved past.
+    val currentDiscoverable by rememberUpdatedState(discoverableMints)
 
     LaunchedEffect(settings.useWebsockets) {
         if (settings.useWebsockets &&
@@ -259,7 +265,9 @@ fun MintDiscoveryContent(
                                     mint = mint,
                                     state = addStates[mint.url] ?: DiscoveryRowState.Ready,
                                     onAdd = {
-                                        if (addStates[mint.url] != DiscoveryRowState.Adding) {
+                                        if (addStates[mint.url] != DiscoveryRowState.Adding &&
+                                            currentDiscoverable.any { it.url == mint.url }
+                                        ) {
                                             addStates[mint.url] = DiscoveryRowState.Adding
                                             scope.launch {
                                                 try {
@@ -375,7 +383,8 @@ private fun DiscoveryRow(
                 IconButton(
                     onClick = { if (!isAdded) onAdd() },
                     enabled = !isAdded,
-                    modifier = Modifier.size(48.dp),
+                    // Leaving under the spinner, Add takes no second tap.
+                    modifier = Modifier.size(48.dp).then(inertWhileLeaving()),
                 ) {
                     Icon(
                         imageVector = if (isAdded) Icons.Filled.CheckCircle else Icons.Filled.AddCircle,

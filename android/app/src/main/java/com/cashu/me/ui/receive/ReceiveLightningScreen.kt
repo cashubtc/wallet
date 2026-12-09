@@ -135,6 +135,7 @@ import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.TwoFaceScreen
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.UnitPickerSheet
 import com.cashu.me.ui.components.neutralActionButtonColors
 import com.cashu.me.ui.components.openInBrowser
@@ -686,11 +687,13 @@ fun ReceiveLightningScreen(
         contentKey = { it != null },
         label = "receive-ln-terminal",
     ) { terminal ->
+      // Whichever side is leaving keeps no live controls while it fades.
       if (terminal != null) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .testTag(UiTestTags.ReceiveLightningScreen),
+                .testTag(UiTestTags.ReceiveLightningScreen)
+                .then(inertWhileLeaving()),
         ) {
             SheetHeader(
                 title = receiveRequestHeaderTitle(terminal.method),
@@ -714,7 +717,8 @@ fun ReceiveLightningScreen(
         Column(
             modifier = Modifier
                 .then(if (compactRequest) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
-                .testTag(UiTestTags.ReceiveLightningScreen),
+                .testTag(UiTestTags.ReceiveLightningScreen)
+                .then(inertWhileLeaving()),
         ) {
         SheetHeader(
             title = when (val current = face) {
@@ -1321,11 +1325,11 @@ fun ReceiveLightningScreen(
         MintPickerSheet(
             mints = walletState.mints,
             activeMintUrl = activeMint?.url,
+            // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
                 mint?.let { scope.launch { walletManager.setActiveMint(it) } }
                 amount = ""
                 errorText = null
-                mintPickerOpen = false
             },
             onDismiss = { mintPickerOpen = false },
         )
@@ -1339,7 +1343,6 @@ fun ReceiveLightningScreen(
                 selectedReceiveUnit = it
                 amount = ""
                 errorText = null
-                unitPickerOpen = false
             },
             onDismiss = { unitPickerOpen = false },
         )
@@ -1909,10 +1912,12 @@ private fun MintQuoteSettlementStatus(
             // Repeated failures: the status line itself retries, with the same
             // trailing glyph the on-chain Status row uses (iOS parity). Compose
             // widens a small target's touch area to 48dp without moving layout.
+            // Leaving under "Adding to wallet…", it takes no second tap: the
+            // retry it would start again is the one already running.
             MintQuoteSettlementState.NeedsAttention -> Text(
                 text = withRetryGlyph("Payment received, not added yet", retry = true),
                 inlineContent = retryGlyphInline(),
-                modifier = Modifier.clearAndSetSemantics {
+                modifier = inertWhileLeaving().clearAndSetSemantics {
                     contentDescription =
                         "Payment received, not added to your wallet yet. It's safe and we'll keep trying."
                     role = Role.Button

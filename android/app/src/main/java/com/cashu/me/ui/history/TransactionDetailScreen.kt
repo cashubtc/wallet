@@ -25,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -414,6 +415,14 @@ fun TransactionReceiptSheet(
         onDismissRequest = { if (!recoveringSend) onDismissRequest() },
         sheetState = sheetState,
         sheetGesturesEnabled = !dismiss.isDismissing && !recoveringSend,
+        // While a check or reclaim runs, a tap above the sheet (or Back) slid
+        // it away without closing it: the refused close left an invisible
+        // sheet over Home, eating every tap and holding arrivals, until a
+        // second Back. Refuse it before the sheet moves, as the drag is.
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = !recoveringSend,
+            shouldDismissOnClickOutside = !recoveringSend,
+        ),
         onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         onShare = if (showsQr && qrContent != null) {
             { context.shareText(qrContent, subject = title) }

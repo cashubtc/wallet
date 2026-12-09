@@ -27,6 +27,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +66,10 @@ fun CurrencyPickerSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismissAction(sheetState)
     val fiatOn = settings.showFiatBalance
+    // The price footer keeps the sheet's height while it slides away with a
+    // choice already applied: turning fiat off or on mid-slide resized it.
+    var footerShown by remember { mutableStateOf(fiatOn) }
+    if (!dismiss.isDismissing) footerShown = fiatOn
 
     CashuModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -85,12 +92,16 @@ fun CurrencyPickerSheet(
                                 modifier = Modifier.size(CashuTheme.spacing.loose),
                             )
                         },
+                        // The choice applies on the tap, so Settings shows it
+                        // while the sheet slides away (iOS).
                         onClick = {
-                            dismiss {
-                                settingsManager.setShowFiatBalance(false)
-                                priceService.syncFromSettings(refresh = false)
-                                onDismiss()
-                            }
+                            dismiss.choose(
+                                choice = {
+                                    settingsManager.setShowFiatBalance(false)
+                                    priceService.syncFromSettings(refresh = false)
+                                },
+                                afterDismiss = onDismiss,
+                            )
                         },
                     )
                 }
@@ -107,17 +118,19 @@ fun CurrencyPickerSheet(
                             )
                         },
                         onClick = {
-                            dismiss {
-                                settingsManager.setShowFiatBalance(true)
-                                settingsManager.setBitcoinPriceCurrency(code)
-                                priceService.syncFromSettings(refresh = true)
-                                onDismiss()
-                            }
+                            dismiss.choose(
+                                choice = {
+                                    settingsManager.setShowFiatBalance(true)
+                                    settingsManager.setBitcoinPriceCurrency(code)
+                                    priceService.syncFromSettings(refresh = true)
+                                },
+                                afterDismiss = onDismiss,
+                            )
                         },
                     )
                 }
             }
-            if (fiatOn) {
+            if (footerShown) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier

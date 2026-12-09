@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
@@ -209,7 +210,8 @@ internal fun LightningAddressReceiveContent(
                     modifier = Modifier.testTag("lightning-address-payment-received"),
                 )
             } else {
-                Column(Modifier.fillMaxSize()) {
+                // Fading out under the receipt, the address takes no taps.
+                Column(Modifier.fillMaxSize().then(inertWhileLeaving())) {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                         // QrCard adds 16dp on each side; 280dp is the complete card.
                         val qrSize = (minOf(280.dp, maxWidth - 48.dp) - 32.dp).coerceAtLeast(0.dp)
