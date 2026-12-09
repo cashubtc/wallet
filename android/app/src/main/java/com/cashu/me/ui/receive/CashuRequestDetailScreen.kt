@@ -43,7 +43,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
 import com.cashu.me.ui.testing.UiTestTags
 import androidx.compose.ui.unit.dp
@@ -73,8 +72,10 @@ import com.cashu.me.Models.CashuRequestPayment
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.ActivityDetailSheet
+import com.cashu.me.ui.theme.AmountScale
+import com.cashu.me.ui.components.AmountHero
+import com.cashu.me.Core.AmountParts
 import com.cashu.me.ui.components.AmountEntryHero
-import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.DetailActionFooter
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
@@ -99,7 +100,6 @@ import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.UnitPickerSheet
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.withMonoDigits
 import com.cashu.me.ui.receive.nfc.NfcReceiveIndicator
 import com.cashu.me.ui.receive.nfc.NfcReceiveLifecycle
 import com.cashu.me.ui.receive.nfc.NfcReceiveOverlay
@@ -354,12 +354,12 @@ fun CashuRequestDetailScreen(
                     }
 
                     if (request.amount != null && request.amount > 0L) {
-                        AmountText(
-                            text = formatRequestAmount(request.amount),
-                            style = MaterialTheme.typography.headlineMedium
-                                .copy(fontWeight = FontWeight.Bold)
-                                .withMonoDigits(),
-                            modifier = Modifier.padding(vertical = 5.dp),
+                        // iOS sets the requested amount in the compact amount role,
+                        // its unit subordinated, like every other amount lockup.
+                        AmountHero(
+                            parts = AmountParts.parse(formatRequestAmount(request.amount)),
+                            scale = AmountScale.Compact,
+                            accessibilityPrefix = "Amount",
                         )
                     }
 
@@ -370,8 +370,8 @@ fun CashuRequestDetailScreen(
                     val deliveryNotice = requestReadiness.deliveryNoticeOrNull()
                     if (request.isEcashRequest && request.receivedPayments.isEmpty() && deliveryNotice != null) {
                         InlineNotice(
-                            text = deliveryNotice.title,
-                            detail = deliveryNotice.message,
+                            title = deliveryNotice.title,
+                            text = deliveryNotice.message,
                             severity = NoticeSeverity.Caution,
                         )
                     }

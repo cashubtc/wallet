@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
@@ -88,6 +89,8 @@ enum class NoticeSeverity { Error, Caution, Info, Success }
  *   Matches iOS `InlineNotice`, which never fills.
  * @param centered centre the glyph + text as a group, for a notice that floats
  *   under a centred amount rather than sitting in a left-aligned form.
+ * @param title optional semibold line in primary ink above [text], as iOS
+ *   `InlineNotice(title:)` draws it.
  */
 @Composable
 fun InlineNotice(
@@ -97,6 +100,7 @@ fun InlineNotice(
     detail: String? = null,
     showsContainer: Boolean = false,
     centered: Boolean = false,
+    title: String? = null,
 ) {
     val (icon, accent, container) = noticeColors(severity)
     val content = if (showsContainer) when (severity) {
@@ -145,6 +149,14 @@ fun InlineNotice(
                 },
             ) {
                 val align = if (centered) TextAlign.Center else TextAlign.Start
+                if (title != null) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (showsContainer) content else MaterialTheme.colorScheme.onSurface,
+                        textAlign = align,
+                    )
+                }
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium,
@@ -152,9 +164,10 @@ fun InlineNotice(
                     textAlign = align,
                 )
                 if (detail != null) {
+                    // iOS sets the detail at the message's size.
                     Text(
                         text = detail,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = content,
                         textAlign = align,
                     )
