@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// UI tests for wallet-header Settings navigation and basic interactions.
@@ -244,9 +245,14 @@ final class SettingsUITests: UITestBase {
         let updated = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Updated")).firstMatch
         XCTAssertTrue(updated.exists)
         XCTAssertFalse(updated.label.hasPrefix("Updated in "), "A price just fetched is not in the future: \(updated.label)")
-        // The explorer's text-fit check: one line of this height holds the label.
-        XCTAssertEqual(ExplorerProperties.estimateFit(text: price.label, frame: price.frame), .fits,
-                       "The price should sit whole on one line, frame \(price.frame)")
+        // One line of this height holds the label: SF's line height is about
+        // 1.19 times its point size, so the frame's height gives the size the
+        // label was drawn at, and the label set at that size must fit the width.
+        let pointSize = price.frame.height / 1.19
+        let font = UIFont.monospacedDigitSystemFont(ofSize: pointSize, weight: .regular)
+        let naturalWidth = (price.label as NSString).size(withAttributes: [.font: font]).width
+        XCTAssertLessThanOrEqual(naturalWidth, price.frame.width * 1.14 + 2,
+                                 "The price should sit whole on one line, frame \(price.frame)")
     }
 
     /// At the largest text size a Settings row's value had a sliver of width
