@@ -40,18 +40,24 @@ final class ExplorerUITests: UITestBase {
         environment["UITEST_LIVE_PAYMENTS"] = "1"
         for (key, value) in extra { environment[key] = value }
         app.launchEnvironment = environment
-        var arguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        if let size = config.textSize { arguments += ["-UIPreferredContentSizeCategoryName", size] }
-        app.launchArguments = arguments
+        let base = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let sized = base + (config.textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+        // Setup runs at the default text size, where its scripted taps are
+        // known to land; the wallet is then relaunched at the size under test.
+        let needsSetup = extra["SHOW_COMPONENT_CATALOG"] == nil && start != "empty"
+        app.launchArguments = needsSetup ? base : sized
         app.launch()
         guard extra["SHOW_COMPONENT_CATALOG"] == nil else { return }
         _ = app.tabBars.firstMatch.waitForExistence(timeout: 30)
-        guard start != "empty" else { return }
+        guard needsSetup else { return }
         if !addMint(cdkMintURL) { print("EXPLORER could not add the test mint") }
         if let second = secondMintURL, !addMint(second) { print("EXPLORER could not add the second mint") }
         if start == "funded" && !fund() { print("EXPLORER funding failed") }
-        let wallet = app.tabBars.firstMatch.buttons["Wallet"]
-        if wallet.exists { wallet.tap() }
+        app.terminate()
+        for key in ["RESET_WALLET", "UITEST_SEED_WALLET", "UITEST_SEED_MINT"] { app.launchEnvironment.removeValue(forKey: key) }
+        app.launchArguments = sized
+        app.launch()
+        _ = app.tabBars.firstMatch.waitForExistence(timeout: 30)
     }
 
     private func addMint(_ url: String) -> Bool {
@@ -64,8 +70,9 @@ final class ExplorerUITests: UITestBase {
         field.tap()
         field.typeText(url)
         let submit = app.buttons["mints-add-submit-button"]
-        guard submit.waitUntilEnabledAndHittable(timeout: 10) else { return false }
-        submit.tap()
+        // At the largest text sizes the button sits below the keyboard; the
+        // return key submits the same way.
+        if submit.waitUntilEnabledAndHittable(timeout: 3) { submit.tap() } else { field.typeText("\n") }
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", url.replacingOccurrences(of: "http://", with: ""))).firstMatch
         return row.waitForExistence(timeout: 30)
     }

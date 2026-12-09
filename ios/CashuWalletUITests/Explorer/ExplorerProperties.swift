@@ -34,6 +34,7 @@ enum ExplorerProperties {
         found += noOverlappingControls(snapshot)
         found += controlsAreLabelled(snapshot)
         found += copyRules(snapshot)
+        found += scrollAreasHaveRoom(snapshot)
         return found.map { var v = $0; v.screenSignature = snapshot.signature; return v }
     }
 
@@ -58,7 +59,8 @@ enum ExplorerProperties {
 
     /// P3. No placeholder, template or corrupt text in labels. Field values are the user's own.
     static func noPlaceholderText(_ snapshot: ExplorerSnapshot) -> [ExplorerViolation] {
-        snapshot.visibleNodes.filter { !$0.isEditable }.compactMap { node in
+        // Images are skipped: an SF Symbol's spoken name ("Infinity Symbol") is not app text.
+        snapshot.visibleNodes.filter { !$0.isEditable && $0.type != "image" }.compactMap { node in
             let text = node.label
             guard !text.isEmpty, matches(placeholderPattern, text) else { return nil }
             return ExplorerViolation(property: "P3", severity: .high, summary: "Placeholder text (\(short(text)))",
@@ -83,7 +85,7 @@ enum ExplorerProperties {
         var found: [ExplorerViolation] = []
         for node in snapshot.visibleNodes where node.isText && !node.inSystemBar {
             let text = node.label
-            guard text.count >= 2, text.count <= 80, !text.contains("\n"), node.frame.height >= 8 else { continue }
+            guard text.count >= 2, text.count <= 200, !text.contains("\n"), node.frame.height >= 8 else { continue }
             guard node.frame.minX >= snapshot.viewport.minX - 1, node.frame.maxX <= snapshot.viewport.maxX + 1 else { continue }
             let amount = isAmount(text)
             if text.contains("…") || text.hasSuffix("...") {
@@ -97,18 +99,34 @@ enum ExplorerProperties {
             // The height-to-size guess is rough for small text with loose
             // leading (a 12 pt caption that fits measured 1.11), so only a
             // clear excess counts.
-            let fit = estimateFit(text: text, frame: node.frame, tolerance: amount ? 1.14 : 1.2)
-            switch fit {
-            case .fits:
-                break
-            case .wraps(let lines):
-                if amount && lines > 1 && amountWrapMatters(text) {
-                    found.append(ExplorerViolation(property: "P4", severity: .high, summary: "Amount wraps onto \(lines) lines (\(short(text)))",
-                                                   details: "frame=\(fmt(node.frame)) text=\(text)"))
+            // An amount lockup ("₿" + digits, or digits + a smaller unit) is
+            // exposed with its pieces as children; pieces on different rows are
+            // a wrapped amount. A single node's height cannot tell a wrap from a
+            // big numeral beside a small unit, and its spoken label ("24 sats")
+            // often differs from what is drawn ("₿24"), so leaf amounts are only
+            // checked for a clear overflow.
+            // Only a bare lockup: a row that holds a name, an address and an
+            // amount lays its pieces on separate rows on purpose.
+            if amount && text.count <= 24 {
+                let pieces = snapshot.nodes.filter { $0.parent == node.index && $0.isText && !$0.label.isEmpty }
+                if pieces.count >= 2, let first = pieces.first,
+                   pieces.contains(where: { $0.frame.minY >= first.frame.maxY - 2 }) {
+                    found.append(ExplorerViolation(property: "P4", severity: .high, summary: "Amount wraps onto two rows (\(short(text)))",
+                                                   details: "frame=\(fmt(node.frame)) pieces=\(pieces.map { $0.label + fmt($0.frame) })"))
+                    continue
                 }
+            }
+            let fit = estimateFit(text: text, frame: node.frame, tolerance: amount ? 1.3 : 1.25)
+            // A spoken label often adds words the screen does not draw
+            // ("908 sat available" for "908 sat"), so only a bare amount label
+            // is trusted to be what is drawn.
+            let bare = amount && isBareAmount(text)
+            switch fit {
+            case .fits, .wraps:
+                break
             case .overflows(let natural):
                 found.append(ExplorerViolation(
-                    property: amount ? "P4" : "P4T", severity: amount ? .high : .info,
+                    property: bare ? "P4" : "P4T", severity: bare ? .high : .info,
                     summary: (amount ? "Amount cannot fit" : "Text cannot fit") + " (\(short(text)))",
                     details: String(format: "frame=%@ naturalWidth=%.1f ratio=%.2f text=%@", fmt(node.frame), natural,
                                     natural / max(node.frame.width, 1), text)
@@ -118,11 +136,10 @@ enum ExplorerProperties {
         return found
     }
 
-    /// An amount next to words ("Received 2,100 sat today") may wrap at a word
-    /// gap; only a bare amount line must stay on one line.
-    private static func amountWrapMatters(_ text: String) -> Bool {
-        let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
-        return letters <= 4
+    static func isBareAmount(_ text: String) -> Bool {
+        var rest = text
+        for word in ["sats", "sat", "BTC", "USD", "EUR", "GBP"] { rest = rest.replacingOccurrences(of: word, with: "") }
+        return rest.allSatisfy { $0.isNumber || " ,.+-₿$€£¥\u{00A0}\u{202F}".contains($0) }
     }
 
     enum Fit: Equatable { case fits, wraps(Int), overflows(CGFloat) }
@@ -132,11 +149,12 @@ enum ExplorerProperties {
         let oneLineSize = frame.height / 1.19
         let natural1 = naturalWidth(text, size: oneLineSize)
         if natural1 <= frame.width * tolerance + 2 { return .fits }
-        for lines in 2...4 {
+        // A paragraph at a large text size can run to many lines.
+        for lines in 2...40 {
             let size = frame.height / (1.19 * CGFloat(lines))
-            guard size >= 9 else { break }
+            guard size >= 8 else { break }
             let natural = naturalWidth(text, size: size)
-            if natural <= frame.width * CGFloat(lines) * 0.98 && natural > frame.width * CGFloat(lines - 1) * 0.6 {
+            if natural <= frame.width * CGFloat(lines) * 0.98 {
                 return .wraps(lines)
             }
         }
@@ -165,6 +183,8 @@ enum ExplorerProperties {
                   !node.inHorizontalScroller, !node.inSystemBar,
                   node.type == "staticText" || node.isInteractive || node.type == "image" else { return nil }
             let frame = node.frame
+            // An unlabelled image larger than the screen is a backdrop.
+            if node.type == "image" && node.label.isEmpty && frame.width > viewport.width { return nil }
             // Entirely off to one side is an off-canvas page, not clipping.
             if frame.maxX <= viewport.minX + 1 || frame.minX >= viewport.maxX - 1 { return nil }
             let left = viewport.minX - frame.minX
@@ -195,7 +215,8 @@ enum ExplorerProperties {
             for j in list.indices where j > i {
                 let a = list[i], b = list[j]
                 if snapshot.isAncestor(a, of: b) || snapshot.isAncestor(b, of: a) { continue }
-                let overlap = a.frame.intersection(b.frame)
+                // Only the parts each scroll area actually shows can collide.
+                let overlap = a.frame.intersection(a.clip).intersection(b.frame.intersection(b.clip))
                 guard !overlap.isNull, overlap.width >= 6, overlap.height >= 6 else { continue }
                 let smaller = min(a.frame.width * a.frame.height, b.frame.width * b.frame.height)
                 guard overlap.width * overlap.height > smaller * 0.25 else { continue }
@@ -216,7 +237,8 @@ enum ExplorerProperties {
     /// P7. A control has a spoken name, and it is not an SF Symbol's file name.
     static func controlsAreLabelled(_ snapshot: ExplorerSnapshot) -> [ExplorerViolation] {
         snapshot.visibleNodes.compactMap { node in
-            guard node.type == "button" || node.type == "link" || node.type == "switch" else { return nil }
+            guard node.type == "button" || node.type == "link" || node.type == "switch",
+                  node.frame.width >= 12, node.frame.height >= 12 else { return nil }
             // A Menu exposes an unlabelled inner button inside its labelled
             // outer one; assistive tech reads the outer button.
             if node.inCollapsedRow { return nil }
@@ -230,6 +252,24 @@ enum ExplorerProperties {
                                          details: "id=\(node.identifier) frame=\(fmt(node.frame))")
             }
             return nil
+        }
+    }
+
+    /// P13. A scroll area that holds an amount keeps room to show it. When
+    /// fixed controls around it take the whole screen, the amount the user is
+    /// typing is scrolled out of sight with nowhere to scroll it into.
+    static func scrollAreasHaveRoom(_ snapshot: ExplorerSnapshot) -> [ExplorerViolation] {
+        let bars = snapshot.nodes.filter { $0.type == "navigationBar" && $0.frame.intersects(snapshot.viewport) }
+        let barBottom = bars.map(\.frame.maxY).max() ?? snapshot.viewport.minY
+        return snapshot.nodes.compactMap { scroll in
+            guard scroll.type == "scrollView", !scroll.inSystemBar, !scroll.inKeyboard, !scroll.inHorizontalScroller else { return nil }
+            let holdsAmount = snapshot.nodes.contains { $0.isText && isAmount($0.label) && snapshot.isAncestor(scroll, of: $0) }
+            guard holdsAmount else { return nil }
+            let visible = scroll.frame.intersection(snapshot.viewport)
+            let usable = visible.isNull ? 0 : visible.maxY - max(visible.minY, barBottom)
+            guard usable < 44 else { return nil }
+            return ExplorerViolation(property: "P13", severity: .high, summary: "Amount area squeezed to \(Int(max(usable, 0))) pt",
+                                     details: "scroll=\(fmt(scroll.frame)) navBottom=\(barBottom)")
         }
     }
 

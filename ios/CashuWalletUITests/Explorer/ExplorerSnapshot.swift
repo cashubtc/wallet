@@ -52,6 +52,9 @@ struct ExplorerNode: Codable {
     let inAlert: Bool
     let inHorizontalScroller: Bool
     let inCollapsedRow: Bool
+    /// The visible part of the enclosing scroll views; content outside it is
+    /// scrolled away and not on screen.
+    let clip: CGRect
 
     var text: String { label.isEmpty ? value : label }
     var isInteractive: Bool { ExplorerNode.interactiveTypes.contains(type) }
@@ -77,7 +80,10 @@ struct ExplorerSnapshot {
     let error: String?
 
     var visibleNodes: [ExplorerNode] {
-        nodes.filter { !$0.inKeyboard && $0.frame.width > 0.5 && $0.frame.height > 0.5 && $0.frame.intersects(viewport) }
+        nodes.filter {
+            !$0.inKeyboard && $0.frame.width > 0.5 && $0.frame.height > 0.5 && $0.frame.intersects(viewport)
+                && $0.frame.intersection($0.clip).height >= min(4, $0.frame.height)
+        }
     }
     var hasKeyboard: Bool { nodes.contains { $0.type == "keyboard" && $0.frame.height > 10 } }
     var hasAlert: Bool { nodes.contains { $0.type == "alert" } }
@@ -132,7 +138,8 @@ enum ExplorerExtractor {
         }
         var nodes: [ExplorerNode] = []
         nodes.reserveCapacity(512)
-        walk(root, parent: nil, keyboard: false, systemBar: false, alert: false, hScroll: false, collapsed: false, into: &nodes)
+        walk(root, parent: nil, keyboard: false, systemBar: false, alert: false, hScroll: false, collapsed: false,
+             clip: .infinite, into: &nodes)
         let window = root.frame.width > 0 ? root.frame : viewport
         var snapshot = ExplorerSnapshot(nodes: nodes, viewport: window, signature: "", foreground: true, error: nil)
         snapshot = ExplorerSnapshot(nodes: nodes, viewport: window, signature: signature(for: snapshot),
@@ -142,11 +149,14 @@ enum ExplorerExtractor {
 
     private static func walk(
         _ element: XCUIElementSnapshot, parent: Int?, keyboard: Bool, systemBar: Bool, alert: Bool,
-        hScroll: Bool, collapsed: Bool, into nodes: inout [ExplorerNode]
+        hScroll: Bool, collapsed: Bool, clip: CGRect, into nodes: inout [ExplorerNode]
     ) {
         let type = typeName(element.elementType)
+        // The keyboard's prediction bar and input views are system UI.
         let inKeyboard = keyboard || type == "keyboard"
+            || ["SystemInputAssistantView", "inputView", "UIKeyboardLayoutStar"].contains(element.identifier)
         let inBar = systemBar || type == "tabBar" || type == "navigationBar" || type == "toolbar" || type == "segmentedControl"
+            || type == "menu" || ["Previous Page", "Next Page"].contains(element.label)
         let inAlert = alert || type == "alert"
         let frame = element.frame
         // A scroller whose only children run wider than itself scrolls sideways.
@@ -162,13 +172,15 @@ enum ExplorerExtractor {
             placeholder: element.placeholderValue ?? "",
             frame: frame, enabled: element.isEnabled, selected: element.isSelected,
             inKeyboard: inKeyboard, inSystemBar: inBar, inAlert: inAlert,
-            inHorizontalScroller: horizontal, inCollapsedRow: collapsed
+            inHorizontalScroller: horizontal, inCollapsedRow: collapsed, clip: clip
         )
         nodes.append(node)
-        let collapsedChildren = collapsed || (type == "button" || type == "cell")
+        let collapsedChildren = collapsed || ["button", "cell", "switch", "toggle"].contains(type)
+        let childClip = (type == "scrollView" || type == "table" || type == "collectionView") && frame.width > 0
+            ? clip.intersection(frame) : clip
         for child in element.children {
             walk(child, parent: node.index, keyboard: inKeyboard, systemBar: inBar, alert: inAlert,
-                 hScroll: horizontal, collapsed: collapsedChildren, into: &nodes)
+                 hScroll: horizontal, collapsed: collapsedChildren, clip: childClip.isNull ? .zero : childClip, into: &nodes)
         }
     }
 
