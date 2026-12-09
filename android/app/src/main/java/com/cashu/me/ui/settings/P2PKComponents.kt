@@ -39,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -443,6 +444,9 @@ fun PrivateKeyRevealSheet(
     var revealedNsec by remember { mutableStateOf<String?>(null) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // No half-open stop, like the app's other sheets: a drag-handle tap
+        // could park the sheet where system Back did nothing.
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         scrimColor = CashuTheme.colors.sheetScrim,
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -547,6 +551,9 @@ internal fun PrivateKeyRevealContent(
 fun LockedEcashExplainerSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // No half-open stop, like the app's other sheets: a drag-handle tap
+        // could park the sheet where system Back did nothing.
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         scrimColor = CashuTheme.colors.sheetScrim,
     ) {
         Column(
