@@ -129,6 +129,13 @@ data class XSnapshot(
     }
 
     fun dp(px: Float): Float = px / density
+
+    /** A modal window holding nothing but its scrim and drag handle: a sheet mid-dismissal. */
+    fun isDismissing(): Boolean {
+        if (!modal) return false
+        val labels = merged.filter { it.window == topWindow && it.clickable }.map { it.label }
+        return labels.isNotEmpty() && labels.all { it == "Close sheet" || it == "Drag handle" }
+    }
 }
 
 enum class Severity { Critical, High, Medium, Info }

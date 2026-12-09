@@ -16,6 +16,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.cashu.me.App.MainActivity
@@ -52,6 +54,12 @@ class ExplorerDriver(
 
     fun reattach() {
         scenario.onActivity { activity = it }
+        // If the system relaunched the activity (after a trip out of the app),
+        // follow the instance that is actually resumed.
+        instrumentation.runOnMainSync {
+            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .firstOrNull { it is MainActivity }?.let { activity = it }
+        }
         activity?.let { a -> instrumentation.runOnMainSync { frames.attach(a.window) } }
     }
 
@@ -259,7 +267,9 @@ class ExplorerDriver(
             val now = SystemClock.uptimeMillis()
             if (next.structureHash() != last.structureHash()) stableSince = now
             last = next
-            if (now - stableSince >= 260 && now - start >= minMillis) return last to true
+            // A sheet on its way out keeps its window (and scrim) for a while
+            // after its content is gone; that is not a resting state.
+            if (now - stableSince >= 260 && now - start >= minMillis && !next.isDismissing()) return last to true
             if (now - start >= maxMillis) return last to false
         }
     }

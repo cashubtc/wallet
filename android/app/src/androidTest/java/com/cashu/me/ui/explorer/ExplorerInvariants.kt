@@ -188,7 +188,7 @@ object ExplorerInvariants {
             // P9: Back works.
             if (before != null && action is XAction.Back) {
                 val hadField = before.keyboard || before.unmerged.any { it.focused && it.editable != null }
-                if (!hadField) {
+                if (!hadField && !before.isDismissing()) {
                     if (before.modal && after.screenTag == "unknown" && after.title.isEmpty()) {
                         out += Violation("P9", Severity.High, "Back from a sheet left an unknown screen", "before=${before.signature}", sig)
                     }
@@ -210,6 +210,7 @@ object ExplorerInvariants {
         val out = mutableListOf<Violation>()
         val sig = after.signature
         fun keyOf(s: XSnapshot) = "${s.screenTag}|${s.title}|m:${s.modal}"
+        if (before.isDismissing()) return out
         if (keyOf(before) != keyOf(after)) {
             out += Violation(
                 "P11", Severity.Medium, "Screen changed across ${action.kind}",
