@@ -263,10 +263,12 @@ final class SettingsUITests: UITestBase {
         attachment.name = "settings-value-largest-text"
         attachment.lifetime = .keepAlways
         add(attachment)
-        let value = app.staticTexts.matching(NSPredicate(format: "label == %@", "Off")).allElementsBoundByIndex
+        // "Off", or a currency code if an earlier test picked one (the choice
+        // outlives a wallet reset).
+        let value = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^(Off|[A-Z]{3})$")).allElementsBoundByIndex
             .min { abs($0.frame.midY - title.frame.midY) < abs($1.frame.midY - title.frame.midY) }
-        let off = try? XCTUnwrap(value, "The Currency row should say Off")
-        XCTAssertGreaterThanOrEqual(off?.frame.minY ?? 0, title.frame.maxY - 1, "The value should sit under its title")
+        guard let value else { return XCTFail("The Currency row should show its value") }
+        XCTAssertGreaterThanOrEqual(value.frame.minY, title.frame.maxY - 1, "The value (\(value.label)) should sit under its title")
     }
 
     func testSettingsRoundTrip() throws {
