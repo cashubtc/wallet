@@ -1397,8 +1397,10 @@ private fun SeedGrid(words: List<String>, revealed: Boolean) {
         label = "seed-reveal-blur",
     )
     val fade = if (!revealed && !canBlur) SeedUnblurredAlpha else 1f
-    val indexStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero()
-    val wordStyle = MaterialTheme.typography.bodyMedium.copy(
+    // iOS `RecoveryWordGrid` sets the number and the word in body-size mono,
+    // 6pt apart, which fits two columns on a phone rather than three.
+    val indexStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero()
+    val wordStyle = MaterialTheme.typography.bodyLarge.copy(
         fontFamily = CashuTheme.fonts.mono,
         fontWeight = FontWeight.Medium,
     )
@@ -1411,7 +1413,7 @@ private fun SeedGrid(words: List<String>, revealed: Boolean) {
         textMeasurer.measure("m".repeat(maxOf(8, words.maxOfOrNull { it.length } ?: 8)), wordStyle).size.width.toDp()
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cellWidth = indexWidth + CashuTheme.spacing.micro + wordWidth
+        val cellWidth = indexWidth + CashuTheme.spacing.tight + wordWidth
         val columns = ((maxWidth + SeedGridColumnGap) / (cellWidth + SeedGridColumnGap)).toInt().coerceIn(1, 3)
         val scale = (maxWidth / cellWidth).coerceAtMost(1f)
         Column(
@@ -1453,7 +1455,7 @@ private fun SeedGrid(words: List<String>, revealed: Boolean) {
                                     },
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.micro),
+                            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight),
                         ) {
                             Text(
                                 text = "%02d".format(number),
