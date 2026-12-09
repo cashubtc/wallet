@@ -55,7 +55,15 @@ struct NumberPadAmountInput: View {
         self.mode = .mintUnit(decimals: decimals)
     }
 
-    @ScaledMetric(relativeTo: .title) private var keyHeight: CGFloat = 64
+    @ScaledMetric(relativeTo: .title) private var scaledKeyHeight: CGFloat = 64
+
+    /// The keys grow with text size up to the first accessibility size, then
+    /// stop; the digits keep growing inside them. Uncapped, four rows reached
+    /// 512 pt at the largest size and, on a 4.7-inch phone, left the amount
+    /// being typed (and Transfer's mints) no room at all above the pad.
+    static let maxKeyHeight: CGFloat = 88
+
+    private var keyHeight: CGFloat { min(scaledKeyHeight, Self.maxKeyHeight) }
 
     private var rows: [[String]] {
         [

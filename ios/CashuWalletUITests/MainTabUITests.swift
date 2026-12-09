@@ -704,6 +704,25 @@ final class MintTransferUITests: XCTestCase {
         XCTAssertTrue(proceed.isHittable)
         capture(app, "transfer-large-text")
     }
+
+    /// At the largest text size the pad once grew to fill a 4.7-inch screen,
+    /// leaving the amount being typed no room between the title and the keys.
+    func testLargestTextKeepsTheTypedAmountInView() {
+        continueAfterFailure = false
+        let app = launch(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        defer { app.terminate() }
+
+        let one = app.buttons["1"]
+        XCTAssertTrue(one.waitForExistence(timeout: 10))
+        one.tap()
+        let amount = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "1 sat")).firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), "The typed amount should be on screen")
+        let title = app.navigationBars["Transfer"]
+        XCTAssertGreaterThanOrEqual(amount.frame.minY, title.frame.maxY - 1, "The amount must not sit under the title")
+        // A few points of the line's leading may tuck under the pad's edge.
+        XCTAssertLessThanOrEqual(amount.frame.maxY, one.frame.minY + 8, "The amount must not sit under the keys")
+        capture(app, "transfer-largest-text")
+    }
 }
 
 
