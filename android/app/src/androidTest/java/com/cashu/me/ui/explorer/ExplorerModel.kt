@@ -133,7 +133,8 @@ data class XSnapshot(
     /** A modal window holding nothing but its scrim and drag handle: a sheet mid-dismissal. */
     fun isDismissing(): Boolean {
         if (!modal) return false
-        val labels = merged.filter { it.window == topWindow && it.clickable }.map { it.label }
+        // Content already scrolled out of the window still has nodes; count only what shows.
+        val labels = merged.filter { it.window == topWindow && it.clickable && it.visible != null }.map { it.label }
         return labels.isNotEmpty() && labels.all { it == "Close sheet" || it == "Drag handle" }
     }
 }
