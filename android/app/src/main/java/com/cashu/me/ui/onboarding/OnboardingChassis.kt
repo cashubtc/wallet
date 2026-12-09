@@ -234,9 +234,10 @@ fun OnboardingChassis(
             // Per-slot top padding lives inside each slot's visible branch, so
             // absent actions contribute zero height and the stack hugs the
             // bottom (design review 2026-08-05 — no reserved slots).
+            // iOS stacks the chassis actions 12pt apart.
             ChassisSlot(model.primary, topPadding = 0.dp)
-            ChassisSlot(model.secondary, topPadding = CashuTheme.spacing.snug)
-            ChassisSlot(model.tertiary, topPadding = CashuTheme.spacing.snug)
+            ChassisSlot(model.secondary, topPadding = CashuTheme.spacing.default)
+            ChassisSlot(model.tertiary, topPadding = CashuTheme.spacing.default)
         }
     }
 }
