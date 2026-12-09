@@ -157,7 +157,7 @@ enum ExplorerExtractor {
             || ["SystemInputAssistantView", "inputView", "UIKeyboardLayoutStar", "dictation", "Emoji", "Next keyboard"]
                 .contains(element.identifier.isEmpty ? element.label : element.identifier)
         let inBar = systemBar || type == "tabBar" || type == "navigationBar" || type == "toolbar" || type == "segmentedControl"
-            || type == "menu" || ["Previous Page", "Next Page"].contains(element.label)
+            || type == "menu" || type == "menuItem" || ["Previous Page", "Next Page"].contains(element.label)
         let inAlert = alert || type == "alert"
         let frame = element.frame
         // A scroller whose only children run wider than itself scrolls sideways.

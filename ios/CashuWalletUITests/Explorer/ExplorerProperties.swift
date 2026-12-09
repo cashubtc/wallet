@@ -62,7 +62,8 @@ enum ExplorerProperties {
     static func noPlaceholderText(_ snapshot: ExplorerSnapshot) -> [ExplorerViolation] {
         // Images are skipped: an SF Symbol's spoken name ("Infinity Symbol") is not app text.
         snapshot.visibleNodes.filter { !$0.isEditable && $0.type != "image" }.compactMap { node in
-            let text = node.label
+            // Text in quotes echoes what the user typed ("No activity matches …").
+            let text = node.label.replacingOccurrences(of: #""[^"]*"|“[^”]*”"#, with: "", options: .regularExpression)
             guard !text.isEmpty, matches(placeholderPattern, text) else { return nil }
             return ExplorerViolation(property: "P3", severity: .high, summary: "Placeholder text (\(short(text)))",
                                      details: "type=\(node.type) id=\(node.identifier) text=\(text)")
@@ -110,7 +111,13 @@ enum ExplorerProperties {
             // amount lays its pieces on separate rows on purpose.
             if amount && text.count <= 24 {
                 let pieces = snapshot.nodes.filter { $0.parent == node.index && $0.isText && !$0.label.isEmpty }
-                if pieces.count >= 2, let first = pieces.first,
+                // Lockup pieces are digits, a currency sign or a unit; a
+                // label above its value ("Amount" over "2,500 sat") is a
+                // stacked fact row, not a wrapped amount.
+                let lockup = pieces.allSatisfy { piece in
+                    piece.label.contains(where: \.isNumber) || piece.label.count <= 4
+                }
+                if lockup, pieces.count >= 2, let first = pieces.first,
                    pieces.contains(where: { $0.frame.minY >= first.frame.maxY - 2 }) {
                     found.append(ExplorerViolation(property: "P4", severity: .high, summary: "Amount wraps onto two rows (\(short(text)))",
                                                    details: "frame=\(fmt(node.frame)) pieces=\(pieces.map { $0.label + fmt($0.frame) })"))
