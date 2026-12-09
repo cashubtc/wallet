@@ -1103,7 +1103,8 @@ private fun GeneratedFace(
                 colors = neutralActionButtonColors(),
             )
             if (!pollingEnabled) {
-                Spacer(Modifier.height(CashuTheme.spacing.tight))
+                // iOS stacks Copy and Check Status 12pt apart.
+                Spacer(Modifier.height(CashuTheme.spacing.default))
                 // Keep manual status checks with the pinned actions, rather
                 // than inline beneath the QR code.
                 PrimaryButton(

@@ -1391,7 +1391,8 @@ private fun ToRow(destination: String, modifier: Modifier = Modifier) {
     ) {
         Text(
             text = "To",
-            style = MaterialTheme.typography.bodyLarge,
+            // iOS `.textLink`: 15pt medium in secondary ink.
+            style = CashuTheme.type.mintSelector.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.width(CashuTheme.spacing.snug))

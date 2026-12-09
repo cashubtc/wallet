@@ -391,7 +391,8 @@ internal fun ConfirmContent(
                 // the Send/Pay commit. PrimaryButton's default neutral fill is the
                 // Android analogue of that glass.
             )
-            Spacer(Modifier.height(CashuTheme.spacing.snug))
+            // iOS: 12pt between Receive and Receive Later.
+            Spacer(Modifier.height(CashuTheme.spacing.default))
             GhostButton(
                 context = TextButtonContext.Screen,
                 text = secondaryActionText,

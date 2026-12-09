@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Close
@@ -1680,7 +1681,26 @@ private fun DisplayFace(
                         onRetry = onRetryPendingMint,
                     )
                 } else if (isExpired) {
-                    InlineNotice(text = "Expired", severity = NoticeSeverity.Error, centered = true)
+                    // iOS: a red cross and red words, the same clock's two states.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight),
+                        modifier = Modifier.semantics(mergeDescendants = true) {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Cancel,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(CashuTheme.spacing.comfortable),
+                        )
+                        Text(
+                            text = "Expired",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
             errorText?.let { InlineNotice(text = it, severity = NoticeSeverity.Error) }
@@ -2233,11 +2253,12 @@ private fun ReceiveMethodPickerSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
                 ) {
+                    // iOS: a 24pt glyph over a subheadline descriptor.
                     Icon(
                         imageVector = kind.menuIcon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(CashuTheme.spacing.loose),
+                        modifier = Modifier.size(CashuTheme.spacing.section),
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -2247,7 +2268,7 @@ private fun ReceiveMethodPickerSheet(
                         )
                         Text(
                             text = kind.friendlyDescriptor,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
