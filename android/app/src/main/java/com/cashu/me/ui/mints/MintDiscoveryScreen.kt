@@ -196,7 +196,7 @@ fun MintDiscoveryContent(
                         )
                         discoveryState.hasCompletedDiscovery -> EmptyState(
                             icon = Icons.Outlined.SearchOff,
-                            title = "No mints found",
+                            title = "No Mints Found",
                             supporting = "Mints announced on Nostr show up here as they arrive. Pull down to refresh or tap Retry.",
                             actionLabel = "Retry",
                             onAction = refreshDiscovery,
