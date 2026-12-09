@@ -290,6 +290,29 @@ final class SettingsUITests: UITestBase {
         XCTAssertTrue(mintRow.waitForExistence(timeout: 5))
     }
 
+    /// Beside the name at the largest text size, a mint's balance had a
+    /// sliver of width and broke mid-number ("₿1," / "50" / "8"). It sits
+    /// under the address there now, like History's amounts.
+    func testMintBalanceMovesUnderTheAddressAtAccessibilitySizes() throws {
+        app.terminate()
+        app.launchEnvironment["UITEST_SEED_MINT"] = "1"
+        app.launchEnvironment["UITEST_SEED_MINT_URL"] = "https://mint.example.invalid"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        waitForMainTab()
+        tapTab("Mints")
+        let address = app.staticTexts.matching(NSPredicate(format: "label == %@", "https://mint.example.invalid")).firstMatch
+        let balance = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^(₿|[0-9]).*")).firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "The mint's address should show")
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "mint-row-largest-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTAssertTrue(balance.exists, "The mint's balance should show")
+        XCTAssertGreaterThanOrEqual(balance.frame.minY, address.frame.maxY - 1,
+                                    "The balance (\(balance.label)) should sit under the address (\(address.label))")
+    }
+
     func testDisplayCurrencyPersistsAcrossRelaunchAndCanBeDisabled() {
         navigateToSettings()
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Currency")).firstMatch)
