@@ -34,6 +34,26 @@ final class MainTabUITests: UITestBase {
         wait(for: [shown], timeout: 5)
     }
 
+    /// Side by side at an accessibility size, each half-width button broke its
+    /// word across lines ("Re-ceiv-e"). The pair stacks there instead.
+    func testHomeActionsStackAtAccessibilitySizes() {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        waitForMainTab()
+        let receive = app.buttons["wallet-action-receive"]
+        let send = app.buttons["wallet-action-send"]
+        XCTAssertTrue(receive.waitForExistence(timeout: 10))
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(send.frame.minY, receive.frame.maxY - 1, "Send should sit below Receive")
+        XCTAssertEqual(receive.frame.width, send.frame.width, accuracy: 1)
+        XCTAssertGreaterThan(receive.frame.width, app.frame.width * 0.75, "Each action should take the row's full width")
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "home-actions-large-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testWalletNoMintEmptyStateOpensConnectMintPicker() throws {
         waitForMainTab()
 

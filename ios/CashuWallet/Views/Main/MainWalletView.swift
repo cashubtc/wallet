@@ -539,7 +539,10 @@ struct MainWalletView: View {
     private var actionButtons: some View {
         if #available(iOS 26, *) {
             GlassEffectContainer(spacing: 12) {
-                HStack(spacing: 12) {
+                // At accessibility sizes a half-width button cannot hold its
+                // word and breaks it across lines, so the pair stacks, as the
+                // app's other button pairs do.
+                actionStack {
                     actionButton(
                         "Receive",
                         identifier: "wallet-action-receive",
@@ -555,7 +558,7 @@ struct MainWalletView: View {
             }
             .disabled(!walletManager.isRuntimeReady)
         } else {
-            HStack(spacing: 12) {
+            actionStack {
                 Button { navigationManager.activeWalletSheet = .receive } label: {
                     Text("Receive")
                 }
@@ -571,6 +574,15 @@ struct MainWalletView: View {
                 .accessibilityHint(HomeActionAccessibility.sendHint)
             }
             .disabled(!walletManager.isRuntimeReady)
+        }
+    }
+
+    @ViewBuilder
+    private func actionStack<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 12, content: content)
+        } else {
+            HStack(spacing: 12, content: content)
         }
     }
 
