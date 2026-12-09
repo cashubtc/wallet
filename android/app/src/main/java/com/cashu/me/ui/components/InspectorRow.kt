@@ -207,14 +207,7 @@ private fun InspectorRowContent(
         ),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
     ) {
-        if (stacked) {
-            Text(label, style = rowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-        ) {
+        val leadingIconView: @Composable () -> Unit = {
             if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
@@ -222,6 +215,26 @@ private fun InspectorRowContent(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(InspectorLeadingIconSize),
                 )
+            }
+        }
+        if (stacked) {
+            // The icon stays with its label on the top line, and the value below
+            // starts at the row's edge, as the mint page's Connection row does.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+            ) {
+                leadingIconView()
+                Text(label, style = rowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+        ) {
+            if (!stacked) {
+                leadingIconView()
             }
             if (!stacked) {
                 Text(
