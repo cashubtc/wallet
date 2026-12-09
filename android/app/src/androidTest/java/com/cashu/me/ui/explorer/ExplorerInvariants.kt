@@ -5,7 +5,7 @@ package com.cashu.me.ui.explorer
  * properties, a little state carried across steps) to violations, so the
  * random walk, the sweeps and the regression tests all share one definition.
  *
- * Ids follow the goldberry catalogue (P1 to P12). Project rules from
+ * General properties are P1 to P12, numbered the same on iOS. Project rules from
  * docs/product/DESIGN.md and docs/android/DESIGN-ANDROID.md are CP ids.
  */
 object ExplorerInvariants {

@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
 
 /**
- * Property-based random walk of the real app (goldberry method).
+ * Property-based random walk of the real app.
  *
  * Opt-in only: every test here is skipped unless the instrumentation argument
  * `explorer` is `1`, so ordinary connected runs and CI never start it. Run one
@@ -65,8 +65,11 @@ class ExplorerTest {
     fun tearDown() {
         runCatching { driver?.close() }
         runCatching { launched?.close() }.onFailure { Log.w(Tag, "Scenario close failed", it) }
-        uninstallRootRegistry()
-        if (args.getString("explorer") == "1") Thread.setDefaultUncaughtExceptionHandler(previousHandler)
+        // A skipped run installed nothing, so it has nothing to undo.
+        if (args.getString("explorer") == "1") {
+            uninstallRootRegistry()
+            Thread.setDefaultUncaughtExceptionHandler(previousHandler)
+        }
     }
 
     @Test
