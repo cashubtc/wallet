@@ -218,6 +218,37 @@ final class SettingsUITests: UITestBase {
         }
     }
 
+    /// At the largest text size the currency sheet's BTC price shared its row
+    /// with "Updated …" and broke across three lines ("$10" / "0,00" / "0").
+    func testBitcoinPriceStaysOnOneLineAtLargestText() {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        navigateToSettings()
+        let currency = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Currency")).firstMatch
+        tapWhenReady(currency)
+        tapWhenReady(app.buttons["USD, US Dollar"])
+        XCTAssertTrue(screen("settings-screen").waitForExistence(timeout: 5))
+        tapWhenReady(currency)
+        let caption = app.staticTexts["BTC Price"]
+        // The test build prices bitcoin at a fixed $100,000 once asked.
+        tapWhenReady(app.buttons["Refresh price"], timeout: 10)
+        let price = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "$100,000")).firstMatch
+        _ = price.waitForExistence(timeout: 10)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "btc-price-largest-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTAssertTrue(price.exists, "The test price should show")
+        XCTAssertTrue(caption.exists)
+        let updated = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Updated")).firstMatch
+        XCTAssertTrue(updated.exists)
+        XCTAssertFalse(updated.label.hasPrefix("Updated in "), "A price just fetched is not in the future: \(updated.label)")
+        // The explorer's text-fit check: one line of this height holds the label.
+        XCTAssertEqual(ExplorerProperties.estimateFit(text: price.label, frame: price.frame), .fits,
+                       "The price should sit whole on one line, frame \(price.frame)")
+    }
+
     func testSettingsRoundTrip() throws {
         navigateToSettings()
 
