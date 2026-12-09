@@ -8,6 +8,26 @@ enum NumberPadMetrics {
     static let gutter: CGFloat = 24
 }
 
+/// The column an amount-entry screen stacks its amount, mint row, pad and
+/// button in. It fills the screen exactly as a plain column does whenever its
+/// content fits. When it cannot (the largest text sizes on a small phone), it
+/// scrolls instead: a squeezed stack drew the amount over the title and the
+/// mint row over the amount. Same shape as Send's amount step.
+struct AmountEntryColumn<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) { content }
+                    .frame(minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+        }
+    }
+}
+
 /// Family-style digit-only number pad.
 ///
 /// Used to drive a `UInt64`-shaped amount string for both Ecash and Melt flows.

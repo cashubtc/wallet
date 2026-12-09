@@ -208,7 +208,7 @@ struct SendView: View {
     }
 
     private var sendInputView: some View {
-        VStack(spacing: 0) {
+        AmountEntryColumn {
             // Locked-to-key indicator (when the token will be P2PK-locked)
             if lockWithP2PK, let locked = normalizedP2PKPubkeyInput {
                 lockedKeyChip(key: locked)
