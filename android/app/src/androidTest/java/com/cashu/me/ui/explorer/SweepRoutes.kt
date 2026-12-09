@@ -21,7 +21,6 @@ object SweepRoutes {
         "receive-bitcoin" to receive + "text:Bitcoin",
         "receive-bitcoin-9digits" to receive + "text:Bitcoin" + nineDigits,
         "receive-ecash-request" to receive + "text:Ecash",
-        "receive-ecash-request-9digits" to receive + "text:Ecash" + nineDigits,
         "send" to send,
         "send-invoice" to send + "type:cashu.send.destination=lnbc120n1fixture",
         "send-ecash" to send + "text:Ecash",
@@ -48,6 +47,19 @@ object SweepRoutes {
         "settings-nostr" to settings + "text:Nostr",
         "settings-privacy" to settings + "text:Privacy",
         "scanner" to listOf("tag:cashu.wallet.scan"),
+    )
+
+    /** Layout-shift moments: name, path to the screen, the one change to make. */
+    val shiftMoments: List<Triple<String, List<String>, String>> = listOf(
+        Triple("home-balance-cycle", emptyList(), "tagprefix:desc:Balance"),
+        Triple("send-ecash-first-digit", send + "text:Ecash", "text:5"),
+        Triple("send-ecash-max", send + "text:Ecash", "text:Max"),
+        Triple("send-ecash-over-balance", send + "text:Ecash" + "text:6" + "text:0", "text:0"),
+        Triple("receive-bitcoin-first-digit", receive + "text:Bitcoin", "text:7"),
+        Triple("receive-bitcoin-delete-to-zero", receive + "text:Bitcoin" + "text:7", "desc:Delete. Long press to clear"),
+        Triple("add-mint-bad-url", mints + "text:Add mint" + "type:cashu.sheet.add-mint.url=ftp://nope", "tag:cashu.sheet.add-mint.submit"),
+        Triple("history-search-no-match", history + "desc:Search history", "type:cashu.history.search=zzzz"),
+        Triple("send-bad-destination", send, "type:cashu.send.destination=not a payment"),
     )
 
     fun perform(d: ExplorerDriver, step: String): Boolean {

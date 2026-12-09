@@ -205,6 +205,35 @@ class ExplorerTest {
         })
     }
 
+    /**
+     * P10: at chosen moments where content changes under the user (a digit
+     * typed, Max, an over-balance note, a validation error), the controls
+     * they did not touch keep their frames.
+     */
+    @Test
+    fun layoutShiftMoments() {
+        val fixture = args.getString("explorerFixture") ?: "funded"
+        val runId = args.getString("explorerRun") ?: "shift-$fixture"
+        val out = outputDir(runId)
+        val trace = TraceWriter(out)
+        val d = launch(fixture)
+        d.settle(maxMillis = 6_000)
+        for ((name, route, action) in SweepRoutes.shiftMoments) {
+            returnHome(d)
+            val reached = route.all { step -> SweepRoutes.perform(d, step).also { d.settle() } }
+            val before = d.settle().first
+            val acted = reached && SweepRoutes.perform(d, action)
+            val after = d.settle().first
+            val moved = if (acted) ExplorerInvariants.shift(before, after, action) else emptyList()
+            screenshot(d, out, name)
+            trace.write(JSONObject().apply {
+                put("run", runId); put("moment", name); put("reached", reached); put("acted", acted)
+                put("before", before.signature); put("after", after.signature)
+                put("violations", moved.toJsonArray())
+            })
+        }
+    }
+
     private fun returnHome(d: ExplorerDriver) {
         repeat(7) {
             val s = d.snapshot()

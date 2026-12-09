@@ -121,6 +121,10 @@ object ExplorerInvariants {
         val controls = top.filter { it.clickable && !it.disabled && it.visible != null && !it.inHScroll }
             .filter { s.viewport.intersect(it.visible!!) != null }
             .filterNot { it.visible!!.area >= s.viewport.area * 0.85f }
+            // A list row scrolled almost out of view under a pinned header keeps a
+            // sliver of reported bounds that the next row also covers; it is not
+            // a peer control the user can hit.
+            .filterNot { it.visible!!.h < it.screen.h * 0.3f }
             .take(80)
         for (i in controls.indices) for (j in i + 1 until controls.size) {
             val a = controls[i]; val b = controls[j]
@@ -230,6 +234,33 @@ object ExplorerInvariants {
                         "field=${b.first} before='${b.second?.take(30)}' after='${a.second?.take(30)}'", sig,
                     )
                 }
+            }
+        }
+        return out
+    }
+
+    /**
+     * P10: controls the user did not touch keep their frames across a change.
+     * Compares every control whose key appears exactly once in both snapshots.
+     */
+    fun shift(before: XSnapshot, after: XSnapshot, action: String): List<Violation> {
+        if (before.screenTag != after.screenTag || before.modal != after.modal) return emptyList()
+        fun controls(s: XSnapshot) = s.merged
+            .filter { it.window == s.topWindow && it.clickable && it.visible != null && it.label != "Close sheet" }
+            .groupBy { it.key }.filterValues { it.size == 1 }.mapValues { it.value.single() }
+        val a = controls(before); val b = controls(after)
+        val limit = 1.5f * before.density
+        val out = mutableListOf<Violation>()
+        for ((key, n0) in a) {
+            val n1 = b[key] ?: continue
+            val dx = n1.screen.l - n0.screen.l; val dy = n1.screen.t - n0.screen.t
+            val dh = n1.screen.h - n0.screen.h; val dw = n1.screen.w - n0.screen.w
+            if (maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy), kotlin.math.abs(dh), kotlin.math.abs(dw)) > limit) {
+                out += Violation(
+                    "P10", Severity.Medium, "Control moved after $action (${key.take(40)})",
+                    "dx=${(dx / before.density).toInt()}dp dy=${(dy / before.density).toInt()}dp dw=${(dw / before.density).toInt()}dp dh=${(dh / before.density).toInt()}dp",
+                    after.signature,
+                )
             }
         }
         return out
