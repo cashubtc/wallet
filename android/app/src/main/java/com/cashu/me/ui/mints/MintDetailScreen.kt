@@ -384,8 +384,9 @@ fun MintDetailScreen(
                 }
                 InspectorRow(
                     style = InspectorRowStyle.Standard,
-                    label = "Units",
-                    value = mint.units.joinToString(", ").ifBlank { "sat" },
+                    // iOS: "Unit" or "Units" by count, the codes in capitals.
+                    label = if (mint.units.size > 1) "Units" else "Unit",
+                    value = mint.units.joinToString(", ").ifBlank { "sat" }.uppercase(),
                     leadingIcon = Icons.Outlined.Straighten,
                 )
                 if (tosUrl != null) {
