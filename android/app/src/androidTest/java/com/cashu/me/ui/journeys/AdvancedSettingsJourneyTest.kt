@@ -45,7 +45,7 @@ class AdvancedSettingsJourneyTest {
         robot.awaitText("Reset connection?").tapText("Cancel")
         assertEquals(original, app.container.nwcManager.state.value.connectionUri)
         compose.onNodeWithText("Reset connection").performScrollTo().performClick()
-        robot.tapText("Delete")
+        robot.tapText("Reset")
         compose.waitUntil { app.container.nwcManager.state.value.connectionUri != original }
         assertEquals(250L, app.container.nwcManager.state.value.budgetSats)
         compose.onNode(hasText("Enable Wallet Connect") and isToggleable()).performScrollTo().performClick()
