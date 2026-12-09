@@ -22,8 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SignalCellularConnectedNoInternet0Bar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -195,11 +196,11 @@ fun MintDiscoveryContent(
                             fillHeight = false,
                         )
                         discoveryState.hasCompletedDiscovery -> EmptyState(
-                            icon = Icons.Outlined.SearchOff,
+                            // iOS: a plain magnifying glass and a pull-to-retry hint,
+                            // no button; the list above already pulls to refresh.
+                            icon = Icons.Outlined.Search,
                             title = "No Mints Found",
-                            supporting = "Mints announced on Nostr show up here as they arrive. Pull down to refresh or tap Retry.",
-                            actionLabel = "Retry",
-                            onAction = refreshDiscovery,
+                            supporting = "Pull down to retry.",
                             fillHeight = false,
                         )
                         else -> EmptyState(
@@ -305,7 +306,7 @@ private fun DiscoveryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
-        MintAvatar(mint = displayMint, size = 40.dp)
+        MintAvatar(mint = displayMint, size = 36.dp)
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -374,7 +375,7 @@ private fun DiscoveryRow(
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
-                        imageVector = if (isAdded) Icons.Filled.CheckCircle else Icons.Outlined.AddCircle,
+                        imageVector = if (isAdded) Icons.Filled.CheckCircle else Icons.Filled.AddCircle,
                         contentDescription = when {
                             isAdded -> "Added"
                             rowState is DiscoveryRowState.Failed -> "Retry adding $displayName"

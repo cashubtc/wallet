@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -362,7 +362,7 @@ private fun SuggestedMintRow(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.AddCircle,
+            imageVector = Icons.Filled.AddCircle,
             // The whole row is the target; the glyph is an indicator, not a control.
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
