@@ -249,6 +249,26 @@ final class SettingsUITests: UITestBase {
                        "The price should sit whole on one line, frame \(price.frame)")
     }
 
+    /// At the largest text size a Settings row's value had a sliver of width
+    /// beside its title and broke mid-word ("US" / "D"). It sits under the
+    /// title there now.
+    func testSettingsValueMovesUnderItsTitleAtAccessibilitySizes() {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        navigateToSettings()
+        let title = app.staticTexts["Currency"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "The Currency row should show")
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "settings-value-largest-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let value = app.staticTexts.matching(NSPredicate(format: "label == %@", "Off")).allElementsBoundByIndex
+            .min { abs($0.frame.midY - title.frame.midY) < abs($1.frame.midY - title.frame.midY) }
+        let off = try? XCTUnwrap(value, "The Currency row should say Off")
+        XCTAssertGreaterThanOrEqual(off?.frame.minY ?? 0, title.frame.maxY - 1, "The value should sit under its title")
+    }
+
     func testSettingsRoundTrip() throws {
         navigateToSettings()
 
