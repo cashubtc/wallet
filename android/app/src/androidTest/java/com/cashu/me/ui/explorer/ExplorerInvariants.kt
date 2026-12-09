@@ -245,6 +245,8 @@ object ExplorerInvariants {
      */
     fun shift(before: XSnapshot, after: XSnapshot, action: String): List<Violation> {
         if (before.screenTag != after.screenTag || before.modal != after.modal) return emptyList()
+        // A sheet rising with the keyboard moves everything on purpose.
+        if (before.keyboard != after.keyboard) return emptyList()
         fun controls(s: XSnapshot) = s.merged
             .filter { it.window == s.topWindow && it.clickable && it.visible != null && it.label != "Close sheet" }
             .groupBy { it.key }.filterValues { it.size == 1 }.mapValues { it.value.single() }
