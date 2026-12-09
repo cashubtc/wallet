@@ -83,7 +83,8 @@ object ExplorerInvariants {
             }
 
             // CP1: owner copy rules.
-            forbiddenCopy.find(text)?.let { m ->
+            // A run of bullets is a masked secret, not a separator.
+            if (!text.all { it == '•' || it.isWhitespace() }) forbiddenCopy.find(text)?.let { m ->
                 out += Violation("CP1", Severity.Info, "Forbidden character '${m.value}' in copy", "text=${text.take(80)}", sig)
             }
             if (bracketLabel.matches(text)) {
@@ -143,7 +144,9 @@ object ExplorerInvariants {
         // P7: interactive things are announced as interactive.
         for (n in top) {
             if (!n.clickable || n.disabled || n.visible == null) continue
-            if (n.role == null && n.label.isBlank()) {
+            // A labelled click action ("Hide seed phrase") names the control
+            // even when its subtree stays separately traversable.
+            if (n.role == null && n.label.isBlank() && n.clickLabel.isNullOrBlank()) {
                 out += Violation("P7", Severity.Medium, "Clickable without role or label", "frame=${n.screen.rounded()} tag=${n.testTag}", sig)
             }
         }
@@ -207,7 +210,7 @@ object ExplorerInvariants {
     }
 
     /** Back on these leaves the app or goes to Home, which the walk does not judge. */
-    val RootScreens = setOf("cashu.screen.wallet", "cashu.screen.history", "cashu.screen.mints")
+    val RootScreens = setOf("cashu.screen.wallet", "cashu.screen.history", "cashu.screen.mints", "cashu.onboarding")
 
     /** P11: state survives an activity recreation or a trip to the background. */
     fun lifecycle(before: XSnapshot, action: XAction, after: XSnapshot): List<Violation> {

@@ -260,6 +260,9 @@ class ExplorerTest {
         val roots = installRootRegistry()
         val f = when (fixture) {
             "seeded" -> AppTestFixture.launch(FixtureMode.SeededWithoutMint)
+            // Onboarding: the ASCII field animates without end, which this
+            // driver tolerates because it never waits for Compose to go idle.
+            "empty" -> AppTestFixture.launch(FixtureMode.EmptyWallet)
             "seededmint" -> AppTestFixture.launch(FixtureMode.SeededWithMint)
             "multiunit" -> AppTestFixture.launch(FixtureMode.FundedWithHistory, supportedUnits = listOf("sat", "usd", "eur"))
             "methods" -> AppTestFixture.launch(

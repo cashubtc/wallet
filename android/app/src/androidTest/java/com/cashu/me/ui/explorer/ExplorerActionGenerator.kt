@@ -78,7 +78,8 @@ class ExplorerActionGenerator(private val random: Random) {
             }
         }
         // Back on Home's root leaves the app, which ends the walk's usefulness.
-        val atRoot = s.screenTag == "cashu.screen.wallet" && !s.modal && !s.keyboard
+        // The onboarding welcome is the other root (its steps show their own Back).
+        val atRoot = (s.screenTag == "cashu.screen.wallet" || s.title.startsWith("Private cash")) && !s.modal && !s.keyboard
         if (!atRoot) candidates += XAction.Back(if (stuck) "escape" else "back") to (if (stuck) 12.0 else 1.2)
         candidates += XAction.Recreate("chaos: recreate") to 0.5
         candidates += XAction.BackgroundForeground("chaos: background") to 0.35
