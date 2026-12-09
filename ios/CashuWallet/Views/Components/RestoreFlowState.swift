@@ -50,7 +50,12 @@ struct RestoreFlowState {
 
         url = url.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
 
-        if !url.hasPrefix("http://") && !url.hasPrefix("https://") {
+        // Only a bare host gets https. A URL that names another scheme is
+        // rejected rather than read as a host ("ftp://nope" must not become
+        // https://ftp://nope, whose host is "ftp").
+        if let scheme = explicitScheme(in: url) {
+            guard scheme == "http" || scheme == "https" else { return nil }
+        } else {
             url = "https://" + url
         }
 
@@ -60,5 +65,13 @@ struct RestoreFlowState {
 
         guard let parsed = URL(string: url), parsed.host != nil else { return nil }
         return url
+    }
+
+    /// The lowercased scheme when the text starts with one (`scheme://`), else nil.
+    static func explicitScheme(in text: String) -> String? {
+        guard let match = text.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) else {
+            return nil
+        }
+        return String(text[match].dropLast(3)).lowercased()
     }
 }

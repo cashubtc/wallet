@@ -348,4 +348,11 @@ final class SeedPhraseEntryTests: XCTestCase {
         XCTAssertNil(RestoreFlowState.normalizedMintURL(from: "  "))
         XCTAssertNil(RestoreFlowState.normalizedMintURL(from: "https://"))
     }
+
+    func testRestoreMintInputRejectsAnotherSchemeInsteadOfReadingItAsAHost() {
+        XCTAssertNil(RestoreFlowState.normalizedMintURL(from: "ftp://nope"))
+        XCTAssertNil(RestoreFlowState.normalizedMintURL(from: "wss://mint.example"))
+        XCTAssertEqual(RestoreFlowState.normalizedMintURL(from: "HTTPS://mint.example/"), "HTTPS://mint.example")
+        XCTAssertEqual(RestoreFlowState.normalizedMintURL(from: "mint.example:3338"), "https://mint.example:3338")
+    }
 }
