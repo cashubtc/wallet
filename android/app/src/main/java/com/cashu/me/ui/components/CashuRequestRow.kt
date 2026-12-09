@@ -104,15 +104,12 @@ fun CashuRequestRow(
                     null
                 },
             )
-            .padding(horizontal = LedgerRowHorizontalPadding, vertical = CashuTheme.spacing.comfortable),
+            .padding(horizontal = LedgerRowHorizontalPadding, vertical = LedgerRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LedgerRowIconGap),
     ) {
         DirectionIcon(incoming = true)
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.micro),
-        ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = request.displayTitle,
                 style = MaterialTheme.typography.bodyLarge,

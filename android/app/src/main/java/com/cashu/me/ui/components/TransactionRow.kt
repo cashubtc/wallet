@@ -42,10 +42,16 @@ import com.cashu.me.ui.theme.withMonoDigits
 internal val DirectionIconCircle = 36.dp
 private val DirectionIconSize = 20.dp
 
-// iOS rows sit 20pt in from the screen edge (16 list inset + 4 row inset) with
-// 16pt above and below, and 14pt between the icon and the title.
+// iOS rows sit 20pt in from the screen edge (16 list inset + 4 row inset),
+// with 14pt between the icon and the title.
 internal val LedgerRowHorizontalPadding = 20.dp
 internal val LedgerRowIconGap = 14.dp
+
+// iOS pads a row 16pt and puts 4pt between the title and the time, but SF text
+// lines are tight. Material's body lines carry more leading, so copying those
+// numbers made Android rows about 9dp taller than iOS's. With no extra gap and
+// 14dp above and below, a two-line row is iOS's height.
+internal val LedgerRowVerticalPadding = 14.dp
 
 data class TransactionRowModel(
     val transaction: WalletTransaction,
@@ -122,7 +128,7 @@ fun TransactionRow(
                 onLongClick = onLongClick,
                 onLongClickLabel = onLongClickLabel,
             )
-            .padding(horizontal = LedgerRowHorizontalPadding, vertical = CashuTheme.spacing.comfortable),
+            .padding(horizontal = LedgerRowHorizontalPadding, vertical = LedgerRowVerticalPadding),
         icon = {
             DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.status == TransactionStatus.Failed)
         },
@@ -195,7 +201,6 @@ private fun LedgerRowLayout(
 ) {
     val gap = LedgerRowIconGap
     val stackedGap = CashuTheme.spacing.micro
-    val titleGap = CashuTheme.spacing.micro
     Layout(
         contents = listOf(icon, title, subtitle, amount, secondaryAmount),
         modifier = modifier,
@@ -220,9 +225,7 @@ private fun LedgerRowLayout(
         val titlePlaceables = titleSlot.map { it.measure(textConstraints) }
         val subtitlePlaceables = subtitleSlot.map { it.measure(textConstraints) }
         val textPlaceables = titlePlaceables + subtitlePlaceables
-        // iOS stacks the title and the time 4pt apart.
-        val titleGapPx = if (titlePlaceables.isNotEmpty() && subtitlePlaceables.isNotEmpty()) titleGap.roundToPx() else 0
-        val textHeight = textPlaceables.sumOf { it.height } + titleGapPx
+        val textHeight = textPlaceables.sumOf { it.height }
         val amountHeight = amountPlaceables.sumOf { it.height }
         val iconHeight = iconPlaceable?.height ?: 0
 
@@ -234,9 +237,7 @@ private fun LedgerRowLayout(
                 val firstLine = titlePlaceables.firstOrNull()?.height ?: iconHeight
                 iconPlaceable?.placeRelative(0, ((firstLine - iconHeight) / 2).coerceAtLeast(0))
                 var y = 0
-                titlePlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
-                y += titleGapPx
-                subtitlePlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
+                textPlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
                 y = amountTop
                 amountPlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
             }
@@ -245,9 +246,7 @@ private fun LedgerRowLayout(
             layout(width, height) {
                 iconPlaceable?.placeRelative(0, (height - iconHeight) / 2)
                 var y = (height - textHeight) / 2
-                titlePlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
-                y += titleGapPx
-                subtitlePlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
+                textPlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
                 y = (height - amountHeight) / 2
                 amountPlaceables.forEach { it.placeRelative(width - it.width, y); y += it.height }
             }
