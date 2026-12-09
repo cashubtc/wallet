@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Contactless
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
@@ -162,7 +163,7 @@ fun SettingsScreen(
 
             item("payments-header") { SectionHeader("Payments") }
             item("contactless") {
-                NavRow(title = "Contactless", leadingIcon = Icons.Outlined.Payments, onClick = onOpenContactless)
+                NavRow(title = "Contactless", leadingIcon = Icons.Outlined.Contactless, onClick = onOpenContactless)
             }
             item("lightning") {
                 NavRow(
@@ -239,8 +240,8 @@ fun SettingsScreen(
                 Spacer(Modifier.height(CashuTheme.spacing.section))
                 Text(
                     text = "Cashu Wallet ${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )

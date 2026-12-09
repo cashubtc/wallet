@@ -152,8 +152,8 @@ fun LightningScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
         ) {
+            // Rows, headers and footers stack with no gap, as iOS's settings groups do.
             SectionHeader("Lightning address")
             Column(
                 modifier = Modifier
@@ -219,7 +219,6 @@ fun LightningScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
             ) {
                 if (addressReady) {
                     SectionHeader("Preferences")

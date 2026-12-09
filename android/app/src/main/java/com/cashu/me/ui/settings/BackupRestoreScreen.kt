@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Restore
@@ -103,7 +105,7 @@ fun BackupRestoreScreen(
             NavRow(
                 title = "Recover a deposit",
                 subtitle = "Claim a lost deposit using its quote ID.",
-                leadingIcon = Icons.Outlined.Restore,
+                leadingIcon = Icons.AutoMirrored.Outlined.ReceiptLong,
                 onClick = onOpenRecoverDeposit,
             )
 
@@ -111,6 +113,7 @@ fun BackupRestoreScreen(
             ToggleRow(
                 title = "Automatic mint backup",
                 subtitle = "Publish after every mint change.",
+                leadingIcon = Icons.Outlined.Inventory2,
                 checked = settings.nostrMintBackupEnabled,
                 onCheckedChange = settingsManager::setNostrMintBackupEnabled,
             )

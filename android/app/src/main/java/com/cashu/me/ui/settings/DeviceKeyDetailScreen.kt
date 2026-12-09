@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Key
@@ -34,7 +35,7 @@ import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuTextField
-import com.cashu.me.ui.components.DestructiveTextButton
+import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.SectionHeader
@@ -72,7 +73,7 @@ fun DeviceKeyDetailScreen(
     }
     if (key == null) return
 
-    val displayName = key.label.ifBlank { "Device key" }
+    val displayName = key.label.ifBlank { "Device Key" }
     val isUsable = key.id !in settings.p2pkUnavailableKeyIds
 
     Scaffold(
@@ -124,8 +125,8 @@ fun DeviceKeyDetailScreen(
 
             if (!isUsable) {
                 InlineNotice(
-                    text = "This key's encrypted private key is unavailable. Import its nsec to " +
-                        "repair it before sharing the public key or receiving locked ecash.",
+                    text = "This key's private key is unavailable. Import its nsec to repair it " +
+                        "before sharing or receiving locked ecash.",
                     modifier = Modifier.padding(
                         horizontal = CashuTheme.spacing.comfortable,
                         vertical = CashuTheme.spacing.snug,
@@ -164,11 +165,16 @@ fun DeviceKeyDetailScreen(
             )
 
             Spacer(Modifier.height(CashuTheme.spacing.section))
-            DestructiveTextButton(
-                context = TextButtonContext.Screen,
-                text = "Remove Key",
-                onClick = { showRemoveConfirm = true },
-                modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
+            // A red row with a trash icon, as iOS and Settings' Delete Wallet show it.
+            NavRow(
+                title = "Remove Key",
+                leadingIcon = Icons.Outlined.DeleteOutline,
+                onClick = {
+                    actionError = null
+                    showRemoveConfirm = true
+                },
+                tint = MaterialTheme.colorScheme.error,
+                showChevron = false,
             )
             SettingsFooterText(
                 "Ecash locked to this key can only be claimed with it. Removing it can't be " +

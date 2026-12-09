@@ -170,7 +170,8 @@ fun NwcSettingsScreen(
                     },
                 )
                 SettingsFooterText(
-                    "Keep this code private. Anyone with it can spend within your payment limit.",
+                    "Scan or paste this code in a Nostr app to pair it. Keep it private — anyone with " +
+                        "the code can spend within your payment limit.",
                 )
 
                 SectionHeader("Spending")
@@ -247,7 +248,7 @@ fun NwcSettingsScreen(
         ActionConfirmationSheet(
             title = "Reset connection?",
             message = "This creates a new connection code. Apps paired with the current code will stop working until you share the new code with them.",
-            actionLabel = "Delete",
+            actionLabel = "Reset",
             destructive = true,
             onConfirm = {
                 resetConfirmationOpen = false

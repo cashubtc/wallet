@@ -59,28 +59,28 @@ class WalletPreferencesJourneyTest {
     @Test fun privacyDependenciesAndWebSocketsPersistIndependently() {
         val app = settings()
         robot.scrollToText(UiTestTags.SettingsList, "Privacy").tapText("Privacy")
-        setSwitch("Check incoming invoice", false)
-        compose.onNode(hasText("Check all invoices") and isToggleable()).assertIsNotEnabled()
+        setSwitch("Check incoming invoices", false)
+        compose.onNode(hasText("Repeat checks on a timer") and isToggleable()).assertIsNotEnabled()
         setSwitch("Check sent ecash", false)
         setSwitch("Use WebSockets", true)
         app.scenario.recreate()
-        compose.onNode(hasText("Check incoming invoice") and isToggleable()).assertIsOff()
+        compose.onNode(hasText("Check incoming invoices") and isToggleable()).assertIsOff()
         compose.onNode(hasText("Check sent ecash") and isToggleable()).assertIsOff()
         compose.onNode(hasText("Use WebSockets") and isToggleable()).assertIsOn().assertIsEnabled()
-        setSwitch("Check incoming invoice", true)
-        compose.onNode(hasText("Check all invoices") and isToggleable()).assertIsEnabled()
+        setSwitch("Check incoming invoices", true)
+        compose.onNode(hasText("Repeat checks on a timer") and isToggleable()).assertIsEnabled()
     }
 
     @Test fun automaticReceiveRequiresListeningAndPreservesItsPreference() {
         settings()
         robot.scrollToText(UiTestTags.SettingsList, "Privacy").tapText("Privacy")
         setSwitch("Listen for payment requests", true)
-        setSwitch("Claim received ecash automatically", true)
+        setSwitch("Receive payments automatically", true)
         setSwitch("Listen for payment requests", false)
-        compose.onNode(hasText("Claim received ecash automatically") and isToggleable())
+        compose.onNode(hasText("Receive payments automatically") and isToggleable())
             .performScrollTo().assertIsNotEnabled().assertIsOn()
         setSwitch("Listen for payment requests", true)
-        compose.onNode(hasText("Claim received ecash automatically") and isToggleable()).assertIsEnabled().assertIsOn()
+        compose.onNode(hasText("Receive payments automatically") and isToggleable()).assertIsEnabled().assertIsOn()
     }
 
     @Test fun walletConnectWithoutMintExplainsRequirement() {
