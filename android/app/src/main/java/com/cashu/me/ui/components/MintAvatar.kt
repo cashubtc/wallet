@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material3.Icon
@@ -23,11 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -42,8 +43,11 @@ private const val MintAvatarFadeMs = 250
 /**
  * Round avatar for a mint. Loads [MintInfo.iconUrl] through Coil into
  * [MintLogoBitmapCache], keeps the last decoded bitmap across recompositions, and
- * crossfades when the visible image appears or changes. Falls back to a
- * deterministic HSL monogram (or bank glyph if the name is empty).
+ * crossfades when the visible image appears or changes. Falls back to the
+ * iOS `MintAvatarView` placeholder: a grey circle holding the name's first
+ * letter in secondary ink, or the bank glyph where iOS asks for one (the Mints
+ * list, mint detail and mint pickers) or the name is empty. Colour stays
+ * reserved for payment state, so the fallback carries none.
  *
  * The active-mint dot overlay is added by the caller via [Box] sibling, since the
  * dot color depends on theme tokens and the avatar should remain composition-shape-stable.
@@ -53,10 +57,11 @@ fun MintAvatar(
     mint: MintInfo,
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
+    bankGlyphFallback: Boolean = false,
 ) {
-    // Chip/row sizes stay circular; hero sizes (mint detail) square off to the
-    // on-scale medium shape token.
-    val shape = if (size <= 48.dp) CircleShape else MaterialTheme.shapes.medium
+    // Chip/row sizes stay circular; hero sizes (mint detail) square off with the
+    // iOS hero's 16pt corner.
+    val shape = if (size <= 48.dp) CircleShape else HeroAvatarShape
     val context = LocalContext.current
     val iconUrl = mint.iconUrl?.takeIf { it.isNotBlank() }
 
@@ -67,7 +72,7 @@ fun MintAvatar(
         contentAlignment = Alignment.Center,
     ) {
         if (iconUrl == null) {
-            GeneratedFallback(mint = mint, size = size)
+            GeneratedFallback(mint = mint, size = size, bankGlyph = bankGlyphFallback)
             return@Box
         }
 
@@ -115,52 +120,37 @@ fun MintAvatar(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                GeneratedFallback(mint = mint, size = size)
+                GeneratedFallback(mint = mint, size = size, bankGlyph = bankGlyphFallback)
             }
         }
     }
 }
 
+private val HeroAvatarShape = RoundedCornerShape(16.dp)
+
 @Composable
-private fun GeneratedFallback(mint: MintInfo, size: Dp) {
-    val initial = mint.name.firstOrNull()?.uppercase()
-    val seed = mint.url.hashCode().toLong() and 0xFFFFFFFFL
-    val hue = (seed % 360L).toFloat()
-    val backgroundColor = remember(hue) { hslToColor(hue, saturation = 0.45f, lightness = 0.40f) }
+private fun GeneratedFallback(mint: MintInfo, size: Dp, bankGlyph: Boolean) {
+    val initial = mint.name.trim().firstOrNull()?.uppercase()
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backgroundColor),
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
-        if (initial.isNullOrBlank()) {
+        if (bankGlyph || initial.isNullOrBlank()) {
             Icon(
                 imageVector = Icons.Outlined.AccountBalance,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(size * 0.5f),
+                tint = ink,
+                modifier = Modifier.size(size * 0.45f),
             )
         } else {
             Text(
                 text = initial,
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
+                color = ink,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             )
         }
     }
-}
-
-private fun hslToColor(h: Float, saturation: Float, lightness: Float): Color {
-    val c = (1f - kotlin.math.abs(2 * lightness - 1f)) * saturation
-    val x = c * (1f - kotlin.math.abs((h / 60f) % 2 - 1f))
-    val m = lightness - c / 2f
-    val (r1, g1, b1) = when {
-        h < 60f -> Triple(c, x, 0f)
-        h < 120f -> Triple(x, c, 0f)
-        h < 180f -> Triple(0f, c, x)
-        h < 240f -> Triple(0f, x, c)
-        h < 300f -> Triple(x, 0f, c)
-        else -> Triple(c, 0f, x)
-    }
-    return Color(r1 + m, g1 + m, b1 + m)
 }

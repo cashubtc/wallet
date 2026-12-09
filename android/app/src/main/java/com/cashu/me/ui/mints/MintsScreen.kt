@@ -59,7 +59,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
@@ -474,7 +474,8 @@ private fun MintRow(
             horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
         ) {
             Box {
-                MintAvatar(mint = mint)
+                // iOS list: a 36pt avatar, the bank glyph when the mint has no logo.
+                MintAvatar(mint = mint, size = 36.dp, bankGlyphFallback = true)
                 if (isActive) {
                     // Default-mint dot — state is also surfaced to TalkBack so
                     // it isn't encoded by colour alone.
@@ -496,11 +497,13 @@ private fun MintRow(
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.micro),
+            ) {
                 Text(
                     text = mint.name,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
