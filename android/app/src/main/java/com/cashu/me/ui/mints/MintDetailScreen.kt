@@ -202,6 +202,9 @@ fun MintDetailScreen(
                     ),
                     leadingIcon = Icons.Outlined.CurrencyBitcoin,
                     valueMonospaced = true,
+                    // A balance is never cut short: at large text on a narrow
+                    // phone the label moves above the amount instead.
+                    canStack = true,
                 )
                 nonSatUnits.forEach { unit ->
                     InspectorRow(
@@ -212,6 +215,7 @@ fun MintDetailScreen(
                         } ?: "…",
                         leadingIcon = Icons.Outlined.Payments,
                         valueMonospaced = true,
+                        canStack = true,
                     )
                 }
                 MintConnectionStatus(

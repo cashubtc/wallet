@@ -96,6 +96,10 @@ fun InspectorRow(
     // A tap-to-copy row (the ContentCopy trailing icon) tells TalkBack what
     // the tap does, instead of the generic "double tap to activate".
     onClickLabel: String? = if (trailingIcon == Icons.Outlined.ContentCopy) "Copy" else null,
+    // Standard rows stay on one line by default. A row whose value must stay
+    // whole (an amount) opts in to stacking the label above the value when
+    // the two do not fit side by side, as the other styles always do.
+    canStack: Boolean = style != InspectorRowStyle.Standard,
 ) {
     val rowStyle = if (style == InspectorRowStyle.Standard) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
     val columnModifier = when (style) {
@@ -105,7 +109,7 @@ fun InspectorRow(
     }
     // Standard rows never stack, so bypass BoxWithConstraints subcomposition
     // and TextMeasurer text measurement on this hot path.
-    if (style == InspectorRowStyle.Standard) {
+    if (!canStack) {
         InspectorRowContent(
             label = label,
             value = value,
