@@ -191,16 +191,19 @@ fun MintDiscoveryContent(
                     when {
                         query.isNotBlank() -> EmptyState(
                             icon = Icons.Outlined.SearchOff,
-                            title = "No Results",
+                            title = "No results",
                             supporting = "No mint matches \"$query\".",
                             fillHeight = false,
                         )
                         discoveryState.hasCompletedDiscovery -> EmptyState(
-                            // iOS: a plain magnifying glass and a pull-to-retry hint,
-                            // no button; the list above already pulls to refresh.
+                            // A plain magnifying glass, as on iOS. Retry stays a
+                            // button: pull to refresh alone is hard to reach
+                            // with TalkBack or switch access.
                             icon = Icons.Outlined.Search,
-                            title = "No Mints Found",
-                            supporting = "Pull down to retry.",
+                            title = "No mints found",
+                            supporting = "Pull down to refresh, or tap Retry.",
+                            actionLabel = "Retry",
+                            onAction = refreshDiscovery,
                             fillHeight = false,
                         )
                         else -> EmptyState(

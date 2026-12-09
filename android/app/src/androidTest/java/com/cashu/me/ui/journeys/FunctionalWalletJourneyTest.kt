@@ -325,7 +325,7 @@ class FunctionalWalletJourneyTest {
             .awaitTag(UiTestTags.transactionRow("fixture-incoming"))
             .tapDescription("Clear search")
             .typeIntoTag(UiTestTags.HistorySearch, "not-present")
-            .awaitText("No Results")
+            .awaitText("No results")
             .tapDescription("Clear search")
             .tapTag(UiTestTags.transactionRow("fixture-incoming"))
             .awaitTag(UiTestTags.TransactionReceiptSheet)

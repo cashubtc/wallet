@@ -73,7 +73,7 @@ fun DeviceKeyDetailScreen(
     }
     if (key == null) return
 
-    val displayName = key.label.ifBlank { "Device Key" }
+    val displayName = key.label.ifBlank { "Device key" }
     val isUsable = key.id !in settings.p2pkUnavailableKeyIds
 
     Scaffold(

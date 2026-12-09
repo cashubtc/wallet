@@ -463,10 +463,10 @@ private fun HistoryEmptyState(
 ) {
     // iOS `HistoryView.emptyStateView` titles and descriptions.
     val (icon, title, supporting) = when {
-        hasQuery -> Triple(Icons.Outlined.Search, "No Results", "No activity matches \"$query\".")
+        hasQuery -> Triple(Icons.Outlined.Search, "No results", "No activity matches \"$query\".")
         filter != HistoryFilter.All -> Triple(
             Icons.Outlined.FilterList,
-            "Nothing Here",
+            "Nothing here",
             "No transactions match this filter.",
         )
         else -> Triple(
