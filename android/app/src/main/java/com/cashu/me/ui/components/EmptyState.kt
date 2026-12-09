@@ -58,6 +58,7 @@ enum class EmptyStateSize(
 private const val EntranceInitialScale = 0.96f
 private val EntranceRise = 8.dp
 private const val EntranceDamping = 0.82f
+private val EmptyStateSideInset = 32.dp
 
 /**
  * Quiet tray empty state (iOS NativeEmptyState). Full-tab empty states render
@@ -110,7 +111,8 @@ fun EmptyState(
     Column(
         modifier = modifier
             .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
-            .padding(horizontal = CashuTheme.spacing.comfortable)
+            // iOS `NativeEmptyState` insets its copy and button 32pt.
+            .padding(horizontal = EmptyStateSideInset)
             .graphicsLayer {
                 this.alpha = alpha
                 if (allowsEntranceMotion && !reduceMotion) {
@@ -167,17 +169,16 @@ fun EmptyState(
             )
         }
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(CashuTheme.spacing.section))
+            // iOS: 20pt from the copy to the button.
+            Spacer(Modifier.height(CashuTheme.spacing.loose))
             PrimaryButton(
                 text = actionLabel,
                 onClick = onAction,
                 colors = if (prominentAction) ButtonDefaults.buttonColors() else null,
-                // Full width at 32dp side margins (16dp component padding +
-                // 16dp here) — iOS renders every primary CTA as a full-width
-                // capsule inset 32pt, including this one.
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = CashuTheme.spacing.comfortable),
+                // Full width at the column's 32dp side margins — iOS renders
+                // every primary CTA as a full-width capsule inset 32pt,
+                // including this one.
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

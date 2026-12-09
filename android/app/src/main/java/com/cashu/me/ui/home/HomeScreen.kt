@@ -319,8 +319,12 @@ fun HomeScreen(
                             else "Mints custody your ecash. Add one to begin.",
                             actionLabel = if (!hasMints) "Add mint" else null,
                             onAction = if (!hasMints) onAddMint else null,
-                            // Fades out as a wallet's first row fades in.
-                            modifier = Modifier.animateItem().height(emptyHeight),
+                            // Fades out as a wallet's first row fades in. iOS insets
+                            // Home's empty state 16pt more than History's.
+                            modifier = Modifier
+                                .animateItem()
+                                .height(emptyHeight)
+                                .padding(horizontal = CashuTheme.spacing.comfortable),
                         )
                     }
                 } else {
