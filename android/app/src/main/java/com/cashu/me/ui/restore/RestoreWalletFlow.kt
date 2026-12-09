@@ -156,7 +156,12 @@ internal suspend fun runSeedChecksum(
         return
     }
     state.markReviewing()
-    state.notice = SeedEntryNotice(SeedEntryCopy.CHECKSUM, NoticeSeverity.Error)
+    // A semibold title over the fix, as iOS shows it.
+    state.notice = SeedEntryNotice(
+        SeedEntryCopy.CHECKSUM_BODY,
+        NoticeSeverity.Error,
+        title = SeedEntryCopy.CHECKSUM_TITLE,
+    )
 }
 
 /** Fill every slot from the clipboard. iOS twin: `pasteMnemonicFromClipboard`. */
@@ -285,7 +290,7 @@ fun RestoreSeedStep(
                 textAlign = titleTextAlign,
             )
             Text(
-                text = "Enter your 12 words in order.",
+                text = SeedEntryCopy.SUBHEAD,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = titleTextAlign,
@@ -1033,7 +1038,7 @@ fun RestoreRecoveredTotal(
         Icon(
             imageVector = Icons.Filled.CheckCircle,
             contentDescription = null,
-            tint = CashuTheme.colors.onReceivedContainer,
+            tint = CashuTheme.colors.received,
             modifier = Modifier.size(18.dp),
         )
         RestoreProgressTransition(value = totalRecovered, direction = { from, to -> if (to >= from) 1 else -1 }) { total ->
@@ -1042,7 +1047,7 @@ fun RestoreRecoveredTotal(
                 style = MaterialTheme.typography.bodyMedium
                     .copy(fontWeight = FontWeight.SemiBold)
                     .withMonoDigits(),
-                color = CashuTheme.colors.onReceivedContainer,
+                color = CashuTheme.colors.received,
             )
         }
         if (centered) {
@@ -1254,7 +1259,7 @@ private fun RestoreProgressRow(
                             },
                             contentDescription = null,
                             tint = if (displayPhase.result.totalRecovered > 0) {
-                                CashuTheme.colors.onReceivedContainer
+                                CashuTheme.colors.received
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
