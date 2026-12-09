@@ -27,8 +27,13 @@ object MintUrlIdentity {
 
     fun withDefaultScheme(url: String): String {
         val value = url.trim()
-        return normalized(if (value.startsWith("https://", true) || value.startsWith("http://", true)) value else "https://$value")
+        // Only a bare host gets https. A URL that names another scheme keeps it,
+        // so validation rejects it rather than reading the scheme as a host
+        // ("ftp://nope" must not become https://ftp//nope).
+        return normalized(if (explicitScheme.containsMatchIn(value)) value else "https://$value")
     }
+
+    private val explicitScheme = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
 
     fun display(url: String): String = normalized(url).replaceFirst(Regex("^https?://", RegexOption.IGNORE_CASE), "")
 

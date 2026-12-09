@@ -24,4 +24,15 @@ class MintUrlIdentityTest {
         assertEquals("https://mint.example/Case", MintUrlIdentity.withDefaultScheme(" mint.example/Case/ "))
         assertEquals("mint.example/Case", MintUrlIdentity.display("HTTPS://mint.example/Case/"))
     }
+
+    @Test fun aUrlWithAnotherSchemeIsRejectedInsteadOfBecomingAnHttpsHost() {
+        // "ftp://nope" used to become "https://ftp://nope": a valid HTTPS URL
+        // whose host is "ftp", so the wallet tried to add it as a mint.
+        assertEquals("ftp://nope", MintUrlIdentity.withDefaultScheme("ftp://nope"))
+        assertNotNull(MintUrlIdentity.validationError(MintUrlIdentity.withDefaultScheme("ftp://nope")))
+        assertNotNull(MintUrlIdentity.validationError(MintUrlIdentity.withDefaultScheme("cashu://mint.example")))
+        assertNull(normalizeUserMintUrl("wss://mint.example"))
+        // A bare host with a port still gets the default scheme.
+        assertEquals("https://mint.example:8443", MintUrlIdentity.withDefaultScheme("mint.example:8443"))
+    }
 }
