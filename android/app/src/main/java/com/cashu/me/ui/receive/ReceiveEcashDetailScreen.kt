@@ -259,7 +259,7 @@ internal fun ConfirmContent(
     val netAmount = info.amount - (fee ?: 0L).coerceIn(0L, info.amount)
     Column(modifier = Modifier.fillMaxSize()) {
         CenterAlignedTopAppBar(
-            title = { Text("Receive Ecash", style = MaterialTheme.typography.titleMedium) },
+            title = { Text("Receive Ecash", style = CashuTheme.type.sheetTitle) },
             navigationIcon = {
                 IconButton(onClick = onClose) {
                     ToolbarIcon(Icons.Outlined.Close, contentDescription = "Close")

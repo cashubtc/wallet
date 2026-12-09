@@ -478,6 +478,7 @@ fun CashuRequestDetailScreen(
             MintPickerSheet(
                 mints = walletState.mints,
                 activeMintUrl = activeMintUrl,
+                title = "Mint",
                 allowAnyMint = true,
                 onSelect = { mint ->
                     regenerate(nextMints = listOfNotNull(mint?.url))
@@ -513,7 +514,7 @@ fun CashuRequestDetailScreen(
                 UnitPickerSheet(
                     units = requestMint.effectiveMintUnits,
                     selectedUnit = request.unit,
-                    title = "Choose request unit",
+                    title = "Unit",
                     onSelect = { unit ->
                         regenerate(nextUnit = unit)
                         unitPickerOpen = false
@@ -699,7 +700,7 @@ private fun CashuRequestDetailTopBar(
         title = {
             Text(
                 title,
-                style = MaterialTheme.typography.titleMedium,
+                style = CashuTheme.type.sheetTitle,
             )
         },
         navigationIcon = {

@@ -198,7 +198,7 @@ fun ReceiveEcashScreen(
                 .fillMaxWidth()
                 .testTag(UiTestTags.ReceiveSheet),
         ) {
-            FlowSheetTitle(title = "Receive")
+            FlowSheetTitle(title = "Receive Ecash")
             PaymentStatusScreen(
                 phase = PaymentStatusPhase.Failure,
                 title = "Couldn't Create Request",
