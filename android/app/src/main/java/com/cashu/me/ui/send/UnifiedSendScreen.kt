@@ -31,7 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.Cancel
-import androidx.compose.material.icons.outlined.Nfc
+import androidx.compose.material.icons.outlined.Contactless
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.rounded.Warning
@@ -1310,8 +1310,9 @@ private fun InputFace(
                 .animateContentSize(
                     animationSpec = tween(CashuMotion.SharedAxisDurationMs, easing = FastOutSlowInEasing),
                 )
+                // No padding of its own, as on Receive: iOS leaves 12pt under the
+                // title and 24pt to the rows.
                 .fillMaxWidth()
-                .padding(vertical = CashuTheme.spacing.default)
                 .testTag(UiTestTags.SendDestination),
             placeholder = "Address, invoice, or Cashu Request",
             singleLine = false,
@@ -1362,7 +1363,7 @@ private fun InputFace(
                 onClick = onSendEcash,
             )
             MethodActionRow(
-                icon = Icons.Outlined.Nfc,
+                icon = Icons.Outlined.Contactless,
                 title = "Tap",
                 subtitle = "Pay contactlessly with NFC",
                 accessibilityLabel = "Tap. Contactless, tap to pay nearby",
