@@ -227,9 +227,21 @@ final class SettingsUITests: UITestBase {
         app.launch()
         navigateToSettings()
         let currency = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Currency")).firstMatch
-        tapWhenReady(currency)
-        tapWhenReady(app.buttons["USD, US Dollar"])
-        XCTAssertTrue(screen("settings-screen").waitForExistence(timeout: 5))
+        XCTAssertTrue(currency.waitForExistence(timeout: 5))
+        // The currency outlives a wallet reset, so an earlier test may have
+        // picked USD already. If not, pick it: at this size, and with a price
+        // panel left by an earlier test, USD can start below the sheet's edge.
+        if !currency.label.contains("USD") {
+            tapWhenReady(currency)
+            let usd = app.buttons["USD, US Dollar"]
+            var swipes = 0
+            while !usd.isHittable && swipes < 6 {
+                app.swipeUp()
+                swipes += 1
+            }
+            tapWhenReady(usd)
+            XCTAssertTrue(screen("settings-screen").waitForExistence(timeout: 5))
+        }
         tapWhenReady(currency)
         let caption = app.staticTexts["BTC Price"]
         // The test build prices bitcoin at a fixed $100,000 once asked.
