@@ -209,6 +209,44 @@ final class ExplorerUITests: UITestBase {
         report(trace, steps: steps)
     }
 
+    /// Performance: what the app costs while nobody touches it, and while a
+    /// list scrolls, with animations on. A screen at rest should cost close
+    /// to nothing; steady CPU at rest means something redraws every frame.
+    /// Simulator numbers are for before and after on one setup only.
+    private func launchWithAnimations(on tab: String) {
+        launch(start: config.start)
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "UITEST_DISABLE_ANIMATIONS")
+        for key in ["RESET_WALLET", "UITEST_SEED_WALLET", "UITEST_SEED_MINT"] { app.launchEnvironment.removeValue(forKey: key) }
+        app.launch()
+        _ = app.tabBars.firstMatch.waitForExistence(timeout: 30)
+        app.tabBars.firstMatch.buttons[tab].tap()
+        settle(3)
+    }
+
+    private func measureIdle(on tab: String) {
+        launchWithAnimations(on: tab)
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        measure(metrics: [XCTCPUMetric(application: app), XCTMemoryMetric(application: app)], options: options) {
+            settle(5)
+        }
+    }
+
+    func testIdleCostOnWallet() { measureIdle(on: "Wallet") }
+    func testIdleCostOnHistory() { measureIdle(on: "History") }
+    func testIdleCostOnMints() { measureIdle(on: "Mints") }
+
+    func testScrollCostOnHistory() {
+        launchWithAnimations(on: "History")
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        measure(metrics: [XCTCPUMetric(application: app), XCTMemoryMetric(application: app), XCTClockMetric()], options: options) {
+            for _ in 0..<3 { app.swipeUp(velocity: .fast) }
+            for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+        }
+    }
+
     private func report(_ trace: ExplorerTrace, steps: Int) {
         let counts = Dictionary(grouping: trace.violations, by: \.severity).mapValues(\.count)
         let summary = "EXPLORER summary run=\(runID) steps=\(steps) screens=\(trace.screens.count) unique-violations=\(trace.violations.count) "
