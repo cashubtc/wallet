@@ -293,6 +293,12 @@ enum ExplorerProperties {
                 let a = texts[i], b = texts[j]
                 if snapshot.isAncestor(a, of: b) || snapshot.isAncestor(b, of: a) { continue }
                 if nearlyEqual(a.frame, b.frame) { continue }
+                // A full-width text aligned to one side reports the whole row
+                // as its frame, so a label at the other end looks covered.
+                let wide = snapshot.viewport.width * 0.8
+                if (a.frame.width >= wide && a.frame.contains(b.frame)) || (b.frame.width >= wide && b.frame.contains(a.frame)) { continue }
+                // The copy toast takes the title's place on purpose.
+                if a.label.hasPrefix("Copied") || b.label.hasPrefix("Copied") { continue }
                 // Scrolled content passes under a bar's title by design.
                 if (a.inSystemBar && !b.clip.isInfinite) || (b.inSystemBar && !a.clip.isInfinite) { continue }
                 let overlap = a.frame.intersection(a.clip).intersection(b.frame.intersection(b.clip))
