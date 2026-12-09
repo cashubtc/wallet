@@ -36,10 +36,16 @@ import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
 
-// Leading muted directional arrow on a soft circle. Glyph slightly larger
-// than half the 40dp circle for clearer direction without growing the pad.
-private val DirectionIconCircle = 40.dp
-private val DirectionIconSize = 24.dp
+// Leading muted directional arrow on a soft circle: iOS `TransactionIcon`'s
+// 36pt circle. A Material arrow fills two thirds of its box, so a 20dp icon
+// draws about the same arrow as the iOS 16pt symbol.
+internal val DirectionIconCircle = 36.dp
+private val DirectionIconSize = 20.dp
+
+// iOS rows sit 20pt in from the screen edge (16 list inset + 4 row inset) with
+// 16pt above and below, and 14pt between the icon and the title.
+internal val LedgerRowHorizontalPadding = 20.dp
+internal val LedgerRowIconGap = 14.dp
 
 data class TransactionRowModel(
     val transaction: WalletTransaction,
@@ -116,9 +122,7 @@ fun TransactionRow(
                 onLongClick = onLongClick,
                 onLongClickLabel = onLongClickLabel,
             )
-            // Slightly looser than the original 16pt so home Recent + History
-            // breathe between rows without going sparse.
-            .padding(horizontal = CashuTheme.spacing.comfortable, vertical = 18.dp),
+            .padding(horizontal = LedgerRowHorizontalPadding, vertical = CashuTheme.spacing.comfortable),
         icon = {
             DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.status == TransactionStatus.Failed)
         },
@@ -137,7 +141,7 @@ fun TransactionRow(
                 // A deposit still on its way says so where its time sits; the time
                 // stays in the spoken label (iOS `TransactionRowView` parity).
                 text = TransactionDisplay.rowSubtitle(tx, model.timestamp),
-                style = MaterialTheme.typography.bodySmall,
+                style = CashuTheme.type.metadata,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
@@ -189,8 +193,9 @@ private fun LedgerRowLayout(
     secondaryAmount: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val gap = CashuTheme.spacing.default
+    val gap = LedgerRowIconGap
     val stackedGap = CashuTheme.spacing.micro
+    val titleGap = CashuTheme.spacing.micro
     Layout(
         contents = listOf(icon, title, subtitle, amount, secondaryAmount),
         modifier = modifier,
@@ -215,7 +220,9 @@ private fun LedgerRowLayout(
         val titlePlaceables = titleSlot.map { it.measure(textConstraints) }
         val subtitlePlaceables = subtitleSlot.map { it.measure(textConstraints) }
         val textPlaceables = titlePlaceables + subtitlePlaceables
-        val textHeight = textPlaceables.sumOf { it.height }
+        // iOS stacks the title and the time 4pt apart.
+        val titleGapPx = if (titlePlaceables.isNotEmpty() && subtitlePlaceables.isNotEmpty()) titleGap.roundToPx() else 0
+        val textHeight = textPlaceables.sumOf { it.height } + titleGapPx
         val amountHeight = amountPlaceables.sumOf { it.height }
         val iconHeight = iconPlaceable?.height ?: 0
 
@@ -227,7 +234,9 @@ private fun LedgerRowLayout(
                 val firstLine = titlePlaceables.firstOrNull()?.height ?: iconHeight
                 iconPlaceable?.placeRelative(0, ((firstLine - iconHeight) / 2).coerceAtLeast(0))
                 var y = 0
-                textPlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
+                titlePlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
+                y += titleGapPx
+                subtitlePlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
                 y = amountTop
                 amountPlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
             }
@@ -236,7 +245,9 @@ private fun LedgerRowLayout(
             layout(width, height) {
                 iconPlaceable?.placeRelative(0, (height - iconHeight) / 2)
                 var y = (height - textHeight) / 2
-                textPlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
+                titlePlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
+                y += titleGapPx
+                subtitlePlaceables.forEach { it.placeRelative(textStart, y); y += it.height }
                 y = (height - amountHeight) / 2
                 amountPlaceables.forEach { it.placeRelative(width - it.width, y); y += it.height }
             }

@@ -9,10 +9,11 @@ import java.util.Locale
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.WalletTransaction
 
+/** Menu labels, also spoken as the filter control's state (iOS `FilterMode.label`). */
 enum class HistoryFilter(val label: String) {
-    All("All"),
-    Pending("Pending"),
-    Completed("Completed"),
+    All("All transactions"),
+    Pending("Pending only"),
+    Completed("Completed only"),
 }
 
 const val HistoryPageSize = 10

@@ -23,11 +23,11 @@ class HistoryFilterAccessibilityTest {
         AppTestFixture.launch(FixtureMode.SeededWithoutMint).use {
             WalletJourneyRobot(compose).awaitTag(UiTestTags.WalletScreen).tapText("History")
             val control = compose.onNodeWithContentDescription("Filter transactions")
-            control.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "All"))
-            for ((label, spoken) in listOf("Pending" to "Pending only", "Completed" to "Completed only", "All" to "All")) {
+            control.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "All transactions"))
+            for (label in listOf("Pending only", "Completed only", "All transactions")) {
                 control.performClick()
                 compose.onNodeWithText(label).performClick()
-                control.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, spoken))
+                control.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label))
             }
         }
     }

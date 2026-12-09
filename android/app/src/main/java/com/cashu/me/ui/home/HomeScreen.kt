@@ -87,6 +87,7 @@ import com.cashu.me.ui.components.balanceHeroHeight
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.LedgerRowHorizontalPadding
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.scrollEdgeFade
 import com.cashu.me.ui.components.TransactionRow
@@ -290,7 +291,16 @@ fun HomeScreen(
                         enter = fadeIn(),
                         exit = fadeOut(),
                     ) {
-                        SectionHeader(text = "Recent")
+                        // iOS: 14pt under the Home header, 20pt in from the edge like the rows.
+                        SectionHeader(
+                            text = "Recent",
+                            contentPadding = PaddingValues(
+                                start = LedgerRowHorizontalPadding,
+                                end = LedgerRowHorizontalPadding,
+                                top = CashuTheme.spacing.comfortable,
+                                bottom = 14.dp,
+                            ),
+                        )
                     }
                 }
                 if (recentTransactions.isEmpty()) {

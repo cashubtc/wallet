@@ -23,11 +23,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -82,6 +86,7 @@ import com.cashu.me.ui.components.requestRowDisplay
 import com.cashu.me.ui.components.CashuSearchBar
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.IconSwap
+import com.cashu.me.ui.components.LedgerRowHorizontalPadding
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.TabTopBar
 import com.cashu.me.ui.components.ToolbarIcon
@@ -184,17 +189,16 @@ fun HistoryScreen(
                         IconButton(
                             onClick = { filterMenuOpen = true },
                             modifier = Modifier.semantics {
-                                stateDescription = when (filter) {
-                                    HistoryFilter.All -> "All"
-                                    HistoryFilter.Pending -> "Pending only"
-                                    HistoryFilter.Completed -> "Completed only"
-                                }
+                                stateDescription = filter.label
                             },
                         ) {
-                            // Outlined ↔ filled glyph swap animates (symbol-replace parity).
+                            // The lines alone, or the lines cut out of a filled circle while a
+                            // filter is on (iOS `line.3.horizontal.decrease.circle.fill`); the
+                            // swap animates (symbol-replace parity). Material's filled and
+                            // outlined FilterList draw the same lines, so they can't show it.
                             IconSwap(
                                 icon = if (filter == HistoryFilter.All)
-                                    Icons.Outlined.FilterList else Icons.Filled.FilterList,
+                                    Icons.Outlined.FilterList else FilterListCircleFilled,
                                 contentDescription = "Filter transactions",
                                 iconSize = CashuTheme.iconSizes.toolbar,
                             )
@@ -280,6 +284,7 @@ fun HistoryScreen(
                     HistoryEmptyState(
                         filter = filter,
                         hasQuery = query.isNotBlank(),
+                        query = query.trim(),
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
@@ -324,7 +329,15 @@ fun HistoryScreen(
                                 key = "header-${section.title}",
                                 contentType = "section-header",
                             ) {
-                                SectionHeader(section.title.uppercase())
+                                SectionHeader(
+                                    section.title.uppercase(),
+                                    contentPadding = PaddingValues(
+                                        start = LedgerRowHorizontalPadding,
+                                        end = LedgerRowHorizontalPadding,
+                                        top = CashuTheme.spacing.comfortable,
+                                        bottom = CashuTheme.spacing.snug,
+                                    ),
+                                )
                             }
                             items(
                                 items = section.items,
@@ -445,19 +458,16 @@ fun HistoryScreen(
 private fun HistoryEmptyState(
     filter: HistoryFilter,
     hasQuery: Boolean,
+    query: String,
     modifier: Modifier = Modifier,
 ) {
+    // iOS `HistoryView.emptyStateView` titles and descriptions.
     val (icon, title, supporting) = when {
-        hasQuery -> Triple(Icons.Outlined.Search, "No matches", null)
-        filter == HistoryFilter.Pending -> Triple(
-            Icons.Outlined.Schedule,
-            "No pending transactions",
-            null,
-        )
-        filter == HistoryFilter.Completed -> Triple(
-            Icons.Outlined.Check,
-            "No completed transactions",
-            null,
+        hasQuery -> Triple(Icons.Outlined.Search, "No Results", "No activity matches \"$query\".")
+        filter != HistoryFilter.All -> Triple(
+            Icons.Outlined.FilterList,
+            "Nothing Here",
+            "No transactions match this filter.",
         )
         else -> Triple(
             Icons.Outlined.History,
@@ -595,4 +605,28 @@ internal fun groupHistoryItems(
     return buckets.mapNotNull { (title, list) ->
         list.takeIf { it.isNotEmpty() }?.let { HistorySection2(title, it) }
     }
+}
+
+/**
+ * The filter lines cut out of a filled circle: Material has no filled variant
+ * that differs from [Icons.Outlined.FilterList], so the active filter draws
+ * this one (iOS `line.3.horizontal.decrease.circle.fill`).
+ */
+private val FilterListCircleFilled: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "FilterListCircleFilled",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = PathParser().parsePathString(
+            "M12,2a10,10 0 1,0 0.001,0z" +
+                "M7,8.25h10v1.5h-10z" +
+                "M9,11.25h6v1.5h-6z" +
+                "M11,14.25h2v1.5h-2z",
+        ).toNodes(),
+        pathFillType = PathFillType.EvenOdd,
+        fill = SolidColor(Color.Black),
+    ).build()
 }
