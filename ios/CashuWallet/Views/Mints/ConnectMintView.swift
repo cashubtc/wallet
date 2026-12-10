@@ -184,7 +184,7 @@ struct SuggestedMintsSection: View {
         .task { await directory.loadRecommendations(retryingFallback: true) }
     }
 
-    private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
+    private func section(_ title: LocalizedStringKey, @ViewBuilder rows: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // Ranked by community reviews rather than chosen by this wallet,
             // which isn't affiliated with any mint.

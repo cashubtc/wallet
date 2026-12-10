@@ -117,6 +117,14 @@ protocol MintDirectoryFetching: Sendable {
     func fetchMints() async throws -> [DiscoveredMint]
 }
 
+/// Used by UI tests, which must not depend on imf.gg: the shortlist falls back
+/// to the built-in mints at once and Discover to Nostr.
+struct OfflineMintDirectoryFetcher: MintDirectoryFetching {
+    func fetchMints() async throws -> [DiscoveredMint] {
+        throw URLError(.notConnectedToInternet)
+    }
+}
+
 /// Reads the Internet Mint Finder directory and the auditor's health states.
 final class IMFMintDirectoryFetcher: MintDirectoryFetching, @unchecked Sendable {
     static let directoryURL = URL(string: "https://imf.gg/api/mints")!
@@ -188,7 +196,11 @@ final class IMFMintDirectoryFetcher: MintDirectoryFetching, @unchecked Sendable 
 
 @MainActor
 final class MintDirectory: ObservableObject {
-    static let shared = MintDirectory()
+    static let shared = MintDirectory(
+        fetcher: IntegrationTestConfig.shouldUseDeterministicUIRuntime
+            ? OfflineMintDirectoryFetcher()
+            : IMFMintDirectoryFetcher()
+    )
 
     /// The onboarding and add-mint shortlist. Nil until the first load settles.
     @Published private(set) var recommendations: [DiscoveredMint]?

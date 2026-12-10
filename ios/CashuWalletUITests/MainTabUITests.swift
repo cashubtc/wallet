@@ -49,9 +49,10 @@ final class MainTabUITests: UITestBase {
             app.navigationBars["Add mint"].waitForExistence(timeout: 5),
             "The Wallet empty-state CTA should open mint setup directly"
         )
+        // UI tests run without imf.gg, so the shortlist is the built-in one.
         XCTAssertTrue(
             app.staticTexts["KNOWN MINTS"].waitForExistence(timeout: 5),
-            "Mint setup should lead with the curated shortlist, not a URL field"
+            "Mint setup should lead with the mint shortlist, not a URL field"
         )
         // The CTA and the sheet title already say "Add mint"; a third restatement
         // is exactly the header stacking this surface removed.

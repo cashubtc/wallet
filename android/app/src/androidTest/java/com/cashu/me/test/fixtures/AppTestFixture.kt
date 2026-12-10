@@ -11,6 +11,7 @@ import com.cashu.me.App.MainActivity
 import com.cashu.me.App.UiRuntimePolicy
 import com.cashu.me.App.UiTestApplication
 import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
+import com.cashu.me.Core.MintDirectorySource
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.NPCClient
@@ -25,6 +26,7 @@ import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 
 enum class FixtureMode {
@@ -123,6 +125,8 @@ object AppTestFixture {
                 UiRuntimePolicy.DeterministicTest.copy(runStartupMaintenance = true, pollQuotesInForeground = true)
             } else UiRuntimePolicy.DeterministicTest,
             walletGateway = { fake ?: CdkWalletGatewayImpl() },
+            // Tests must not depend on imf.gg; the shortlist falls back to the built-in mints.
+            mintDirectorySource = { MintDirectorySource { throw IOException("imf.gg is offline in tests") } },
             npcService = { context, settings ->
                 NPCService(
                     prefs = context.getSharedPreferences("npc_store", Context.MODE_PRIVATE),
