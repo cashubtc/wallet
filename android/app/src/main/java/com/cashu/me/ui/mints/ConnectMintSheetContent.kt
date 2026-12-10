@@ -45,7 +45,7 @@ import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.shortenMintUrl
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.components.GhostButton
-import com.cashu.me.ui.components.InlineNotice
+import com.cashu.me.ui.components.ReservedNoticeSlot
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.SectionHeader
@@ -317,12 +317,15 @@ internal fun SuggestedMintsFace(
             }
         }
 
-        // A failed add explains itself below the buttons, so neither the
-        // rows nor "Add by URL" move under the finger when it appears.
-        if (error != null) {
-            Spacer(Modifier.height(CashuTheme.spacing.default))
-            InlineNotice(text = error, severity = NoticeSeverity.Error)
-        }
+        // A failed add explains itself below the buttons, in room held for
+        // it, so the sheet keeps its height and neither the rows nor
+        // "Add by URL" move under the finger when it appears.
+        Spacer(Modifier.height(CashuTheme.spacing.default))
+        ReservedNoticeSlot(
+            text = error,
+            reserveText = AddMintErrorReserve,
+            severity = NoticeSeverity.Error,
+        )
     }
 }
 

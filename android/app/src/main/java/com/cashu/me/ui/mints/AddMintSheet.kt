@@ -39,7 +39,7 @@ import com.cashu.me.ui.components.CashuModalBottomSheet
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.CompactSheetContent
 import com.cashu.me.ui.components.FlowSheetTitle
-import com.cashu.me.ui.components.InlineNotice
+import com.cashu.me.ui.components.ReservedNoticeSlot
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.rememberSheetDismissAction
@@ -62,6 +62,10 @@ import androidx.compose.runtime.setValue
  * putting the URL on the clipboard, so the field's paste affordance is the
  * second half of that gesture. A scanned URL can still arrive via [initialUrl].
  */
+/** The longest message the add-mint faces usually show, to size their error slot. */
+internal const val AddMintErrorReserve =
+    "No mint URL in your clipboard. Copy the mint's address, then paste."
+
 @Composable
 fun AddMintFormBody(
     walletManager: WalletManager,
@@ -220,11 +224,14 @@ fun AddMintFormBody(
             )
         }
 
-        // Every error here answers Paste or Add mint, so it sits below them:
-        // the button just tapped never moves under the finger.
-        if (error != null) {
-            InlineNotice(text = error.orEmpty(), severity = NoticeSeverity.Error)
-        }
+        // Every error here answers Paste or Add mint, so it sits below them,
+        // in room held for it: the sheet keeps its height when one appears,
+        // so the button just tapped never moves under the finger.
+        ReservedNoticeSlot(
+            text = error,
+            reserveText = AddMintErrorReserve,
+            severity = NoticeSeverity.Error,
+        )
     }
 }
 

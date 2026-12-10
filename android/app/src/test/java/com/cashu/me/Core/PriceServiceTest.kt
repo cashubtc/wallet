@@ -74,6 +74,36 @@ class PriceServiceTest {
     }
 
     @Test
+    fun cachedPriceIsNotPublishedWhileFiatIsOff() {
+        val settings = FakePriceSettings(priceEnabled = true, priceCurrencyCode = "USD")
+        settings.setCachedPrice(100_000.0, "USD")
+        settings.setCachedPriceDate(1_234L, "USD")
+        val service = PriceService(settingsStore = settings, enableAutoRefresh = false)
+        assertEquals(100_000.0, service.state.value.btcPrice, 0.0)
+
+        settings.showFiatBalance = false
+        service.syncFromSettings()
+
+        assertFalse(service.state.value.isEnabled)
+        assertEquals(0.0, service.state.value.btcPrice, 0.0)
+        assertNull(service.state.value.lastUpdatedEpochMillis)
+        // A fiat keypad preference falls back to sats once no price is published.
+        assertEquals(
+            AmountDisplayPrimary.Sats,
+            BitcoinAmountEntry.context("fiat", service.state.value.btcPrice, "USD").primary,
+        )
+
+        // A relaunch with fiat off starts without the cached price too.
+        val relaunched = PriceService(settingsStore = settings, enableAutoRefresh = false)
+        assertEquals(0.0, relaunched.state.value.btcPrice, 0.0)
+
+        // Turning fiat back on shows the cached price again until a refresh.
+        settings.showFiatBalance = true
+        service.syncFromSettings()
+        assertEquals(100_000.0, service.state.value.btcPrice, 0.0)
+    }
+
+    @Test
     fun cancellingRefreshRemainsCancellationAndClearsFetchingState() = runBlocking {
         val settings = FakePriceSettings(priceEnabled = true, priceCurrencyCode = "USD")
         val started = CompletableDeferred<Unit>()
@@ -157,7 +187,12 @@ class PriceServiceTest {
         override var priceEnabled: Boolean,
         override var priceCurrencyCode: String,
     ) : PriceSettingsStore {
-        override var showFiatBalance: Boolean = false
+        // SettingsManager writes both flags together; the fake keeps them as one.
+        override var showFiatBalance: Boolean
+            get() = priceEnabled
+            set(value) {
+                priceEnabled = value
+            }
         override var bitcoinPriceCurrency: String = priceCurrencyCode
         private val prices = mutableMapOf<String, Double>()
         private val dates = mutableMapOf<String, Long>()

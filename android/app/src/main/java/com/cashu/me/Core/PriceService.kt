@@ -159,12 +159,19 @@ class PriceService internal constructor(
 
     private fun loadStateFromStore(): PriceState {
         val currency = settingsStore.priceCurrencyCode.ifBlank { settingsStore.bitcoinPriceCurrency }.uppercase()
+        // The Currency setting is the one switch for fiat: Settings shows
+        // "Off" from showFiatBalance alone, so a stale price flag must not
+        // keep prices on behind it.
+        val enabled = settingsStore.showFiatBalance
+        // With fiat off there is no price at all, cached or not. Screens
+        // treat any positive price as fiat being available, so publishing
+        // the cache here brought back fiat lines and a fiat keypad.
         return PriceState(
-            btcPrice = settingsStore.cachedPrice(currency) ?: 0.0,
+            btcPrice = if (enabled) settingsStore.cachedPrice(currency) ?: 0.0 else 0.0,
             currencyCode = currency,
-            isEnabled = settingsStore.priceEnabled || settingsStore.showFiatBalance,
+            isEnabled = enabled,
             isFetching = false,
-            lastUpdatedEpochMillis = settingsStore.cachedPriceDate(currency),
+            lastUpdatedEpochMillis = if (enabled) settingsStore.cachedPriceDate(currency) else null,
             errorMessage = null,
         )
     }

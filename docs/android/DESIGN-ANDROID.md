@@ -428,6 +428,19 @@ like a port, make the Android-native choice instead.
   many decimals in the device's region, and less than the smallest step is
   dust and not shown. The keypad's fiat entry takes the same count, so yen
   and won show no decimal key. Sats and BTC are unchanged.
+- **Currency Off means no fiat anywhere** (2026-12-10, both apps). With the
+  Currency setting Off, `PriceService` publishes no price, cached or not, so
+  no fiat line shows, the keypad can't be in fiat, and a saved fiat keypad
+  preference falls back to sats until a currency is chosen again. The
+  Currency setting is the one switch: a stale `price.enabled` flag does not
+  turn prices on behind it. The list offers USD and EUR first, then the
+  rest alphabetically; every code must be one Coinbase's spot price answers.
+- **A waiting payment reaches its outcome on the same screen** (2026-12-10,
+  both apps). Send's "Payment processing" and "Waiting for mint" faces stay
+  until the outcome is final, then follow the ledger: the check when the
+  mint pays, the same failure face an immediate failure gets when it gives
+  the funds back (`SendStatus.resolvedBy`). The screen asks the mint again
+  every 10 s while it waits, and the glyph crossfades from the clock.
 - **Same-name mints show their address in pickers** (2026-12-10, both apps).
   When two mints in `MintPickerSheet` share a name, each row adds its host
   under the name, or host and path when the hosts match too, on one line cut
@@ -438,6 +451,10 @@ like a port, make the Android-native choice instead.
   "Couldn't refresh" block with its Retry, `MintRefreshRecovery`), Add mint
   (Paste and Add mint), Connect a mint (a failed quick add under Add by URL
   and Discover), Lightning address setup's retry, and Contactless limits.
+  On the compact add-mint sheets (Add mint, and Connect a mint's picker) the
+  notice fills room held for it from the start (`ReservedNoticeSlot`, sized
+  to the longest usual message), since a bottom sheet that grew pushed the
+  title, field and buttons up as the error arrived.
   An error that a toggle produced already sits in the footer below it. Mint
   detail shows the mint's saved report (message, capabilities, contact,
   software) at once and refreshes it from the live fetch; with nothing saved,

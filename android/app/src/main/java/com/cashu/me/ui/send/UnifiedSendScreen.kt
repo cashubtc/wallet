@@ -75,6 +75,7 @@ import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.Wallet.WalletMessage
 import com.cashu.me.Core.Wallet.WalletMessageSeverity
 import com.cashu.me.Core.Wallet.isInsufficientBalance
@@ -178,11 +179,15 @@ internal sealed interface SendStatus {
     data class Sent(
         override val details: SendPaymentDetails,
         val result: MeltPaymentResult?,
+        /** The melt quote paid, so a pending settlement can be followed to its end. */
+        val meltQuoteId: String? = null,
     ) : SendStatus
     data class Failed(
         override val details: SendPaymentDetails,
         val message: WalletMessage,
         val recovery: PendingSendRecovery? = null,
+        /** Set while the mint hasn't confirmed this melt, so its outcome can be followed. */
+        val meltQuoteId: String? = null,
     ) : SendStatus
 }
 
@@ -482,7 +487,7 @@ fun UnifiedSendScreen(
                         val quote = meltQuote ?: error("No quote.")
                         val result = walletManager.meltTokens(quote.id, activeMintUrl)
                         paymentDetails = paymentDetails.withMeltResult(result)
-                        status = SendStatus.Sent(paymentDetails, result)
+                        status = SendStatus.Sent(paymentDetails, result, meltQuoteId = quote.id)
                     }
                     is LockedRail.Creq -> {
                         when (route) {
@@ -505,7 +510,7 @@ fun UnifiedSendScreen(
                                 status = SendStatus.Sending(paymentDetails)
                                 val result = walletManager.meltTokens(quote.id, activeMintUrl)
                                 paymentDetails = paymentDetails.withMeltResult(result)
-                                status = SendStatus.Sent(paymentDetails, result)
+                                status = SendStatus.Sent(paymentDetails, result, meltQuoteId = quote.id)
                                 return@launch
                             }
                             is CashuPaymentRequestRoute.AcquireThenPay -> {
@@ -559,7 +564,12 @@ fun UnifiedSendScreen(
                     ),
                 )
             } catch (t: Throwable) {
-                status = SendStatus.Failed(paymentDetails.resolvingFailed(), t.walletMessage, t as? PendingSendRecovery)
+                status = SendStatus.Failed(
+                    paymentDetails.resolvingFailed(),
+                    t.walletMessage,
+                    t as? PendingSendRecovery,
+                    meltQuoteId = (t as? MeltPaymentRecoveryException)?.takeIf { it.unresolved }?.quoteId,
+                )
             }
         }
     }
@@ -724,6 +734,30 @@ fun UnifiedSendScreen(
     // sheet handles it. The header chevron owns internal step-back (Confirm →
     // Amount → Input). Swallow back only while the melt is in flight.
     BackHandler(enabled = status is SendStatus.Sending || recoveringSend) {}
+
+    // A payment left on "Payment processing" or "Waiting for mint" moves to
+    // its final face once the ledger records the outcome: the check when the
+    // mint pays, the failure face when it gives the funds back. It stays on
+    // the waiting face until then. The pending-melt watcher and foreground
+    // polling refresh the ledger; this loop asks too, in case neither is
+    // running, at the same pace as the foreground poll.
+    val awaitedMeltQuoteId = status?.awaitedMeltQuoteId
+    val ledgerOutcome = remember(status, walletState.transactions) {
+        status?.resolvedBy(walletState.transactions)
+    }
+    LaunchedEffect(ledgerOutcome) {
+        if (ledgerOutcome != null) status = ledgerOutcome
+    }
+    LaunchedEffect(awaitedMeltQuoteId) {
+        if (awaitedMeltQuoteId == null) return@LaunchedEffect
+        while (true) {
+            delay(SEND_SETTLEMENT_RECHECK_MS)
+            runCatching {
+                walletManager.syncPendingMeltQuotes()
+                walletManager.loadTransactions(includeRemoteObservations = false)
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+    }
 
     // Quote preparation uses the same full-screen status layout as submission.
     // Keep operation state separate so cancelling a quote remains safe.

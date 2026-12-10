@@ -355,11 +355,14 @@ fun ReceiveLightningScreen(
     }
     val currency = CurrencyRegistry.currencyForMintUnit(effectiveUnit)
     val isSatUnit = effectiveUnit.equals("sat", ignoreCase = true)
+    // Fiat only while the Currency setting is on, like Send: with it off the
+    // keypad stays in sats and no fiat line shows, whatever price is cached.
+    val entryFiatPrice = priceState.btcPrice.takeIf { settings.showFiatBalance && it > 0 }
     val amountEntryContext = ReceiveAmountEntry.context(
         quoteUnit = effectiveUnit,
         mintUnitDecimals = currency.decimals,
         preferredPrimary = settings.amountDisplayPrimary,
-        btcPrice = priceState.btcPrice,
+        btcPrice = entryFiatPrice ?: 0.0,
         fiatCurrencyCode = priceState.currencyCode,
     )
     var previousAmountEntryContext by remember { mutableStateOf(amountEntryContext) }
@@ -552,7 +555,7 @@ fun ReceiveLightningScreen(
                 quoteUnit = quoteUnit,
                 mintUnitDecimals = decimals,
                 preferredPrimary = settings.amountDisplayPrimary,
-                btcPrice = priceState.btcPrice,
+                btcPrice = entryFiatPrice ?: 0.0,
                 fiatCurrencyCode = priceState.currencyCode,
             )
             amount = ReceiveAmountEntry.rawForBaseUnits(nextAmount, nextContext)
@@ -902,7 +905,7 @@ fun ReceiveLightningScreen(
                             onFlipEntryPrimary = { next ->
                                 settingsManager.setAmountDisplayPrimary(next.rawValue)
                             },
-                            btcPrice = priceState.btcPrice.takeIf { it > 0 },
+                            btcPrice = entryFiatPrice,
                             fiatCurrencyCode = priceState.currencyCode,
                             useBitcoinSymbol = settings.useBitcoinSymbol,
                             formatter = formatter,
@@ -1369,7 +1372,7 @@ fun ReceiveLightningScreen(
             quoteUnit = quoteUnit,
             mintUnitDecimals = quoteCurrency.decimals,
             preferredPrimary = settings.amountDisplayPrimary,
-            btcPrice = priceState.btcPrice,
+            btcPrice = entryFiatPrice ?: 0.0,
             fiatCurrencyCode = priceState.currencyCode,
         )
         ReusableAmountEditSheet(
@@ -1378,7 +1381,7 @@ fun ReceiveLightningScreen(
             unit = quoteUnit,
             entryContext = editEntryContext,
             fiatCurrencyCode = priceState.currencyCode,
-            btcPrice = priceState.btcPrice.takeIf { it > 0 },
+            btcPrice = entryFiatPrice,
             useBitcoinSymbol = settings.useBitcoinSymbol,
             formatter = formatter,
             onFlipEntryPrimary = { next ->

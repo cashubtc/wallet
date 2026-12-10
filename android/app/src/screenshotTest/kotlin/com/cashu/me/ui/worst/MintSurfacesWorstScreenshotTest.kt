@@ -8,29 +8,41 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.Protocols.CurrencyAmount
+import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.InspectorRowStyle
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.MintPickerMintRow
+import com.cashu.me.ui.mints.ConnectMintContext
+import com.cashu.me.ui.mints.ListEntryRow
 import com.cashu.me.ui.mints.MintDetailHeader
 import com.cashu.me.ui.mints.MintRow
+import com.cashu.me.ui.mints.SuggestedMintsFace
 import com.cashu.me.ui.theme.CashuTheme
 
 // Mint surfaces with demo data beside the worst realistic case. A mint names
@@ -256,3 +268,81 @@ fun mintAvatarFallbacksScreenshot() {
         Spacer(Modifier.height(8.dp))
     }
 }
+
+// Mints tab action rows and the mint detail's per-unit balances at the
+// largest text: every word wraps whole or the row stacks; none breaks inside.
+
+@PreviewTest
+@Preview(name = "mint-actions-units-compact-large-text", widthDp = 320, heightDp = 1100, fontScale = 2f)
+@Composable
+fun mintActionsAndUnitBalancesLargeTextScreenshot() {
+    Frame {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            ListEntryRow(
+                shape = RoundedCornerShape(12.dp),
+                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(24.dp)) },
+                title = "Add mint",
+                onClick = {},
+            )
+            ListEntryRow(
+                shape = RoundedCornerShape(12.dp),
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(24.dp)) },
+                title = "Discover mints",
+                onClick = {},
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        InspectorRow(
+            style = InspectorRowStyle.Standard,
+            label = "Balance",
+            value = balance(2_500),
+            secondaryValue = "$1.72",
+            leadingIcon = Icons.Outlined.CurrencyBitcoin,
+            valueMonospaced = true,
+        )
+        listOf("msat" to 2_500_000L, "usd" to 1_234_567L).forEach { (unit, amount) ->
+            InspectorRow(
+                style = InspectorRowStyle.Standard,
+                label = "Balance (${unit.uppercase()})",
+                value = CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted(),
+                leadingIcon = Icons.Outlined.Payments,
+                valueMonospaced = true,
+            )
+        }
+    }
+}
+
+// The connect-a-mint face with and without a failed add. The line under the
+// face lands at the same height in both: the error fills room already held.
+
+@Composable
+private fun ConnectFace(error: String?) {
+    Frame {
+        SuggestedMintsFace(
+            context = ConnectMintContext.AddMint,
+            existingUrls = emptySet(),
+            discoveryAvailable = true,
+            error = error,
+            enabled = true,
+            onAdd = {},
+            onAddCustom = {},
+            onDiscover = {},
+        )
+        HorizontalDivider(color = Color.Red, thickness = 2.dp)
+    }
+}
+
+@PreviewTest
+@Preview(name = "connect-mint-no-error", widthDp = 390, heightDp = 1000)
+@Composable
+fun connectMintNoErrorScreenshot() = ConnectFace(error = null)
+
+@PreviewTest
+@Preview(name = "connect-mint-error", widthDp = 390, heightDp = 1001)
+@Composable
+fun connectMintErrorScreenshot() = ConnectFace(
+    error = "Couldn't reach the mint. Check your connection and try again.",
+)

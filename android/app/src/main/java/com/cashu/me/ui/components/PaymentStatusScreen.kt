@@ -82,6 +82,24 @@ private val SpinnerSize = 64.dp
 
 enum class PaymentStatusPhase { Processing, Success, Failure }
 
+/** The one glyph the status hero shows for a phase and its qualifiers. */
+private enum class StatusGlyph { Spinner, Clock, Check, Caution, Cross }
+
+private fun statusGlyph(
+    phase: PaymentStatusPhase,
+    settlementPending: Boolean,
+    awaitingMint: Boolean,
+    caution: Boolean,
+): StatusGlyph = when (phase) {
+    PaymentStatusPhase.Processing -> StatusGlyph.Spinner
+    PaymentStatusPhase.Success -> if (settlementPending) StatusGlyph.Clock else StatusGlyph.Check
+    PaymentStatusPhase.Failure -> when {
+        awaitingMint -> StatusGlyph.Clock
+        caution -> StatusGlyph.Caution
+        else -> StatusGlyph.Cross
+    }
+}
+
 /**
  * The shared full-screen terminal for every pay flow (iOS PaymentStatusView):
  * processing → success/failure on the bare canvas. The glyph slot morphs
@@ -152,7 +170,9 @@ fun PaymentStatusScreen(
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         }
     }
-    LaunchedEffect(phase) {
+    // A waiting face that resolves later (a pending payment the mint settles
+    // or fails) gets the outcome's haptic too, within the same phase family.
+    LaunchedEffect(phase, settlementPending, awaitingMint) {
         when (phase) {
             // On a staged celebration mount the haptic belongs to beat 1 above.
             PaymentStatusPhase.Success -> if (!staged) {
@@ -241,17 +261,21 @@ fun PaymentStatusScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Top,
                 ) {
+                    // Keyed on the glyph, not the phase: a waiting clock that
+                    // later resolves to the check or the X stays in one phase
+                    // family, and keying on the phase alone cut between them.
+                    val glyph = statusGlyph(phase, settlementPending, awaitingMint, caution)
                     AnimatedContent(
-                        targetState = phase,
+                        targetState = glyph,
                         transitionSpec = {
                             // Only completed payments get overshoot. Failure and pending
                             // settle without bounce; reduced motion keeps the fade alone.
-                            val enter = if (reducedMotion || targetState == PaymentStatusPhase.Processing) {
+                            val enter = if (reducedMotion || targetState == StatusGlyph.Spinner) {
                                 fadeIn(tween(CashuMotion.StatusFadeInMs))
                             } else {
                                 fadeIn(tween(CashuMotion.StatusFadeInMs)) + scaleIn(
                                     animationSpec = spring(
-                                        dampingRatio = if (targetState == PaymentStatusPhase.Success && !settlementPending) {
+                                        dampingRatio = if (targetState == StatusGlyph.Check) {
                                             0.7f
                                         } else {
                                             Spring.DampingRatioNoBouncy
@@ -270,22 +294,21 @@ fun PaymentStatusScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             when (current) {
-                                PaymentStatusPhase.Processing -> SpinnerRing(
+                                StatusGlyph.Spinner -> SpinnerRing(
                                     size = SpinnerSize,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                PaymentStatusPhase.Success -> if (settlementPending) {
-                                    // Async settlement isn't the celebration
-                                    // beat: a pending clock, entering like the
-                                    // failure glyph — no bounce, no green
-                                    // check yet.
-                                    StatusCircleGlyph(
-                                        kind = StatusGlyphKind.Pending,
-                                        contentDescription = "Pending",
-                                        tint = CashuTheme.colors.pending,
-                                        modifier = Modifier.size(StatusGlyphSize),
-                                    )
-                                } else {
+                                // Async settlement, or a payment the mint hasn't
+                                // confirmed: not the celebration beat and not a
+                                // failure. A pending clock, entering like the
+                                // failure glyph, with no bounce.
+                                StatusGlyph.Clock -> StatusCircleGlyph(
+                                    kind = StatusGlyphKind.Pending,
+                                    contentDescription = "Pending",
+                                    tint = CashuTheme.colors.pending,
+                                    modifier = Modifier.size(StatusGlyphSize),
+                                )
+                                StatusGlyph.Check -> {
                                     // Two delivery paths for one §6 recipe:
                                     // the morph bounces off the phase change;
                                     // a celebration MOUNT stages off `entered`
@@ -329,31 +352,20 @@ fun PaymentStatusScreen(
                                             ),
                                     )
                                 }
-                                PaymentStatusPhase.Failure -> if (awaitingMint) {
-                                    // Unconfirmed, not failed: the pending clock.
-                                    StatusCircleGlyph(
-                                        kind = StatusGlyphKind.Pending,
-                                        contentDescription = "Pending",
-                                        tint = CashuTheme.colors.pending,
-                                        modifier = Modifier.size(StatusGlyphSize),
-                                    )
-                                } else if (caution) {
-                                    // The review's caution glyph (ConfirmCautionFace),
-                                    // entering like the failure X: no bounce.
-                                    Icon(
-                                        imageVector = Icons.Rounded.Warning,
-                                        contentDescription = "Warning",
-                                        tint = CashuTheme.colors.onPendingContainer,
-                                        modifier = Modifier.size(StatusGlyphSize),
-                                    )
-                                } else {
-                                    StatusCircleGlyph(
-                                        kind = StatusGlyphKind.Failure,
-                                        contentDescription = "Failed",
-                                        tint = failureTint,
-                                        modifier = Modifier.size(StatusGlyphSize),
-                                    )
-                                }
+                                // The review's caution glyph (ConfirmCautionFace),
+                                // entering like the failure X: no bounce.
+                                StatusGlyph.Caution -> Icon(
+                                    imageVector = Icons.Rounded.Warning,
+                                    contentDescription = "Warning",
+                                    tint = CashuTheme.colors.onPendingContainer,
+                                    modifier = Modifier.size(StatusGlyphSize),
+                                )
+                                StatusGlyph.Cross -> StatusCircleGlyph(
+                                    kind = StatusGlyphKind.Failure,
+                                    contentDescription = "Failed",
+                                    tint = failureTint,
+                                    modifier = Modifier.size(StatusGlyphSize),
+                                )
                             }
                         }
                     }
