@@ -875,13 +875,17 @@ enum WorstCaseFixtures {
             ]
         case .huge:
             // A wallet in daily use for three years. History is not paginated.
-            return (0..<1_000).map { index in
-                WalletTransaction(
-                    id: "huge-\(index)", amount: UInt64(1 + (index * 7_919) % 250_000),
-                    type: index.isMultiple(of: 3) ? .incoming : .outgoing,
-                    kind: index.isMultiple(of: 2) ? .lightning : .ecash,
-                    date: now.addingTimeInterval(Double(-index) * 97_000), status: .completed,
-                    mintUrl: index.isMultiple(of: 5) ? lnbitsMintA : "https://testnut.cashu.space"
+            // Each value is typed and built on its own line: as one
+            // expression, older compilers gave up type-checking it.
+            return (0..<1_000).map { (index: Int) -> WalletTransaction in
+                let amount: UInt64 = UInt64(1 + (index * 7_919) % 250_000)
+                let type: WalletTransaction.TransactionType = index.isMultiple(of: 3) ? .incoming : .outgoing
+                let kind: WalletTransaction.TransactionKind = index.isMultiple(of: 2) ? .lightning : .ecash
+                let age: TimeInterval = Double(index) * 97_000
+                let mintUrl: String = index.isMultiple(of: 5) ? lnbitsMintA : "https://testnut.cashu.space"
+                return WalletTransaction(
+                    id: "huge-\(index)", amount: amount, type: type, kind: kind,
+                    date: now.addingTimeInterval(-age), status: .completed, mintUrl: mintUrl
                 )
             }
         case .worst:
