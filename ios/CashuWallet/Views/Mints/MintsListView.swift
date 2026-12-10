@@ -206,7 +206,10 @@ struct MintsListView: View {
                 Label("Remove", systemImage: "trash")
             }
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        // A full swipe runs the action, as on Android. Remove is safe to
+        // reach that way: it opens the confirmation, it never removes by
+        // itself.
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button {
                 mintToRemove = mint
             } label: {
@@ -214,8 +217,7 @@ struct MintsListView: View {
             }
             .tint(.red)
         }
-        // No full swipe anywhere: an action needs its button tapped.
-        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if !isActive(mint) {
                 Button {
                     setActive(mint)

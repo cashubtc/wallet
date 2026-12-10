@@ -618,9 +618,9 @@ struct HistoryView: View {
             )
         )
         .accessibilityHint("Opens request details")
-        // No full swipe anywhere: an action needs its button tapped, so a
-        // long scroll gesture never removes or changes anything by itself.
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        // A full swipe asks to remove; the confirmation that follows is
+        // what removes.
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button {
                 requestPendingDeletion = request
             } label: {
