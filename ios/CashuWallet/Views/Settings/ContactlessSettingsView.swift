@@ -44,6 +44,9 @@ struct ContactlessSettingsView: View {
                 }
                 .glassButton()
                 .disabled(!ready || saving || limits == nil)
+                // The loading label hides itself from VoiceOver, so the
+                // button carries its own name.
+                .accessibilityLabel("Save limits")
                 .accessibilityValue(saving ? "In progress" : "")
                 .padding(.top, 12)
 

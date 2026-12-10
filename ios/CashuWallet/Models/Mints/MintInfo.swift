@@ -113,8 +113,8 @@ extension MintInfo {
 
     /// The address to show under a mint's name in a list, only when another
     /// mint in that list has the same name, so the two can be told apart.
-    /// The host is enough unless they share it too; then the path is added,
-    /// since mints on one host differ at the end of their paths.
+    /// The host is enough unless they share it too; then the port and path
+    /// are added, since mints on one host differ by one or the other.
     static func distinguishingAddress(for mint: MintInfo, among mints: [MintInfo]) -> String? {
         func nameKey(_ value: String) -> String {
             value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -126,9 +126,7 @@ extension MintInfo {
         let host = URL(string: mint.url)?.host ?? MintURLIdentity.normalized(mint.url)
         let sharesHost = twins.contains { (URL(string: $0.url)?.host ?? "") == host }
         guard sharesHost else { return host }
-        var path = URL(string: mint.url)?.path ?? ""
-        while path.hasSuffix("/") { path.removeLast() }
-        return path.isEmpty ? host : host + path
+        return mint.listAddress
     }
 
     /// The mint's address without its scheme: the host, plus the path when

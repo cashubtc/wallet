@@ -338,3 +338,34 @@ final class MintTransferRouteTests: XCTestCase {
         MintInfo(url: url, name: url, isActive: true, balance: balance)
     }
 }
+
+/// The address shown under a mint's name in a picker when another mint there
+/// has the same name.
+final class MintDistinguishingAddressTests: XCTestCase {
+    private func mint(_ url: String, _ name: String) -> MintInfo {
+        MintInfo(url: url, name: name, isActive: true, balance: 0)
+    }
+
+    func testMintsWithTheirOwnNamesShowNoAddress() {
+        let mints = [mint("https://mint.alpha.com", "Alpha"), mint("https://mint.beta.com", "Beta")]
+        XCTAssertNil(MintInfo.distinguishingAddress(for: mints[0], among: mints))
+    }
+
+    func testSameNamedMintsOnDifferentHostsShowTheHost() {
+        let mints = [mint("https://mint.alpha.com", "Cashu Mint"), mint("https://mint.beta.com/", "cashu mint ")]
+        XCTAssertEqual(MintInfo.distinguishingAddress(for: mints[0], among: mints), "mint.alpha.com")
+        XCTAssertEqual(MintInfo.distinguishingAddress(for: mints[1], among: mints), "mint.beta.com")
+    }
+
+    func testSameNamedMintsOnOneHostShowTheirPaths() {
+        let mints = [mint("https://mints.example.com/usd", "Example"), mint("https://mints.example.com/eur", "Example")]
+        XCTAssertEqual(MintInfo.distinguishingAddress(for: mints[0], among: mints), "mints.example.com/usd")
+        XCTAssertEqual(MintInfo.distinguishingAddress(for: mints[1], among: mints), "mints.example.com/eur")
+    }
+
+    func testSameNamedMintsOnOneHostShowTheirPorts() {
+        let mints = [mint("https://mint.local:3338", "Cashu mint"), mint("https://mint.local:3339", "Cashu mint")]
+        XCTAssertEqual(MintInfo.distinguishingAddress(for: mints[0], among: mints), "mint.local:3338")
+        XCTAssertEqual(MintInfo.distinguishingAddress(for: mints[1], among: mints), "mint.local:3339")
+    }
+}
