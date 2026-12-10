@@ -3,7 +3,7 @@ import SwiftUI
 /// Shared ledger row; hosts retain navigation and pending-token removal actions.
 struct TransactionRowView: View {
     @ObservedObject private var settings = SettingsManager.shared
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
     let transaction: WalletTransaction
     /// Names a transfer's destination mint in its title, as History does.
     var mints: [MintInfo] = []

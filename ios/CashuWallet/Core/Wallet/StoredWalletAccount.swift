@@ -21,8 +21,15 @@ struct StoredWalletAccount: Hashable {
 
     static func discover(database: WalletSqliteDatabase, repository: WalletRepository) async throws -> [Self] {
         // A failed scan must not become a successful, incomplete projection.
+        // Skip historical `.spent` proofs: active balances only hold unspent/pending/reserved
+        // proofs, and historical zero-balance accounts remain covered by transactions/quotes.
         var accounts = Set(await repository.getWallets().map { Self(mintURL: $0.mintUrl().url, unit: $0.unit()) })
-        for proof in try await database.getProofs(mintUrl: nil, unit: nil, state: nil, spendingConditions: nil) {
+        for proof in try await database.getProofs(
+            mintUrl: nil,
+            unit: nil,
+            state: [.unspent, .pending, .reserved],
+            spendingConditions: nil
+        ) {
             accounts.insert(Self(mintURL: proof.mintUrl.url, unit: proof.unit))
         }
         for transaction in try await database.listTransactions(mintUrl: nil, direction: nil, unit: nil) {

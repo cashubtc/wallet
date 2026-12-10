@@ -626,7 +626,7 @@ struct CashuPaymentRequestPayView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
 
     @State private var customAmountString = ""
     @State private var isPaying = false

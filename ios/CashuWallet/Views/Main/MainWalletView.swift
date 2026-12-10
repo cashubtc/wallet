@@ -25,7 +25,7 @@ struct MainWalletView: View {
     @EnvironmentObject var walletManager: WalletManager
     @EnvironmentObject var navigationManager: NavigationManager
     @ObservedObject var settings = SettingsManager.shared
-    @ObservedObject var priceService = PriceService.shared
+    var priceService = PriceService.shared
     @ObservedObject private var appLock = AppLockManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize

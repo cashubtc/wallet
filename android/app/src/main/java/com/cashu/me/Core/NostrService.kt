@@ -106,14 +106,36 @@ class NostrService(
 
     fun hasSeedDerivedKey(): Boolean = seedPrivateKeyBytes != null
 
-    fun seedDerivedPublicKeyHex(): String =
-        seedPrivateKeyBytes?.let { publicKeyOrNull(it)?.toHex() }.orEmpty()
+    fun seedDerivedPublicKeyHex(): String {
+        val key = seedPrivateKeyBytes ?: return ""
+        val keyHex = key.toHex()
+        cachedSeedPubkeyForKeyHex?.let { (cachedKeyHex, cachedPubkey) ->
+            if (cachedKeyHex == keyHex) return cachedPubkey
+        }
+        val derived = publicKeyOrNull(key)?.toHex().orEmpty()
+        cachedSeedPubkeyForKeyHex = keyHex to derived
+        return derived
+    }
 
     /** Seed-derived private key hex — the wallet's primary P2PK signing key (iOS primaryP2PKPrivateKeyHex). */
     fun seedDerivedPrivateKeyHex(): String? = seedPrivateKeyBytes?.toHex()
 
-    fun seedDerivedNpub(): String =
-        seedPrivateKeyBytes?.let { key -> publicKeyOrNull(key)?.let { Bech32.encode("npub", it) } }.orEmpty()
+    fun seedDerivedNpub(): String {
+        val pubHex = seedDerivedPublicKeyHex()
+        if (pubHex.isEmpty()) return ""
+        cachedSeedNpubForPubHex?.let { (cachedPub, cachedNpub) ->
+            if (cachedPub == pubHex) return cachedNpub
+        }
+        val npub = Bech32.encode("npub", hexToBytes(pubHex))
+        cachedSeedNpubForPubHex = pubHex to npub
+        return npub
+    }
+
+    @Volatile
+    private var cachedSeedPubkeyForKeyHex: Pair<String, String>? = null
+
+    @Volatile
+    private var cachedSeedNpubForPubHex: Pair<String, String>? = null
 
     fun resetForWalletBoundary(deleteStoredKey: Boolean) {
         if (deleteStoredKey) secureStorage.delete(StorageKeys.secureNostrPrivateKey)
@@ -121,6 +143,8 @@ class NostrService(
         privateKeyBytes = null
         seedPrivateKeyBytes = null
         currentSeed = null
+        cachedSeedPubkeyForKeyHex = null
+        cachedSeedNpubForPubHex = null
         mutableState.value = NostrState(signerType = NostrSignerType.Seed)
     }
 
@@ -182,13 +206,25 @@ class NostrService(
         }
 
     companion object {
+        private const val MAX_PUBKEY_CACHE_SIZE = 256
+        private val pubkeyCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
         internal fun requireStoredCustomKey(customKey: String?): String =
             customKey ?: throw IllegalStateException(
                 "Generate or import a custom key before switching key sources.",
             )
 
-        /** Returns the x-only public key hex for [privateKeyHex], derived by CDK. */
-        fun publicKeyHex(privateKeyHex: String): String = CdkNostrKeys.publicKeyHex(privateKeyHex)
+        /** Returns the x-only public key hex for [privateKeyHex], derived by CDK (cached). */
+        fun publicKeyHex(privateKeyHex: String): String {
+            val normalized = privateKeyHex.trim().lowercase()
+            pubkeyCache[normalized]?.let { return it }
+            val derived = CdkNostrKeys.publicKeyHex(normalized)
+            if (pubkeyCache.size >= MAX_PUBKEY_CACHE_SIZE) {
+                pubkeyCache.clear()
+            }
+            pubkeyCache[normalized] = derived
+            return derived
+        }
 
         fun hexToBytes(hex: String): ByteArray {
             val clean = hex.trim().removePrefix("0x")

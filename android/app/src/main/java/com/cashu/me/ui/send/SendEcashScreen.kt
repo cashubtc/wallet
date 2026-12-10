@@ -73,6 +73,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -298,7 +299,9 @@ fun SendEcashScreen(
     // normalization and error copy cannot diverge by source.
     val p2pkValidation = remember(p2pkInput) { validateP2PKRecipientKey(p2pkInput) }
     val validatedP2pkPubkey = p2pkValidation.normalizedKey.takeIf { p2pkOn }
-    val primaryP2pkPublicKey = settingsManager.primaryP2PKKeyInfo()?.publicKey
+    val primaryP2pkPublicKey = remember(settings.p2pkKeys, settings.nostrSignerType) {
+        settingsManager.primaryP2PKKeyInfo()?.publicKey
+    }
     val p2pkRecipientIsPrimaryKey = validatedP2pkPubkey?.let { recipient ->
         isPrimaryP2pkRecipient(
             recipient = recipient,
@@ -822,7 +825,9 @@ internal fun rememberP2pkScannerQuickActions(
         context.getSystemService(ClipboardManager::class.java)
     }
     val haptics = rememberWalletHaptics()
-    val primaryPublicKey = settingsManager.primaryP2PKKeyInfo()?.publicKey
+    val primaryPublicKey = remember(settings.p2pkKeys, settings.nostrSignerType) {
+        settingsManager.primaryP2PKKeyInfo()?.publicKey
+    }
     var clipboardHasText by remember(systemClipboard) {
         mutableStateOf(hasClipboardTextWithoutReading(systemClipboard))
     }
@@ -956,30 +961,34 @@ private fun GeneratedFace(
     var manualCheckResult: PendingTokenClaimCheckResult? by remember(result.token) {
         mutableStateOf(null)
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
     // Poll the mint to detect when the recipient redeems the token. Mirrors
     // iOS startClaimPolling: the spinner shows for the whole watch session
     // (flipping Pending↔Checking per probe made the row flicker), and intervals
     // back off 5s → 15s until claimed or the screen leaves composition.
-    LaunchedEffect(result.token, mintUrl, pollingEnabled) {
+    // Lifecycle-gated to STARTED so backgrounded apps stop waking CPU/radio.
+    LaunchedEffect(result.token, mintUrl, pollingEnabled, lifecycleOwner) {
         if (!pollingEnabled) {
             if (claimState != ClaimState.Claimed) claimState = ClaimState.Pending
             return@LaunchedEffect
         }
         claimState = ClaimState.Checking
         var interval = 5_000L
-        while (true) {
-            delay(interval)
-            // A spent proof moves the tracked token to Claimed. Probe failures
-            // keep Checking and the automatic watcher keeps trying.
-            when (checkGeneratedTokenClaim(walletManager, result.token, mintUrl)) {
-                PendingTokenClaimCheckResult.Claimed -> {
-                    claimState = ClaimState.Claimed
-                    return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (claimState != ClaimState.Claimed) {
+                delay(interval)
+                // A spent proof moves the tracked token to Claimed. Probe failures
+                // keep Checking and the automatic watcher keeps trying.
+                when (checkGeneratedTokenClaim(walletManager, result.token, mintUrl)) {
+                    PendingTokenClaimCheckResult.Claimed -> {
+                        claimState = ClaimState.Claimed
+                        return@repeatOnLifecycle
+                    }
+                    PendingTokenClaimCheckResult.NotClaimed -> Unit
+                    is PendingTokenClaimCheckResult.Failed -> Unit
                 }
-                PendingTokenClaimCheckResult.NotClaimed -> Unit
-                is PendingTokenClaimCheckResult.Failed -> Unit
+                interval = (interval + 1_000L).coerceAtMost(15_000L)
             }
-            interval = (interval + 1_000L).coerceAtMost(15_000L)
         }
     }
 

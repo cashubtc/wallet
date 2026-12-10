@@ -59,11 +59,12 @@ internal class WalletTransactionLoader(
         mints: List<MintInfo>,
         includeRemoteObservations: Boolean = true,
         observingQuoteId: String? = null,
-    ): WalletTransactionLoadResult {
+    ): WalletTransactionLoadResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val trackedMintUrls = mints.map { it.url }.toSet()
         val savedTokens = walletStore.loadSavedTokens()
         val pendingReceiveTokens = walletStore.loadPendingReceiveTokens()
-        val previous = walletStore.loadTransactions().filter { !it.isPendingReceiveToken }
+        val rawPrevious = walletStore.loadTransactions()
+        val previous = rawPrevious.filter { !it.isPendingReceiveToken }
         // Synthesized invoice rows use the quote id as their row id; CDK rows
         // use transaction ids. Only CDK rows may suppress a fresh quote read.
         val previousAccountTransactions = previous.filter { it.id != it.quoteId }
@@ -138,7 +139,8 @@ internal class WalletTransactionLoader(
             }
         }
         val quoteIdsWithTransactions = remoteWithStages.mapNotNull { it.quoteId }.toSet()
-        val mintQuoteTimestamps = walletStore.loadMintQuoteTimestamps().toMutableMap()
+        val initialMintQuoteTimestamps = walletStore.loadMintQuoteTimestamps()
+        val mintQuoteTimestamps = initialMintQuoteTimestamps.toMutableMap()
         val quoteRead = runCatching { gateway.listUnissuedMintQuotes() }
         quoteRead.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
         // A transfer's destination quote is paid by the wallet itself, so it is
@@ -205,9 +207,14 @@ internal class WalletTransactionLoader(
         // The cache keeps the rows from before transfers are folded into
         // single rows. A failed read falls back to these, so a folded row is
         // never folded twice.
-        walletStore.saveTransactions(merged)
-        walletStore.saveMintQuoteTimestamps(pruneMintQuoteTimestamps(merged, mintQuoteTimestamps))
-        return WalletTransactionLoadResult(
+        if (merged != rawPrevious) {
+            walletStore.saveTransactions(merged)
+        }
+        val prunedTimestamps = pruneMintQuoteTimestamps(merged, mintQuoteTimestamps)
+        if (prunedTimestamps != initialMintQuoteTimestamps) {
+            walletStore.saveMintQuoteTimestamps(prunedTimestamps)
+        }
+        WalletTransactionLoadResult(
             transactions = foldingTransfers(merged, transfers, mints),
             pendingReceiveTokens = pendingReceiveTokens,
         )

@@ -22,7 +22,7 @@ struct TransactionAmountColumn: View {
     private var alignment: HorizontalAlignment { isStacked ? .leading : .trailing }
 
     @ObservedObject var settings: SettingsManager = .shared
-    @ObservedObject var priceService: PriceService = .shared
+    var priceService: PriceService = .shared
 
     @ViewBuilder
     var body: some View {

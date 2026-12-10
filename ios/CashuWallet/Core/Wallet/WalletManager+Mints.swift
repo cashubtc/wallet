@@ -24,7 +24,8 @@ extension WalletManager {
         ) {
             try await self.mintService.addMint(url: url)
         }
-        performICloudBackup()
+        cachedDiscoveredAccounts = nil
+        performICloudBackupInBackground()
         Task { await NostrMintBackupService.shared.backupCurrentMintsIfEnabled() }
         restoreAddedMintInBackground(url: mint.url)
         SentryService.breadcrumb("Mint added", category: "wallet.mint")
@@ -58,10 +59,11 @@ extension WalletManager {
                 }
 
                 guard self.mintService.isMintTracked(url: url) else { return }
+                self.cachedDiscoveredAccounts = nil
 
                 await self.refreshBalance()
                 await self.loadTransactions()
-                self.performICloudBackup()
+                self.performICloudBackupInBackground()
                 await NostrMintBackupService.shared.backupCurrentMintsIfEnabled()
                 SentryService.breadcrumb("Mint restore completed", category: "wallet.mint")
             } catch {
@@ -91,8 +93,9 @@ extension WalletManager {
             )
             return false
         }
+        cachedDiscoveredAccounts = nil
         await refreshBalance()
-        performICloudBackup()
+        performICloudBackupInBackground()
         Task { await NostrMintBackupService.shared.backupCurrentMintsIfEnabled() }
         SentryService.breadcrumb("Mint removed", category: "wallet.mint")
         return true
@@ -202,15 +205,41 @@ extension WalletManager {
         }
     }
 
+    /// Returns cached discovered accounts merged with live repository wallets,
+    /// running the full SQLite scan only once per repository session (or when
+    /// explicitly invalidated/forced).
+    func discoverAccountsAssumingLease(forceRefresh: Bool = false) async throws -> [StoredWalletAccount] {
+        guard let db, let walletRepository else { return [] }
+        if !forceRefresh, let cached = cachedDiscoveredAccounts {
+            var merged = Set(cached)
+            var changed = false
+            for wallet in await walletRepository.getWallets() {
+                let account = StoredWalletAccount(mintURL: wallet.mintUrl().url, unit: wallet.unit())
+                if merged.insert(account).inserted {
+                    changed = true
+                }
+            }
+            if changed {
+                let sorted = merged.sorted { ($0.mintURL, $0.unitName) < ($1.mintURL, $1.unitName) }
+                cachedDiscoveredAccounts = sorted
+                return sorted
+            }
+            return cached
+        }
+        let discovered = try await StoredWalletAccount.discover(database: db, repository: walletRepository)
+        cachedDiscoveredAccounts = discovered
+        return discovered
+    }
+
     /// Internal form for a higher-level workflow that already owns the shared
     /// repository lease. Never call this from an uncoordinated task.
     func refreshBalanceAssumingWalletOperationLease() async {
-        guard let walletRepository = walletRepository else { return }
+        guard walletRepository != nil else { return }
         let mintUrls = trackedMintUrlsForWalletAccess()
         
         guard !mintUrls.isEmpty else {
-            balance = 0
-            balancesByUnit = [:]
+            if balance != 0 { balance = 0 }
+            if !balancesByUnit.isEmpty { balancesByUnit = [:] }
             walletStore.saveBalancesByUnit([:])
             return
         }
@@ -218,7 +247,7 @@ extension WalletManager {
         guard let db else { return }
         let projection: StoredBalanceProjection
         do {
-            let accounts = try await StoredWalletAccount.discover(database: db, repository: walletRepository)
+            let accounts = try await discoverAccountsAssumingLease()
                 .filter { account in mintUrls.contains { account.matches(mintURL: $0) } }
             projection = try await StoredBalanceProjection.load(accounts: accounts, previousTotals: balancesByUnit) { account in
                 try await db.getBalance(mintUrl: MintUrl(url: account.mintURL), unit: account.unit, state: [.unspent])
@@ -233,8 +262,9 @@ extension WalletManager {
             (url, projection.balance(mintURL: url, unit: .sat) ?? mints.first { $0.url == url }?.balance ?? 0)
         })
         mintService.updateMintBalances(balancesByMintURL)
-        balance = unitTotals["sat"] ?? 0
-        balancesByUnit = unitTotals
+        let newSatBalance = unitTotals["sat"] ?? 0
+        if balance != newSatBalance { balance = newSatBalance }
+        if balancesByUnit != unitTotals { balancesByUnit = unitTotals }
         walletStore.saveBalancesByUnit(unitTotals)
     }
 }

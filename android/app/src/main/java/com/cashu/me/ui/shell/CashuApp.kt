@@ -65,6 +65,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.cashu.me.R
 import com.cashu.me.App.AppContainer
 import com.cashu.me.Core.Navigation.CashuRoute
@@ -159,17 +161,44 @@ fun CashuApp(containerFlow: StateFlow<AppContainer?>) {
     }
 }
 
+private data class AppGateSlice(
+    val isInitialized: Boolean,
+    val needsOnboarding: Boolean,
+    val isRuntimeReady: Boolean,
+)
+
+private data class AppSettingsSlice(
+    val appLockEnabled: Boolean,
+    val enablePaymentRequests: Boolean,
+)
+
 @Composable
 private fun CashuAppContent(container: AppContainer) {
-    val walletState by container.walletManager.state.collectAsState()
-    val settings by container.settingsManager.state.collectAsState()
+    val walletSlice by remember(container.walletManager) {
+        container.walletManager.state
+            .map { AppGateSlice(it.isInitialized, it.needsOnboarding, it.isRuntimeReady) }
+            .distinctUntilChanged()
+    }.collectAsState(
+        initial = container.walletManager.state.value.let {
+            AppGateSlice(it.isInitialized, it.needsOnboarding, it.isRuntimeReady)
+        },
+    )
+    val settingsSlice by remember(container.settingsManager) {
+        container.settingsManager.state
+            .map { AppSettingsSlice(it.appLockEnabled, it.enablePaymentRequests) }
+            .distinctUntilChanged()
+    }.collectAsState(
+        initial = container.settingsManager.state.value.let {
+            AppSettingsSlice(it.appLockEnabled, it.enablePaymentRequests)
+        },
+    )
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isAuthenticated = walletState.isInitialized && !walletState.needsOnboarding
-    val isRuntimeReady = isAuthenticated && walletState.isRuntimeReady
+    val isAuthenticated = walletSlice.isInitialized && !walletSlice.needsOnboarding
+    val isRuntimeReady = isAuthenticated && walletSlice.isRuntimeReady
     // StartupTimingMetric's full-display boundary: cached balance and
     // transaction history have both been decoded into WalletState.
-    ReportDrawnWhen { walletState.isInitialized }
-    SecureWindowEffect(enabled = settings.appLockEnabled)
+    ReportDrawnWhen { walletSlice.isInitialized }
+    SecureWindowEffect(enabled = settingsSlice.appLockEnabled)
 
     LaunchedEffect(Unit) {
         container.walletManager.initialize()
@@ -186,7 +215,7 @@ private fun CashuAppContent(container: AppContainer) {
     val shouldListenForRequests =
         container.runtimePolicy.startExternalListeners &&
             isRuntimeReady &&
-            settings.enablePaymentRequests
+            settingsSlice.enablePaymentRequests
     val shouldListenForRequestsRef by rememberUpdatedState(shouldListenForRequests)
 
     LaunchedEffect(isRuntimeReady) {
@@ -285,8 +314,8 @@ private fun CashuAppContent(container: AppContainer) {
 
     // Root gating cross-fades (fade-through) instead of hard-cutting.
     val gate = when {
-        !walletState.isInitialized -> AppGate.Loading
-        walletState.needsOnboarding -> AppGate.Onboarding
+        !walletSlice.isInitialized -> AppGate.Loading
+        walletSlice.needsOnboarding -> AppGate.Onboarding
         else -> AppGate.Shell
     }
     // The onboarding→wallet ASCII handoff. Hoisted here — above the gate's

@@ -35,7 +35,7 @@ struct CurrencyAmountDisplay: View {
     /// announce it.
     var announcesNote: Bool = true
 
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
     @ObservedObject private var settings = SettingsManager.shared
 
     /// Display-mode fiat string; nil when no price is loaded or the amount
