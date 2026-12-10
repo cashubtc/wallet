@@ -426,6 +426,7 @@ private fun NavGraphBuilder.tabDestinations(
     ) {
         MintsScreen(
             walletManager = container.walletManager,
+            settingsManager = container.settingsManager,
             mintDiscoveryManager = container.mintDiscoveryManager,
             onOpenMint = { mint -> navController.navigate(mintDetailRouteFor(mint.url)) },
             onTransfer = onTransfer,

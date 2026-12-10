@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.MintDiscoveryManager
+import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintRemovalConfirmationMessage
@@ -85,6 +86,7 @@ import kotlinx.coroutines.CancellationException
 @Composable
 fun MintsScreen(
     walletManager: WalletManager,
+    settingsManager: SettingsManager,
     mintDiscoveryManager: MintDiscoveryManager,
     onOpenMint: (MintInfo) -> Unit,
     onTransfer: (fromMintUrl: String?) -> Unit,
