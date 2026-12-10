@@ -42,7 +42,6 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.QrCode
 import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.NPCService
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -2232,7 +2231,6 @@ internal fun ReusableDescriptionEditSheet(
                 PrimaryButton(
                     text = "Save",
                     onClick = { onDone(description.trim().ifEmpty { null }) },
-                    colors = ButtonDefaults.buttonColors(),
                     modifier = Modifier.fillMaxWidth().testTag("reusable-description-save"),
                 )
             }

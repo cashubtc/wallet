@@ -289,6 +289,8 @@ internal fun SuggestedMintsFace(
         }
 
         Spacer(Modifier.height(CashuTheme.spacing.loose))
+        // Both footer links are grey, like onboarding's Add by URL and iOS's
+        // text links: they are minor ways in, not the sheet's main action.
         Column(verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default)) {
             GhostButton(
                 context = TextButtonContext.Screen,
@@ -298,6 +300,7 @@ internal fun SuggestedMintsFace(
                 text = "Add by URL",
                 onClick = onAddCustom,
                 leadingIcon = Icons.Outlined.Add,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag(UiTestTags.ConnectMintAddCustom),
@@ -310,6 +313,7 @@ internal fun SuggestedMintsFace(
                     text = "Discover mints",
                     onClick = onDiscover,
                     leadingIcon = Icons.Outlined.Search,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag(UiTestTags.ConnectMintDiscover),

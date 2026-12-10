@@ -105,6 +105,7 @@ import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.animatedBlur
 import com.cashu.me.ui.components.morphBlur
@@ -1089,7 +1090,9 @@ private fun OnboardingInfoSheet(title: String, paragraphs: List<String>, onDismi
                 }
             }
             Spacer(Modifier.height(CashuTheme.spacing.comfortable))
-            PrimaryButton(text = "Got it", onClick = onDismiss)
+            // Dismissal-only, so the quiet second-choice button, like the
+            // Locked Ecash explainer's Got it (iOS uses the same style).
+            SecondaryButton(text = "Got it", onClick = onDismiss)
         }
     }
 }

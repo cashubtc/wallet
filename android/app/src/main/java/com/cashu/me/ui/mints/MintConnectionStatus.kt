@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +24,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.TextButtonContext
 
 /**
  * The Connection row. When a refresh failed ([showsRecovery]) a retry reads
@@ -125,11 +125,13 @@ private fun RecoveryText(modifier: Modifier = Modifier) {
 
 @Composable
 private fun RetryButton(checking: Boolean, onRetry: () -> Unit, labelAlignment: Alignment) {
-    TextButton(onClick = onRetry, enabled = !checking,
-        colors = ButtonDefaults.textButtonColors(
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        )) {
+    GhostButton(
+        onClick = onRetry,
+        context = TextButtonContext.Compact,
+        enabled = !checking,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
         // Both states share one box as wide as the wider one, so the tap
         // that starts a retry doesn't widen the button and re-wrap the
         // "Couldn't refresh" text beside it. The label keeps to the edge it

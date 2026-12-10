@@ -323,6 +323,26 @@ like a port, make the Android-native choice instead.
   recovery in a payment's button slot (Send's Change Amount, Choose Another
   Mint, Retry Quote, and the amountless invoice's Transfer) is the
   `SecondaryButton`, as on Transfer's review and on iOS.)*
+  *(2026-12-10, button picks, both apps where marked:*
+  - *A reveal sheet's Reveal is the main button and its Copy is the quiet
+    `SecondaryButton`. The recovery-phrase sheet now matches the private-key
+    sheet: Reveal Recovery Phrase in inverted ink, Copy Recovery Phrase as
+    the second choice, cross-fading between the two.*
+  - *A sheet's "Got it" that only dismisses is the `SecondaryButton`: the
+    onboarding explainers (What is ecash, the mint-list backup) now match
+    the Locked Ecash explainer.*
+  - *Inverted ink stays only where `PrimaryButton`'s doc lists it (Add Mint
+    and the key and recovery-phrase reveal sheets). Wallet Connect's Save,
+    the reusable invoice description's Save, and restore progress's
+    Continue use the default main colours.*
+  - *Grey, `onSurfaceVariant`, is the colour of a minor text link that
+    opens another way in: Add by URL on onboarding and on Connect a mint,
+    and Discover mints beside it, as iOS draws its text links.*
+  - *A text action whose label holds its width for a spinner or cross-fades
+    between states uses `GhostButton`'s content overload, which gives the
+    text the context's font: Retry on a mint that couldn't refresh, Send
+    Max, Max on the balance line, and Transfer's Max pill, all `.Compact`.
+    They set their own padding and colours, never a font.)*
 - Bottom sheets (`ModalBottomSheet`) for choosers/pickers/inspectors; pushed
   destinations for flows. `NavigationBar` for tabs. Simple confirmations use
   `ActionConfirmationSheet`; destructive actions use a red primary button

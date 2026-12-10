@@ -70,7 +70,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.material3.ButtonDefaults
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.CompactSheetContent
 import androidx.compose.runtime.LaunchedEffect
@@ -384,7 +383,6 @@ private fun NwcBudgetSheet(
                 PrimaryButton(
                     text = "Save",
                     onClick = ::save,
-                    colors = ButtonDefaults.buttonColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

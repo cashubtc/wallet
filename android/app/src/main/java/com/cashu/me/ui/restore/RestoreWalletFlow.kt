@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -1171,7 +1170,6 @@ fun RestoreProgressStep(
                 },
                 enabled = state.allSettled && !state.finishing,
                 loading = state.finishing,
-                colors = ButtonDefaults.filledTonalButtonColors(),
             )
             Text(
                 text = "If you restored a different seed, continuing replaces your previous wallet. Its backup is kept until you continue.",
