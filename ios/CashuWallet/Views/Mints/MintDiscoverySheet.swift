@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Nostr-relay discovery list, without chrome of its own — hosts supply the
+/// The mint directory list, without chrome of its own — hosts supply the
 /// navigation container and title. The list owns add execution and row state so
 /// every host gets the same success/failure behavior.
 struct MintDiscoveryList: View {
@@ -9,7 +9,6 @@ struct MintDiscoveryList: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var walletManager: WalletManager
     @ObservedObject private var discoveryManager = MintDiscoveryManager.shared
-    @ObservedObject private var settings = SettingsManager.shared
 
     @State private var searchText = ""
     @State private var addStates: [String: MintDiscoveryAddState] = [:]
@@ -19,78 +18,73 @@ struct MintDiscoveryList: View {
             .onDisappear { discoveryManager.clearDiscoveredMints() }
     }
 
-    @ViewBuilder
     private var content: some View {
-        if !settings.useWebsockets {
-            NativeEmptyState(
-                title: "WebSockets Required",
-                systemImage: "antenna.radiowaves.left.and.right.slash",
-                description: "Discovery uses Nostr relays over WebSockets. Enable them in Settings → Privacy."
-            )
-        } else {
-            List {
-                if !addedMints.isEmpty {
-                    Section {
-                        ForEach(addedMints) { mint in addedRow(for: mint) }
-                    } header: {
-                        Text("Added")
-                    }
+        List {
+            if !addedMints.isEmpty {
+                Section {
+                    ForEach(addedMints) { mint in addedRow(for: mint) }
+                } header: {
+                    Text("Added")
                 }
+            }
 
-                if !discoverableMints.isEmpty {
-                    Section {
-                        ForEach(discoverableMints) { mint in discoverableRow(for: mint) }
-                    } header: {
-                        Text("Discovered")
+            if !discoverableMints.isEmpty {
+                Section {
+                    ForEach(discoverableMints) { mint in discoverableRow(for: mint) }
+                } header: {
+                    Text("Discovered")
+                } footer: {
+                    if !discoveryManager.usedNostrFallback {
+                        Text("Ratings from imf.gg")
                     }
-                } else if addedMints.isEmpty && !discoveryManager.isDiscovering {
-                    Section {
-                        if searchText.isEmpty {
-                            NativeEmptyState(
-                                title: "No Mints Found",
-                                systemImage: "magnifyingglass",
-                                description: "Pull down to retry.",
-                                style: .section
-                            )
-                        } else {
-                            NativeEmptyState(
-                                title: "No Results",
-                                systemImage: "magnifyingglass",
-                                description: "No mint matches \"\(searchText)\".",
-                                style: .section
-                            )
-                        }
-                    }
-                    .listRowBackground(Color.clear)
                 }
+            } else if addedMints.isEmpty && !discoveryManager.isDiscovering {
+                Section {
+                    if searchText.isEmpty {
+                        NativeEmptyState(
+                            title: "No Mints Found",
+                            systemImage: "magnifyingglass",
+                            description: "Pull down to retry.",
+                            style: .section
+                        )
+                    } else {
+                        NativeEmptyState(
+                            title: "No Results",
+                            systemImage: "magnifyingglass",
+                            description: "No mint matches \"\(searchText)\".",
+                            style: .section
+                        )
+                    }
+                }
+                .listRowBackground(Color.clear)
             }
-            .listSectionSpacing(8)
-            .contentMargins(.top, 0, for: .scrollContent)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if discoveryManager.isDiscovering {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Discovering mints…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .accessibilityElement(children: .combine)
+        }
+        .listSectionSpacing(8)
+        .contentMargins(.top, 0, for: .scrollContent)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if discoveryManager.isDiscovering {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Discovering mints…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .accessibilityElement(children: .combine)
             }
-            .animation(reduceMotion ? nil : CashuMotion.reflow, value: addStates)
-            .searchable(
-                text: $searchText,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Search mints"
-            )
-            .refreshable { await discoveryManager.discoverMints() }
-            .task {
-                if discoveryManager.discoveredMints.isEmpty {
-                    await discoveryManager.discoverMints()
-                }
+        }
+        .animation(reduceMotion ? nil : CashuMotion.reflow, value: addStates)
+        .searchable(
+            text: $searchText,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Search mints"
+        )
+        .refreshable { await discoveryManager.discoverMints(refresh: true) }
+        .task {
+            if discoveryManager.discoveredMints.isEmpty {
+                await discoveryManager.discoverMints()
             }
         }
     }
@@ -187,11 +181,18 @@ struct MintDiscoveryList: View {
                 MintMethodIcons(methods: mint.methods)
                     .layoutPriority(1)
             }
-            Text(mint.url)
+            DiscoveredMintSubtitle(mint: mint)
                 .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            if mint.auditFailing {
+                HStack(spacing: 3) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .imageScale(.small)
+                    Text("Failing audits")
+                }
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 

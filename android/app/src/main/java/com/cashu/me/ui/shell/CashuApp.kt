@@ -307,6 +307,7 @@ private fun CashuAppContent(container: AppContainer) {
                 AppGate.Loading -> LoadingScreen()
                 AppGate.Onboarding -> OnboardingScreen(
                     walletManager = container.walletManager,
+                    mintDirectory = container.mintDirectory,
                     nostrMintBackupService = container.nostrMintBackupService,
                     handoff = onboardingHandoff,
                 )
@@ -759,6 +760,7 @@ private fun AuthenticatedShell(container: AppContainer) {
                 walletManager = container.walletManager,
                 settingsManager = container.settingsManager,
                 priceService = container.priceService,
+                mintDirectory = container.mintDirectory,
                 onClose = close,
                 onScan = {
                     flowHandoff.request(
@@ -848,7 +850,7 @@ private fun AuthenticatedShell(container: AppContainer) {
 
             WalletFlow.ConnectMint -> ConnectMintSheetContent(
                 walletManager = container.walletManager,
-                settingsManager = container.settingsManager,
+                mintDirectory = container.mintDirectory,
                 mintDiscoveryManager = container.mintDiscoveryManager,
                 context = ConnectMintContext.AddMint,
                 allowCleartextLocalTestMints = container.runtimePolicy.allowCleartextLocalTestMints,

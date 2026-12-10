@@ -308,7 +308,6 @@ fun MintsScreen(
                 )
                 MintDiscoveryContent(
                     walletManager = walletManager,
-                    settingsManager = settingsManager,
                     mintDiscoveryManager = mintDiscoveryManager,
                 )
             }

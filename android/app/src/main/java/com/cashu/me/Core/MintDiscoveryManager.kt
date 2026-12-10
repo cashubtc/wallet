@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -45,9 +46,11 @@ import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.PaymentMethodKind
 
 data class MintDiscoveryState(
-    val discoveredMints: List<MintInfo> = emptyList(),
+    val discoveredMints: List<DiscoveredMint> = emptyList(),
     val isDiscovering: Boolean = false,
     val hasCompletedDiscovery: Boolean = false,
+    /** The list came from Nostr because the directory was unreachable. */
+    val usedNostrFallback: Boolean = false,
 )
 
 interface MintDiscoverySettings {
@@ -107,6 +110,7 @@ class HttpMintPreviewFetcher(
 
 class MintDiscoveryManager(
     private val settings: MintDiscoverySettings,
+    private val directory: MintDirectory = MintDirectory(),
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
@@ -123,15 +127,42 @@ class MintDiscoveryManager(
     private val validationJobs = ConcurrentHashMap<ValidationKey, Job>()
     private val previewPermits = Semaphore(PREVIEW_CONCURRENCY)
 
-    suspend fun discoverMints(): List<MintInfo> {
+    /**
+     * Lists mints from the Internet Mint Finder, falling back to NIP-87
+     * announcements on Nostr relays when the directory cannot be reached.
+     */
+    suspend fun discoverMints(refresh: Boolean = false): List<DiscoveredMint> {
         if (mutableState.value.isDiscovering) return mutableState.value.discoveredMints
-        if (!settings.useWebsockets) return emptyList()
 
         val generation = discoveryGeneration.incrementAndGet()
         cancelPendingValidations()
-        relayDiscoveryActive.set(true)
         closeAllConnections()
         mutableState.value = MintDiscoveryState(isDiscovering = true)
+
+        val listed = try {
+            directory.mints(refresh)
+        } catch (error: CancellationException) {
+            if (discoveryGeneration.get() == generation) mutableState.value = MintDiscoveryState()
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+        if (discoveryGeneration.get() != generation) return mutableState.value.discoveredMints
+
+        if (listed != null) {
+            mutableState.value = MintDiscoveryState(discoveredMints = listed, hasCompletedDiscovery = true)
+            return listed
+        }
+        if (!settings.useWebsockets) {
+            mutableState.value = MintDiscoveryState(hasCompletedDiscovery = true, usedNostrFallback = true)
+            return emptyList()
+        }
+        mutableState.value = MintDiscoveryState(isDiscovering = true, usedNostrFallback = true)
+        return discoverOnNostr(generation)
+    }
+
+    private suspend fun discoverOnNostr(generation: Long): List<DiscoveredMint> {
+        relayDiscoveryActive.set(true)
         return try {
             withContext(Dispatchers.IO) {
                 configuredRelays()
@@ -230,7 +261,8 @@ class MintDiscoveryManager(
                         current
                     } else {
                         current.copy(
-                            discoveredMints = current.discoveredMints + discovered.mergedWithPreview(fetched),
+                            discoveredMints = current.discoveredMints +
+                                DiscoveredMint(discovered.mergedWithPreview(fetched)),
                         )
                     }
                 }

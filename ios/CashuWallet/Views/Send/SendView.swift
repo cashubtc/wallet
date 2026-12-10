@@ -3135,7 +3135,6 @@ struct UnifiedSendView: View {
             route: $connectMintRoute,
             onAdd: addMint,
             existingURLs: Set(walletManager.mints.map(\.url)),
-            discoveryAvailable: settings.useWebsockets,
             errorMessage: addMintError,
             onHeightChange: { newHeight in
                 // Ignore re-measures from the off-screen picker while a step is

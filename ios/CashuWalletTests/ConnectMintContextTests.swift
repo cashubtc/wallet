@@ -26,16 +26,14 @@ final class ConnectMintContextTests: XCTestCase {
         )
     }
 
-    func testCuratedShortlistIsNonEmptyAndUsesHTTPS() {
-        // The picker's whole value is recognition over recall; an empty list
-        // would silently degrade it to a bare "Add by URL" link.
-        XCTAssertFalse(RecommendedMint.suggested.isEmpty)
-        for mint in RecommendedMint.suggested {
-            XCTAssertTrue(
-                mint.url.hasPrefix("https://"),
-                "Curated mint \(mint.name) must be HTTPS"
-            )
-            XCTAssertFalse(mint.name.isEmpty)
+    @MainActor
+    func testFallbackShortlistIsNonEmptyAndCanonical() {
+        // Shown when the directory is unreachable; an empty list would silently
+        // degrade the picker to a bare "Add by URL" link.
+        XCTAssertFalse(MintDirectory.fallbackRecommendations.isEmpty)
+        for mint in MintDirectory.fallbackRecommendations {
+            XCTAssertEqual(canonicalDiscoveredMintURL(mint.url), mint.url)
+            XCTAssertNotNil(mint.name)
         }
     }
 

@@ -1,7 +1,10 @@
 package com.cashu.me.ui.mints
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,18 +37,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.cashu.me.Core.DiscoveredMint
+import com.cashu.me.Core.MintDirectory
 import com.cashu.me.Core.MintDiscoveryManager
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.canonicalDiscoveredMintUrl
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.shortenMintUrl
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.ui.components.DiscoveredMintSubtitle
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.MintAvatar
@@ -96,11 +101,12 @@ private enum class ConnectMintStep { Picker, AddCustom, Discover }
 private val SuggestedRowAvatarSize = 36.dp
 private val SuggestedRowAddGlyphSize = 24.dp
 private val SuggestedRowTextGap = 2.dp
+private const val SuggestedRowCount = 3
 
 /**
  * The single "connect a mint" surface, shared by the wallet-home empty state and
- * the Send flow's no-mints face. Recognition over recall: a curated shortlist to
- * tap, with custom-URL entry and Nostr discovery as in-sheet steps rather than
+ * the Send flow's no-mints face. Recognition over recall: the best rated mints to
+ * tap, with custom-URL entry and discovery as in-sheet steps rather than
  * separate destinations.
  *
  * The surface owns its own [SheetHeader] so it can swap the title and reveal a
@@ -109,7 +115,7 @@ private val SuggestedRowTextGap = 2.dp
 @Composable
 fun ConnectMintSheetContent(
     walletManager: WalletManager,
-    settingsManager: SettingsManager,
+    mintDirectory: MintDirectory,
     mintDiscoveryManager: MintDiscoveryManager,
     context: ConnectMintContext,
     onMintAdded: () -> Unit,
@@ -117,7 +123,7 @@ fun ConnectMintSheetContent(
     allowCleartextLocalTestMints: Boolean = false,
 ) {
     val walletState by walletManager.state.collectAsState()
-    val settings by settingsManager.state.collectAsState()
+    val recommendations by mintDirectory.recommendations.collectAsState()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 
@@ -134,6 +140,7 @@ fun ConnectMintSheetContent(
     }
 
     BackHandler(enabled = step != ConnectMintStep.Picker) { goBack() }
+    LaunchedEffect(mintDirectory) { mintDirectory.loadRecommendations(retryingFallback = true) }
 
     fun quickAdd(url: String) {
         if (isQuickAdding) return
@@ -187,10 +194,10 @@ fun ConnectMintSheetContent(
             when (current) {
                 ConnectMintStep.Picker -> SuggestedMintsFace(
                     context = context,
+                    mints = recommendations,
                     existingUrls = remember(walletState.mints) {
                         walletState.mints.map { it.url }.toSet()
                     },
-                    discoveryAvailable = settings.useWebsockets,
                     error = quickAddError,
                     enabled = !isQuickAdding,
                     onAdd = ::quickAdd,
@@ -215,7 +222,6 @@ fun ConnectMintSheetContent(
 
                 ConnectMintStep.Discover -> MintDiscoveryContent(
                     walletManager = walletManager,
-                    settingsManager = settingsManager,
                     mintDiscoveryManager = mintDiscoveryManager,
                     onMintAdded = onMintAdded,
                 )
@@ -226,21 +232,23 @@ fun ConnectMintSheetContent(
 
 /**
  * The picker face, split out from [ConnectMintSheetContent] so it can be
- * exercised without standing up the wallet/settings/discovery managers.
+ * exercised without standing up the wallet/directory/discovery managers.
+ * [mints] is null while the shortlist loads.
  */
 @Composable
 internal fun SuggestedMintsFace(
     context: ConnectMintContext,
+    mints: List<DiscoveredMint>?,
     existingUrls: Set<String>,
-    discoveryAvailable: Boolean,
     error: String?,
     enabled: Boolean,
     onAdd: (String) -> Unit,
     onAddCustom: () -> Unit,
     onDiscover: () -> Unit,
 ) {
-    val suggested = remember(existingUrls) {
-        RecommendedMints.filterNot { it.url in existingUrls }
+    val suggested = remember(mints, existingUrls) {
+        val existing = existingUrls.mapNotNull(::canonicalDiscoveredMintUrl).toSet()
+        mints?.filterNot { it.url in existing }?.take(SuggestedRowCount)
     }
 
     Column(
@@ -266,20 +274,25 @@ internal fun SuggestedMintsFace(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (suggested.isNotEmpty()) {
+        if (suggested == null || suggested.isNotEmpty()) {
             Spacer(Modifier.height(CashuTheme.spacing.section))
             SectionHeader(
-                // Not "Suggested": the disclaimer two lines up says this wallet
-                // isn't affiliated with any mint, and suggesting implies it is.
-                text = "Known mints",
+                // Ranked by community reviews rather than chosen by this wallet,
+                // which isn't affiliated with any mint.
+                text = if (suggested == null || suggested.any { it.rating != null }) "Top rated" else "Known mints",
                 contentPadding = PaddingValues(bottom = CashuTheme.spacing.snug),
             )
-            suggested.forEachIndexed { index, mint ->
-                SuggestedMintRow(
-                    mint = mint,
-                    enabled = enabled,
-                    onClick = { onAdd(mint.url) },
-                )
+            if (suggested == null) {
+                // Same count as the loaded list so the sheet keeps its height.
+                repeat(SuggestedRowCount) { SuggestedMintPlaceholderRow() }
+            } else {
+                suggested.forEach { mint ->
+                    SuggestedMintRow(
+                        mint = mint,
+                        enabled = enabled,
+                        onClick = { onAdd(mint.url) },
+                    )
+                }
             }
         }
 
@@ -302,44 +315,36 @@ internal fun SuggestedMintsFace(
                     .fillMaxWidth()
                     .testTag(UiTestTags.ConnectMintAddCustom),
             )
-            // Discovery rides Nostr relays over WebSockets. With the setting off it
-            // can only show a "turn this on" dead end, so it isn't offered at all.
-            if (discoveryAvailable) {
-                GhostButton(
-                    context = TextButtonContext.Screen,
-                    text = "Discover mints",
-                    onClick = onDiscover,
-                    leadingIcon = Icons.Outlined.Search,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(UiTestTags.ConnectMintDiscover),
-                )
-            }
+            GhostButton(
+                context = TextButtonContext.Screen,
+                text = "Discover mints",
+                onClick = onDiscover,
+                leadingIcon = Icons.Outlined.Search,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(UiTestTags.ConnectMintDiscover),
+            )
         }
     }
 }
 
 @Composable
 private fun SuggestedMintRow(
-    mint: RecommendedMint,
+    mint: DiscoveredMint,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    // Synthetic record so the shared avatar's Coil + monogram fallback applies —
-    // these mints aren't tracked yet, so there's no stored MintInfo to hand it.
-    val preview = remember(mint) {
-        MintInfo(url = mint.url, name = mint.name, iconUrl = mint.iconUrl)
-    }
+    val name = mint.info.name
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .semantics { contentDescription = "Add ${mint.name}" }
+            .semantics(mergeDescendants = true) { contentDescription = "Add $name" }
             .padding(vertical = CashuTheme.spacing.default),
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MintAvatar(mint = preview, size = SuggestedRowAvatarSize)
+        MintAvatar(mint = mint.info, size = SuggestedRowAvatarSize)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(SuggestedRowTextGap),
@@ -347,19 +352,13 @@ private fun SuggestedMintRow(
             // Row title and the subtitle above share a size and separate by weight
             // and colour — that is what keeps this face to four type sizes.
             Text(
-                text = mint.name,
+                text = name,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = shortenMintUrl(mint.url),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            DiscoveredMintSubtitle(mint = mint, style = MaterialTheme.typography.bodySmall)
         }
         Icon(
             imageVector = Icons.Outlined.AddCircle,
@@ -368,5 +367,27 @@ private fun SuggestedMintRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(SuggestedRowAddGlyphSize),
         )
+    }
+}
+
+@Composable
+private fun SuggestedMintPlaceholderRow() {
+    val fill = MaterialTheme.colorScheme.surfaceContainerHighest
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {}
+            .padding(vertical = CashuTheme.spacing.default),
+        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(SuggestedRowAvatarSize).background(fill, CircleShape))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(SuggestedRowTextGap + 4.dp),
+        ) {
+            Box(Modifier.size(width = 120.dp, height = 12.dp).background(fill, MaterialTheme.shapes.extraSmall))
+            Box(Modifier.size(width = 168.dp, height = 10.dp).background(fill, MaterialTheme.shapes.extraSmall))
+        }
     }
 }

@@ -263,7 +263,7 @@ Pushed route. `LargeTopAppBar(title = mint.name)`. Loads `MintInfo` asynchronous
 
 ### 5.3 Discover Mints
 
-Pushed route (not a sheet — it's a search list). `LargeTopAppBar(title = "Discover")` + M3 `SearchBar` below. List shows curated/recommended mints from `MintDiscoveryManager`. Each row: name, description, method chips, and trailing `FilledTonalButton("Add")` (changes to "Added" check on success).
+Pushed route (not a sheet — it's a search list). `LargeTopAppBar(title = "Discover")` + M3 `SearchBar` below. List shows mints from the Internet Mint Finder (imf.gg) via `MintDirectory`, ranked by a Bayesian average of their NIP-87 review ratings and flagged when the imf.gg auditor's last swap through them failed. If the directory is unreachable, `MintDiscoveryManager` falls back to kind `38172` announcements on the configured Nostr relays (only with WebSockets enabled). Each row: name, method chips, rating and host, and a trailing add button (changes to an "Added" check on success). The onboarding and connect-a-mint shortlists use the same directory's best rated mints that pass their audits.
 
 ---
 

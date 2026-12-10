@@ -10,10 +10,22 @@ struct DiscoveredMint: Identifiable, Hashable {
     let pubkey: String?
     var description: String?
     var methods: [PaymentMethodKind] = []
+    var rating: MintRating?
+    /// The auditor's last swap through this mint failed.
+    var auditFailing = false
 
     var displayName: String {
         if let name, !name.isEmpty { return name }
         return URL(string: url)?.host ?? url
+    }
+
+    /// The URL without its scheme, keeping any path that tells mints on one host apart.
+    var host: String {
+        var host = url
+        for scheme in ["https://", "http://"] where host.hasPrefix(scheme) {
+            host.removeFirst(scheme.count)
+        }
+        return host
     }
 
     static func == (lhs: DiscoveredMint, rhs: DiscoveredMint) -> Bool {
@@ -79,8 +91,8 @@ enum MintDiscoveryPreviewParser {
         guard let document = try? JSONDecoder().decode(MintInfoDocument.self, from: data) else {
             return nil
         }
-        let mintSettings = document.nuts?["4"]?.activeMethods ?? []
-        let meltSettings = document.nuts?["5"]?.activeMethods ?? []
+        let mintSettings = document.nuts?.mint?.activeMethods ?? []
+        let meltSettings = document.nuts?.melt?.activeMethods ?? []
         let reported = (mintSettings + meltSettings).compactMap { PaymentMethodKind(rawValue: $0.method.lowercased()) }
         let methods = PaymentMethodKind.allCases.filter(reported.contains)
         return MintDiscoveryPreview(
@@ -95,7 +107,7 @@ enum MintDiscoveryPreviewParser {
         let name: String?
         let description: String?
         let iconUrl: String?
-        let nuts: [String: NutSettings]?
+        let nuts: Nuts?
 
         private enum CodingKeys: String, CodingKey {
             case name
@@ -111,7 +123,25 @@ enum MintDiscoveryPreviewParser {
             description = try container.decodeIfPresent(String.self, forKey: .description)
             iconUrl = try container.decodeIfPresent(String.self, forKey: .iconUrlSnake)
                 ?? container.decodeIfPresent(String.self, forKey: .iconUrlCamel)
-            nuts = try container.decodeIfPresent([String: NutSettings].self, forKey: .nuts)
+            nuts = try? container.decodeIfPresent(Nuts.self, forKey: .nuts)
+        }
+    }
+
+    /// Only NUT-04 and NUT-05 matter here. Other NUTs use their own shapes
+    /// (NUT-29 lists methods as plain strings) and must not fail the document.
+    private struct Nuts: Decodable {
+        let mint: NutSettings?
+        let melt: NutSettings?
+
+        private enum CodingKeys: String, CodingKey {
+            case mint = "4"
+            case melt = "5"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            mint = try? container.decodeIfPresent(NutSettings.self, forKey: .mint)
+            melt = try? container.decodeIfPresent(NutSettings.self, forKey: .melt)
         }
     }
 
@@ -189,6 +219,8 @@ final class MintDiscoveryManager: ObservableObject {
 
     @Published private(set) var discoveredMints: [DiscoveredMint] = []
     @Published private(set) var isDiscovering = false
+    /// Whether the list came from Nostr because the directory was unreachable.
+    @Published private(set) var usedNostrFallback = false
 
     private var webSocketTasks: [URLSessionWebSocketTask] = []
     private var sessions: [URLSession] = []
@@ -196,11 +228,17 @@ final class MintDiscoveryManager: ObservableObject {
     private var seenURLs: Set<String> = []
     private var discoveryGeneration = 0
     private var relayDiscoveryActive = false
+    private var directoryRequestActive = false
+    private let directory: MintDirectory
     private let previewFetcher: MintDiscoveryPreviewFetching
     private let previewPermits = MintDiscoveryPreviewPermits(4)
     private let discoveryWindowNanoseconds: UInt64 = 3 * 1_000_000_000
 
-    init(previewFetcher: MintDiscoveryPreviewFetching = HTTPMintDiscoveryPreviewFetcher()) {
+    init(
+        directory: MintDirectory = .shared,
+        previewFetcher: MintDiscoveryPreviewFetching = HTTPMintDiscoveryPreviewFetcher()
+    ) {
+        self.directory = directory
         self.previewFetcher = previewFetcher
     }
 
@@ -215,23 +253,49 @@ final class MintDiscoveryManager: ObservableObject {
     func clearDiscoveredMints() {
         discoveryGeneration &+= 1
         relayDiscoveryActive = false
+        directoryRequestActive = false
         cancelValidationTasks()
         closeAllConnections()
         seenURLs = []
         discoveredMints = []
+        usedNostrFallback = false
         updateDiscoveryState()
     }
 
-    func discoverMints() async {
+    /// Lists mints from the Internet Mint Finder, falling back to NIP-87
+    /// announcements on Nostr relays when the directory cannot be reached.
+    func discoverMints(refresh: Bool = false) async {
         guard !isDiscovering else { return }
-        guard SettingsManager.shared.useWebsockets else { return }
 
         discoveryGeneration &+= 1
         let generation = discoveryGeneration
         cancelValidationTasks()
         closeAllConnections()
         seenURLs = []
+        directoryRequestActive = true
+        updateDiscoveryState()
+
+        let listed = try? await directory.mints(refresh: refresh)
+        guard discoveryGeneration == generation else { return }
+        directoryRequestActive = false
+
+        if let listed {
+            discoveredMints = listed
+            usedNostrFallback = false
+            updateDiscoveryState()
+            return
+        }
+
         discoveredMints = []
+        usedNostrFallback = true
+        guard SettingsManager.shared.useWebsockets else {
+            updateDiscoveryState()
+            return
+        }
+        await discoverOnNostr(generation: generation)
+    }
+
+    private func discoverOnNostr(generation: Int) async {
         relayDiscoveryActive = true
         updateDiscoveryState()
 
@@ -378,7 +442,7 @@ final class MintDiscoveryManager: ObservableObject {
     }
 
     private func updateDiscoveryState() {
-        isDiscovering = relayDiscoveryActive || !validationTasks.isEmpty
+        isDiscovering = directoryRequestActive || relayDiscoveryActive || !validationTasks.isEmpty
     }
 
     private func closeAllConnections() {

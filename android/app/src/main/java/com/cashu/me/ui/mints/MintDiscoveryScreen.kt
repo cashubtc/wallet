@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material.icons.outlined.SignalCellularConnectedNoInternet0Bar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -58,14 +57,16 @@ import com.cashu.me.ui.theme.quietSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AppLogger
+import com.cashu.me.Core.DiscoveredMint
 import com.cashu.me.Core.MintDiscoveryManager
-import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.canonicalDiscoveredMintUrl
 import com.cashu.me.Core.shortenMintUrl
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.components.CashuSearchBar
+import com.cashu.me.ui.components.DiscoveredMintSubtitle
+import com.cashu.me.ui.components.MintAuditFailingLabel
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.MintMethodChips
@@ -77,12 +78,10 @@ private val DiscoveryActionGlyphSize = 28.dp
 @Composable
 fun MintDiscoveryContent(
     walletManager: WalletManager,
-    settingsManager: SettingsManager,
     mintDiscoveryManager: MintDiscoveryManager,
     onMintAdded: () -> Unit = {},
 ) {
     val walletState by walletManager.state.collectAsState()
-    val settings by settingsManager.state.collectAsState()
     val discoveryState by mintDiscoveryManager.state.collectAsState()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -98,7 +97,7 @@ fun MintDiscoveryContent(
         derivedStateOf {
             val q = query.trim()
             discoveryState.discoveredMints.filter { mint ->
-                val displayName = mint.discoveryDisplayName()
+                val displayName = mint.info.discoveryDisplayName()
                 q.isBlank() ||
                     displayName.contains(q, ignoreCase = true) ||
                     mint.url.contains(q, ignoreCase = true)
@@ -120,11 +119,8 @@ fun MintDiscoveryContent(
         }
     }
 
-    LaunchedEffect(settings.useWebsockets) {
-        if (settings.useWebsockets &&
-            discoveryState.discoveredMints.isEmpty() &&
-            !discoveryState.isDiscovering
-        ) {
+    LaunchedEffect(Unit) {
+        if (discoveryState.discoveredMints.isEmpty() && !discoveryState.isDiscovering) {
             scope.launch {
                 runCatching { mintDiscoveryManager.discoverMints() }
             }
@@ -140,7 +136,7 @@ fun MintDiscoveryContent(
             refreshing = true
             scope.launch {
                 try {
-                    mintDiscoveryManager.discoverMints()
+                    mintDiscoveryManager.discoverMints(refresh = true)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Throwable) {
@@ -165,15 +161,6 @@ fun MintDiscoveryContent(
             placeholder = "Search mints",
         )
 
-        if (!settings.useWebsockets) {
-            EmptyState(
-                icon = Icons.Outlined.SignalCellularConnectedNoInternet0Bar,
-                title = "WebSockets Required",
-                supporting = "Discovery uses Nostr relays over WebSockets. Enable them in Settings → Privacy.",
-            )
-            return@Column
-        }
-
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = refreshDiscovery,
@@ -197,17 +184,12 @@ fun MintDiscoveryContent(
                         discoveryState.hasCompletedDiscovery -> EmptyState(
                             icon = Icons.Outlined.SearchOff,
                             title = "No mints found",
-                            supporting = "Mints announced on Nostr show up here as they arrive. Pull down to refresh or tap Retry.",
+                            supporting = "Pull down to refresh or tap Retry.",
                             actionLabel = "Retry",
                             onAction = refreshDiscovery,
                             fillHeight = false,
                         )
-                        else -> EmptyState(
-                            icon = Icons.Outlined.SignalCellularConnectedNoInternet0Bar,
-                            title = "Listening on Nostr…",
-                            supporting = "Mints announced on Nostr show up here as they arrive.",
-                            fillHeight = false,
-                        )
+                        else -> Unit
                     }
                 }
             }
@@ -278,6 +260,21 @@ fun MintDiscoveryContent(
                                 )
                             }
                         }
+                        if (!discoveryState.usedNostrFallback) {
+                            item(key = "source", contentType = "source") {
+                                Text(
+                                    text = "Ratings from imf.gg",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .animateItem()
+                                        .padding(
+                                            horizontal = CashuTheme.spacing.comfortable,
+                                            vertical = CashuTheme.spacing.snug,
+                                        ),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -288,12 +285,12 @@ fun MintDiscoveryContent(
 
 @Composable
 private fun DiscoveryRow(
-    mint: MintInfo,
+    mint: DiscoveredMint,
     state: DiscoveryRowState,
     onAdd: () -> Unit,
 ) {
-    val displayName = mint.discoveryDisplayName()
-    val displayMint = remember(mint, displayName) { mint.copy(name = displayName) }
+    val displayName = mint.info.discoveryDisplayName()
+    val displayMint = remember(mint, displayName) { mint.info.copy(name = displayName) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -319,17 +316,16 @@ private fun DiscoveryRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (!mint.supportedMintMethods.isNullOrEmpty() || !mint.supportedMeltMethods.isNullOrEmpty()) {
-                    MintMethodChips(mint = mint)
+                if (!mint.info.supportedMintMethods.isNullOrEmpty() ||
+                    !mint.info.supportedMeltMethods.isNullOrEmpty()
+                ) {
+                    MintMethodChips(mint = mint.info)
                 }
             }
-            Text(
-                text = shortenMintUrl(mint.url),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-            )
+            DiscoveredMintSubtitle(mint = mint, style = MaterialTheme.typography.bodySmall)
+            if (mint.auditFailing) {
+                MintAuditFailingLabel(style = MaterialTheme.typography.bodySmall)
+            }
             if (state is DiscoveryRowState.Failed) {
                 Text(
                     text = state.message,
