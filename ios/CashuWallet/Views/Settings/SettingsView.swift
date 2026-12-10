@@ -1366,15 +1366,23 @@ struct BackupView: View {
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
 
-            Button(showWords ? "Copy Recovery Phrase" : "Reveal Recovery Phrase") {
-                if showWords {
-                    copyToClipboard()
-                } else {
-                    revealWords()
-                }
+            // Reveal is the sheet's one primary action; once the words are
+            // showing, Copy is a quieter follow-up and drops to the secondary
+            // style, as on the private-key sheet.
+            if showWords {
+                // Arrives where Reveal was: the second tap of a double tap
+                // must not copy the phrase.
+                Button("Copy Recovery Phrase") { copyToClipboard() }
+                    .flatSheetSecondaryButton()
+                    .settlesBeforeTaps()
+            } else {
+                // Copy takes this spot once the words show; the leaving Reveal
+                // stops taking touches, so a tap meant for Copy is not taken
+                // as a second Reveal.
+                Button("Reveal Recovery Phrase") { revealWords() }
+                    .glassButton()
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
-            .flatSheetSecondaryButton()
-            .contentTransition(.opacity)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 20)

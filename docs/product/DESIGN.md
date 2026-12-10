@@ -1053,7 +1053,10 @@ right tool for the job.
   Receive, Copy, Restore, etc. *(2026-10-18: a payment's commit is no longer
   the white primary. Send's "Pay {amount} sat", the Cashu request's Pay and
   Transfer's "Transfer {amount}" use the quiet `.flatSheetSecondaryButton()`,
-  as Android's neutral `PrimaryButton` fill already did.)*
+  as Android's neutral `PrimaryButton` fill already did.)* *(2026-12-10: a
+  Settings page's main action is plain `glassButton()`, like the others there;
+  Lightning address "Try setup again" dropped its `prominent:` inverted-ink
+  fill. `prominent:` stays on the Lightning address Share under the QR.)*
 - **Second action — `.flatSheetSecondaryButton()`** (= `FlatSheetSecondaryButtonStyle`):
   the quiet filled capsule, same size and type as `glassButton()`, a 11%
   primary fill with primary ink. It is for the second choice beside or under
@@ -1064,7 +1067,12 @@ right tool for the job.
   inline Copy beside other content stays a text link. A payment's commit also uses it (the 2026-10-18 note above).
   *(2026-12-10: the Top up sheet's Copy Invoice and the History receipt's
   Check Status moved here from `glassButton()`, matching Receive's invoice and
-  Send's token screen.)*
+  Send's token screen.)* *(2026-12-10: a sheet that only explains and closes
+  (What is ecash?, the mint-list backup explainer in onboarding, Locked Ecash)
+  closes with Got it in this style, never `glassButton()`. A reveal sheet makes
+  Reveal the `glassButton()` main action and Copy this quiet style once the
+  secret shows: the Backup sheet's recovery phrase now matches the private-key
+  sheet, replacing the 2026-09-14 single quiet button that served both.)*
 - **Text link — `.textLinkButton()`** (= `TextLinkButtonStyle`): the canonical
   borderless, text-only tertiary action. `.subheadline.weight(.medium)`,
   `.secondary`, press-dim to 0.6, disabled 0.4 — the same feedback family as
@@ -1075,7 +1083,10 @@ right tool for the job.
   "Skip for now", "Copy", and "Add custom mint URL". Defined
   in `ios/CashuWallet/Views/Components/LiquidGlassModifiers.swift`. Every
   inline Retry is a text link too (restore rows, Lightning Address, mint
-  detail), so it dims while its retry runs.
+  detail), so it dims while its retry runs. *(2026-12-10: Home's "View all
+  activity" and the Retry in Receive ecash's fee row moved onto this style from
+  a hand-styled plain button and the system default. "View all activity" drops
+  from body to subheadline as a result.)*
 - **Text link under a CTA — `.ctaStackTextLinkButton()`**
   (= `CtaStackTextLinkButtonStyle`): the text link that sits directly under a
   full-width capsule ("Receive Later", the onboarding chassis' skip slot). It

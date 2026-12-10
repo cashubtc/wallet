@@ -705,13 +705,11 @@ struct MainWalletView: View {
                     Text("View all activity")
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                 }
-                .font(.body.weight(.medium))
-                .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .textLinkButton()
             .accessibilityHint("Switches to the History tab")
         }
     }

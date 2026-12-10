@@ -722,7 +722,9 @@ struct OnboardingView: View {
             }) {
                 Text("Got it")
             }
-            .glassButton()
+            // Dismissal only, so the quiet second-choice style, like the
+            // Locked Ecash explainer's Got it.
+            .flatSheetSecondaryButton()
             .padding(.top, 4)
         }
         .padding(28)
@@ -774,7 +776,9 @@ struct OnboardingView: View {
             }) {
                 Text("Got it")
             }
-            .glassButton()
+            // Dismissal only, so the quiet second-choice style, like the
+            // Locked Ecash explainer's Got it.
+            .flatSheetSecondaryButton()
             .padding(.top, 4)
         }
         .padding(28)

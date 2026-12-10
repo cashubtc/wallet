@@ -292,6 +292,7 @@ struct ReceiveTokenDetailView: View {
                                     Text("Retry")
                                         .frame(minHeight: PaymentDetailMetrics.minimumTouchHeight)
                                 }
+                                .textLinkButton()
                                 .disabled(!isValidToken)
                             }
                             .paymentDetailRow()

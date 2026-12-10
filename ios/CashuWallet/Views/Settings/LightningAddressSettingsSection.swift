@@ -73,7 +73,7 @@ struct LightningAddressSettingsSection: View {
                         } label: {
                             LoadingButtonLabel(title: "Try setup again", isLoading: retryingSetup)
                         }
-                        .glassButton(prominent: true)
+                        .glassButton()
                         .disabled(retryingSetup)
                         .accessibilityLabel("Try setup again")
                         .accessibilityValue(retryingSetup ? "In progress" : "")
