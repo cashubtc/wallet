@@ -186,6 +186,7 @@ private val StageBlurRadius = 6.dp
 // than applied as `Modifier.alpha`, which is not the same thing — see SeedGrid.
 private const val SeedUnblurredAlpha = 0.28f
 private val SeedCardRadius = 14.dp
+private val SeedRevealHintRadius = 12.dp
 private val SeedCardPadding = 20.dp
 private val AckIconSize = 22.dp
 private val SelectIconSize = 24.dp
@@ -1325,7 +1326,19 @@ internal fun SeedPhraseReveal(
     ) {
         SeedGrid(words = words, revealed = revealed)
         if (!revealed) {
+            // Unblurred (reduced motion, older Android), the faded numbers stay
+            // crisp and the hint ran into them. A patch of the card's own colour
+            // behind the hint keeps it clear, as the blur does elsewhere.
+            val hintBacking = if (rememberSeedGridCanBlur()) {
+                Modifier
+            } else {
+                Modifier
+                    .clip(RoundedCornerShape(SeedRevealHintRadius))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = CashuTheme.spacing.default, vertical = CashuTheme.spacing.tight)
+            }
             Column(
+                modifier = hintBacking,
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.micro),
             ) {
@@ -1381,10 +1394,7 @@ internal fun SeedPhraseReveal(
  */
 @Composable
 private fun SeedGrid(words: List<String>, revealed: Boolean) {
-    val reducedMotion = rememberReducedMotion()
-    val canBlur = !LocalInspectionMode.current &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        !reducedMotion
+    val canBlur = rememberSeedGridCanBlur()
     // The reveal is a ramp, not a cut: the radius animates 9 → 0 on reveal
     // (and back on hide), so the placeholder → real-word swap lands under a
     // still-heavy blur and resolves — iOS `.blur(radius:)` on `.snappy`.
@@ -1397,8 +1407,10 @@ private fun SeedGrid(words: List<String>, revealed: Boolean) {
         label = "seed-reveal-blur",
     )
     val fade = if (!revealed && !canBlur) SeedUnblurredAlpha else 1f
-    val indexStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero()
-    val wordStyle = MaterialTheme.typography.bodyMedium.copy(
+    // iOS `RecoveryWordGrid` sets the number and the word in body-size mono,
+    // 6pt apart, which fits two columns on a phone rather than three.
+    val indexStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero()
+    val wordStyle = MaterialTheme.typography.bodyLarge.copy(
         fontFamily = CashuTheme.fonts.mono,
         fontWeight = FontWeight.Medium,
     )
@@ -1411,7 +1423,7 @@ private fun SeedGrid(words: List<String>, revealed: Boolean) {
         textMeasurer.measure("m".repeat(maxOf(8, words.maxOfOrNull { it.length } ?: 8)), wordStyle).size.width.toDp()
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cellWidth = indexWidth + CashuTheme.spacing.micro + wordWidth
+        val cellWidth = indexWidth + CashuTheme.spacing.tight + wordWidth
         val columns = ((maxWidth + SeedGridColumnGap) / (cellWidth + SeedGridColumnGap)).toInt().coerceIn(1, 3)
         val scale = (maxWidth / cellWidth).coerceAtMost(1f)
         Column(
@@ -1431,17 +1443,17 @@ private fun SeedGrid(words: List<String>, revealed: Boolean) {
                 )
                 .then(if (canBlur) Modifier.animatedBlur(blurRadiusState) else Modifier),
             verticalArrangement = Arrangement.spacedBy(SeedGridRowGap),
+            // iOS sizes each column to the longest word and centres the grid
+            // in the card; stretched columns left the grid sitting left of centre.
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             words.chunked(columns).forEachIndexed { rowIndex, rowWords ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(SeedGridColumnGap),
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(SeedGridColumnGap)) {
                     rowWords.forEachIndexed { columnIndex, word ->
                         val number = rowIndex * columns + columnIndex + 1
                         Row(
                             modifier = Modifier
-                                .weight(1f)
+                                .width(cellWidth * scale)
                                 .then(
                                     if (revealed) {
                                         Modifier.clearAndSetSemantics {
@@ -1453,7 +1465,7 @@ private fun SeedGrid(words: List<String>, revealed: Boolean) {
                                     },
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.micro),
+                            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight),
                         ) {
                             Text(
                                 text = "%02d".format(number),
@@ -1480,6 +1492,15 @@ private fun SeedGrid(words: List<String>, revealed: Boolean) {
             }
         }
     }
+}
+
+/** Whether the hidden seed grid blurs, or falls back to faded placeholders. */
+@Composable
+private fun rememberSeedGridCanBlur(): Boolean {
+    val reducedMotion = rememberReducedMotion()
+    return !LocalInspectionMode.current &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !reducedMotion
 }
 
 // ---------------------------------------------------------------------------

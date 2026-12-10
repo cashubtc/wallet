@@ -61,7 +61,7 @@ class OnchainHistoryJourneyTest {
                 container.walletManager.loadTransactions(includeRemoteObservations = false)
             }
             robot.tapText("History").awaitText("Bitcoin sent").awaitText("Bitcoin received")
-                .tapDescription("Filter transactions").tapText("Completed")
+                .tapDescription("Filter transactions").tapText("Completed only")
                 .awaitText("Bitcoin sent").awaitText("Bitcoin received")
                 .tapText("Bitcoin sent").awaitText("Confirmed").awaitText("Transaction ID")
                 .pressSystemBack()

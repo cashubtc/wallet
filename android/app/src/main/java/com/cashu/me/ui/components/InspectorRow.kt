@@ -34,6 +34,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -371,5 +373,29 @@ fun DisclosureRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(InspectorEditHintSize),
         )
+    }
+}
+
+/**
+ * Lays the content out [bleed] wider on each side than the space it is given,
+ * so rows that carry their own 16dp padding inside a sheet's 16dp margin can
+ * start where iOS starts them.
+ */
+internal fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth) {
+        // Nothing to bleed past: lay the content out as given.
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+    val extra = (bleed * 2).roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(
+            minWidth = if (constraints.minWidth == 0) 0 else constraints.minWidth + extra,
+            maxWidth = constraints.maxWidth + extra,
+        ),
+    )
+    val width = (placeable.width - extra).coerceIn(constraints.minWidth, constraints.maxWidth)
+    layout(width, placeable.height) {
+        placeable.placeRelative(-bleed.roundToPx(), 0)
     }
 }

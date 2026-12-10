@@ -59,6 +59,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -239,7 +242,7 @@ fun MintDetailScreen(
                     if (!shortDesc.isNullOrBlank()) {
                         Text(
                             text = shortDesc,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                         )
@@ -247,7 +250,7 @@ fun MintDetailScreen(
                     if (!longDesc.isNullOrBlank()) {
                         Text(
                             text = longDesc,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = if (aboutExpanded) Int.MAX_VALUE else ABOUT_COLLAPSED_LINES,
                             overflow = TextOverflow.Ellipsis,
@@ -271,7 +274,7 @@ fun MintDetailScreen(
                 SectionHeader("Message from the mint")
                 Text(
                     text = motd,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 )
@@ -304,7 +307,7 @@ fun MintDetailScreen(
                         )
                         Text(
                             text = "Locked ecash (${locks.joinToString(", ")})",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -381,8 +384,9 @@ fun MintDetailScreen(
                 }
                 InspectorRow(
                     style = InspectorRowStyle.Standard,
-                    label = "Units",
-                    value = mint.units.joinToString(", ").ifBlank { "sat" },
+                    // iOS: "Unit" or "Units" by count, the codes in capitals.
+                    label = if (mint.units.size > 1) "Units" else "Unit",
+                    value = mint.units.joinToString(", ").ifBlank { "sat" }.uppercase(),
                     leadingIcon = Icons.Outlined.Straighten,
                 )
                 if (tosUrl != null) {
@@ -503,21 +507,25 @@ private fun HeaderBlock(mint: MintInfo, isActive: Boolean) {
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
         Box {
-            MintAvatar(mint = mint, size = 72.dp)
+            MintAvatar(mint = mint, size = 72.dp, bankGlyphFallback = true)
             if (isActive) {
+                // The Mints list's green default dot, at the iOS hero's 18pt with
+                // a 3pt ring of the canvas (iOS `MintDetailView.defaultDot`).
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(CashuTheme.spacing.comfortable)
+                        .offset(x = 3.dp, y = 3.dp)
+                        .size(18.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface),
+                        .background(MaterialTheme.colorScheme.surface)
+                        .semantics { contentDescription = "Default mint" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Check,
-                        contentDescription = "Active",
-                        tint = CashuTheme.colors.onReceivedContainer,
-                        modifier = Modifier.size(CashuTheme.spacing.default),
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(CashuTheme.colors.received),
                     )
                 }
             }
@@ -632,7 +640,7 @@ private fun TechnicalDetails(nut: NutSupport) {
         ) {
             Text(
                 text = "Technical details",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.weight(1f))

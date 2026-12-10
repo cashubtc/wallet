@@ -189,7 +189,7 @@ private fun MintPickerMintRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
-        MintAvatar(mint = mint, size = AvatarSize)
+        MintAvatar(mint = mint, size = AvatarSize, bankGlyphFallback = true)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = mint.name,

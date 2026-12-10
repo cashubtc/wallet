@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.IosShare
@@ -46,9 +47,11 @@ import com.cashu.me.ui.theme.CashuTheme
 /**
  * White-cushioned wrapper around the legacy QRCodeView (which is off-limits per memory).
  * Long-press exposes a Copy / Share dropdown — the Share-At-Top toolbar still owns the
- * primary share affordance per UX_SPEC §0. The 20dp corner comes from the M3 'large'
- * shape token; 16dp padding cushions the QR off the white surface.
+ * primary share affordance per UX_SPEC §0. The 20dp corner matches the iOS QR card
+ * (Material's 'large' token is 16dp); 16dp padding cushions the QR off the white surface.
  */
+private val QrCardShape = RoundedCornerShape(20.dp)
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun QrCard(
@@ -77,7 +80,7 @@ fun QrCard(
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
-                .clip(MaterialTheme.shapes.large)
+                .clip(QrCardShape)
                 .background(Color.White)
                 .semantics {
                     contentDescription = if (loading) {

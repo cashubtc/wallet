@@ -41,7 +41,7 @@ import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.theme.withMonoDigits
 
-/** Status-line height (titleMedium / delta / empty reserve). */
+/** Status-line height (bodyLarge, iOS `.body` / delta / empty reserve). */
 val BalanceHeroStatusHeight: Dp = 24.dp
 
 /**
@@ -185,7 +185,7 @@ fun BalanceDisplay(
                         // the rolling balance above is the primary signal.
                         Text(
                             text = AnnotatedString(line.text).withLoweredHiddenDigits(CashuTheme.fonts),
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.bodyLarge
                                 .withMonoDigits()
                                 .copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -193,13 +193,13 @@ fun BalanceDisplay(
                     is BalanceStatusLine.Status ->
                         Text(
                             text = line.text,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     is BalanceStatusLine.Secondary ->
                         AmountText(
                             text = line.text,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             rollDigits = true,
                         )
@@ -207,7 +207,7 @@ fun BalanceDisplay(
                         // Keep the slot — invisible stand-in so height never collapses.
                         Text(
                             text = "\u00A0",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = Color.Transparent,
                         )
                 }

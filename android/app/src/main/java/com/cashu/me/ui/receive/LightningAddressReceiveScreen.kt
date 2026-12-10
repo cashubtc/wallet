@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.cashu.me.ui.receive
 
 import android.content.ClipData
@@ -22,7 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -230,7 +233,8 @@ internal fun LightningAddressReceiveContent(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             } else if (preparing) {
-                                CircularProgressIndicator()
+                                // The design charter's loader, not the classic spinner.
+                                LoadingIndicator()
                                 Text("Preparing to receive…", modifier = Modifier.padding(top = 16.dp))
                             }
                             if (statusMessage != null) {

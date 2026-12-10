@@ -410,7 +410,8 @@ fun PaymentStatusScreen(
                             val shownDetail = subline.processingDetail ?: detail
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (amount != null) {
-                                    Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+                                    // iOS: 8pt under the title plus 16pt above the amount.
+                                    Spacer(Modifier.height(CashuTheme.spacing.section))
                                     AmountHero(
                                         parts = AmountParts.parse(amount),
                                         scale = AmountScale.Hero,
@@ -470,7 +471,8 @@ fun PaymentStatusScreen(
                     enabled = showsSuccessAction,
                     modifier = Modifier
                         .padding(horizontal = CashuTheme.spacing.comfortable)
-                        .padding(bottom = CashuTheme.spacing.snug)
+                        // iOS stacks the success action and Done 12pt apart.
+                        .padding(bottom = CashuTheme.spacing.default)
                         .graphicsLayer { alpha = if (showsSuccessAction) terminalAlpha else 0f }
                         .then(if (showsSuccessAction) Modifier else Modifier.clearAndSetSemantics {}),
                 )

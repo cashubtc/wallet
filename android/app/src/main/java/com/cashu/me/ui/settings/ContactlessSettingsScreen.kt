@@ -11,14 +11,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.Services.ContactlessErrors
 import com.cashu.me.Core.Services.ContactlessLimits
 import com.cashu.me.Core.Services.ContactlessSpendPolicy
+import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
+import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.ToolbarIcon
+import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.security.findFragmentActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -42,39 +45,64 @@ fun ContactlessSettingsScreen(appLockManager: AppLockManager, onClose: () -> Uni
         }.onFailure { error = it.message }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Contactless") }, navigationIcon = {
-            IconButton(onClick = onClose) {
-                ToolbarIcon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-        })
-    }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            OutlinedTextField(value = perTap, onValueChange = { perTap = it; saved = false },
-                label = { Text("Per-tap limit (sats)") }, singleLine = true, enabled = !saving,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = daily, onValueChange = { daily = it; saved = false },
-                label = { Text("Daily limit (sats)") }, singleLine = true, enabled = !saving,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-            Text("Payments above the per-tap limit require device authentication. Set it to 0 to authenticate every tap. The daily limit stops further contactless payments.")
-            Button(enabled = ready && !saving && limits?.isValid == true, onClick = {
-                val selected = limits ?: return@Button
-                saving = true
-                scope.launch {
-                    try {
-                        check(appLockManager.authenticateContactless(context.findFragmentActivity(), "Change contactless limits")) {
-                            ContactlessErrors.Authentication
-                        }
-                        policy.saveLimits(selected)
-                        saved = true; error = null
-                    } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (failure: Exception) { error = failure.message }
-                    finally { saving = false }
+        // The same bar as the other settings screens (Privacy, Lightning).
+        TopAppBar(
+            title = { Text("Contactless", style = MaterialTheme.typography.titleMedium) },
+            navigationIcon = {
+                IconButton(onClick = onClose) {
+                    ToolbarIcon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                 }
-            }) { Text(if (saved) "Saved" else "Save limits") }
-            error?.let { InlineNotice(text = it, severity = NoticeSeverity.Error) }
-            Text("Limits include fees. Interrupted payments also count toward the daily limit. The daily limit applies across wallets on this device and resets at midnight UTC.",
-                style = MaterialTheme.typography.bodySmall)
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+            ),
+        )
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+            Column(
+                modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable).padding(top = CashuTheme.spacing.snug),
+                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+            ) {
+                CashuTextField(value = perTap, onValueChange = { perTap = it; saved = false },
+                    label = "Per-tap limit (sats)", singleLine = true, enabled = !saving,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                CashuTextField(value = daily, onValueChange = { daily = it; saved = false },
+                    label = "Daily limit (sats)", singleLine = true, enabled = !saving,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            }
+            SettingsFooterText("Payments above the per-tap limit require device authentication. Set it to 0 to authenticate every tap. The daily limit stops further contactless payments.")
+            PrimaryButton(
+                text = if (saved) "Saved" else "Save limits",
+                enabled = ready && !saving && limits?.isValid == true,
+                loading = saving,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CashuTheme.spacing.comfortable)
+                    .padding(top = CashuTheme.spacing.default),
+                onClick = {
+                    val selected = limits ?: return@PrimaryButton
+                    saving = true
+                    scope.launch {
+                        try {
+                            check(appLockManager.authenticateContactless(context.findFragmentActivity(), "Change contactless limits")) {
+                                ContactlessErrors.Authentication
+                            }
+                            policy.saveLimits(selected)
+                            saved = true; error = null
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) { error = failure.message }
+                        finally { saving = false }
+                    }
+                },
+            )
+            error?.let {
+                InlineNotice(
+                    text = it,
+                    severity = NoticeSeverity.Error,
+                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.snug),
+                )
+            }
+            SettingsFooterText("Limits include fees. Interrupted payments also count toward the daily limit. The daily limit applies across wallets on this device and resets at midnight UTC.")
         }
     }
 }

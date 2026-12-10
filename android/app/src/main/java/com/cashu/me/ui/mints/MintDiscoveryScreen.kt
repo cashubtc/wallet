@@ -22,8 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SignalCellularConnectedNoInternet0Bar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -190,14 +191,17 @@ fun MintDiscoveryContent(
                     when {
                         query.isNotBlank() -> EmptyState(
                             icon = Icons.Outlined.SearchOff,
-                            title = "No Results",
+                            title = "No results",
                             supporting = "No mint matches \"$query\".",
                             fillHeight = false,
                         )
                         discoveryState.hasCompletedDiscovery -> EmptyState(
-                            icon = Icons.Outlined.SearchOff,
+                            // A plain magnifying glass, as on iOS. Retry stays a
+                            // button: pull to refresh alone is hard to reach
+                            // with TalkBack or switch access.
+                            icon = Icons.Outlined.Search,
                             title = "No mints found",
-                            supporting = "Mints announced on Nostr show up here as they arrive. Pull down to refresh or tap Retry.",
+                            supporting = "Pull down to refresh, or tap Retry.",
                             actionLabel = "Retry",
                             onAction = refreshDiscovery,
                             fillHeight = false,
@@ -305,7 +309,7 @@ private fun DiscoveryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
-        MintAvatar(mint = displayMint, size = 40.dp)
+        MintAvatar(mint = displayMint, size = 36.dp)
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -374,7 +378,7 @@ private fun DiscoveryRow(
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
-                        imageVector = if (isAdded) Icons.Filled.CheckCircle else Icons.Outlined.AddCircle,
+                        imageVector = if (isAdded) Icons.Filled.CheckCircle else Icons.Filled.AddCircle,
                         contentDescription = when {
                             isAdded -> "Added"
                             rowState is DiscoveryRowState.Failed -> "Retry adding $displayName"

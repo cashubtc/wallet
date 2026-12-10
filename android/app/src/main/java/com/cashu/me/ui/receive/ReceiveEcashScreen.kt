@@ -198,7 +198,7 @@ fun ReceiveEcashScreen(
                 .fillMaxWidth()
                 .testTag(UiTestTags.ReceiveSheet),
         ) {
-            FlowSheetTitle(title = "Receive")
+            FlowSheetTitle(title = "Receive Ecash")
             PaymentStatusScreen(
                 phase = PaymentStatusPhase.Failure,
                 title = "Couldn't Create Request",
@@ -249,8 +249,9 @@ fun ReceiveEcashScreen(
                     .animateContentSize(
                         animationSpec = tween(CashuMotion.SharedAxisDurationMs, easing = FastOutSlowInEasing),
                     )
-                    .fillMaxWidth()
-                    .padding(vertical = CashuTheme.spacing.default),
+                    // No padding of its own: the header above and the 24dp below
+                    // already give iOS's gaps (12pt under the title, 24pt to the rows).
+                    .fillMaxWidth(),
                 placeholder = "Paste a Cashu token",
                 singleLine = false,
                 maxLines = 4,

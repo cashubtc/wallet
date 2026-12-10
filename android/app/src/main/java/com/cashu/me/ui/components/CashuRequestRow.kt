@@ -104,9 +104,9 @@ fun CashuRequestRow(
                     null
                 },
             )
-            .padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.comfortable),
+            .padding(horizontal = LedgerRowHorizontalPadding, vertical = LedgerRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+        horizontalArrangement = Arrangement.spacedBy(LedgerRowIconGap),
     ) {
         DirectionIcon(incoming = true)
         Column(modifier = Modifier.weight(1f)) {
@@ -119,7 +119,7 @@ fun CashuRequestRow(
             )
             Text(
                 text = timestamp,
-                style = MaterialTheme.typography.bodySmall,
+                style = CashuTheme.type.metadata,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

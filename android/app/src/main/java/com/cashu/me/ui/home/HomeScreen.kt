@@ -87,6 +87,7 @@ import com.cashu.me.ui.components.balanceHeroHeight
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.LedgerRowHorizontalPadding
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.scrollEdgeFade
 import com.cashu.me.ui.components.TransactionRow
@@ -241,6 +242,7 @@ fun HomeScreen(
                         onCycle = onBalanceCycle,
                         receivedDeltas = arrival.receivedDeltas,
                         formatter = formatter,
+                        useBitcoinSymbol = settings.useBitcoinSymbol,
                         statusMessage = PREPARING_WALLET_LABEL.takeIf {
                             paymentActions.isPreparingWallet
                         },
@@ -290,7 +292,16 @@ fun HomeScreen(
                         enter = fadeIn(),
                         exit = fadeOut(),
                     ) {
-                        SectionHeader(text = "Recent")
+                        // iOS: 14pt under the Home header, 20pt in from the edge like the rows.
+                        SectionHeader(
+                            text = "Recent",
+                            contentPadding = PaddingValues(
+                                start = LedgerRowHorizontalPadding,
+                                end = LedgerRowHorizontalPadding,
+                                top = CashuTheme.spacing.comfortable,
+                                bottom = 14.dp,
+                            ),
+                        )
                     }
                 }
                 if (recentTransactions.isEmpty()) {
@@ -308,8 +319,12 @@ fun HomeScreen(
                             else "Mints custody your ecash. Add one to begin.",
                             actionLabel = if (!hasMints) "Add mint" else null,
                             onAction = if (!hasMints) onAddMint else null,
-                            // Fades out as a wallet's first row fades in.
-                            modifier = Modifier.animateItem().height(emptyHeight),
+                            // Fades out as a wallet's first row fades in. iOS insets
+                            // Home's empty state 16pt more than History's.
+                            modifier = Modifier
+                                .animateItem()
+                                .height(emptyHeight)
+                                .padding(horizontal = CashuTheme.spacing.comfortable),
                         )
                     }
                 } else {
@@ -468,6 +483,7 @@ private fun HomeBalanceHero(
     receivedDeltas: Map<String, Long>,
     formatter: AmountFormatter,
     statusMessage: String?,
+    useBitcoinSymbol: Boolean = false,
 ) {
     val units = HomeBalance.homeBalanceUnits(balancesByUnit)
     val resolvedUnit = HomeBalance.resolvedUnit(persistedUnit, units)
@@ -523,6 +539,7 @@ private fun HomeBalanceHero(
                         hidden = hidden,
                         receivedDelta = receivedDeltas[unit.lowercase()],
                         formatter = formatter,
+                        useBitcoinSymbol = useBitcoinSymbol,
                         statusMessage = statusMessage,
                         onCycle = onCycle,
                     )
@@ -534,6 +551,7 @@ private fun HomeBalanceHero(
                     hidden = hidden,
                     receivedDelta = receivedDeltas["sat"],
                     formatter = formatter,
+                    useBitcoinSymbol = useBitcoinSymbol,
                     statusMessage = statusMessage,
                     onCycle = onCycle,
                 )
@@ -589,6 +607,7 @@ private fun UnitBalancePage(
     formatter: AmountFormatter,
     statusMessage: String?,
     onCycle: (HomeBalanceStep) -> Unit,
+    useBitcoinSymbol: Boolean = false,
 ) {
     val isSat = unit.equals("sat", ignoreCase = true)
     val current = HomeBalanceCycle.current(
@@ -608,7 +627,7 @@ private fun UnitBalancePage(
     )
     BalanceDisplay(
         amount = if (hidden) AmountFormatter.HiddenBalance else amount,
-        receivedDelta = receivedDelta?.let { receivedDeltaText(it, unit, formatter, hidden) },
+        receivedDelta = receivedDelta?.let { receivedDeltaText(it, unit, formatter, hidden, useBitcoinSymbol) },
         statusMessage = statusMessage,
         onPrimaryClick = { onCycle(next) },
         primaryClickLabel = phrase.replaceFirstChar { it.uppercase() },
@@ -636,11 +655,13 @@ private fun receivedDeltaText(
     unit: String,
     formatter: AmountFormatter,
     hidden: Boolean,
+    useBitcoinSymbol: Boolean,
 ): String =
     if (hidden) {
         AmountFormatter.HiddenDelta
     } else if (unit.equals("sat", ignoreCase = true)) {
-        "+" + formatter.formatSats(amount, includeUnit = false)
+        // iOS `formatAmountShort`: the ₿ prefix when the symbol is on, no word.
+        "+" + formatter.formatSats(amount, includeUnit = false, useBitcoinSymbol = useBitcoinSymbol)
     } else {
         "+" + CurrencyAmount(
             amount,

@@ -116,7 +116,8 @@ fun BackupSeedSheet(
                     } else {
                         "Your recovery phrase is the only way to restore your wallet. Keep it private and stored somewhere safe. Never share it with anyone."
                     },
-                    style = MaterialTheme.typography.bodyMedium,
+                    // iOS sets this in the body size.
+                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),

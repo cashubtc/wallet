@@ -156,7 +156,12 @@ internal suspend fun runSeedChecksum(
         return
     }
     state.markReviewing()
-    state.notice = SeedEntryNotice(SeedEntryCopy.CHECKSUM, NoticeSeverity.Error)
+    // A semibold title over the fix, as iOS shows it.
+    state.notice = SeedEntryNotice(
+        SeedEntryCopy.CHECKSUM_BODY,
+        NoticeSeverity.Error,
+        title = SeedEntryCopy.CHECKSUM_TITLE,
+    )
 }
 
 /** Fill every slot from the clipboard. iOS twin: `pasteMnemonicFromClipboard`. */
@@ -285,7 +290,7 @@ fun RestoreSeedStep(
                 textAlign = titleTextAlign,
             )
             Text(
-                text = "Enter your 12 words in order.",
+                text = SeedEntryCopy.SUBHEAD,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = titleTextAlign,
@@ -1042,6 +1047,8 @@ fun RestoreRecoveredTotal(
                 style = MaterialTheme.typography.bodyMedium
                     .copy(fontWeight = FontWeight.SemiBold)
                     .withMonoDigits(),
+                // The text green, not the fill green: the bright green is
+                // under 3:1 on white, too faint for words.
                 color = CashuTheme.colors.onReceivedContainer,
             )
         }

@@ -234,7 +234,7 @@ internal fun ImportP2PKSheet(
                 onClick = {
                     val trimmed = input.trim()
                     if (!trimmed.startsWith("nsec1", ignoreCase = true)) {
-                        inputError = "That doesn't look like an nsec key."
+                        inputError = "That doesn't look like an nsec key. It should start with “nsec1”."
                         return@PrimaryButton
                     }
                     onImport(trimmed)

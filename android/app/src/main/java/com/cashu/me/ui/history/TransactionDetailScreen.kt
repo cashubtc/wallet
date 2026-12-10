@@ -46,10 +46,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -81,6 +79,7 @@ import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.InspectorRow
+import com.cashu.me.ui.components.bleedHorizontally
 import com.cashu.me.ui.components.InspectorRowStyle
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.LocalConfirmationToastController
@@ -92,9 +91,6 @@ import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.openInBrowser
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.LeadingLabel
-import com.cashu.me.ui.theme.atSize
-import com.cashu.me.ui.theme.withMonoDigits
 import com.cashu.me.ui.testing.UiTestTags
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
@@ -218,13 +214,14 @@ fun TransactionReceiptSheet(
                 imageVector = Icons.Filled.CheckCircle,
                 contentDescription = "Completed",
                 tint = CashuTheme.colors.received,
-                modifier = Modifier.size(COMPLETED_RECEIPT_GLYPH_SIZE),
+                // iOS sets the receipt's check 16pt under the title.
+                modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(COMPLETED_RECEIPT_GLYPH_SIZE),
             )
             current.status == TransactionStatus.Failed -> Icon(
                 imageVector = Icons.Filled.Cancel,
                 contentDescription = "Failed",
                 tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(FAILED_GLYPH_SIZE),
+                modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(FAILED_GLYPH_SIZE),
             )
             else -> Unit
         }
@@ -268,7 +265,10 @@ fun TransactionReceiptSheet(
                 }
             }
 
-            Column(modifier = Modifier.fillMaxWidth()) {
+            // iOS starts the receipt's rows 24pt from the sheet edge; the sheet's
+            // 16dp plus each row's own 16dp put them at 32, so the group bleeds
+            // 8dp into the sheet's margin on both sides.
+            Column(modifier = Modifier.fillMaxWidth().bleedHorizontally(ReceiptRowBleed)) {
                 fields.forEach { field ->
                     InspectorRow(
                         style = InspectorRowStyle.History,
@@ -513,10 +513,8 @@ private fun HeroAmount(
         display.secondary?.let { secondary ->
             AmountText(
                 text = secondary,
-                style = MaterialTheme.typography.bodyLarge
-                    .atSize(18.sp, leading = LeadingLabel)
-                    .copy(fontWeight = FontWeight.Medium)
-                    .withMonoDigits(),
+                // iOS `.bodyEmphasis`: 17pt semibold.
+                style = CashuTheme.type.amountSecondary,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 animated = false,
             )
@@ -550,3 +548,5 @@ internal fun WalletTransaction.explorerUrl(): String? {
         OnchainExplorer.addressWebUrl(address = it, mintUrl = mintUrl)
     }
 }
+
+private val ReceiptRowBleed = 8.dp
