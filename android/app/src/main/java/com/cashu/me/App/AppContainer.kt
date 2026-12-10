@@ -8,6 +8,7 @@ import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.CashuRequestListener
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.DateDisplay
+import com.cashu.me.Core.MintDirectory
 import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.NPCService
 import com.cashu.me.Core.Navigation.NavigationManager
@@ -74,7 +75,8 @@ class AppContainer(
         allowCleartextLocalTestMints = runtimePolicy.allowCleartextLocalTestMints,
     )
     val priceService = dependencies.priceService(settingsStore)
-    val mintDiscoveryManager = MintDiscoveryManager(settingsManager)
+    val mintDirectory = MintDirectory(dependencies.mintDirectorySource())
+    val mintDiscoveryManager = MintDiscoveryManager(settingsManager, mintDirectory)
     val cashuRequestListener = CashuRequestListener(
         nostrService = nostrService,
         settingsManager = settingsManager,

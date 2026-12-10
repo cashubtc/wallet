@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -112,7 +113,9 @@ import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.animatedBlur
 import com.cashu.me.ui.components.morphBlur
-import com.cashu.me.ui.mints.RecommendedMints
+import com.cashu.me.Core.DiscoveredMint
+import com.cashu.me.Core.MintDirectory
+import com.cashu.me.ui.components.DiscoveredMintSubtitle
 import com.cashu.me.ui.restore.RestoreMintsStageContent
 import com.cashu.me.ui.restore.RestoreMintsSubhead
 import com.cashu.me.ui.restore.RestoreMintsTitleOnboarding
@@ -203,6 +206,11 @@ internal class FirstMintSelectionState {
     var customUrls by mutableStateOf(listOf<String>())
         private set
     val customPreviews = mutableStateMapOf<String, MintInfo>()
+    /** The directory's shortlist; null while it loads. */
+    var recommended by mutableStateOf<List<DiscoveredMint>?>(null)
+
+    private val recommendedUrls: List<String>
+        get() = recommended.orEmpty().map { it.url }
     var customInputOpen by mutableStateOf(false)
     var customDraft by mutableStateOf(FirstMintUrlDraft())
 
@@ -214,7 +222,7 @@ internal class FirstMintSelectionState {
     }
 
     fun commitCustomUrl() {
-        val existing = RecommendedMints.map { it.url } + customUrls
+        val existing = recommendedUrls + customUrls
         val result = customDraft.stage(existing)
         customDraft = result.draft
         val normalized = result.stagedUrl ?: return
@@ -225,7 +233,7 @@ internal class FirstMintSelectionState {
 
     /** Preserve display order: recommended first, then customs. */
     fun orderedSelection(): List<String> =
-        (RecommendedMints.map { it.url } + customUrls).filter { it in selected }
+        (recommendedUrls + customUrls.filterNot { it in recommendedUrls }).filter { it in selected }
 
     fun reset() {
         selected = emptySet()
@@ -239,6 +247,7 @@ internal class FirstMintSelectionState {
 @Composable
 internal fun OnboardingScreen(
     walletManager: WalletManager,
+    mintDirectory: MintDirectory,
     nostrMintBackupService: NostrMintBackupService,
     handoff: OnboardingHandoffController,
 ) {
@@ -260,6 +269,8 @@ internal fun OnboardingScreen(
     val focusManager = LocalFocusManager.current
     var seedAcknowledged by remember { mutableStateOf(false) }
     val firstMint = remember { FirstMintSelectionState() }
+    val recommendedMints by mintDirectory.recommendations.collectAsState()
+    LaunchedEffect(recommendedMints) { firstMint.recommended = recommendedMints }
     // First-mint completion state (wallet installs once, then mints add sequentially).
     var walletInstalled by remember { mutableStateOf(false) }
     val walletInstallMutex = remember { Mutex() }
@@ -320,6 +331,14 @@ internal fun OnboardingScreen(
         }
         if (firstMint.selected.isEmpty()) return
         finishCreate(mnemonic, firstMint.orderedSelection())
+    }
+
+    // Starts while the seed phrase is on screen so the list is usually ready by
+    // the mint step. Keyed on both steps so moving between them doesn't cancel it.
+    LaunchedEffect(step is OnboardingStep.ShowMnemonic || step is OnboardingStep.FirstMint) {
+        if (step is OnboardingStep.ShowMnemonic || step is OnboardingStep.FirstMint) {
+            mintDirectory.loadRecommendations()
+        }
     }
 
     // CDK mint-info fetching requires an open wallet repository. Start that
@@ -1541,19 +1560,26 @@ private fun FirstMintList(
             .padding(horizontal = HeaderPadding)
             .padding(top = CashuTheme.spacing.snug),
     ) {
-        val rows = RecommendedMints.map { Triple(it.name, it.url, it.iconUrl) } +
-            state.customUrls.map {
-                Triple(
-                    state.customPreviews[it]?.name ?: shortenMintUrl(it),
-                    it,
-                    state.customPreviews[it]?.iconUrl,
-                )
-            }
-        rows.forEach { (name, url, iconUrl) ->
+        val recommended = state.recommended
+        if (recommended == null) {
+            repeat(3) { MintSelectPlaceholderRow() }
+        }
+        val rows = recommended.orEmpty().map { mint ->
+            FirstMintRow(mint.info.name, mint.url, mint.info.iconUrl, mint)
+        } + state.customUrls.filterNot { url -> recommended.orEmpty().any { it.url == url } }.map {
+            FirstMintRow(
+                name = state.customPreviews[it]?.name ?: shortenMintUrl(it),
+                url = it,
+                iconUrl = state.customPreviews[it]?.iconUrl,
+            )
+        }
+        rows.forEach { row ->
+            val url = row.url
             MintSelectRow(
-                name = name,
+                name = row.name,
                 url = url,
-                iconUrl = iconUrl,
+                iconUrl = row.iconUrl,
+                listed = row.listed,
                 selected = url in state.selected,
                 enabled = !busy,
                 onToggle = {
@@ -1658,6 +1684,7 @@ private fun MintSelectRow(
     name: String,
     url: String,
     iconUrl: String?,
+    listed: DiscoveredMint?,
     selected: Boolean,
     enabled: Boolean,
     onToggle: () -> Unit,
@@ -1682,13 +1709,17 @@ private fun MintSelectRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = shortenMintUrl(url),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-            )
+            if (listed != null) {
+                DiscoveredMintSubtitle(mint = listed, style = MaterialTheme.typography.labelSmall)
+            } else {
+                Text(
+                    text = shortenMintUrl(url),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
         }
         // Selection glyph morphs instead of hard-cutting (symbol-replace parity).
         IconSwap(
@@ -1701,6 +1732,37 @@ private fun MintSelectRow(
             },
             modifier = Modifier.size(SelectIconSize),
         )
+    }
+}
+
+private data class FirstMintRow(
+    val name: String,
+    val url: String,
+    val iconUrl: String?,
+    val listed: DiscoveredMint? = null,
+)
+
+/** Holds the list's shape while the directory loads (iOS redacted rows). */
+@Composable
+private fun MintSelectPlaceholderRow() {
+    val fill = MaterialTheme.colorScheme.surfaceContainerHighest
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {}
+            .padding(vertical = CashuTheme.spacing.default),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+    ) {
+        Box(Modifier.size(MintAvatarSize).background(fill, CircleShape))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(width = 112.dp, height = 12.dp).background(fill, MaterialTheme.shapes.extraSmall))
+            Box(Modifier.size(width = 160.dp, height = 9.dp).background(fill, MaterialTheme.shapes.extraSmall))
+        }
+        Box(Modifier.size(SelectIconSize).background(fill, CircleShape))
     }
 }
 

@@ -199,7 +199,7 @@ class MintDiscoveryManagerTest {
     }
 
     @Test
-    fun discoveryStaysIdleWhenWebsocketsDisabled() = runBlocking {
+    fun nostrFallbackIsSkippedWhenWebsocketsDisabled() = runBlocking {
         val manager = discoveryManager(useWebsockets = false)
 
         val result = manager.discoverMints()
@@ -207,7 +207,8 @@ class MintDiscoveryManagerTest {
         assertTrue(result.isEmpty())
         val state = manager.state.value
         assertFalse(state.isDiscovering)
-        assertFalse(state.hasCompletedDiscovery)
+        assertTrue(state.hasCompletedDiscovery)
+        assertTrue(state.usedNostrFallback)
     }
 
     @Test
@@ -230,6 +231,8 @@ class MintDiscoveryManagerTest {
         client: OkHttpClient = FailedRelayClient(),
     ) = MintDiscoveryManager(
         settings = FakeMintDiscoverySettings(useWebsockets, relays),
+        // An unreachable directory routes every test here through the Nostr fallback.
+        directory = MintDirectory(source = { throw IOException("offline") }),
         client = client,
         previewFetcher = MintPreviewFetcher { null },
     )

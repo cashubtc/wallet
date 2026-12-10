@@ -11,6 +11,8 @@ import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.NPCService
+import com.cashu.me.Core.ImfMintDirectorySource
+import com.cashu.me.Core.MintDirectorySource
 
 /**
  * Runtime switches for work that is unrelated to an explicitly requested UI
@@ -58,4 +60,5 @@ data class AppContainerDependencies(
         AppLockManager(context, settings)
     },
     val npcService: (Context, SettingsManager) -> NPCService = { context, settings -> NPCService(context, settings) },
+    val mintDirectorySource: () -> MintDirectorySource = { ImfMintDirectorySource() },
 )

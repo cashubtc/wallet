@@ -8,6 +8,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cashu.me.Core.DiscoveredMint
+import com.cashu.me.Core.MintDirectory
+import com.cashu.me.Core.MintRating
+import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.setCashuContent
 import com.cashu.me.ui.testing.UiTestTags
 import org.junit.Assert.assertEquals
@@ -20,18 +24,24 @@ class ConnectMintSheetComposeTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private val listed = listOf(
+        DiscoveredMint(MintInfo("https://mint.one.example", "One"), MintRating(4.8, 31)),
+        DiscoveredMint(MintInfo("https://mint.two.example", "Two"), MintRating(4.6, 10)),
+        DiscoveredMint(MintInfo("https://mint.three.example", "Three"), MintRating(4.5, 7)),
+    )
+
     private fun setFace(
         context: ConnectMintContext,
+        mints: List<DiscoveredMint>? = listed,
         existingUrls: Set<String> = emptySet(),
-        discoveryAvailable: Boolean = true,
         error: String? = null,
         onAdd: (String) -> Unit = {},
     ) {
         compose.setCashuContent {
             SuggestedMintsFace(
                 context = context,
+                mints = mints,
                 existingUrls = existingUrls,
-                discoveryAvailable = discoveryAvailable,
                 error = error,
                 enabled = true,
                 onAdd = onAdd,
@@ -65,52 +75,61 @@ class ConnectMintSheetComposeTest {
     }
 
     @Test
-    fun curatedListShowsEveryMintTheWalletDoesNotHave() {
+    fun topRatedListShowsEveryMintTheWalletDoesNotHave() {
         setFace(ConnectMintContext.AddMint)
 
-        RecommendedMints.forEach { mint ->
-            compose.onNodeWithText(mint.name).assertIsDisplayed()
+        compose.onNodeWithText("Top rated").assertIsDisplayed()
+        listed.forEach { mint ->
+            compose.onNodeWithText(mint.info.name).assertIsDisplayed()
         }
+        compose.onNode(hasContentDescription("Rated 4.8 out of 5 from 31 reviews", substring = true))
+            .assertExists()
     }
 
     @Test
     fun alreadyAddedMintsAreFilteredOut() {
-        val added = RecommendedMints.first()
-        setFace(ConnectMintContext.AddMint, existingUrls = setOf(added.url))
+        val added = listed.first()
+        setFace(ConnectMintContext.AddMint, existingUrls = setOf("${added.url}/"))
 
-        compose.onNodeWithText(added.name).assertDoesNotExist()
-        RecommendedMints.drop(1).forEach { mint ->
-            compose.onNodeWithText(mint.name).assertIsDisplayed()
+        compose.onNodeWithText(added.info.name).assertDoesNotExist()
+        listed.drop(1).forEach { mint ->
+            compose.onNodeWithText(mint.info.name).assertIsDisplayed()
         }
     }
 
     @Test
     fun tappingASuggestionAddsThatMintUrl() {
         val tapped = mutableListOf<String>()
-        val target = RecommendedMints.first()
+        val target = listed.first()
         setFace(ConnectMintContext.AddMint, onAdd = { tapped += it })
 
-        compose.onNode(hasContentDescription("Add ${target.name}")).performClick()
+        compose.onNode(hasContentDescription("Add ${target.info.name}")).performClick()
 
         assertEquals(listOf(target.url), tapped)
     }
 
     @Test
-    fun discoveryIsOfferedWhenWebsocketsAreOn() {
-        setFace(ConnectMintContext.AddMint, discoveryAvailable = true)
+    fun loadingKeepsTheListShapeWithoutTappableRows() {
+        setFace(ConnectMintContext.AddMint, mints = null)
 
-        compose.onNodeWithTag(UiTestTags.ConnectMintAddCustom).assertIsDisplayed()
-        compose.onNodeWithTag(UiTestTags.ConnectMintDiscover).assertIsDisplayed()
+        compose.onNodeWithText("Top rated").assertIsDisplayed()
+        compose.onNode(hasContentDescription("Add ", substring = true)).assertDoesNotExist()
     }
 
     @Test
-    fun discoveryIsHiddenWhenWebsocketsAreOff() {
-        // Discovery rides Nostr relays over WebSockets; offering it with the
-        // setting off could only lead to a "turn this on" dead end.
-        setFace(ConnectMintContext.AddMint, discoveryAvailable = false)
+    fun unratedFallbackIsNotCalledTopRated() {
+        setFace(ConnectMintContext.AddMint, mints = MintDirectory.FallbackRecommendations)
+
+        compose.onNodeWithText("Known mints").assertIsDisplayed()
+        compose.onNodeWithText("Top rated").assertDoesNotExist()
+    }
+
+    @Test
+    fun urlEntryAndDiscoveryAreAlwaysOffered() {
+        setFace(ConnectMintContext.AddMint)
 
         compose.onNodeWithTag(UiTestTags.ConnectMintAddCustom).assertIsDisplayed()
-        compose.onNodeWithTag(UiTestTags.ConnectMintDiscover).assertDoesNotExist()
+        compose.onNodeWithTag(UiTestTags.ConnectMintDiscover).assertIsDisplayed()
     }
 
     @Test

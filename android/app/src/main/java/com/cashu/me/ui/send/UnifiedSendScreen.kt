@@ -75,6 +75,7 @@ import com.cashu.me.Core.AmountlessMeltBlockPresentation
 import com.cashu.me.Core.CashuRequestAcquireResult
 import com.cashu.me.Core.CashuRequestMintSettling
 import com.cashu.me.Core.CashuPaymentRequestRoute
+import com.cashu.me.Core.MintDirectory
 import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
@@ -205,6 +206,7 @@ fun UnifiedSendScreen(
     walletManager: WalletManager,
     settingsManager: SettingsManager,
     priceService: PriceService,
+    mintDirectory: MintDirectory,
     mintDiscoveryManager: MintDiscoveryManager,
     onClose: () -> Unit,
     onScan: () -> Unit,
@@ -847,7 +849,7 @@ fun UnifiedSendScreen(
                 // there is nothing to do on success.
                 ConnectMintSheetContent(
                     walletManager = walletManager,
-                    settingsManager = settingsManager,
+                    mintDirectory = mintDirectory,
                     mintDiscoveryManager = mintDiscoveryManager,
                     context = ConnectMintContext.Send,
                     allowCleartextLocalTestMints = allowCleartextLocalTestMints,
