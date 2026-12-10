@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// UI tests for wallet-header Settings navigation and basic interactions.
@@ -218,6 +219,76 @@ final class SettingsUITests: UITestBase {
         }
     }
 
+    /// At the largest text size the currency sheet's BTC price shared its row
+    /// with "Updated …" and broke across three lines ("$10" / "0,00" / "0").
+    func testBitcoinPriceStaysOnOneLineAtLargestText() {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        navigateToSettings()
+        let currency = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Currency")).firstMatch
+        XCTAssertTrue(currency.waitForExistence(timeout: 5))
+        // The currency outlives a wallet reset, so an earlier test may have
+        // picked USD already. If not, pick it: at this size, and with a price
+        // panel left by an earlier test, USD can start below the sheet's edge.
+        if !currency.label.contains("USD") {
+            tapWhenReady(currency)
+            let usd = app.buttons["USD, US Dollar"]
+            var swipes = 0
+            while !usd.isHittable && swipes < 6 {
+                app.swipeUp()
+                swipes += 1
+            }
+            tapWhenReady(usd)
+            XCTAssertTrue(screen("settings-screen").waitForExistence(timeout: 5))
+        }
+        tapWhenReady(currency)
+        let caption = app.staticTexts["BTC Price"]
+        // The test build prices bitcoin at a fixed $100,000 once asked.
+        tapWhenReady(app.buttons["Refresh price"], timeout: 10)
+        let price = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "$100,000")).firstMatch
+        _ = price.waitForExistence(timeout: 10)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "btc-price-largest-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTAssertTrue(price.exists, "The test price should show")
+        XCTAssertTrue(caption.exists)
+        let updated = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Updated")).firstMatch
+        XCTAssertTrue(updated.exists)
+        XCTAssertFalse(updated.label.hasPrefix("Updated in "), "A price just fetched is not in the future: \(updated.label)")
+        // One line of this height holds the label: SF's line height is about
+        // 1.19 times its point size, so the frame's height gives the size the
+        // label was drawn at, and the label set at that size must fit the width.
+        let pointSize = price.frame.height / 1.19
+        let font = UIFont.monospacedDigitSystemFont(ofSize: pointSize, weight: .regular)
+        let naturalWidth = (price.label as NSString).size(withAttributes: [.font: font]).width
+        XCTAssertLessThanOrEqual(naturalWidth, price.frame.width * 1.14 + 2,
+                                 "The price should sit whole on one line, frame \(price.frame)")
+    }
+
+    /// At the largest text size a Settings row's value had a sliver of width
+    /// beside its title and broke mid-word ("US" / "D"). It sits under the
+    /// title there now.
+    func testSettingsValueMovesUnderItsTitleAtAccessibilitySizes() {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        navigateToSettings()
+        let title = app.staticTexts["Currency"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "The Currency row should show")
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "settings-value-largest-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        // "Off", or a currency code if an earlier test picked one (the choice
+        // outlives a wallet reset).
+        let value = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^(Off|[A-Z]{3})$")).allElementsBoundByIndex
+            .min { abs($0.frame.midY - title.frame.midY) < abs($1.frame.midY - title.frame.midY) }
+        guard let value else { return XCTFail("The Currency row should show its value") }
+        XCTAssertGreaterThanOrEqual(value.frame.minY, title.frame.maxY - 1, "The value (\(value.label)) should sit under its title")
+    }
+
     func testSettingsRoundTrip() throws {
         navigateToSettings()
 
@@ -288,6 +359,29 @@ final class SettingsUITests: UITestBase {
         XCTAssertEqual(app.alerts.count, 0)
         tapWhenReady(app.buttons["Cancel"])
         XCTAssertTrue(mintRow.waitForExistence(timeout: 5))
+    }
+
+    /// Beside the name at the largest text size, a mint's balance had a
+    /// sliver of width and broke mid-number ("₿1," / "50" / "8"). It sits
+    /// under the address there now, like History's amounts.
+    func testMintBalanceMovesUnderTheAddressAtAccessibilitySizes() throws {
+        app.terminate()
+        app.launchEnvironment["UITEST_SEED_MINT"] = "1"
+        app.launchEnvironment["UITEST_SEED_MINT_URL"] = "https://mint.example.invalid"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        waitForMainTab()
+        tapTab("Mints")
+        let address = app.staticTexts.matching(NSPredicate(format: "label == %@", "https://mint.example.invalid")).firstMatch
+        let balance = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^(₿|[0-9]).*")).firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "The mint's address should show")
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "mint-row-largest-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTAssertTrue(balance.exists, "The mint's balance should show")
+        XCTAssertGreaterThanOrEqual(balance.frame.minY, address.frame.maxY - 1,
+                                    "The balance (\(balance.label)) should sit under the address (\(address.label))")
     }
 
     func testDisplayCurrencyPersistsAcrossRelaunchAndCanBeDisabled() {

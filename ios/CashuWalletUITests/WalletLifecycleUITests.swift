@@ -31,7 +31,7 @@ final class WalletLifecycleUITests: UITestBase {
             .waitForExistence(timeout: 10))
         tapWhenReady(app.buttons["mints-add-clear-button"])
         app.textFields["mints-add-url-field"].typeText(cdkMintURL)
-        tapWhenReady(app.buttons["mints-add-submit-button"])
+        submitForm(app.buttons["mints-add-submit-button"], field: app.textFields["mints-add-url-field"])
         // Adding a new mint can queue behind startup/recovery and fetch its
         // keysets. CI can still show "Adding mint" after the row's old 30s
         // deadline, so wait for successful addition before navigating.
@@ -417,7 +417,7 @@ final class WalletLifecycleUITests: UITestBase {
         let field = app.textFields["mints-add-url-field"]
         tapWhenReady(field)
         field.typeText(url)
-        tapWhenReady(app.buttons["mints-add-submit-button"])
+        submitForm(app.buttons["mints-add-submit-button"], field: field)
     }
 
     private func scrollTo(_ title: String) {

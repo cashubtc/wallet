@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -94,6 +95,13 @@ fun InspectorRow(
     secondaryValue: String? = null,
     loading: Boolean = false,
     style: InspectorRowStyle = InspectorRowStyle.Payment,
+    // A tap-to-copy row (the ContentCopy trailing icon) tells TalkBack what
+    // the tap does, instead of the generic "double tap to activate".
+    onClickLabel: String? = if (trailingIcon == Icons.Outlined.ContentCopy) "Copy" else null,
+    // Standard rows stay on one line by default. A row whose value must stay
+    // whole (an amount) opts in to stacking the label above the value when
+    // the two do not fit side by side, as the other styles always do.
+    canStack: Boolean = style != InspectorRowStyle.Standard,
 ) {
     val rowStyle = if (style == InspectorRowStyle.Standard) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
     val columnModifier = when (style) {
@@ -103,7 +111,7 @@ fun InspectorRow(
     }
     // Standard rows never stack, so bypass BoxWithConstraints subcomposition
     // and TextMeasurer text measurement on this hot path.
-    if (style == InspectorRowStyle.Standard) {
+    if (!canStack) {
         InspectorRowContent(
             label = label,
             value = value,
@@ -114,6 +122,7 @@ fun InspectorRow(
             editable = editable,
             enabled = enabled,
             onClick = onClick,
+            onClickLabel = onClickLabel,
             trailingIcon = trailingIcon,
             trailingIconTint = trailingIconTint,
             valueMonospaced = valueMonospaced,
@@ -152,6 +161,7 @@ fun InspectorRow(
             editable = editable,
             enabled = enabled,
             onClick = onClick,
+            onClickLabel = onClickLabel,
             trailingIcon = trailingIcon,
             trailingIconTint = trailingIconTint,
             valueMonospaced = valueMonospaced,
@@ -174,6 +184,7 @@ private fun InspectorRowContent(
     editable: Boolean,
     enabled: Boolean,
     onClick: (() -> Unit)?,
+    onClickLabel: String?,
     trailingIcon: ImageVector?,
     trailingIconTint: Color?,
     valueMonospaced: Boolean,
@@ -186,7 +197,7 @@ private fun InspectorRowContent(
     val rowMod = if (onClick != null) {
         modifier
             .heightIn(min = 48.dp)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, onClickLabel = onClickLabel, onClick = onClick)
             .alpha(if (enabled) 1f else 0.5f)
     } else {
         modifier
@@ -198,14 +209,7 @@ private fun InspectorRowContent(
         ),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
     ) {
-        if (stacked) {
-            Text(label, style = rowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-        ) {
+        val leadingIconView: @Composable () -> Unit = {
             if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
@@ -213,6 +217,26 @@ private fun InspectorRowContent(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(InspectorLeadingIconSize),
                 )
+            }
+        }
+        if (stacked) {
+            // The icon stays with its label on the top line, and the value below
+            // starts at the row's edge, as the mint page's Connection row does.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+            ) {
+                leadingIconView()
+                Text(label, style = rowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+        ) {
+            if (!stacked) {
+                leadingIconView()
             }
             if (!stacked) {
                 Text(

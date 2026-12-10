@@ -188,6 +188,11 @@
 		T2A0000000000001 /* MainTabUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000001 /* MainTabUITests.swift */; };
 		T2A0000000000002 /* ReceiveUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000002 /* ReceiveUITests.swift */; };
 		T2A0000000000003 /* SettingsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000003 /* SettingsUITests.swift */; };
+		6E0B5E77000000000000B001 /* ExplorerSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E0B5E77000000000000F001 /* ExplorerSnapshot.swift */; };
+		6E0B5E77000000000000B002 /* ExplorerProperties.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E0B5E77000000000000F002 /* ExplorerProperties.swift */; };
+		6E0B5E77000000000000B003 /* ExplorerPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E0B5E77000000000000F003 /* ExplorerPlanner.swift */; };
+		6E0B5E77000000000000B004 /* ExplorerRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E0B5E77000000000000F004 /* ExplorerRunner.swift */; };
+		6E0B5E77000000000000B005 /* ExplorerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E0B5E77000000000000F005 /* ExplorerUITests.swift */; };
 		T2A0000000000004 /* UITestBase.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000004 /* UITestBase.swift */; };
 		T2A0000000000009 /* OnboardingChassisUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000009 /* OnboardingChassisUITests.swift */; };
 		T2B0000000000001 /* InMemoryStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B0000000000001 /* InMemoryStorage.swift */; };
@@ -435,6 +440,11 @@
 		T1A0000000000001 /* MainTabUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MainTabUITests.swift; path = CashuWalletUITests/MainTabUITests.swift; sourceTree = "<group>"; };
 		T1A0000000000002 /* ReceiveUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ReceiveUITests.swift; path = CashuWalletUITests/ReceiveUITests.swift; sourceTree = "<group>"; };
 		T1A0000000000003 /* SettingsUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsUITests.swift; path = CashuWalletUITests/SettingsUITests.swift; sourceTree = "<group>"; };
+		6E0B5E77000000000000F001 /* ExplorerSnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExplorerSnapshot.swift; path = CashuWalletUITests/Explorer/ExplorerSnapshot.swift; sourceTree = "<group>"; };
+		6E0B5E77000000000000F002 /* ExplorerProperties.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExplorerProperties.swift; path = CashuWalletUITests/Explorer/ExplorerProperties.swift; sourceTree = "<group>"; };
+		6E0B5E77000000000000F003 /* ExplorerPlanner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExplorerPlanner.swift; path = CashuWalletUITests/Explorer/ExplorerPlanner.swift; sourceTree = "<group>"; };
+		6E0B5E77000000000000F004 /* ExplorerRunner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExplorerRunner.swift; path = CashuWalletUITests/Explorer/ExplorerRunner.swift; sourceTree = "<group>"; };
+		6E0B5E77000000000000F005 /* ExplorerUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExplorerUITests.swift; path = CashuWalletUITests/Explorer/ExplorerUITests.swift; sourceTree = "<group>"; };
 		T1A0000000000004 /* UITestBase.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = UITestBase.swift; path = CashuWalletUITests/UITestBase.swift; sourceTree = "<group>"; };
 		T1A0000000000009 /* OnboardingChassisUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = OnboardingChassisUITests.swift; path = CashuWalletUITests/OnboardingChassisUITests.swift; sourceTree = "<group>"; };
 		T1B0000000000001 /* InMemoryStorage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = InMemoryStorage.swift; path = CashuWalletTests/InMemoryStorage.swift; sourceTree = "<group>"; };
@@ -831,6 +841,11 @@
 				T1A0000000000003 /* SettingsUITests.swift */,
 				A0C011000000000000000002 /* WalletLifecycleUITests.swift */,
 				T1A0000000000004 /* UITestBase.swift */,
+				6E0B5E77000000000000F001 /* ExplorerSnapshot.swift */,
+				6E0B5E77000000000000F002 /* ExplorerProperties.swift */,
+				6E0B5E77000000000000F003 /* ExplorerPlanner.swift */,
+				6E0B5E77000000000000F004 /* ExplorerRunner.swift */,
+				6E0B5E77000000000000F005 /* ExplorerUITests.swift */,
 			);
 			name = CashuWalletUITests;
 			sourceTree = "<group>";
@@ -1401,6 +1416,11 @@
 				T2A0000000000003 /* SettingsUITests.swift in Sources */,
 				A0C011000000000000000001 /* WalletLifecycleUITests.swift in Sources */,
 				T2A0000000000004 /* UITestBase.swift in Sources */,
+				6E0B5E77000000000000B001 /* ExplorerSnapshot.swift in Sources */,
+				6E0B5E77000000000000B002 /* ExplorerProperties.swift in Sources */,
+				6E0B5E77000000000000B003 /* ExplorerPlanner.swift in Sources */,
+				6E0B5E77000000000000B004 /* ExplorerRunner.swift in Sources */,
+				6E0B5E77000000000000B005 /* ExplorerUITests.swift in Sources */,
 				T2A0000000000009 /* OnboardingChassisUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

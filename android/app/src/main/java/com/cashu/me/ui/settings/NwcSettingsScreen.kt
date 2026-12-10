@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -320,6 +321,9 @@ private fun NwcBudgetSheet(
     var text by remember(currentBudget) { mutableStateOf(currentBudget?.toString().orEmpty()) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // No half-open stop, like the app's other sheets: a drag-handle tap
+        // could park the sheet where system Back did nothing.
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         scrimColor = CashuTheme.colors.sheetScrim,
     ) {
         Column(

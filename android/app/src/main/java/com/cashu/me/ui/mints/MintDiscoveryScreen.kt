@@ -170,7 +170,7 @@ fun MintDiscoveryContent(
             EmptyState(
                 icon = Icons.Outlined.SignalCellularConnectedNoInternet0Bar,
                 title = "WebSockets Required",
-                supporting = "Discovery uses Nostr relays over WebSockets. Enable them in Settings → Privacy.",
+                supporting = "Discovery uses Nostr relays over WebSockets. Turn them on under Privacy in Settings.",
             )
             return@Column
         }

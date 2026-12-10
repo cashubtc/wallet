@@ -572,7 +572,7 @@ class MintService: ObservableObject {
         guard scheme == "https" || scheme == "http" else {
             return "Mint URL must use http or https."
         }
-        guard isValidMintHost(host) else {
+        guard isValidMintHost(host), !MintURLIdentity.isMistypedSchemeHost(host) else {
             return "Invalid URL format."
         }
         return nil

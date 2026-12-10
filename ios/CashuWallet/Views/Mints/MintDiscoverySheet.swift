@@ -25,7 +25,7 @@ struct MintDiscoveryList: View {
             NativeEmptyState(
                 title: "WebSockets Required",
                 systemImage: "antenna.radiowaves.left.and.right.slash",
-                description: "Discovery uses Nostr relays over WebSockets. Enable them in Settings → Privacy."
+                description: "Discovery uses Nostr relays over WebSockets. Turn them on under Privacy in Settings."
             )
         } else {
             List {

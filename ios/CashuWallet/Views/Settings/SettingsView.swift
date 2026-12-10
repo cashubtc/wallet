@@ -3,6 +3,7 @@ import LocalAuthentication
 
 struct SettingsView: View {
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject var npcService = NPCService.shared
     @ObservedObject var nwc = NWCManager.shared
@@ -174,15 +175,7 @@ struct SettingsView: View {
             HStack(spacing: 14) {
                 SettingsRowIcon(systemName: icon)
 
-                Text(title)
-                    .font(.body)
-                    .foregroundStyle(.primary)
-
-                Spacer(minLength: 8)
-
-                Text(value)
-                    .font(.body)
-                    .foregroundStyle(.secondary)
+                titleAndValue(title, value: value)
 
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
@@ -246,11 +239,22 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    /// A row with a trailing value + chevron (a tap target that opens a sheet).
-    private func valueRow(_ title: String, icon: String, value: String) -> some View {
-        HStack(spacing: 14) {
-            SettingsRowIcon(systemName: icon)
-
+    /// A row's title and its trailing value ("USD", "On"). The value is
+    /// never broken mid-word: at the accessibility sizes it moves under the
+    /// title, as in the system Settings app; beside it, the title gives way.
+    @ViewBuilder
+    private func titleAndValue(_ title: String, value: String) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                Text(value)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+        } else {
             Text(title)
                 .font(.body)
                 .foregroundStyle(.primary)
@@ -260,6 +264,17 @@ struct SettingsView: View {
             Text(value)
                 .font(.body)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+        }
+    }
+
+    /// A row with a trailing value + chevron (a tap target that opens a sheet).
+    private func valueRow(_ title: String, icon: String, value: String) -> some View {
+        HStack(spacing: 14) {
+            SettingsRowIcon(systemName: icon)
+
+            titleAndValue(title, value: value)
 
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))

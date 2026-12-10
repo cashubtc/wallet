@@ -8,6 +8,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -225,6 +228,11 @@ fun HomeScreen(
             // consume it so PinnedTop's statusBarsPadding() can't double-apply.
             .consumeWindowInsets(contentPadding),
     ) {
+        // Shared by the list and the pinned header: the header claims every
+        // touch (so a tap on its empty space never opens a row scrolled
+        // beneath it) and passes drags on to the list, so scrolling and
+        // pull-to-refresh still work from anywhere on the screen.
+        val recentListState = rememberLazyListState()
         SubcomposeLayout(modifier = Modifier.fillMaxSize()) { constraints ->
         // Pinned top section (balance + actions), measured first.
         val pinned = subcompose(HomeSlot.Pinned) {
@@ -264,6 +272,12 @@ fun HomeScreen(
                 },
                 onOpenSettings = onOpenSettings,
                 onScan = onScan,
+                modifier = Modifier.scrollable(
+                    state = recentListState,
+                    orientation = Orientation.Vertical,
+                    // Same sense as the LazyColumn's own drag: finger up scrolls forward.
+                    reverseDirection = true,
+                ),
             )
         }.first().measure(constraints.copy(minHeight = 0))
 
@@ -277,6 +291,7 @@ fun HomeScreen(
         val body = subcompose(HomeSlot.Body) {
             val dates = DateDisplay()
             LazyColumn(
+                state = recentListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .scrollEdgeFade(top = pinnedTopDp),

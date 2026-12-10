@@ -54,11 +54,13 @@ fun WalletScaffold(
     homeArrival: HomeArrivalCoordinator,
     onReceiptSheetChanged: (Boolean) -> Unit,
     navController: NavHostController = rememberNavController(),
+    modifier: Modifier = Modifier,
 ) {
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val selectedTab = Routes.TopTabs.firstOrNull { it.route == currentRoute }
     Scaffold(
+        modifier = modifier,
         bottomBar = {
             // Slide the bar away on pushed destinations instead of blinking it out.
             AnimatedVisibility(
