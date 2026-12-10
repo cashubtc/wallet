@@ -395,6 +395,39 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["awaiting-mint-viewed-history"].waitForExistence(timeout: 5))
     }
 
+    func testReturnedFundsPaymentShowsFailedFaceWithRetryAndDone() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "payment-failed", "CI_INTEGRATION_TEST": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        // A failure, not a wait: the funds are back, and the face says so.
+        XCTAssertTrue(app.staticTexts["Payment Failed"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Waiting for Mint"].exists)
+        XCTAssertTrue(app.staticTexts[
+            "The payment didn't go through, and your funds are back in your wallet."
+        ].exists)
+        // Retrying and leaving are both offered.
+        let tryAgain = app.buttons["Try Again"]
+        let done = app.buttons["Done"]
+        XCTAssertTrue(tryAgain.exists)
+        XCTAssertTrue(done.exists)
+        XCTAssertFalse(app.buttons["View in History"].exists)
+        XCTAssertLessThan(tryAgain.frame.minY, done.frame.minY)
+
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "payment-failed-funds-returned"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        done.tap()
+        XCTAssertTrue(app.staticTexts["Tapped Done"].waitForExistence(timeout: 5))
+        tryAgain.tap()
+        XCTAssertTrue(app.staticTexts["Tapped Try Again"].waitForExistence(timeout: 5))
+    }
+
     func testDepositReceiptKeepsItsQROnlyUntilMoneyIsSeen() {
         continueAfterFailure = false
         let app = XCUIApplication()

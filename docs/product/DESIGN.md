@@ -1683,6 +1683,18 @@ success face as soon as the ledger has the answer. A payment the mint accepted
 for settlement ("Payment Processing") is followed the same way. The face never
 waits for the person to open History.
 
+**The Returned-Funds Failure Rule** *(2026-12-10)*. A Lightning or on-chain
+payment that fails after the mint returns the money shows one face on both
+apps, whether it fails at once or later from Waiting for Mint: the red
+failure glyph, the title Payment Failed (iOS keeps the Title Case of every
+title on the status screen; Android writes "Payment failed", like the History
+row), and the message "The payment didn't go through, and your funds are back
+in your wallet." It offers Try Again as the primary action, which fetches a
+fresh quote and returns to the review (the old quote is never sent again),
+and Done under it, which closes the flow: nothing was lost, so leaving is as
+safe as retrying. Failures before anything was sent keep their own messages,
+and the Waiting for Mint face is unchanged.
+
 **The Error-Under-The-Button Rule** *(2026-12-10)*. An error that answers a
 button tap appears where it doesn't move that button: under it, or in space
 held for it. A notice above a button pushed the button down just as the

@@ -1222,6 +1222,8 @@ struct UnifiedSendView: View {
     @State private var errorIsTerminal = false
     /// The payment left the wallet but the mint hasn't confirmed it yet.
     @State private var errorAwaitsMint = false
+    /// The payment failed and its funds are back, so the failure face offers Done.
+    @State private var errorFundsReturned = false
     /// The melt quote whose outcome the status screen is still waiting on:
     /// the Waiting for Mint face, or a payment the mint is settling. The face
     /// follows it until it is final, then shows success or failure.
@@ -1251,6 +1253,7 @@ struct UnifiedSendView: View {
         errorShowsMintAction = false
         errorIsTerminal = false
         errorAwaitsMint = false
+        errorFundsReturned = false
         awaitedMeltQuoteID = nil
     }
 
@@ -1262,6 +1265,7 @@ struct UnifiedSendView: View {
         errorShowsMintAction = error.isInsufficientBalanceError
         errorIsTerminal = walletMessage.recoverability == .terminal
         errorAwaitsMint = walletMessage.awaitsMintConfirmation
+        errorFundsReturned = walletMessage.fundsReturned
         awaitedMeltQuoteID = walletMessage.awaitsMintConfirmation
             ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
             : nil
@@ -1291,8 +1295,9 @@ struct UnifiedSendView: View {
                 errorMessage = message.text
                 errorSeverity = message.severity
                 errorShowsMintAction = false
-                errorIsTerminal = false
+                errorIsTerminal = message.recoverability == .terminal
                 errorAwaitsMint = false
+                errorFundsReturned = message.fundsReturned
                 meltRetryNeedsFreshQuote = true
                 meltResult = nil
                 step = .failed
@@ -2506,6 +2511,7 @@ struct UnifiedSendView: View {
             successTitle: meltSettlementPending ? "Payment Processing" : "Payment Sent!",
             settlementPending: meltSettlementPending,
             awaitingMint: errorAwaitsMint,
+            fundsReturned: errorFundsReturned,
             failureCTA: meltSwitchMintCTA,
             onViewHistory: onViewHistory,
             onDone: onClose,

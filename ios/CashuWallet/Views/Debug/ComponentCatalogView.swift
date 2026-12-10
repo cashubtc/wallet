@@ -21,7 +21,7 @@ struct ComponentCatalogView: View {
     /// Which page to render. Split in two so each fits one screenshot without
     /// scrolling, and so each pairs with its Android counterpart.
     enum Page {
-        case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint
+        case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint, paymentFailed
         case sendRecovery(SendRecoveryCatalog.Variant)
         case receiveEcash(CatalogData), receiveEcashRetry, transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab), tabsWorst
         case app(MainTabView.Tab, CatalogData), mintDetail(CatalogData), mintPicker(CatalogData), notices(CatalogData)
@@ -43,6 +43,7 @@ struct ComponentCatalogView: View {
             case "onchain-status": self = .onchainStatus
             case "transfer": self = .transfer
             case "awaiting-mint": self = .awaitingMint
+            case "payment-failed": self = .paymentFailed
             case "send-recovery": self = .sendRecovery(.pending)
             case "send-recovery-multiple": self = .sendRecovery(.multiple)
             case "send-recovery-no-token": self = .sendRecovery(.noToken)
@@ -76,7 +77,7 @@ struct ComponentCatalogView: View {
 
         var fillsScreen: Bool {
             switch self {
-            case .awaitingMint, .sendRecovery, .receiveEcash, .receiveEcashRetry, .tabs, .tabsWorst,
+            case .awaitingMint, .paymentFailed, .sendRecovery, .receiveEcash, .receiveEcashRetry, .tabs, .tabsWorst,
                  .app, .mintDetail, .mintPicker, .notices: return true
             default: return false
             }
@@ -126,6 +127,8 @@ struct ComponentCatalogView: View {
                 handRolledVariants
             case .awaitingMint:
                 AwaitingMintCatalog()
+            case .paymentFailed:
+                AwaitingMintCatalog(error: .compensated(operationID: "catalog-operation"))
             case .sendRecovery(let variant):
                 SendRecoveryCatalog(variant: variant)
             }
@@ -294,14 +297,18 @@ private struct MintTransferCatalog: View {
 
 /// The send status face for a payment the mint hasn't confirmed, driven by the
 /// real unresolved-melt error, so a UI test can check it without a stuck mint.
+/// Given the returned-funds error instead, it shows the Payment Failed face.
 private struct AwaitingMintCatalog: View {
     @State private var viewedHistory = false
+    @State private var lastAction: String?
 
-    private let message = MeltPaymentRecoveryError.unresolved(
+    var error: MeltPaymentRecoveryError = .unresolved(
         quoteID: "catalog-quote",
         mintURL: "https://testnut.cashu.space",
         operationID: "catalog-operation"
-    ).walletMessage
+    )
+
+    private var message: WalletMessage { error.walletMessage }
 
     var body: some View {
         PaymentStatusView(
@@ -317,14 +324,18 @@ private struct AwaitingMintCatalog: View {
                 isTerminal: message.recoverability == .terminal
             ),
             awaitingMint: message.awaitsMintConfirmation,
+            fundsReturned: message.fundsReturned,
             onViewHistory: { viewedHistory = true },
-            onDone: {},
-            onRetry: {}
+            onDone: { lastAction = "Done" },
+            onRetry: { lastAction = "Try Again" }
         )
         .overlay(alignment: .top) {
             if viewedHistory {
                 Text("Viewed history")
                     .accessibilityIdentifier("awaiting-mint-viewed-history")
+            } else if let lastAction {
+                Text("Tapped \(lastAction)")
+                    .accessibilityIdentifier("payment-status-last-action")
             }
         }
     }

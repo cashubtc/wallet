@@ -37,9 +37,13 @@ struct PaymentStatusView: View {
     let details: [DetailRow]
     let phase: Phase
 
+    /// A payment that didn't go through. Title Case like every title on this
+    /// screen; the History row for the same payment reads "Payment failed".
+    static let paymentFailedTitle = "Payment Failed"
+
     var processingTitle: String = "Processing…"
     var successTitle: String = "Payment Sent!"
-    var failureTitle: String = "Payment Failed"
+    var failureTitle: String = PaymentStatusView.paymentFailedTitle
 
     /// The mint accepted the payment for asynchronous settlement (NUT-05) and
     /// pays out in the background. The success face then must not claim
@@ -69,6 +73,10 @@ struct PaymentStatusView: View {
     /// failure: the glyph becomes the same pending clock, the title names what
     /// it waits on, and the CTA points at History, where the payment resolves.
     var awaitingMint: Bool = false
+
+    /// The failed payment's funds are back in the wallet, so a retryable
+    /// failure offers Done under Try Again: leaving is as safe as retrying.
+    var fundsReturned: Bool = false
 
     /// Optional custom failure CTA (overrides the default Done / Try Again button).
     var failureCTA: FailureCTA? = nil
@@ -105,13 +113,14 @@ struct PaymentStatusView: View {
         phase: Phase,
         processingTitle: String = "Processing…",
         successTitle: String = "Payment Sent!",
-        failureTitle: String = "Payment Failed",
+        failureTitle: String = PaymentStatusView.paymentFailedTitle,
         settlementPending: Bool = false,
         settlementMessage: String? = nil,
         processingMessage: String? = nil,
         showsDetailsWhileProcessing: Bool = false,
         quietRetry: Bool = false,
         awaitingMint: Bool = false,
+        fundsReturned: Bool = false,
         failureCTA: FailureCTA? = nil,
         successCTA: FailureCTA? = nil,
         onViewHistory: (() -> Void)? = nil,
@@ -129,6 +138,7 @@ struct PaymentStatusView: View {
         self.showsDetailsWhileProcessing = showsDetailsWhileProcessing
         self.quietRetry = quietRetry
         self.awaitingMint = awaitingMint
+        self.fundsReturned = fundsReturned
         self.failureCTA = failureCTA
         self.successCTA = successCTA
         self.onViewHistory = onViewHistory
@@ -424,6 +434,12 @@ struct PaymentStatusView: View {
             } else {
                 Button(action: onRetry) { Text("Try Again") }
                     .glassButton()
+            }
+            if fundsReturned, !awaitingMint, failureCTA == nil, !isTerminal {
+                // Nothing was lost, so closing is a real choice beside a
+                // retry: the quiet Done under the primary Try Again.
+                Button(action: onDone) { Text("Done") }
+                    .flatSheetSecondaryButton()
             }
         }
     }

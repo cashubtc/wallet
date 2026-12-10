@@ -631,6 +631,8 @@ struct CashuPaymentRequestPayView: View {
     @State private var paymentPhase: PaymentStatusView.Phase?
     /// The failed payment left the wallet but the mint hasn't confirmed it yet.
     @State private var paymentAwaitsMint = false
+    /// The failed payment's funds are back, so the failure face offers Done.
+    @State private var paymentFundsReturned = false
     /// The melt quote the Waiting for Mint face follows until it is final.
     @State private var awaitedMeltQuoteID: String?
     @State private var sendRecovery: PendingSendRecovery?
@@ -830,6 +832,7 @@ struct CashuPaymentRequestPayView: View {
                         let message = MeltPaymentRecoveryError.compensated(operationID: quoteID).walletMessage
                         errorMessage = message.text
                         errorSeverity = message.severity
+                        paymentFundsReturned = message.fundsReturned
                         paymentPhase = .failure(message: message.text, isCaution: false, isTerminal: false)
                     }
                 }
@@ -1346,6 +1349,7 @@ struct CashuPaymentRequestPayView: View {
                 errorMessage = walletMessage.text
                 errorSeverity = walletMessage.severity
                 paymentAwaitsMint = walletMessage.awaitsMintConfirmation
+                paymentFundsReturned = walletMessage.fundsReturned
                 awaitedMeltQuoteID = walletMessage.awaitsMintConfirmation
                     ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
                     : nil
@@ -1427,6 +1431,7 @@ struct CashuPaymentRequestPayView: View {
                 errorMessage = text
                 errorSeverity = .caution
                 paymentAwaitsMint = false
+                paymentFundsReturned = false
                 awaitedMeltQuoteID = nil
                 withAnimation(CashuMotion.reflow) { paymentPhase = .failure(message: text, isCaution: true) }
             } catch {
@@ -1435,6 +1440,7 @@ struct CashuPaymentRequestPayView: View {
                 errorMessage = walletMessage.text
                 errorSeverity = walletMessage.severity
                 paymentAwaitsMint = walletMessage.awaitsMintConfirmation
+                paymentFundsReturned = walletMessage.fundsReturned
                 awaitedMeltQuoteID = walletMessage.awaitsMintConfirmation
                     ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
                     : nil
@@ -1484,6 +1490,7 @@ struct CashuPaymentRequestPayView: View {
             details: rows,
             phase: phase,
             awaitingMint: paymentAwaitsMint,
+            fundsReturned: paymentFundsReturned,
             onViewHistory: onViewHistory,
             onDone: {
                 onComplete?()
