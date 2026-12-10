@@ -935,6 +935,14 @@ double demotion that pushes it under the legibility line. `caption` and
 `.contentTransition(.numericText(value:))` so digits slide rather than reflow.
 This is non-negotiable; numeric jitter on a money value reads as broken.
 
+*Amended 2026-12-10: the same holds for any number that ticks on its own*, such
+as an invoice's "Expires in" countdown and the animated-QR scan percentage:
+tabular figures, so a centred line doesn't shuffle sideways every second. And a
+button whose work runs in place shows its spinner through `LoadingButtonLabel`
+(iOS), which keeps the label's size, never a spinner swapped in for the words
+or added beside them. Otherwise the button changes height or its words slide,
+and the controls around it move.
+
 *Amended 2026-10-24: an amount being typed is the exception.* `.numericText`
 matches the old string to the new one from both ends, so once a grouping
 separator appears or moves it rolls the digits in between: typing the last 0
@@ -1155,6 +1163,14 @@ The canonical list pattern. Defined in
   title, time, then the amount and its fiat line at the start, and a stacked
   iOS amount scales down rather than being cut. iOS `TransactionRowView`,
   Android `LedgerRowLayout`.
+  *(2026-12-10: the same rule reaches every row that carries an amount. Cashu
+  Request rows use the ledger row's layout. A Mints-list row keeps its balance
+  beside the name while the name has at least as much room as the balance,
+  and moves it under the address otherwise. The mint picker's balance line,
+  the mint detail Balance row and Home's fiat line stay on one line and scale
+  down at the largest text sizes. Mint detail rows put the value under the
+  label when it can't fit whole beside it. A long mint URL is cut in the
+  middle, since mints on one host differ at the end of their paths.)*
 - **Edges** *(2026-12-04)*: History's and Home's rows run on under the tab bar,
   which fades them itself (Home's top mask reaches under the bar,
   `scrollEdgeFade(underTabBar:)`; it used to stop at the bar and cut the last
@@ -1240,6 +1256,17 @@ section. Defined in `HistoryView.swift` → `cashuRequestRow(request:, staggerIn
   `ios/CashuWallet/Views/Components/AmountEntryView.swift` view owns this — a
   full-screen canvas with `CurrencyAmountDisplay`, fiat-primary toggle, mint
   selector, and inline number pad. Amount is a *moment*, not a form field.
+- **Keyboards** *(2026-12-10)*: every field names its keyboard. Addresses a
+  person types (mint and relay URLs) take the URL keyboard. Fields that only
+  take machine strings (invoices, tokens, Cashu requests, nsec keys, seed
+  words) take an ASCII keyboard with autocorrect and capitals off, so the
+  keyboard opens on Latin letters whatever language keyboard is in use. Return
+  does what the field's siblings do: on every mint-URL field it adds the mint.
+- **Small controls inside a field** *(2026-12-10)* (Paste, Clear, a trailing
+  glyph) keep a 44pt hit area without growing the row: pad the label, then
+  cancel the growth with negative padding. When the button style sets its own
+  content shape (`textLinkButton()`), put the negative padding outside the
+  button, or the style's shape cuts the hit area back to the text.
 
 ### Sheets
 
@@ -1593,6 +1620,51 @@ after roughly 2.2 seconds. Reduced Motion collapses the spatial transition to a
 fade. One pass-through global overlay owns the toast for the entire app; screens
 and native sheets must not mount competing hosts. The overlay stays at the
 physical top center above sheets, their scrims, and any presenting-canvas blur.
+
+**The One-Copy Rule** *(2026-12-10)*. Every copy in the app feels the same:
+one light tick (the selection haptic, never a success buzz) and the shared
+toast naming what was copied. Both apps route every copy through one helper
+(iOS `Clipboard`, Android its equivalent), so no screen picks its own haptic
+or skips the toast. A scanned mint URL is a copy like any other: the scanner
+closes and the toast says "Copied mint URL".
+
+**The Secret Clipboard Rule** *(2026-12-10)*. A copied seed phrase or private
+key (nsec), and the Wallet Connect connection code (it carries a spending
+key), stays on the phone and leaves the clipboard after **2 minutes**.
+iOS marks it local-only, so Universal Clipboard never hands it to another
+device, and gives it an expiry date. Android marks the clip sensitive, so it
+is hidden in the clipboard preview and kept off cross-device sync, and clears
+it after two minutes if the clipboard still holds it and the app is able to.
+Every other copy is an ordinary one.
+
+**The Opaque-String Cut** *(2026-12-10)*. A long machine string shown in a
+row is cut to its first 8 and last 6 characters ("npub1abc…x9f2k0"), never
+filled to the width or cut 12…12: invoices, addresses, tokens, Cashu
+requests, npubs, locking keys, the Wallet Connect code and the text under a
+Settings QR. The cut reads the same at every width and on both platforms.
+Copy and Share always carry the whole value.
+
+**The Fiat Decimals Rule** *(2026-12-10)*. The currency decides how many
+decimals fiat shows, from the platform's currency data: two for
+USD and EUR, none for JPY, KRW or VND, three for BHD. Where the two
+sources differ (rupiah, forint and 16 others that ISO 4217 gives decimals but
+CLDR writes in whole units), both apps follow CLDR, as Apple reads it, so the
+same amount reads the same on both. The device's
+region decides only the separators and where the symbol goes. Typed fiat on
+the keypad has no decimal key for a currency with no minor unit, and the
+smallest amount shown (the "under one cent" cut-off) is that currency's
+smallest unit. Sats and bitcoin formatting are untouched.
+
+**The Error-Under-The-Button Rule** *(2026-12-10)*. An error that answers a
+button tap appears where it doesn't move that button: under it, or in space
+held for it. A notice above a button pushed the button down just as the
+finger came back for a second try. This covers the add-mint sheet, mint
+detail (the Set as Default and remove errors and the "Couldn't refresh"
+block with its Retry), Contactless, Lightning address setup, Import Nostr
+key and Recover deposit. A notice that sits under a field and explains why
+the button can't be used yet stays under the field. Mint error text in a
+notice can be selected and copied with a long press, so it can go into a
+support message.
 
 **The Mint Card Exception (retired 2026-05-22).** The home screen no longer
 carries a horizontal mint-card switcher. Mint browsing, active-mint selection,

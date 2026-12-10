@@ -14,6 +14,12 @@ struct CashuRequestAmountColumn: View {
     let request: CashuRequest
     let received: Bool
     let receivedAmount: UInt64
+    /// The row is stacked (the accessibility sizes): the amount sits under
+    /// the time, at the start, and scales down rather than being cut short,
+    /// as `TransactionAmountColumn` does.
+    var isStacked = false
+
+    private var alignment: HorizontalAlignment { isStacked ? .leading : .trailing }
 
     @ObservedObject var settings: SettingsManager = .shared
     @ObservedObject var priceService: PriceService = .shared
@@ -48,11 +54,17 @@ struct CashuRequestAmountColumn: View {
         received: Bool
     ) -> some View {
         let hidden = settings.hideBalances
-        return ZStack(alignment: .trailing) {
-            VStack(alignment: .trailing, spacing: 2) {
+        return ZStack(alignment: Alignment(horizontal: alignment, vertical: .center)) {
+            VStack(alignment: alignment, spacing: 2) {
                 if hidden {
                     HiddenDigitsText(role: .amountRow)
                         .cashuText(.amountRow)
+                        .foregroundStyle(received ? .green : .secondary)
+                } else if isStacked {
+                    // No digit roll here: it can't share a Text with
+                    // scaling (`CashuTextRole.amountRowFitted`).
+                    Text(received ? "+\(display.primary)" : display.primary)
+                        .cashuText(.amountRowFitted)
                         .foregroundStyle(received ? .green : .secondary)
                 } else if received {
                     Text("+\(display.primary)")
@@ -70,6 +82,8 @@ struct CashuRequestAmountColumn: View {
                     Text(hidden ? AmountFormatter.hiddenDigits : secondary)
                         .font(.subheadline)
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(isStacked ? 0.5 : 1)
                         .foregroundStyle(.secondary)
                         .opacity(hidden ? 0 : 1)
                 }

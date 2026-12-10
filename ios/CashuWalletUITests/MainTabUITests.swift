@@ -209,6 +209,9 @@ final class ActivityDetailUITests: XCTestCase {
         let completed = app.buttons["sent-lightning"]
         XCTAssertTrue(failed.waitForExistence(timeout: 10))
         XCTAssertTrue(failed.label.contains("failed"))
+        // A failed payment is titled as one, never "Lightning paid".
+        XCTAssertTrue(failed.label.hasPrefix("Payment failed"))
+        XCTAssertFalse(failed.label.contains("Lightning paid"))
         XCTAssertTrue(completed.label.contains("completed"))
         // The leading X carries failure styling; there is no third visible status line.
         XCTAssertFalse(app.staticTexts["Failed"].exists)
@@ -729,11 +732,15 @@ final class MintTransferUITests: XCTestCase {
 final class ReceivePasteUITests: UITestBase {
     override var launchMode: LaunchMode { .seededWalletWithMint }
 
+    /// The system Paste button stays in its place with an empty clipboard;
+    /// the system dims it, and a tap on it does nothing. (The accessibility
+    /// tree reports the system control as enabled either way, so the test
+    /// checks what the tap does instead.)
     func testPasteRemainsAvailableWithEmptyClipboard() {
         waitForMainTab()
         UIPasteboard.general.items = []
         tapWhenReady(app.buttons["wallet-action-receive"])
-        let paste = app.buttons["Paste from clipboard"]
+        let paste = app.buttons["Paste"]
         XCTAssertTrue(paste.waitForExistence(timeout: 5))
         XCTAssertTrue(paste.isHittable)
         paste.tap()

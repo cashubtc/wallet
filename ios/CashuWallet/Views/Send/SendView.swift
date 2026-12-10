@@ -299,7 +299,9 @@ struct SendView: View {
             .padding(.top, 16)
             .padding(.bottom, 16)
         }
-        .animation(.snappy(duration: 0.3), value: lockWithP2PK)
+        // The lock chip is a block arriving under the amount, so it rides
+        // the reflow role rather than a one-off spring.
+        .animation(CashuMotion.reflow, value: lockWithP2PK)
     }
 
     /// The send amount face's note, said in the conversion line's place.
@@ -660,11 +662,15 @@ struct SendView: View {
                     // lands, so an inline Claimed badge here could never
                     // render — the celebration lives in `PaymentStatusView`'s
                     // staged entrance.
+                    // Only for the automatic check: a manual check already
+                    // shows its spinner in the Check Status button, and a
+                    // second line here pushed the rows down, then gave way to
+                    // the result notice, so they moved twice.
                     Group {
-                        if isCheckingClaim {
+                        if isCheckingClaim && settings.checkSentTokens {
                             HStack(spacing: 6) {
                                 ProgressView().scaleEffect(0.8)
-                                Text("Checking...")
+                                Text("Checking…")
                             }
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -730,11 +736,9 @@ struct SendView: View {
 
                 if !settings.checkSentTokens {
                     Button(action: { startManualClaimCheck(token: token) }) {
-                        if isCheckingClaim {
-                            ProgressView()
-                        } else {
-                            Text("Check Status")
-                        }
+                        // Holds the label's size while the spinner stands in,
+                        // so Copy above it doesn't move.
+                        LoadingButtonLabel(title: "Check Status", isLoading: isCheckingClaim)
                     }
                     .flatSheetSecondaryButton()
                     .disabled(isCheckingClaim)
@@ -956,9 +960,7 @@ struct SendView: View {
     }
 
     private func copyToken(_ token: String) {
-        UIPasteboard.general.string = token
-        HapticFeedback.notification(.success)
-        ConfirmationToast.show("Copied ecash token")
+        Clipboard.copy(token, confirmation: "Copied ecash token")
     }
 
     // MARK: - Token Claim Detection
@@ -1664,16 +1666,18 @@ struct UnifiedSendView: View {
                 .lineLimit(1...4)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                // Everything this field takes is plain ASCII, so the keyboard
+                // opens on Latin letters whatever the language keyboard in use.
+                .keyboardType(.asciiCapable)
+                .returnClosesKeyboard($destination)
 
             if destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if UIPasteboard.general.hasStrings {
-                    // Paste and Clear trade places in one spot, so each waits
-                    // out the swap before it takes a tap.
-                    Button("Paste", action: pasteFromClipboard)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Paste from clipboard")
+                    // The system Paste button: a tap on it is the consent, so
+                    // iOS never asks "Allow Paste?". Paste and Clear trade
+                    // places in one spot, so each waits out the swap before it
+                    // takes a tap.
+                    SystemPasteButton(onPaste: pasteFromClipboard)
                         .settlesBeforeTaps()
                 }
             } else {
@@ -2292,17 +2296,14 @@ struct UnifiedSendView: View {
         availableMeltMints.filter { $0.canMelt(meltPaymentMethod, amountless: meltIsAmountlessBolt11) }
     }
 
-    /// Read-only summary rows: the on-chain destination (where the row truncates), the
-    /// network fee, and the total that leaves the balance — all equal-weight details
-    /// beneath the amount. Rendered only once the quote has landed; the in-flight
-    /// state is the hero spinner, never skeleton rows.
+    /// Read-only summary rows: the network fee and the total that leaves the
+    /// balance — equal-weight details beneath the amount. The address is not
+    /// repeated here: the pinned To row above already shows it. Rendered only
+    /// once the quote has landed; the in-flight state is the hero spinner,
+    /// never skeleton rows.
     private func meltConfirmRows(_ quote: MeltQuoteInfo) -> some View {
-        let isOnchain: Bool = { if case .melt(_, .onchain, _) = locked { return true } else { return false } }()
         let summary = MeltPaymentSummary(quote: quote)
         return VStack(spacing: 0) {
-            if isOnchain, case let .melt(request, _, _) = locked {
-                PaymentDetailTextRow(label: "To", value: request)
-            }
             if let explanation = activeRouteExplanation {
                 CashuRequestRouteExplanationRow(explanation: explanation)
             }
@@ -2382,7 +2383,7 @@ struct UnifiedSendView: View {
     private func statusView(_ phase: PaymentStatusView.Phase) -> some View {
         var rows: [PaymentStatusView.DetailRow] = []
         switch locked {
-        case .melt(let request, _, _):
+        case .melt(let request, _, let decoded):
             if let quote = meltQuote {
                 let summary = MeltPaymentSummary(quote: quote, result: meltResult)
                 // Status rows run Method → To → Amount →
@@ -2390,7 +2391,8 @@ struct UnifiedSendView: View {
                 // rows stay stable through processing.
                 rows.append(.init(label: "Method", value: meltPaymentMethod.displayName))
                 if quote.paymentMethod == .onchain {
-                    rows.append(.init(label: "To", value: request))
+                    // The fixed 8…6 cut, as on the review before it.
+                    rows.append(.init(label: "To", value: PaymentRequestDecoder.displayRequest(request, result: decoded)))
                 }
                 rows.append(.init(
                     label: "Amount",
@@ -3200,8 +3202,7 @@ struct UnifiedSendView: View {
         advanceNow(raw: trimmed)
     }
 
-    private func pasteFromClipboard() {
-        guard let content = UIPasteboard.general.string else { return }
+    private func pasteFromClipboard(_ content: String) {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         HapticFeedback.selection()
@@ -3466,7 +3467,9 @@ struct MintSelectorSheet: View {
                 ForEach(displayMints) { mint in
                     let reason = reason(for: mint)
                     Button(action: { selectMint(mint) }) {
-                        MintPickerRow(mint: mint, subtitle: reason ?? mintSubtitle(for: mint), isSelected: selectedMint?.id == mint.id, showsSelectionBadge: true)
+                        MintPickerRow(mint: mint, subtitle: reason ?? mintSubtitle(for: mint), isSelected: selectedMint?.id == mint.id, showsSelectionBadge: true,
+                                      subtitleIsAmount: reason == nil && mintSubtitle(for: mint) == balanceSubtitle(for: mint),
+                                      address: MintInfo.distinguishingAddress(for: mint, among: displayMints))
                         .padding(.horizontal, 20)
                         .padding(.vertical, 12)
                         .contentShape(Rectangle())
@@ -3480,8 +3483,12 @@ struct MintSelectorSheet: View {
         .scrollBounceBehavior(.basedOnSize)
     }
 
+    private func balanceSubtitle(for mint: MintInfo) -> String {
+        SettingsManager.shared.formatAmountBalance(mint.balance) + " sat"
+    }
+
     private func mintSubtitle(for mint: MintInfo) -> String {
-        let balance = SettingsManager.shared.formatAmountBalance(mint.balance) + " sat"
+        let balance = balanceSubtitle(for: mint)
         if let minimumAmount, mint.balance < minimumAmount {
             return "\(balance) - below amount"
         }

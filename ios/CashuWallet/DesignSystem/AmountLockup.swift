@@ -247,3 +247,20 @@ struct SectionHeader: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// Keeps an amount on one line, whole. Beside a label it takes the width it
+/// needs and the label's side gives way; on a line of its own (`fitted`) an
+/// amount that still outruns the width scales down rather than being cut or
+/// split, like `amountRowFitted`. No digit transition goes with the fitted
+/// form, because `minimumScaleFactor` mis-scales one mid-roll.
+struct WholeAmountLine: ViewModifier {
+    let fitted: Bool
+
+    func body(content: Content) -> some View {
+        if fitted {
+            content.lineLimit(1).minimumScaleFactor(0.5)
+        } else {
+            content.fixedSize()
+        }
+    }
+}

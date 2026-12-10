@@ -239,11 +239,14 @@ struct PaymentStatusView: View {
                         .animation(CashuMotion.reflow, value: processingMessage)
                     } else {
                         // Reserved slot so success ↔ failure never nudges the icon above it.
+                        // No line limit: a mint's own error can run long, and its
+                        // last sentence (what happened to the ecash) matters
+                        // most. The screen scrolls.
                         Text(statusMessage ?? " ")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
                             .opacity(statusMessage == nil ? 0 : 1)
                             .padding(.horizontal, 32)
                             .frame(minHeight: 44, alignment: .top)

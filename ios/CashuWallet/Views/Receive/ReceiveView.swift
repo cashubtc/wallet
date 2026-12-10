@@ -124,15 +124,18 @@ struct UnifiedReceiveView: View {
                 .lineLimit(1...4)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                // Everything this field takes is plain ASCII, so the keyboard
+                // opens on Latin letters whatever the language keyboard in use.
+                .keyboardType(.asciiCapable)
+                .returnClosesKeyboard($tokenInput)
 
             if tokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                // Paste and Clear trade places in one spot, so each waits out
-                // the swap before it takes a tap.
-                Button("Paste", action: pasteFromClipboard)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Paste from clipboard")
+                // The system Paste button: a tap on it is the consent, so iOS
+                // never asks "Allow Paste?". It stays in place with an empty
+                // clipboard, as the old button did, and the system dims it
+                // then. Paste and Clear trade places in one spot, so each
+                // waits out the swap before it takes a tap.
+                SystemPasteButton(onPaste: paste)
                     .settlesBeforeTaps()
             } else {
                 Button {
@@ -230,8 +233,7 @@ struct UnifiedReceiveView: View {
 
     // MARK: Actions
 
-    private func pasteFromClipboard() {
-        guard let content = UIPasteboard.general.string else { return }
+    private func paste(_ content: String) {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         HapticFeedback.selection()

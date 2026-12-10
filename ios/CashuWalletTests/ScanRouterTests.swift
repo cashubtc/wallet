@@ -217,7 +217,7 @@ final class HomeScanIntakeTests: XCTestCase {
             copyMintURL: { copied = $0 }
         )
 
-        XCTAssertEqual(verdict, .notice(message: "Mint URL copied to clipboard"))
+        XCTAssertEqual(verdict, .notice(message: "Copied mint URL"))
         XCTAssertEqual(copied, "https://mint.example.com")
         XCTAssertEqual(nav.activeWalletSheet?.id, "scanner")
     }

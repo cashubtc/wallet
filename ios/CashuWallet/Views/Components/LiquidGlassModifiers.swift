@@ -26,6 +26,31 @@ enum BottomSheetSurfaceStyle {
 /// tokens (onSurface at 12% / 38%). A deliberate grey pair, not a translucency
 /// wash of the enabled colors — dimming inverse ink over a dark sheet
 /// collapsed the fill and label into nearly the same grey.
+/// Return in a multi-line machine-string field: see `returnClosesKeyboard(_:)`.
+struct ReturnClosesKeyboard: ViewModifier {
+    @Binding var text: String
+    @FocusState private var isFocused: Bool
+
+    /// True when `new` is `old` with one line break typed into it, which is
+    /// what pressing Return does. A paste inserts more than one character.
+    nonisolated static func isTypedReturn(old: String, new: String) -> Bool {
+        new.count == old.count + 1
+            && new.filter { $0 == "\n" }.count == old.filter { $0 == "\n" }.count + 1
+            && new.replacingOccurrences(of: "\n", with: "") == old.replacingOccurrences(of: "\n", with: "")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .focused($isFocused)
+            .submitLabel(.done)
+            .onChange(of: text) { old, new in
+                guard Self.isTypedReturn(old: old, new: new) else { return }
+                text = old
+                isFocused = false
+            }
+    }
+}
+
 enum DisabledControlOpacity {
     static let fill: Double = 0.12
     static let content: Double = 0.38
@@ -72,6 +97,14 @@ extension View {
                     .stroke(Color(uiColor: .separator), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
+    }
+
+    /// For a field that grows to several lines only to show a long machine
+    /// string (a token, an invoice): Return closes the keyboard instead of
+    /// typing a line break, which such a string never holds. A paste that
+    /// carries line breaks is left as it is; the routing trims it.
+    func returnClosesKeyboard(_ text: Binding<String>) -> some View {
+        modifier(ReturnClosesKeyboard(text: text))
     }
 
     /// Full-width CTA capsule. Outside a flat bottom sheet it matches the
@@ -1256,5 +1289,67 @@ private struct BlurMaterializeModifier: ViewModifier {
     let radius: CGFloat
     func body(content: Content) -> some View {
         content.blur(radius: radius)
+    }
+}
+
+// MARK: - Edge swipe back with a custom Back button
+
+extension View {
+    /// Keeps the system's edge swipe back on a pushed page that draws its own
+    /// Back button. Hiding the system button turns the swipe off; turn it back
+    /// on only where the custom Back simply leaves the page, never where it
+    /// steps back inside the page.
+    func edgeSwipeBack(enabled: Bool) -> some View {
+        background(EdgeSwipeBack(enabled: enabled).frame(width: 0, height: 0))
+    }
+}
+
+private struct EdgeSwipeBack: UIViewControllerRepresentable {
+    let enabled: Bool
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.enabled = enabled
+        controller.apply()
+    }
+
+    /// Stands in as the pop gesture's delegate while the page shows, and hands
+    /// the gesture back to its own delegate when the page goes.
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        var enabled = false
+        private weak var navigation: UINavigationController?
+        private weak var originalDelegate: UIGestureRecognizerDelegate?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            apply()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            release()
+        }
+
+        func apply() {
+            guard let navigation = navigationController ?? navigation,
+                  let pop = navigation.interactivePopGestureRecognizer else { return }
+            if pop.delegate !== self {
+                originalDelegate = pop.delegate
+                pop.delegate = self
+            }
+            self.navigation = navigation
+            pop.isEnabled = true
+        }
+
+        private func release() {
+            guard let pop = navigation?.interactivePopGestureRecognizer,
+                  pop.delegate === self else { return }
+            pop.delegate = originalDelegate
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            enabled && (navigation?.viewControllers.count ?? 0) > 1
+        }
     }
 }

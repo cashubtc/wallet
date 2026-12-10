@@ -13,20 +13,16 @@ enum P2PKKeyDisplay {
         pubkey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    /// A short, scannable label: middle-truncated hex ("02e56288aa5c…2ef6607a91e00").
+    /// A short, scannable label in the app's fixed 8…6 cut for opaque
+    /// strings ("02e56288…91e00a"), the same as every other key and invoice.
     static func shortLabel(forPubkey pubkey: String) -> String {
-        middleTruncate(canonical(forPubkey: pubkey), lead: 12, tail: 12)
+        PaymentRequestDecoder.middleTruncated(canonical(forPubkey: pubkey))
     }
 
     /// nsec (bech32) for a 32-byte private-key hex — used only when backing up a key.
     static func nsec(forPrivateKeyHex hex: String) -> String? {
         guard let data = Data(hex: hex), data.count == 32 else { return nil }
         return try? Bech32.encode(hrp: "nsec", data: data)
-    }
-
-    static func middleTruncate(_ s: String, lead: Int, tail: Int) -> String {
-        guard s.count > lead + tail + 1 else { return s }
-        return "\(s.prefix(lead))…\(s.suffix(tail))"
     }
 }
 
@@ -123,7 +119,7 @@ struct P2PKSettingsSection: View {
             LockedEcashExplainerSheet()
         }
         .backdropSheet(item: $activeQR) { payload in
-            QRCodeDetailSheet(title: payload.title, content: payload.content)
+            QRCodeDetailSheet(title: payload.title, content: payload.content, copiedMessage: payload.copiedMessage)
         }
         .backdropSheet(item: $privateKeyReveal) { reveal in
             PrivateKeyRevealSheet(title: reveal.title, nsec: reveal.nsec)
@@ -174,10 +170,10 @@ struct P2PKSettingsSection: View {
 
     private func showPrimaryRequest(pubkey: String) {
         if let encoded = LockedReceiveRequest.build() {
-            activeQR = QRPayload(title: "Receive Locked Ecash", content: encoded)
+            activeQR = QRPayload(title: "Receive Locked Ecash", content: encoded, copiedMessage: "Copied Cashu request")
         } else {
             // No Nostr transport available — fall back to sharing the raw key.
-            activeQR = QRPayload(title: "Your Key", content: P2PKKeyDisplay.canonical(forPubkey: pubkey))
+            activeQR = QRPayload(title: "Your Key", content: P2PKKeyDisplay.canonical(forPubkey: pubkey), copiedMessage: "Copied key")
         }
     }
 
@@ -188,9 +184,7 @@ struct P2PKSettingsSection: View {
     }
 
     private func copy(_ value: String, label: String) {
-        UIPasteboard.general.string = value
-        HapticFeedback.selection()
-        ConfirmationToast.show("Copied key")
+        Clipboard.copy(value, confirmation: "Copied key")
     }
 }
 
@@ -281,9 +275,12 @@ struct KeyCard: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Image(systemName: "doc.on.doc")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.secondary)
+                    // Only a value that copies wears the copy glyph.
+                    if isCopyEnabled {
+                        Image(systemName: "doc.on.doc")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.secondary)
+                    }
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
@@ -477,7 +474,7 @@ private struct DeviceKeyDetailView: View {
                         actions: isUsable
                             ? [
                                 .init(title: "Show QR", systemImage: "qrcode") {
-                                    activeQR = QRPayload(title: "Key", content: P2PKKeyDisplay.canonical(forPubkey: key.publicKey))
+                                    activeQR = QRPayload(title: "Key", content: P2PKKeyDisplay.canonical(forPubkey: key.publicKey), copiedMessage: "Copied key")
                                 },
                                 .init(title: "Back up key", systemImage: "key") { backUp(key) },
                             ]
@@ -550,7 +547,7 @@ private struct DeviceKeyDetailView: View {
         .onChange(of: key == nil) { _, removed in if removed { dismiss() } }
         .animation(CashuMotion.crossFade, value: actionError)
         .backdropSheet(item: $activeQR) { payload in
-            QRCodeDetailSheet(title: payload.title, content: payload.content)
+            QRCodeDetailSheet(title: payload.title, content: payload.content, copiedMessage: payload.copiedMessage)
         }
         .backdropSheet(item: $privateKeyReveal) { reveal in
             PrivateKeyRevealSheet(title: reveal.title, nsec: reveal.nsec)
@@ -591,9 +588,7 @@ private struct DeviceKeyDetailView: View {
     }
 
     private func copy(_ value: String, label: String) {
-        UIPasteboard.general.string = value
-        HapticFeedback.selection()
-        ConfirmationToast.show("Copied key")
+        Clipboard.copy(value, confirmation: "Copied key")
     }
 }
 
@@ -734,7 +729,7 @@ struct PrivateKeyRevealSheet: View {
         )
         .presentationDragIndicator(.visible)
         .flatBottomSheetSurface()
-        .animation(reduceMotion ? nil : CashuMotion.flip, value: revealed)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip, value: revealed)
     }
 
     /// Revealing always requires authentication, regardless of the App Lock setting.
@@ -749,8 +744,7 @@ struct PrivateKeyRevealSheet: View {
     private func copyKey() {
         Task {
             guard await AppLockManager.shared.authenticate(reason: "Copy this private key") else { return }
-            UIPasteboard.general.string = nsec
-            ConfirmationToast.show("Copied private key")
+            Clipboard.copySecret(nsec, confirmation: "Copied private key")
         }
     }
 }

@@ -1177,8 +1177,12 @@ struct OnboardingView: View {
                     Image(systemName: "doc.on.doc")
                     Text("Copy")
                 }
+                // Padding expands the hit area to 44pt; the negative padding
+                // outside the button keeps the gap under the card as it was.
+                .padding(12)
             }
             .textLinkButton()
+            .padding(-12)
             .frame(maxWidth: .infinity)
             // The card edge already separates the link from the words, so this
             // is less than the 20 the bare grid needed.
@@ -1212,15 +1216,13 @@ struct OnboardingView: View {
     /// window where the words sit unblurred.
     private func toggleSeedReveal() {
         HapticFeedback.selection()
-        withAnimation(reduceMotion ? nil : CashuMotion.flip) {
+        withAnimation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip) {
             seedRevealed.toggle()
         }
     }
 
     private func copyMnemonic() {
-        UIPasteboard.general.string = mnemonicWords.joined(separator: " ")
-        HapticFeedback.selection()
-        ConfirmationToast.show("Copied recovery phrase")
+        Clipboard.copySecret(mnemonicWords.joined(separator: " "), confirmation: "Copied recovery phrase")
     }
 
     private func mnemonicWordsGrid(words: [String]) -> some View {
@@ -1372,6 +1374,7 @@ struct OnboardingView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
+                .textContentType(.URL)
                 .submitLabel(.done)
                 .onSubmit(commitCustomMintInput)
                 .foregroundStyle(.primary)
@@ -1379,10 +1382,14 @@ struct OnboardingView: View {
                 .accessibilityIdentifier("onboarding-custom-mint-field")
 
             Button(action: commitCustomMintInput) {
+                // Padding expands the hit area to 44pt; the negative outer
+                // padding cancels the layout growth so the row keeps its height.
                 Image(systemName: customMintInput.isEmpty ? "doc.on.clipboard" : "arrow.right.circle.fill")
                     .font(.title3.weight(.medium))
                     .foregroundStyle(customMintInput.isEmpty ? .secondary : .primary)
+                    .padding(10)
                     .contentShape(Rectangle())
+                    .padding(-10)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(customMintInput.isEmpty ? "Paste from clipboard" : "Add mint")
@@ -1631,6 +1638,7 @@ struct OnboardingView: View {
                     .keyboardType(.URL)
                     .textContentType(.URL)
                     .focused($mintFieldFocused)
+                    .submitLabel(.done)
                     .onSubmit(addMintUrl)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 14)

@@ -111,6 +111,26 @@ extension MintInfo {
         return URL(string: url)?.host ?? normalized(url)
     }
 
+    /// The address to show under a mint's name in a list, only when another
+    /// mint in that list has the same name, so the two can be told apart.
+    /// The host is enough unless they share it too; then the path is added,
+    /// since mints on one host differ at the end of their paths.
+    static func distinguishingAddress(for mint: MintInfo, among mints: [MintInfo]) -> String? {
+        func nameKey(_ value: String) -> String {
+            value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        let twins = mints.filter {
+            $0.url != mint.url && nameKey($0.name) == nameKey(mint.name)
+        }
+        guard !twins.isEmpty else { return nil }
+        let host = URL(string: mint.url)?.host ?? MintURLIdentity.normalized(mint.url)
+        let sharesHost = twins.contains { (URL(string: $0.url)?.host ?? "") == host }
+        guard sharesHost else { return host }
+        var path = URL(string: mint.url)?.path ?? ""
+        while path.hasSuffix("/") { path.removeLast() }
+        return path.isEmpty ? host : host + path
+    }
+
     /// True when the mint advertises more than one unit, so a unit chooser is
     /// worth surfacing. Single-unit mints hide the selector entirely.
     var supportsMultipleUnits: Bool { units.count > 1 }

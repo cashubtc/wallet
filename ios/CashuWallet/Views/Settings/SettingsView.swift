@@ -509,6 +509,9 @@ struct QRPayload: Identifiable {
     let id = UUID()
     let title: String
     let content: String
+    /// The toast after Copy names what was copied ("Copied key"), since the
+    /// sheet's title ("Your Key", "Receive Locked Ecash") doesn't read as one.
+    let copiedMessage: String
 }
 
 // MARK: - Restore Wallet View
@@ -568,6 +571,10 @@ struct RestoreWalletView: View {
         .navigationTitle("Restore")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
+        // On the seed step Back simply leaves Restore, so the edge swipe that
+        // leaves a page works there too. The later steps go back a step, not
+        // out, so they take no swipe.
+        .edgeSwipeBack(enabled: step == .seed && !isRestoringSeed)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
@@ -675,6 +682,7 @@ struct RestoreWalletView: View {
                             .keyboardType(.URL)
                             .textContentType(.URL)
                             .focused($mintFieldFocused)
+                            .submitLabel(.done)
                             .onSubmit(addMintUrl)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 14)
@@ -1139,6 +1147,12 @@ struct RestoreWalletView: View {
 struct QRCodeDetailSheet: View {
     let title: String
     let content: String
+    /// Names what was copied ("Copied connection code"). The title can't stand
+    /// in for it: "Copied wallet connect" or "Copied your key" read wrong.
+    let copiedMessage: String
+    /// The content can spend or sign (a Wallet Connect code), so a copy stays
+    /// on this phone and expires, as seed phrases and private keys do.
+    var secret = false
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {
@@ -1153,11 +1167,22 @@ struct QRCodeDetailSheet: View {
                     .frame(width: 280, height: 280)
                     .background(Color.white)
                     .clipShape(.rect(cornerRadius: 16))
+                    // Every shareable QR answers a long press with Copy and
+                    // Share, as the payment QRs do (`PaymentCodeCard`).
+                    .contextMenu {
+                        Button(action: copyToClipboard) {
+                            Label("Copy", systemImage: "doc.on.doc")
+                        }
+                        ShareLink(item: content) {
+                            Label("Share", systemImage: "square.and.arrow.up")
+                        }
+                    }
                     .padding(.top, 24)
 
-                Text(content)
+                // The fixed 8…6 cut every opaque string uses; Copy and
+                // Share carry the whole value.
+                Text(PaymentRequestDecoder.middleTruncated(content))
                     .cashuText(.monoDisplay)
-                    .truncationMode(.middle)
                     .padding(.top, 16)
 
                 HStack(spacing: 12) {
@@ -1185,8 +1210,11 @@ struct QRCodeDetailSheet: View {
     }
 
     private func copyToClipboard() {
-        UIPasteboard.general.string = content
-        ConfirmationToast.show("Copied \(title.lowercased())")
+        if secret {
+            Clipboard.copySecret(content, confirmation: copiedMessage)
+        } else {
+            Clipboard.copy(content, confirmation: copiedMessage)
+        }
     }
 }
 
@@ -1218,8 +1246,11 @@ struct ImportP2PKSheet: View {
                 HStack(spacing: 10) {
                     TextField("nsec1…", text: $nsecText)
                         .font(.system(.body, design: .monospaced))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                        // ASCII keyboard, and nothing the keyboard can learn
+                        // the key from or offer it back later.
+                        .privateKeyEntry()
+                        // Return imports, as Import Nostr Key's return submits.
+                        .onSubmit { if !trimmed.isEmpty { importKey() } }
 
                     Button(action: { nsecText.isEmpty ? paste() : clear() }) {
                         // Padding expands the hit area; the negative outer
@@ -1331,7 +1362,8 @@ struct BackupView: View {
                     RecoveryWordGrid(words: words, boxed: true)
                 }
                 .frame(maxHeight: 260)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                // Reduce Motion keeps the fade and drops the rise.
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
 
             Button(showWords ? "Copy Recovery Phrase" : "Reveal Recovery Phrase") {
@@ -1356,7 +1388,7 @@ struct BackupView: View {
         )
         .presentationDragIndicator(.visible)
         .flatBottomSheetSurface()
-        .animation(reduceMotion ? nil : CashuMotion.flip, value: showWords)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip, value: showWords)
     }
 
     /// Revealing always requires authentication, regardless of the App Lock setting.
@@ -1372,9 +1404,7 @@ struct BackupView: View {
         Task {
             guard await AppLockManager.shared.authenticate(reason: "Copy your seed phrase") else { return }
             let words = walletManager.getMnemonicWords().joined(separator: " ")
-            UIPasteboard.general.string = words
-            HapticFeedback.notification(.success)
-            ConfirmationToast.show("Copied recovery phrase")
+            Clipboard.copySecret(words, confirmation: "Copied recovery phrase")
         }
     }
 }
@@ -1550,7 +1580,12 @@ struct MintPickerSheet: View {
                                   subtitle: mintSubtitle?(mint) ?? (SettingsManager.shared.formatAmountBalance(mint.balance) + " sat"),
                                   isSelected: selectedMintUrl == mint.url,
                                   truncatesSubtitle: mintSubtitle != nil,
-                                  usesMonogram: true)
+                                  usesMonogram: true,
+                                  subtitleIsAmount: mintSubtitle == nil,
+                                  // A subtitle that is already the address
+                                  // isn't repeated under the name.
+                                  address: mintSubtitle == nil
+                                      ? MintInfo.distinguishingAddress(for: mint, among: mints) : nil)
                     .contentShape(Rectangle())
                 }
                 .listRowSeparator(.hidden)
@@ -1615,14 +1650,18 @@ struct ImportNsecSheet: View {
         )
         .presentationDragIndicator(.visible)
         .flatBottomSheetSurface()
-        .animation(reduceMotion ? nil : CashuMotion.flip, value: step)
-        .animation(reduceMotion ? nil : CashuMotion.flip, value: errorMessage)
+        // The faces swap on the same staged fade as the other sheets that
+        // change face, and the sheet resizes on the same beat.
+        .animation(SharedAxis.animation(reduceMotion: reduceMotion), value: step)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip, value: errorMessage)
     }
 
-    /// The face on its way out stops taking touches, so a second tap on
-    /// Import cannot run the import again on the field it just cleared.
+    /// The outgoing face is gone before the next one fades in, so the two are
+    /// never legible at once. It stops taking touches as it leaves, so a
+    /// second tap on Import cannot run the import again on the field it just
+    /// cleared. Nothing moves, so Reduce Motion keeps it.
     private var faceTransition: AnyTransition {
-        AnyTransition.opacity.combined(with: .leavesInert)
+        SharedAxis.fadeThrough
     }
 
     @ViewBuilder private var entryFace: some View {
@@ -1641,8 +1680,9 @@ struct ImportNsecSheet: View {
                     TextField("nsec1…", text: $nsecText)
                         .font(.system(.body, design: .monospaced))
                         .accessibilityLabel("Nostr private key")
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                        // ASCII keyboard, and nothing the keyboard can learn
+                        // the key from or offer it back later.
+                        .privateKeyEntry()
                         .focused($fieldFocused)
                         .onSubmit(review)
                         .onChange(of: nsecText) {
@@ -1654,11 +1694,16 @@ struct ImportNsecSheet: View {
                             nsecText = ""
                             errorMessage = nil
                         } label: {
+                            // Padding expands the hit area to 44pt; the negative
+                            // padding outside the button keeps the row's height.
                             Image(systemName: "xmark.circle.fill")
                                 .font(.body)
                                 .foregroundStyle(.secondary)
+                                .padding(12)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
+                        .padding(-12)
                         .accessibilityLabel("Clear")
                     }
                 }
@@ -1666,11 +1711,6 @@ struct ImportNsecSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-
-                if let errorMessage {
-                    InlineNotice(message: errorMessage, severity: .error)
-                        .transition(.opacity)
-                }
             }
 
             HStack(spacing: 12) {
@@ -1685,6 +1725,13 @@ struct ImportNsecSheet: View {
             // Back from the confirm face, Paste and Review Import land where
             // Cancel and Import were, so they wait out the swap.
             .settlesBeforeTaps()
+
+            // Under the buttons: the error answers a tap on Paste or Review
+            // Import, and arriving here it moves neither.
+            if let errorMessage {
+                InlineNotice(message: errorMessage, severity: .error)
+                    .transition(.opacity)
+            }
         }
         .transition(faceTransition)
     }

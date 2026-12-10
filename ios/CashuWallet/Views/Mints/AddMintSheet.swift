@@ -94,11 +94,6 @@ struct AddMintFormView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
 
-            if let errorMessage {
-                InlineNotice(message: errorMessage, severity: .error)
-                    .padding(.top, 12)
-            }
-
             HStack(spacing: 12) {
                 Button("Paste", action: pasteFromClipboard)
                     .flatSheetSecondaryButton()
@@ -116,6 +111,13 @@ struct AddMintFormView: View {
                 .accessibilityIdentifier("mints-add-submit-button")
             }
             .padding(.top, 24)
+
+            // Under the buttons: a failed add answers the tap on Add mint, and
+            // arriving here it moves neither button.
+            if let errorMessage {
+                InlineNotice(message: errorMessage, severity: .error)
+                    .padding(.top, 12)
+            }
 
         }
         .padding(.horizontal, 20)

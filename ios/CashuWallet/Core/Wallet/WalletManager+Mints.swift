@@ -134,8 +134,29 @@ extension WalletManager {
         }
     }
 
+    #if DEBUG
+    /// The debug component catalog's stand-in for a mint's NUT-06 info, so the
+    /// mint detail screen renders fixture metadata with no wallet or network.
+    /// Nil everywhere else.
+    static var catalogMintInfo: ((String) throws -> Cdk.MintInfo?)?
+    #endif
+
+    /// The mint info CashuDevKit saved at its last fetch, read from the
+    /// wallet's own database with no network call, so the mint detail screen
+    /// can show it at once. Nil when nothing was saved yet.
+    func storedFullMintInfo(mintUrl: String) async -> Cdk.MintInfo? {
+        #if DEBUG
+        if Self.catalogMintInfo != nil { return nil }
+        #endif
+        guard let db else { return nil }
+        return try? await db.getMint(mintUrl: MintUrl(url: mintUrl))
+    }
+
     /// Fetch full mint info from the mint's API via CashuDevKit
     func fetchFullMintInfo(mintUrl: String) async throws -> Cdk.MintInfo? {
+        #if DEBUG
+        if let fixture = Self.catalogMintInfo { return try fixture(mintUrl) }
+        #endif
         guard let walletRepository = walletRepository else {
             throw WalletError.notInitialized
         }

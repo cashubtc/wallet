@@ -151,6 +151,7 @@ struct InlineNotice: View {
 
             Text(message)
                 .foregroundStyle(DetailNoteInk.message(severity, hasTitle: title != nil).style)
+                .textSelection(.enabled)
 
             if let detail {
                 Text(detail)
@@ -180,10 +181,13 @@ struct InlineNotice: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                // Selectable, so a mint's own error can be copied into a
+                // support message with a long press.
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
 
                 if let detail {
                     Text(detail)
@@ -625,14 +629,20 @@ private struct ConfirmationToastView: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-            .background(.regularMaterial, in: Capsule())
+            .background(.regularMaterial, in: Self.shape)
             .overlay {
-                Capsule()
+                Self.shape
                     .stroke(Color(uiColor: .separator), lineWidth: 0.5)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(message)
     }
+
+    /// A capsule while the message is one line at ordinary sizes (the radius
+    /// is half that height). A message that wraps, as at the largest text
+    /// sizes, keeps this radius instead of a capsule's, whose deep ends cut
+    /// into the first and last lines.
+    private static let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 }
 
 @MainActor
@@ -650,8 +660,10 @@ private final class ConfirmationToastPresenter: ObservableObject {
         ensureOverlayWindow()
         dismissTask?.cancel()
 
-        let animation: Animation? = UIAccessibility.isReduceMotionEnabled
-            ? nil
+        // Reduce Motion keeps the toast's fade and drops only its slide: the
+        // transition is already opacity alone there, so it needs a curve to run.
+        let animation: Animation = UIAccessibility.isReduceMotionEnabled
+            ? CashuMotion.reducedFade
             : CashuMotion.toastEnter
         withAnimation(animation) {
             toast = ConfirmationToastMessage(text: message)
@@ -661,7 +673,7 @@ private final class ConfirmationToastPresenter: ObservableObject {
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2.2))
             guard !Task.isCancelled, let self else { return }
-            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : CashuMotion.toastExit) {
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? CashuMotion.reducedFade : CashuMotion.toastExit) {
                 self.toast = nil
             }
         }
@@ -749,23 +761,31 @@ struct ErrorBannerView: View {
                     .foregroundStyle(severity.foreground)
                     .accessibilityHidden(true)
 
+                // Selectable, so a mint's own error can be copied into a
+                // support message with a long press. Dismiss stays its own
+                // button, so the two never compete.
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(severity.announcementPrefix + message)
 
             if let retry {
-                Button("Retry", action: retry)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(severity.foreground)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                // The 44pt frame sits inside the label: outside the button it
+                // grew the layout but left the tappable area at the word.
+                Button(action: retry) {
+                    Text("Retry")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.plain)
+                .foregroundStyle(severity.foreground)
             }
 
             if let onDismiss {
@@ -820,6 +840,8 @@ private struct ErrorBannerModifier: ViewModifier {
                     )
                 }
             }
-            .animation(reduceMotion ? nil : CashuMotion.settle, value: message)
+            // Reduce Motion fades the banner rather than cutting it in: the
+            // transition is opacity alone there, and a fade still says it arrived.
+            .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.settle, value: message)
     }
 }

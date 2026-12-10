@@ -139,18 +139,20 @@ enum AmountFormatter {
 
     /// Fiat the way the device's region writes it: its separators, and where
     /// it puts the currency symbol. USD reads "$1,234.50" in the US,
-    /// "1.234,50 $" in Germany and "US$1,234.50" in Britain.
+    /// "1.234,50 $" in Germany and "US$1,234.50" in Britain. The currency
+    /// decides the decimals ("¥1,235", "BHD 1,234.500"), so `fractionDigits`
+    /// is only for callers that know better (a mint unit's own precision).
     static func fiat(
         _ amount: Double,
         currencyCode: String,
         locale: Locale = .current,
-        fractionDigits: Int = fiatDecimals
+        fractionDigits: Int? = nil
     ) -> String {
         formatterCache.formatCurrency(
             amount,
             currencyCode: currencyCode,
             locale: locale,
-            fractionDigits: fractionDigits
+            fractionDigits: fractionDigits ?? fiatDecimals(for: currencyCode)
         )
     }
 
@@ -170,7 +172,7 @@ enum AmountFormatter {
             amount,
             currencyCode: currencyCode,
             locale: locale,
-            fractionDigits: fiatDecimals
+            fractionDigits: fiatDecimals(for: currencyCode)
         )
     }
 
@@ -179,19 +181,32 @@ enum AmountFormatter {
         formatterCache.currencyAffix(
             currencyCode: currencyCode,
             locale: locale,
-            fractionDigits: fiatDecimals
+            fractionDigits: fiatDecimals(for: currencyCode)
         )
     }
 
     /// Converts sats at the supplied BTC price and formats the selected fiat
     /// currency. A missing/non-positive price produces no conversion, and
-    /// neither does a sub-cent result — dust would render as a misleading
-    /// "$0.00", so anything under one cent is hidden instead.
+    /// neither does a result under the currency's smallest shown unit (a cent,
+    /// or one yen) — dust would render as a misleading "$0.00", so it is
+    /// hidden instead.
     static func fiat(sats: UInt64, btcPrice: Double?, currencyCode: String) -> String? {
         guard let btcPrice, btcPrice > 0 else { return nil }
         let value = Double(sats) / 100_000_000.0 * btcPrice
-        guard value >= 0.01 else { return nil }
+        guard value >= smallestFiatUnit(currencyCode) else { return nil }
         return fiat(value, currencyCode: currencyCode)
+    }
+
+    /// Fraction digits the platform writes for a currency: 2 for USD and EUR,
+    /// 0 for JPY, KRW, VND, IDR and HUF, 3 for BHD. The region only decides
+    /// the separators and where the symbol goes, never how many decimals.
+    static func fiatDecimals(for currencyCode: String) -> Int {
+        formatterCache.currencyFractionDigits(currencyCode)
+    }
+
+    /// The smallest amount a currency shows: 0.01 for USD, 1 for JPY.
+    static func smallestFiatUnit(_ currencyCode: String) -> Double {
+        pow(10, -Double(fiatDecimals(for: currencyCode)))
     }
 
     /// The single source of truth for primary/secondary wallet amount ordering.
@@ -259,11 +274,11 @@ enum AmountFormatter {
               let btcPrice,
               btcPrice.isFinite,
               btcPrice > 0,
-              Double(amount) / 100_000_000.0 * btcPrice < 0.01 else {
+              Double(amount) / 100_000_000.0 * btcPrice < smallestFiatUnit(currencyCode) else {
             return display
         }
 
-        let fiatThreshold = "<\(fiat(0.01, currencyCode: currencyCode))"
+        let fiatThreshold = "<\(fiat(smallestFiatUnit(currencyCode), currencyCode: currencyCode))"
         let satsText = sats(amount, useBitcoinSymbol: useBitcoinSymbol)
         switch preferredPrimary {
         case .fiat:
@@ -291,12 +306,10 @@ enum AmountFormatter {
     // — and these helpers are the single source of truth for that pipeline so
     // every entry screen stays thin.
     //
-    // Fiat is just a two-decimal unit, so it delegates to the `decimals:`
-    // helpers below rather than carrying a second copy of the accumulator
-    // (mirrors Android BitcoinAmountEntry -> UnitAmountEntry).
-
-    /// Fraction digits in a typed fiat amount.
-    static let fiatDecimals = 2
+    // Fiat is a unit with its currency's decimals (two for USD, none for
+    // JPY), so it delegates to the `decimals:` helpers below rather than
+    // carrying a second copy of the accumulator (mirrors Android
+    // BitcoinAmountEntry -> UnitAmountEntry).
 
     /// The locale's decimal separator ("," or "."), shown on the keypad's
     /// decimal key and when rendering a partially typed amount.
@@ -309,40 +322,60 @@ enum AmountFormatter {
     /// Localization happens at display time.
     static let entrySeparator = "."
 
-    /// Fraction digits the keypad offers for a display-flip entry unit.
-    static func entryDecimals(for unit: AmountDisplayPrimary) -> Int {
+    /// Fraction digits the keypad offers for a display-flip entry unit. A
+    /// currency without minor units (JPY, KRW) gets no decimal key.
+    static func entryDecimals(for unit: AmountDisplayPrimary, currencyCode: String) -> Int {
         switch unit {
         case .sats: return 0
-        case .fiat: return fiatDecimals
+        case .fiat: return fiatDecimals(for: currencyCode)
         }
     }
 
+    /// Fraction digits the keypad offers, in the user's fiat currency.
+    @MainActor
+    static func entryDecimals(for unit: AmountDisplayPrimary) -> Int {
+        entryDecimals(for: unit, currencyCode: PriceService.shared.currencyCode)
+    }
+
     /// Satoshis represented by a typed string in the given entry unit at `btcPrice`.
-    static func entrySats(raw: String, unit: AmountDisplayPrimary, btcPrice: Double) -> UInt64 {
+    static func entrySats(
+        raw: String,
+        unit: AmountDisplayPrimary,
+        btcPrice: Double,
+        currencyCode: String
+    ) -> UInt64 {
         switch unit {
         case .sats:
             return entryBaseUnits(raw: raw, decimals: 0)
         case .fiat:
-            let cents = entryBaseUnits(raw: raw, decimals: fiatDecimals)
-            return fiatToSats(Double(cents) / 100, btcPrice: btcPrice)
+            let decimals = fiatDecimals(for: currencyCode)
+            let minorUnits = entryBaseUnits(raw: raw, decimals: decimals)
+            return fiatToSats(Double(minorUnits) / Double(pow10(decimals)), btcPrice: btcPrice)
         }
     }
 
     /// Satoshis represented by a typed string in the given entry unit.
     @MainActor
     static func entrySats(raw: String, unit: AmountDisplayPrimary) -> UInt64 {
-        entrySats(raw: raw, unit: unit, btcPrice: PriceService.shared.btcPriceUSD)
+        entrySats(
+            raw: raw,
+            unit: unit,
+            btcPrice: PriceService.shared.btcPriceUSD,
+            currencyCode: PriceService.shared.currencyCode
+        )
     }
 
     /// Raw entry string for a maximum satoshis balance in `unit`, guaranteed
     /// never to convert back to more than `maxSats`. Fiat entry is coarser than
     /// sats, so the rounded conversion can land above the balance and leave a
-    /// Send Max fill unsendable; trimming a cent at a time keeps it within the
-    /// limit (Android `UnifiedSendAmountEntry.maxRawForBalance` parity).
+    /// Send Max fill unsendable; trimming one minor unit (a cent, a yen) at a
+    /// time keeps it within the limit (Android
+    /// `UnifiedSendAmountEntry.maxRawForBalance` parity).
     static func maxEntryString(
         maxSats: UInt64,
         unit: AmountDisplayPrimary,
-        btcPrice: Double
+        btcPrice: Double,
+        currencyCode: String
     ) -> String {
         guard maxSats > 0 else { return "" }
         switch unit {
@@ -350,12 +383,17 @@ enum AmountFormatter {
             return String(maxSats)
         case .fiat:
             guard btcPrice.isFinite, btcPrice > 0 else { return "" }
+            let decimals = fiatDecimals(for: currencyCode)
             let fiatValue = Double(maxSats) / 100_000_000.0 * btcPrice
-            var cents = entryBaseUnits(raw: fiatEntryString(fiatValue), decimals: fiatDecimals)
-            var raw = entryString(baseUnits: cents, decimals: fiatDecimals)
-            while cents > 0, entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice) > maxSats {
-                cents -= 1
-                raw = entryString(baseUnits: cents, decimals: fiatDecimals)
+            var minorUnits = entryBaseUnits(
+                raw: fiatEntryString(fiatValue, decimals: decimals),
+                decimals: decimals
+            )
+            var raw = entryString(baseUnits: minorUnits, decimals: decimals)
+            while minorUnits > 0,
+                  entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice, currencyCode: currencyCode) > maxSats {
+                minorUnits -= 1
+                raw = entryString(baseUnits: minorUnits, decimals: decimals)
             }
             return raw
         }
@@ -365,7 +403,12 @@ enum AmountFormatter {
     /// `PriceService` rate.
     @MainActor
     static func maxEntryString(maxSats: UInt64, unit: AmountDisplayPrimary) -> String {
-        maxEntryString(maxSats: maxSats, unit: unit, btcPrice: PriceService.shared.btcPriceUSD)
+        maxEntryString(
+            maxSats: maxSats,
+            unit: unit,
+            btcPrice: PriceService.shared.btcPriceUSD,
+            currencyCode: PriceService.shared.currencyCode
+        )
     }
 
     private static func fiatToSats(_ fiat: Double, btcPrice: Double) -> UInt64 {
@@ -496,7 +539,10 @@ enum AmountFormatter {
         case .sats:
             return String(sats)
         case .fiat:
-            return fiatEntryString(PriceService.shared.satsToFiat(sats))
+            return fiatEntryString(
+                PriceService.shared.satsToFiat(sats),
+                decimals: fiatDecimals(for: PriceService.shared.currencyCode)
+            )
         }
     }
 
@@ -556,10 +602,10 @@ enum AmountFormatter {
 
     /// A raw entry string for a fiat value — used when converting sats -> fiat
     /// on a flip. Minimal form, so a round figure seeds as "16", not "16.00".
-    private static func fiatEntryString(_ fiat: Double) -> String {
-        let cents = (fiat * 100).rounded()
-        guard cents.isFinite, cents > 0, cents < Double(UInt64.max) else { return "" }
-        return entryString(baseUnits: UInt64(cents), decimals: fiatDecimals)
+    private static func fiatEntryString(_ fiat: Double, decimals: Int) -> String {
+        let minorUnits = (fiat * Double(pow10(decimals))).rounded()
+        guard minorUnits.isFinite, minorUnits > 0, minorUnits < Double(UInt64.max) else { return "" }
+        return entryString(baseUnits: UInt64(minorUnits), decimals: decimals)
     }
 
     /// Wrap a partial numeric entry with the region's currency prefix/suffix.
@@ -569,7 +615,7 @@ enum AmountFormatter {
             number,
             currencyCode: PriceService.shared.currencyCode,
             locale: .current,
-            fractionDigits: fiatDecimals
+            fractionDigits: fiatDecimals(for: PriceService.shared.currencyCode)
         )
     }
 }
@@ -595,6 +641,24 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
 
     private let lock = NSLock()
     private var integerFormatters: [String: NumberFormatter] = [:]
+    private var fractionDigitsByCurrency: [String: Int] = [:]
+
+    /// The platform's own minor-unit count for a currency. Setting only the
+    /// currency code on a currency-style formatter takes its digits from the
+    /// system's currency data, which no locale changes.
+    func currencyFractionDigits(_ currencyCode: String) -> Int {
+        let code = currencyCode.uppercased()
+        return lock.withLock {
+            if let cached = fractionDigitsByCurrency[code] { return cached }
+            let formatter = NumberFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.numberStyle = .currency
+            formatter.currencyCode = code
+            let digits = max(0, formatter.maximumFractionDigits)
+            fractionDigitsByCurrency[code] = digits
+            return digits
+        }
+    }
     private var currencyEntries: [CurrencyKey: CurrencyEntry] = [:]
 
     /// Whole numbers in the locale's own grouping: its separator, its group

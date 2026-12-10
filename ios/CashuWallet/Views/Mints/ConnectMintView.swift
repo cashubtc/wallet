@@ -83,11 +83,6 @@ struct ConnectMintPicker: View {
 
             SuggestedMintsSection(existingURLs: existingURLs, onAdd: onAdd)
 
-            if let errorMessage {
-                InlineNotice(message: errorMessage, severity: .error)
-                    .padding(.top, ConnectMintMetrics.footerSpacing)
-            }
-
             // Spacing lives in each label's vertical padding so the links keep
             // 44pt hit targets; stacking them with plain spacing would leave
             // ~20pt-tall taps.
@@ -114,6 +109,13 @@ struct ConnectMintPicker: View {
             // The first link carries 12pt of its own padding; net gap is the
             // designed 20pt.
             .padding(.top, ConnectMintMetrics.rowsToFooter - ConnectMintMetrics.footerSpacing)
+
+            // A failed add answers a tap on a row above, so the notice goes
+            // under everything: arriving there, it moves no row or link.
+            if let errorMessage {
+                InlineNotice(message: errorMessage, severity: .error)
+                    .padding(.top, ConnectMintMetrics.footerSpacing)
+            }
         }
         .padding(.horizontal, ConnectMintMetrics.gutter)
         .padding(.top, 8)

@@ -137,7 +137,7 @@ struct NostrKeysSettingsSection: View {
                         showNsecReveal = true
                     }
                 ],
-                displayLabel: P2PKKeyDisplay.middleTruncate(nostrService.npub, lead: 12, tail: 12)
+                displayLabel: PaymentRequestDecoder.middleTruncated(nostrService.npub)
             )
         } else {
             HStack(spacing: 12) {
@@ -185,9 +185,7 @@ struct NostrKeysSettingsSection: View {
     // MARK: - Actions
 
     private func copyNpub() {
-        UIPasteboard.general.string = nostrService.npub
-        HapticFeedback.selection()
-        ConfirmationToast.show("Copied Nostr public key")
+        Clipboard.copy(nostrService.npub, confirmation: "Copied Nostr public key")
     }
 
     private func generateNewKey() {
@@ -267,6 +265,10 @@ struct NostrRelaysSettingsSection: View {
                         .font(.system(.body, design: .monospaced))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        // A relay is an address: the URL keyboard puts the
+                        // slash and the dot on the first layer.
+                        .keyboardType(.URL)
+                        .submitLabel(.done)
                         .onSubmit(addRelay)
 
                     Button(action: addRelay) {
@@ -389,9 +391,7 @@ struct NostrRelaysSettingsSection: View {
     }
 
     private func copyRelay(_ relay: String) {
-        UIPasteboard.general.string = relay
-        HapticFeedback.selection()
-        ConfirmationToast.show("Copied relay URL")
+        Clipboard.copy(relay, confirmation: "Copied relay URL")
     }
 }
 

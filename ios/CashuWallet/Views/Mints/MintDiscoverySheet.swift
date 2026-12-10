@@ -28,7 +28,18 @@ struct MintDiscoveryList: View {
                 description: "Discovery uses Nostr relays over WebSockets. Turn them on under Privacy in Settings."
             )
         } else {
+            // Discovered comes first: those are the mints to act on. Added
+            // follows, and the "Discovering mints…" line sits after both, so
+            // when it goes nothing above it moves under a finger.
             List {
+                if !discoverableMints.isEmpty {
+                    Section {
+                        ForEach(discoverableMints) { mint in discoverableRow(for: mint) }
+                    } header: {
+                        Text("Discovered")
+                    }
+                }
+
                 if !addedMints.isEmpty {
                     Section {
                         ForEach(addedMints) { mint in addedRow(for: mint) }
@@ -37,13 +48,19 @@ struct MintDiscoveryList: View {
                     }
                 }
 
-                if !discoverableMints.isEmpty {
+                if discoveryManager.isDiscovering {
                     Section {
-                        ForEach(discoverableMints) { mint in discoverableRow(for: mint) }
-                    } header: {
-                        Text("Discovered")
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Discovering mints…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
                     }
-                } else if addedMints.isEmpty && !discoveryManager.isDiscovering {
+                    .listRowBackground(Color.clear)
+                } else if discoverableMints.isEmpty && addedMints.isEmpty {
                     Section {
                         if searchText.isEmpty {
                             NativeEmptyState(
@@ -66,20 +83,6 @@ struct MintDiscoveryList: View {
             }
             .listSectionSpacing(8)
             .contentMargins(.top, 0, for: .scrollContent)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if discoveryManager.isDiscovering {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Discovering mints…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .accessibilityElement(children: .combine)
-                }
-            }
             .animation(reduceMotion ? nil : CashuMotion.reflow, value: addStates)
             .searchable(
                 text: $searchText,
@@ -170,7 +173,8 @@ struct MintDiscoveryList: View {
             if let message = state?.failureMessage {
                 Text(message)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    // The error words' red, which stays legible on white.
+                    .foregroundStyle(ErrorSeverity.error.noteForeground)
                     .padding(.leading, 48)
             }
         }

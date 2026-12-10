@@ -7,6 +7,8 @@ struct MintDetailView: View {
     @ObservedObject private var priceService = PriceService.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The NUT code column grows with the text, so "NUT-04" never wraps.
+    @ScaledMetric(relativeTo: .caption) private var nutCodeWidth: CGFloat = 60
 
     let mint: MintInfo
 
@@ -22,6 +24,12 @@ struct MintDetailView: View {
     @State private var showRemoveConfirmation = false
     @State private var nutsExpanded = false
     @State private var aboutExpanded = false
+    /// Whether the long description runs past its three lines, measured
+    /// rather than guessed from its length: a short text over several lines,
+    /// or any text at a large size, is cut too.
+    @State private var aboutIsClamped = false
+    @State private var aboutClampedHeight: CGFloat = 0
+    @State private var aboutFullHeight: CGFloat = 0
     @State private var showNavTitle = false
     @State private var isSettingDefault = false
     @State private var isRemovingMint = false
@@ -34,6 +42,13 @@ struct MintDetailView: View {
     private var cdkInfo: Cdk.MintInfo? { infoLoader.info }
     private var isLoading: Bool { infoLoader.isLoading }
     private var showsConnectionRecovery: Bool { infoLoader.errorMessage != nil }
+    /// Nothing saved and the first fetch still running: the sections every
+    /// mint has (Capabilities, and Software under Details) hold their usual
+    /// size, unseen, so the buttons below don't drop when the answer lands.
+    /// Contact can't: how many rows it has isn't known until then.
+    private var showsPlaceholders: Bool {
+        cdkInfo == nil && (infoLoader.connection == .checking || infoLoader.connection == .notChecked)
+    }
 
     /// The mint's non-sat units (sat is shown by `balanceRow`).
     private var nonSatUnits: [String] {
@@ -197,25 +212,45 @@ struct MintDetailView: View {
 
     // MARK: - Identity stats
 
+    /// Label and amount share a line while both fit whole; otherwise the
+    /// amount drops under the label, as the Connection row does. An amount is
+    /// never split across lines.
     private var balanceRow: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Label("Balance", systemImage: "bitcoinsign")
-                .foregroundStyle(.secondary)
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(AmountFormatter.sats(liveMint.balance, useBitcoinSymbol: settings.useBitcoinSymbol))
-                    .monospacedDigit()
-                if showFiat, let fiatBalance = priceService.formatSatsAsFiat(liveMint.balance) {
-                    Text(fiatBalance)
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("Balance", systemImage: "bitcoinsign")
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                Spacer(minLength: 12)
+                balanceAmounts(alignment: .trailing, fitted: false)
             }
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Balance", systemImage: "bitcoinsign")
+                    .foregroundStyle(.secondary)
+                balanceAmounts(alignment: .leading, fitted: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.body)
         .padding(.horizontal, 4)
         .padding(.vertical, 14)
+    }
+
+    /// `fitted`: on a line of its own an amount that still outruns the width
+    /// scales down rather than being cut, as a stacked History row's does.
+    private func balanceAmounts(alignment: HorizontalAlignment, fitted: Bool) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            Text(AmountFormatter.sats(liveMint.balance, useBitcoinSymbol: settings.useBitcoinSymbol))
+                .monospacedDigit()
+                .modifier(WholeAmountLine(fitted: fitted))
+            if showFiat, let fiatBalance = priceService.formatSatsAsFiat(liveMint.balance) {
+                Text(fiatBalance)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .modifier(WholeAmountLine(fitted: fitted))
+            }
+        }
     }
 
     private func unitBalanceRow(_ unit: String) -> some View {
@@ -251,20 +286,6 @@ struct MintDetailView: View {
             }
             .font(.body)
             .accessibilityElement(children: .combine)
-
-            if showsConnectionRecovery {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 12) {
-                        connectionRecoveryText.fixedSize()
-                        Spacer(minLength: 0)
-                        connectionRetryButton
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        connectionRecoveryText
-                        connectionRetryButton
-                    }
-                }
-            }
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 14)
@@ -300,6 +321,23 @@ struct MintDetailView: View {
         }
     }
 
+    /// "Couldn't refresh" and Retry. It sits under the action buttons, so
+    /// arriving after a failed fetch it moves nothing on the page.
+    private var connectionRecovery: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                connectionRecoveryText.fixedSize()
+                Spacer(minLength: 0)
+                connectionRetryButton(labelAlignment: .trailing)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                connectionRecoveryText
+                connectionRetryButton(labelAlignment: .leading)
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
     private var connectionRecoveryText: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Couldn't refresh mint information.")
@@ -310,13 +348,16 @@ struct MintDetailView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var connectionRetryButton: some View {
+    /// Both states share one frame as wide as the wider one, so the tap that
+    /// starts a retry doesn't widen the button, re-wrap the text beside it or
+    /// tip the row into its stacked layout. The label keeps to the edge it sat
+    /// on before: the trailing edge beside the text, the leading edge stacked.
+    private func connectionRetryButton(labelAlignment: Alignment) -> some View {
         Button { refreshID = UUID() } label: {
-            HStack(spacing: 6) {
-                if isLoading {
-                    ProgressView().controlSize(.small).accessibilityHidden(true)
-                }
-                Text(isLoading ? "Checking…" : "Retry")
+            ZStack(alignment: labelAlignment) {
+                connectionRetryLabel(checking: true).hidden()
+                connectionRetryLabel(checking: false).hidden()
+                connectionRetryLabel(checking: isLoading)
             }
             .font(.subheadline.weight(.medium))
             .frame(minWidth: 44, minHeight: 44)
@@ -325,6 +366,15 @@ struct MintDetailView: View {
         .buttonStyle(.plain)
         .disabled(isLoading)
         .accessibilityLabel(isLoading ? "Checking mint connection" : "Retry mint connection")
+    }
+
+    private func connectionRetryLabel(checking: Bool) -> some View {
+        HStack(spacing: 6) {
+            if checking {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+            }
+            Text(checking ? "Checking…" : "Retry")
+        }
     }
 
     // MARK: - About / Message
@@ -345,9 +395,12 @@ struct MintDetailView: View {
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .lineLimit(aboutExpanded ? nil : 3)
-                        if longDesc.count > 160 {
+                            .background(alignment: .topLeading) {
+                                aboutClampProbe(longDesc)
+                            }
+                        if aboutIsClamped || aboutExpanded {
                             Button(aboutExpanded ? "Show less" : "Read more") {
-                                withAnimation(reduceMotion ? nil : CashuMotion.crossFade) {
+                                withAnimation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade) {
                                     aboutExpanded.toggle()
                                 }
                             }
@@ -359,6 +412,31 @@ struct MintDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 4)
             }
+        }
+    }
+
+    /// Lays the long description out at three lines and in full, unseen, at
+    /// the width it is given, and records whether the three lines cut it.
+    private func aboutClampProbe(_ text: String) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                Text(text).font(.body).lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { clamped in
+                        aboutClampedHeight = clamped
+                    }
+                Text(text).font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full in
+                        aboutFullHeight = full
+                    }
+            }
+            .frame(width: proxy.size.width, alignment: .topLeading)
+        }
+        .hidden()
+        .accessibilityHidden(true)
+        .onChange(of: aboutFullHeight - aboutClampedHeight, initial: true) { _, overflow in
+            aboutIsClamped = overflow > 1
         }
     }
 
@@ -400,13 +478,42 @@ struct MintDetailView: View {
                         .padding(.top, 4)
                 }
             }
+        } else if showsPlaceholders {
+            section("Capabilities") {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "lock.fill")
+                            .font(.body)
+                            .frame(width: 24)
+                        Text("Locked ecash (P2PK, HTLC)")
+                            .font(.body)
+                        Spacer()
+                    }
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 4)
+
+                    HStack {
+                        Text("Technical details").font(.body)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.body)
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 6)
+                    .padding(.top, 4)
+                }
+                .foregroundStyle(.secondary)
+            }
+            // Space held, nothing drawn: the section keeps its size and
+            // fills in when the answer lands.
+            .hidden()
+            .accessibilityHidden(true)
         }
     }
 
     private func nutDisclosure(_ nuts: Cdk.Nuts) -> some View {
         DisclosureGroup(
             isExpanded: $nutsExpanded.animation(
-                reduceMotion ? nil : CashuMotion.crossFade
+                reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade
             )
         ) {
             VStack(spacing: 0) {
@@ -437,7 +544,8 @@ struct MintDetailView: View {
             Text(code)
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(.secondary)
-                .frame(width: 60, alignment: .leading)
+                .frame(minWidth: nutCodeWidth, alignment: .leading)
+                .fixedSize()
             Text(label)
                 .font(.caption)
                 .foregroundStyle(supported ? .primary : .secondary)
@@ -468,14 +576,9 @@ struct MintDetailView: View {
     }
 
     private func paymentDirectionRow(icon: String, label: String, methods: [PaymentMethodKind]) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Label(label, systemImage: icon)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 12)
+        labelledValueRow(label: label, icon: icon) {
             Text(methods.map(\.displayName).joined(separator: ", "))
-                .multilineTextAlignment(.trailing)
         }
-        .font(.body)
         .padding(.horizontal, 4)
         .padding(.vertical, 14)
     }
@@ -504,17 +607,12 @@ struct MintDetailView: View {
     }
 
     private func contactRow(method: String, info: String, tappable: Bool) -> some View {
-        HStack {
-            Label(method.capitalized, systemImage: contactIcon(method))
-                .foregroundStyle(.secondary)
-            Spacer()
+        labelledValueRow(label: method.capitalized, icon: contactIcon(method)) {
             Text(info)
-                .multilineTextAlignment(.trailing)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .foregroundStyle(tappable ? Color.accentColor : .primary)
         }
-        .font(.body)
         .padding(.horizontal, 4)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
@@ -527,12 +625,16 @@ struct MintDetailView: View {
         let version = cdkInfo?.version
         let showUnits = !liveMint.units.isEmpty
         let tosUrl = cdkInfo?.tosUrl.flatMap { URL(string: $0) }
-        if version != nil || showUnits || tosUrl != nil {
+        if version != nil || showUnits || tosUrl != nil || showsPlaceholders {
             section("Details") {
                 VStack(spacing: 0) {
                     if let version {
                         detailRow(icon: "shippingbox", label: "Software",
                                   value: "\(version.name) \(version.version)")
+                    } else if showsPlaceholders {
+                        detailRow(icon: "shippingbox", label: "Software", value: "nutshell 0.00.0")
+                            .hidden()
+                            .accessibilityHidden(true)
                     }
                     if showUnits {
                         detailRow(icon: "ruler",
@@ -562,19 +664,42 @@ struct MintDetailView: View {
     }
 
     private func detailRow(icon: String, label: String, value: String) -> some View {
-        HStack {
-            Label(label, systemImage: icon)
-                .foregroundStyle(.secondary)
-            Spacer()
+        labelledValueRow(label: label, icon: icon) {
             Text(value)
-                .multilineTextAlignment(.trailing)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
         }
-        .font(.body)
         .padding(.horizontal, 4)
         .padding(.vertical, 14)
+    }
+
+    /// A label and its value on one line while the value fits whole beside
+    /// the label; otherwise the value takes its own line under the label, as
+    /// the Connection and Balance rows do. At the largest text sizes the two
+    /// used to squeeze each other until neither could be read.
+    private func labelledValueRow<Value: View>(
+        label: String,
+        icon: String,
+        @ViewBuilder value: () -> Value
+    ) -> some View {
+        let value = value()
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                Label(label, systemImage: icon)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                Spacer(minLength: 12)
+                value.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Label(label, systemImage: icon)
+                    .foregroundStyle(.secondary)
+                value
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.body)
     }
 
     // MARK: - Footer + actions
@@ -589,12 +714,10 @@ struct MintDetailView: View {
             .padding(.bottom, 20)
     }
 
+    /// Errors sit under the buttons: arriving after a tap, they move nothing
+    /// the finger is on.
     private var actions: some View {
         VStack(spacing: 4) {
-            if let actionError {
-                InlineNotice(message: actionError, severity: .error)
-                    .padding(.bottom, 8)
-            }
             if !isDefaultMint {
                 Button {
                     guard !isSettingDefault else { return }
@@ -610,32 +733,40 @@ struct MintDetailView: View {
                         isSettingDefault = false
                     }
                 } label: {
-                    HStack(spacing: 8) {
-                        Text("Set as Default")
-                        if isSettingDefault {
-                            ProgressView().tint(.primary)
-                        }
-                    }
+                    // The spinner stands in for the words at their size, so
+                    // the label doesn't slide over to make room for it.
+                    LoadingButtonLabel(title: "Set as Default", isLoading: isSettingDefault)
+                        .tint(.primary)
                 }
                 .glassButton()
                 .disabled(isSettingDefault)
+                .accessibilityLabel("Set as Default")
+                .accessibilityValue(isSettingDefault ? "In progress" : "")
             }
             Button(role: .destructive) {
                 showRemoveConfirmation = true
             } label: {
-                HStack(spacing: 8) {
-                    Text("Remove mint")
-                    if isRemovingMint {
-                        ProgressView().tint(.red)
-                    }
-                }
-                .font(.body)
-                .foregroundStyle(.red)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
+                LoadingButtonLabel(title: "Remove mint", isLoading: isRemovingMint)
+                    .tint(.red)
+                    .font(.body)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
             }
             .buttonStyle(.plain)
             .disabled(isRemovingMint)
+            .accessibilityLabel("Remove mint")
+            .accessibilityValue(isRemovingMint ? "In progress" : "")
+
+            if let actionError {
+                InlineNotice(message: actionError, severity: .error)
+                    .padding(.top, 8)
+            }
+
+            if showsConnectionRecovery {
+                connectionRecovery
+                    .padding(.top, 8)
+            }
         }
     }
 
@@ -739,12 +870,13 @@ struct MintDetailView: View {
     // MARK: - Actions
 
     private func copyUrl() {
-        UIPasteboard.general.string = liveMint.url
-        ConfirmationToast.show("Copied mint URL")
+        Clipboard.copy(liveMint.url, confirmation: "Copied mint URL")
     }
 
     private func loadMintInfo() async {
-        await infoLoader.load {
+        await infoLoader.load(saved: {
+            await walletManager.storedFullMintInfo(mintUrl: mint.url)
+        }) {
             try await walletManager.fetchFullMintInfo(mintUrl: mint.url)
         }
     }

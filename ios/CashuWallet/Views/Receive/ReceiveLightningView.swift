@@ -514,10 +514,10 @@ struct ReceiveLightningView: View {
                     showLightningAddress = true
                 } label: {
                     Label("Lightning Address", systemImage: "qrcode")
-                        .font(.body.weight(.medium))
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                // The standard grey text link (The Text-Link Rule).
+                .textLinkButton()
                 .padding(.top, 8)
                 .accessibilityHint("Show your address to receive any amount")
                 .accessibilityIdentifier("receive-lightning-address")
@@ -669,7 +669,7 @@ struct ReceiveLightningView: View {
                             .accessibilityHidden(!showsDeposit)
                     }
                 }
-                .animation(reduceMotion ? nil : CashuMotion.crossFade, value: showsDeposit)
+                .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: showsDeposit)
                 .sheet(isPresented: $showShareSheet) {
                     ShareSheet(items: [qrShareText])
                 }
@@ -684,8 +684,11 @@ struct ReceiveLightningView: View {
                        !isPaid && !isExpired && expiryTimeRemaining > 0 {
                         HStack(spacing: 5) {
                             Image(systemName: "timer").font(.caption2)
+                            // Ticks every second on a centred line: tabular
+                            // digits keep the line from shuffling sideways.
                             Text("Expires in \(formatTimeRemaining(expiryTimeRemaining))")
                                 .font(.footnote)
+                                .monospacedDigit()
                         }
                         .foregroundStyle(expiryTimeRemaining < 60
                             ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
@@ -1034,24 +1037,26 @@ struct ReceiveLightningView: View {
                 }
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
-                .transition(.opacity)
+                // The one line here that celebrates: a reusable offer has been
+                // paid and is ready again, so it scales in and its seal bounces.
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .opacity))
             } else if mintQuote?.state == .paid || mintQuote?.state == .issued {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.seal.fill")
-                        .symbolEffect(.bounce, value: reduceMotion ? nil : mintQuote?.state)
                         .accessibilityHidden(true)
                     Text("Payment detected")
                 }
                 // Quiet intermediate — payment seen but not yet minted into the
-                // balance. Monochrome (not green): green is reserved for the final
+                // balance, so it fades in plainly: no scale, no bounce.
+                // Monochrome (not green): green is reserved for the final
                 // "Payment Received!" celebration below (DESIGN.md — retired the
                 // small worded green success badge).
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
-                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .opacity))
+                .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? CashuMotion.crossFade : CashuMotion.celebration, value: isPaid)
+        .animation(CashuMotion.crossFade, value: isPaid)
         .animation(CashuMotion.crossFade, value: isMinting)
         .animation(CashuMotion.crossFade, value: isExpired)
         .animation(CashuMotion.crossFade, value: mintRetryStatus.state)
@@ -1070,16 +1075,22 @@ struct ReceiveLightningView: View {
         let minutes = (total % 3600) / 60
         let secs = total % 60
 
+        // The smaller unit always takes two digits ("12m 09s"), so the line
+        // keeps its length as the count passes 10 and doesn't shift sideways.
         if hours >= 1 {
             // 23h 59m — under-an-hour precision isn't useful at this scale
-            return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+            return minutes > 0 ? "\(hours)h \(twoDigits(minutes))m" : "\(hours)h"
         }
         if minutes >= 1 {
             // 12m 30s — seconds matter once we're under the hour
-            return "\(minutes)m \(secs)s"
+            return "\(minutes)m \(twoDigits(secs))s"
         }
         // Sub-minute, urgency: just seconds
         return "\(secs)s"
+    }
+
+    private func twoDigits(_ value: Int) -> String {
+        value < 10 ? "0\(value)" : "\(value)"
     }
 
     private func copyButtonTitle(for quote: MintQuoteInfo) -> String {
@@ -1453,12 +1464,10 @@ struct ReceiveLightningView: View {
     }
 
     private func copyRequest(_ request: String) {
-        UIPasteboard.general.string = request
-        HapticFeedback.notification(.success)
         let copiedItem = mintQuote?.paymentMethod == .onchain
             ? "Bitcoin address"
             : "payment request"
-        ConfirmationToast.show("Copied \(copiedItem)")
+        Clipboard.copy(request, confirmation: "Copied \(copiedItem)")
     }
 
     private func startExpiryCountdown(quote: MintQuoteInfo) {
@@ -1785,7 +1794,7 @@ struct OnchainDepositStatusRow: View {
                 .lineLimit(stacked ? nil : 1)
                 .truncationMode(.tail)
                 .contentTransition(.opacity)
-                .animation(reduceMotion ? nil : CashuMotion.crossFade, value: current.text)
+                .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: current.text)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Always the interactive height, so becoming a button never moves a row.
@@ -1853,8 +1862,8 @@ struct OnchainDepositProgress: View {
         .font(.body)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: line)
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: count)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: line)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: count)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .onChange(of: spoken) { _, newValue in

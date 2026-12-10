@@ -377,9 +377,7 @@ struct CashuRequestDetailView: View {
     // MARK: - Actions
 
     private func copy(_ s: String) {
-        UIPasteboard.general.string = s
-        HapticFeedback.selection()
-        ConfirmationToast.show("Copied Cashu request")
+        Clipboard.copy(s, confirmation: "Copied Cashu request")
     }
 
     /// Amount/mint edits reuse the intent within one currency. Changing unit

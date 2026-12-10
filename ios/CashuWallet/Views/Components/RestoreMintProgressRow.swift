@@ -52,8 +52,16 @@ struct RestoreMintProgressRow: View {
                 }
             case .failed:
                 // Stops taking touches as the spinner replaces it.
-                Button("Retry") { onRetry() }
-                    .textLinkButton()
+                Button {
+                    onRetry()
+                } label: {
+                    // Padding expands the hit area to 44pt; the negative padding
+                    // outside the button keeps the row's height.
+                    Text("Retry")
+                        .padding(12)
+                }
+                .textLinkButton()
+                .padding(-12)
                     .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
         }

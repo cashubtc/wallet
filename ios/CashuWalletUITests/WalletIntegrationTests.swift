@@ -195,23 +195,14 @@ final class LiveCdkPaymentUITests: LivePaymentUITestBase {
         assertStillShownAfterDebounce(unrecognized)
     }
 
-    /// Paste through the field's own button, as a user would. Reading another
-    /// app's pasteboard content raises the system paste prompt.
+    /// Paste through the field's own button, as a user would. It is the
+    /// system Paste button, whose tap is the consent, so iOS shows no
+    /// "Allow Paste" prompt even for another app's clipboard.
     private func paste(_ text: String) {
         UIPasteboard.general.string = text
-        let pasteButton = app.buttons["Paste from clipboard"]
+        let pasteButton = app.buttons["Paste"]
         XCTAssertTrue(pasteButton.waitUntilEnabledAndHittable(timeout: 5))
-        let frame = pasteButton.frame
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        // The pasteboard read waits for system consent. An app-owned tap waits
-        // for that blocked app to idle before we can dismiss the prompt. Tap
-        // the real button through the system coordinate space, then handle
-        // consent without querying the app while its read is suspended.
-        system.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
-            .tap()
-        let allow = system.buttons["Allow Paste"]
-        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        pasteButton.tap()
     }
 
     /// Typing detection re-runs 400 ms after the field changes; a paste's hint

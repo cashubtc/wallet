@@ -436,15 +436,26 @@ struct MainWalletView: View {
                 receivedDeltaBeat(amount)
                     .transition(reduceMotion ? .opacity : .asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .opacity))
             } else if !walletManager.isRuntimeReady {
+                // One line, like the fiat it stands in for: the slot is one
+                // body line tall, so a second line would spill onto the
+                // buttons below at the accessibility sizes.
                 Text("Preparing wallet…")
                     .font(.body)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
             } else if !settings.hideBalances, let secondary = display.secondary {
+                // At the accessibility sizes a long fiat figure (won, forint)
+                // outruns the line and was cut mid-number; there it scales
+                // down instead, and so goes without the digit roll.
+                let fitted = typeSize.isAccessibilitySize
                 Text(secondary)
                     .font(.body)
                     .monospacedDigit()
-                    .contentTransition(reduceMotion ? .opacity : .numericText(value: secondaryValue ?? 0))
+                    .lineLimit(1)
+                    .minimumScaleFactor(fitted ? 0.5 : 1)
+                    .contentTransition(reduceMotion || fitted ? .opacity : .numericText(value: secondaryValue ?? 0))
                     .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.valueRoll, value: secondaryValue)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
@@ -471,6 +482,10 @@ struct MainWalletView: View {
         }
         .monospacedDigit()
         .font(.body.weight(.semibold))
+        // Held to the slot's one line; a large receipt at the accessibility
+        // sizes scales down rather than wrapping out of it.
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
         .foregroundStyle(.secondary)
         .accessibilityHidden(true)
     }

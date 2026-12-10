@@ -139,7 +139,7 @@ struct LoadingView: View {
         VStack(spacing: 20) {
             ProgressView()
                 .scaleEffect(1.5)
-            Text("Loading Wallet...")
+            Text("Loading Wallet…")
                 .font(.headline)
                 .foregroundStyle(.secondary)
         }

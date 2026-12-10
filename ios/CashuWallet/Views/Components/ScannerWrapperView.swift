@@ -98,9 +98,7 @@ final class ScannerViewModel: ObservableObject {
     @Published var scanProgress: Double = 0
     @Published var isScanning = true
     @Published var errorMessage: String?
-    /// Severity of `errorMessage`. `.error` paints the alarm-red toast; `.info`
-    /// renders a neutral material so a success confirmation (e.g. "copied") isn't
-    /// styled as a failure.
+    /// Severity of `errorMessage`. `.error` paints the alarm-red toast.
     // Caution, not error: a QR that isn't what we wanted didn't break
     // anything. Genuine failures raise this explicitly.
     @Published var noticeSeverity: ErrorSeverity = .caution
@@ -151,15 +149,6 @@ final class ScannerViewModel: ObservableObject {
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             self?.reset()
-        }
-    }
-
-    func scheduleDismiss(after duration: Duration, action: @escaping @MainActor () -> Void) {
-        scheduledTask?.cancel()
-        scheduledTask = Task {
-            try? await Task.sleep(for: duration)
-            guard !Task.isCancelled else { return }
-            action()
         }
     }
 
@@ -433,7 +422,7 @@ struct ScannerWrapperView: View {
                         if scannerModel.scanProgress > 0 && scannerModel.scanProgress < 1.0 {
                             // Progress UI for animated QR
                             VStack(spacing: 8) {
-                                Text("Scanning Animated QR...")
+                                Text("Scanning Animated QR…")
                                     .font(.headline)
                                     .foregroundStyle(.white)
 
@@ -444,6 +433,7 @@ struct ScannerWrapperView: View {
 
                                 Text("\(Int(scannerModel.scanProgress * 100))%")
                                     .font(.caption)
+                                    .monospacedDigit()
                                     .foregroundStyle(.white.opacity(0.8))
                             }
                             .padding()
@@ -596,14 +586,11 @@ struct ScannerWrapperView: View {
             HapticFeedback.notification(.error)
             scannerModel.scheduleReset(after: .seconds(2))
         case .notice(let message):
-            let generator = UINotificationFeedbackGenerator()
-            generator.notificationOccurred(.success)
-            // A confirmation, not a failure — render it on a neutral toast.
-            scannerModel.noticeSeverity = .info
-            scannerModel.errorMessage = message
-            scannerModel.scheduleDismiss(after: .milliseconds(1500)) {
-                dismiss()
-            }
+            // A copy, confirmed the way every copy is: the app's toast, which
+            // stays up above the scanner as it closes. The copy itself gave
+            // the haptic.
+            ConfirmationToast.show(message)
+            dismiss()
         }
     }
 }
@@ -2021,9 +2008,7 @@ struct CashuTopUpInvoiceSheet: View {
     }
 
     private func copyInvoice() {
-        UIPasteboard.general.string = context.quote.request
-        HapticFeedback.notification(.success)
-        ConfirmationToast.show("Copied payment request")
+        Clipboard.copy(context.quote.request, confirmation: "Copied payment request")
     }
 
     /// Poll the target mint quote until it's paid, then mint + pay the request.

@@ -592,6 +592,8 @@ private struct SeedWordTextField: UIViewRepresentable {
         // password manager or to AutoFill.
         field.textContentType = nil
         if #available(iOS 17.0, *) { field.inlinePredictionType = .no }
+        // Writing Tools would read the words; nothing here should.
+        field.writingToolsBehavior = .none
 
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return field

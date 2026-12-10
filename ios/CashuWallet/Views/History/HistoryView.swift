@@ -6,6 +6,7 @@ struct HistoryView: View {
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var requestStore = CashuRequestStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum FilterMode: String, CaseIterable, Identifiable {
         case all
@@ -553,26 +554,55 @@ struct HistoryView: View {
             isSearchFocused = false
             selectedRequest = request
         } label: {
-            HStack(spacing: 14) {
-                TransactionIcon(direction: .incoming)
+            // The transaction rows' layout (`TransactionRowView`): beside the
+            // title the amount and time are never cut short and the title
+            // gives way; at the accessibility sizes the amount moves under
+            // the time, at the start.
+            Group {
+                if typeSize.isAccessibilitySize {
+                    HStack(alignment: .top, spacing: 14) {
+                        TransactionIcon(direction: .incoming)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(request.displayTitle)
+                                .font(.body.weight(.medium))
+                                .lineLimit(2)
+                            Text(TransactionRowView.formatRelativeDate(activity))
+                                .cashuText(.metadata)
+                                .foregroundStyle(.secondary)
+                            CashuRequestAmountColumn(
+                                request: request,
+                                received: isReceived,
+                                receivedAmount: receivedAmount,
+                                isStacked: true
+                            )
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    HStack(spacing: 14) {
+                        TransactionIcon(direction: .incoming)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(request.displayTitle)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(request.displayTitle)
+                                .font(.body.weight(.medium))
+                                .lineLimit(1)
 
-                    Text(TransactionRowView.formatRelativeDate(activity))
-                        .cashuText(.metadata)
-                        .foregroundStyle(.secondary)
+                            Text(TransactionRowView.formatRelativeDate(activity))
+                                .cashuText(.metadata)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        CashuRequestAmountColumn(
+                            request: request,
+                            received: isReceived,
+                            receivedAmount: receivedAmount
+                        )
+                        .fixedSize()
+                        .layoutPriority(1)
+                    }
                 }
-
-                Spacer(minLength: 8)
-
-                CashuRequestAmountColumn(
-                    request: request,
-                    received: isReceived,
-                    receivedAmount: receivedAmount
-                )
             }
             .padding(.horizontal, rowHorizontalPadding)
             .padding(.vertical, rowVerticalPadding)
@@ -588,7 +618,9 @@ struct HistoryView: View {
             )
         )
         .accessibilityHint("Opens request details")
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        // No full swipe anywhere: an action needs its button tapped, so a
+        // long scroll gesture never removes or changes anything by itself.
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
                 requestPendingDeletion = request
             } label: {
@@ -666,6 +698,8 @@ enum HistorySearch {
         let query = normalized(query)
         guard !query.isEmpty else { return true }
         if transaction.displayTitle(mints: mints).lowercased().contains(query) { return true }
+        // "Payment failed" doesn't name its rail, so the rail still finds it.
+        if transaction.status == .failed, railName(transaction.kind).contains(query) { return true }
         if !transaction.isUnfundedAddress, "\(transaction.amount)".contains(query) { return true }
         if let memo = transaction.displayDescription, memo.lowercased().contains(query) { return true }
         return false
@@ -679,6 +713,14 @@ enum HistorySearch {
         if receivedTotal > 0, "\(receivedTotal)".contains(query) { return true }
         if let memo = request.displayDescription, memo.lowercased().contains(query) { return true }
         return false
+    }
+
+    private static func railName(_ kind: WalletTransaction.TransactionKind) -> String {
+        switch kind {
+        case .ecash: return "ecash"
+        case .lightning: return "lightning"
+        case .onchain: return "bitcoin"
+        }
     }
 
     private static func normalized(_ query: String) -> String {
