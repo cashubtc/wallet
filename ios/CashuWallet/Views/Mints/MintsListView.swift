@@ -163,7 +163,10 @@ struct MintsListView: View {
                         }
                     }
 
-                BalanceBesideOrBelow {
+                // At the accessibility sizes the balance always sits under
+                // the address, as History's amounts do; below them it moves
+                // there only when it would leave the name too little room.
+                BalanceBesideOrBelow(alwaysBelow: typeSize.isAccessibilitySize) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(mint.name)
                             .font(.body)
@@ -294,11 +297,13 @@ struct MintsListView: View {
 /// so the name is never squeezed to a sliver. The balance is never split: on
 /// its own line it scales down if it still outruns the width.
 private struct BalanceBesideOrBelow: Layout {
+    /// The balance goes under the text whatever its width.
+    var alwaysBelow = false
     var spacing: CGFloat = 12
     var belowSpacing: CGFloat = 4
 
     private func fitsBeside(_ width: CGFloat, balance: LayoutSubview) -> Bool {
-        balance.sizeThatFits(.unspecified).width <= (width - spacing) / 2
+        !alwaysBelow && balance.sizeThatFits(.unspecified).width <= (width - spacing) / 2
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

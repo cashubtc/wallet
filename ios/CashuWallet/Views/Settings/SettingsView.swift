@@ -1183,6 +1183,11 @@ struct QRCodeDetailSheet: View {
                 // Share carry the whole value.
                 Text(PaymentRequestDecoder.middleTruncated(content))
                     .cashuText(.monoDisplay)
+                    // Two codes can share their first 8 and last 6 characters
+                    // (a Wallet Connect code before and after a reset), so
+                    // automation tells them apart by a short fingerprint. The
+                    // value itself stays off the screen and out of the tree.
+                    .accessibilityIdentifier("qr-sheet-content-" + contentFingerprint)
                     .padding(.top, 16)
 
                 HStack(spacing: 12) {
@@ -1207,6 +1212,10 @@ struct QRCodeDetailSheet: View {
         .contentFitDetent(contentHeight, estimate: 480, navigationBar: false)
         .compactBottomSheetSurface()
         .presentationDragIndicator(.visible)
+    }
+
+    private var contentFingerprint: String {
+        String(Data(content.utf8).sha256().hexEncodedString.prefix(12))
     }
 
     private func copyToClipboard() {
