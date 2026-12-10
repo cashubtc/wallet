@@ -772,4 +772,18 @@ final class SettingsUITests: UITestBase {
             "WebSockets toggle must remain settable independently of polling settings"
         )
     }
+
+    func testContactlessSettingsDisplaysLimitFields() {
+        navigateToSettings()
+
+        let contactlessRow = app.buttons["Contactless"].firstMatch
+        tapWhenReady(contactlessRow, timeout: 10)
+
+        let perTap = app.textFields["Per-tap limit in sats"]
+        XCTAssertTrue(perTap.waitForExistence(timeout: 10), "Per-tap limit field should appear")
+        let daily = app.textFields["Daily limit in sats"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 5), "Daily limit field should appear")
+        let saveButton = app.buttons["Save limits"]
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 5), "Save limits button should appear")
+    }
 }

@@ -5,6 +5,9 @@ import SwiftUI
 /// confirmed by the app's toast; the button keeps its words.
 struct ContactlessSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable { case perTap, daily }
 
     @State private var perTap = "1000"
     @State private var daily = "10000"
@@ -22,18 +25,23 @@ struct ContactlessSettingsView: View {
         ScrollView {
             VStack(spacing: 0) {
                 SettingsSectionGroup("Limits") {
-                    limitRow(
-                        "Per-tap limit",
-                        placeholder: "1000",
-                        text: $perTap,
-                        accessibilityLabel: "Per-tap limit in sats"
-                    )
-                    limitRow(
-                        "Daily limit",
-                        placeholder: "10000",
-                        text: $daily,
-                        accessibilityLabel: "Daily limit in sats"
-                    )
+                    VStack(spacing: 14) {
+                        limitField(
+                            "Per-tap limit",
+                            placeholder: "1000",
+                            text: $perTap,
+                            field: .perTap,
+                            accessibilityLabel: "Per-tap limit in sats"
+                        )
+                        limitField(
+                            "Daily limit",
+                            placeholder: "10000",
+                            text: $daily,
+                            field: .daily,
+                            accessibilityLabel: "Daily limit in sats"
+                        )
+                    }
+                    .padding(.top, 4)
                 }
                 SettingsSectionFooter {
                     Text("Payments above the per-tap limit require device authentication. Set it to 0 to authenticate every tap. The daily limit stops further contactless payments.")
@@ -80,36 +88,45 @@ struct ContactlessSettingsView: View {
         }
     }
 
-    /// A label on the left and the amount typed on the right, in sats.
-    private func limitRow(
+    /// A labeled rounded input field for an amount in sats.
+    private func limitField(
         _ title: String,
         placeholder: String,
         text: Binding<String>,
+        field: Field,
         accessibilityLabel: String
     ) -> some View {
-        HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.body)
-                .foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            TextField(placeholder, text: text)
-                .font(.body)
-                .monospacedDigit()
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.trailing)
-                .fixedSize()
-                .accessibilityLabel(accessibilityLabel)
-                .disabled(saving)
-            Text("sats")
-                .font(.body)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+                .padding(.horizontal, 2)
+
+            HStack(spacing: 10) {
+                TextField(placeholder, text: text)
+                    .font(.body)
+                    .monospacedDigit()
+                    .keyboardType(.numberPad)
+                    .focused($focusedField, equals: field)
+                    .accessibilityLabel(accessibilityLabel)
+                    .disabled(saving)
+
+                Text("sats")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(14)
+            .liquidGlassInput(in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .onTapGesture {
+                if !saving { focusedField = field }
+            }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 14)
     }
 
     private func save() {
+        focusedField = nil
         guard let limits else { return }
         saving = true
         error = nil
