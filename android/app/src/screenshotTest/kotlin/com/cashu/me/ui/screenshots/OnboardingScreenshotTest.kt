@@ -20,6 +20,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
+import com.cashu.me.Core.DiscoveredMint
+import com.cashu.me.Core.MintRating
+import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.onboarding.ChassisAction
 import com.cashu.me.ui.onboarding.ChassisButtonStyle
@@ -234,7 +237,14 @@ private fun SeedChassisAccessory(acknowledged: Boolean) {
 fun onboardingFirstMintScreenshot() {
     OnboardingFrame {
         val state = remember {
-            FirstMintSelectionState().apply { toggle("https://mint.example.com") }
+            FirstMintSelectionState().apply {
+                recommended = listOf(
+                    DiscoveredMint(MintInfo("https://mint.example.com", "Example Mint"), MintRating(4.9, 42)),
+                    DiscoveredMint(MintInfo("https://cashu.example.org", "Cashu Example"), MintRating(4.7, 18)),
+                    DiscoveredMint(MintInfo("https://sats.example.net", "Sats Mint"), MintRating(4.5, 6)),
+                )
+                toggle("https://mint.example.com")
+            }
         }
         OnboardingScaffold(
             chassis = OnboardingChassisModel(

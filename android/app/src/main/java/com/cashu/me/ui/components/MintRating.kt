@@ -14,13 +14,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.util.Locale
 import com.cashu.me.Core.DiscoveredMint
 import com.cashu.me.Core.MintRating
 import com.cashu.me.Core.shortenMintUrl
@@ -29,7 +29,7 @@ import com.cashu.me.ui.theme.CashuTheme
 /** "★ 4.8 (31)" — takes its style and colour from the caller. */
 @Composable
 fun MintRatingLabel(rating: MintRating, style: TextStyle, modifier: Modifier = Modifier) {
-    val average = String.format(Locale.getDefault(), "%.1f", rating.average)
+    val average = String.format(LocalLocale.current.platformLocale, "%.1f", rating.average)
     val reviews = if (rating.count == 1) "review" else "reviews"
     Row(
         modifier = modifier.clearAndSetSemantics {
