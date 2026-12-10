@@ -907,6 +907,7 @@ private fun AuthenticatedShell(container: AppContainer) {
                 // Bitcoin opens the mint's Lightning / on-chain receive dialog.
                 onReceiveBitcoin = { activeFlow = WalletFlow.ReceiveLightning },
                 onCompactSheetChanged = { flowUsesCompactSheet = it },
+                sheetClosing = flowHandoff.sheetClosing,
             )
 
             WalletFlow.ReceiveLightning -> ReceiveLightningScreen(
@@ -958,6 +959,7 @@ private fun AuthenticatedShell(container: AppContainer) {
                 onTransferToMint = { mintUrl, invoice ->
                     activeFlow = WalletFlow.Transfer(openedFromMintUrl = mintUrl, pendingInvoice = invoice)
                 },
+                sheetClosing = flowHandoff.sheetClosing,
             )
 
             WalletFlow.SendEcash -> SendEcashScreen(

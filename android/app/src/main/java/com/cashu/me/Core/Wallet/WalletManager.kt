@@ -432,6 +432,15 @@ class WalletManager(
                 gateway.ensureWallet(normalized)
                 val fetched = gateway.fetchMintInfo(normalized)
                     ?: throw IllegalStateException("Mint did not return info via CDK.")
+                // An add outlives its sheet, so a second add of the same mint
+                // can start while this one is still connecting, and both pass
+                // the check above. Whichever commits second finds the mint
+                // already there and has nothing left to do: the mint the user
+                // asked for is in the list. Nothing suspends between this
+                // check and the save, so the two cannot interleave here.
+                if (mutableState.value.mints.any { it.url == normalized || it.url == fetched.url }) {
+                    return@withLoading
+                }
                 val updated = mutableState.value.mints + fetched
                 walletStore.setMintRemoved(normalized, removed = false)
                 mintInfoRefresher.recordChecked(fetched.url)

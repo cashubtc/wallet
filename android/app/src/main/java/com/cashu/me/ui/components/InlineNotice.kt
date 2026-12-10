@@ -95,6 +95,8 @@ enum class NoticeSeverity { Error, Caution, Info, Success }
  *   under a centred amount rather than sitting in a left-aligned form.
  * @param title optional semibold line in primary ink above [text], as iOS
  *   `InlineNotice(title:)` draws it.
+ * @param selectable false for a copy nobody sees (a slot's size reserve), so a
+ *   long press on its empty space selects nothing.
  */
 @Composable
 fun InlineNotice(
@@ -105,6 +107,7 @@ fun InlineNotice(
     showsContainer: Boolean = false,
     centered: Boolean = false,
     title: String? = null,
+    selectable: Boolean = true,
 ) {
     val (icon, accent, container) = noticeColors(severity)
     val content = if (showsContainer) when (severity) {
@@ -165,7 +168,10 @@ fun InlineNotice(
                 // which people copy into a support message, so a long press
                 // selects it. Nothing here dismisses on a tap, so selection
                 // takes no gesture away.
-                Selectable(selectable = severity == NoticeSeverity.Error || severity == NoticeSeverity.Caution) {
+                Selectable(
+                    selectable = selectable &&
+                        (severity == NoticeSeverity.Error || severity == NoticeSeverity.Caution),
+                ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
@@ -258,13 +264,14 @@ fun ReservedNoticeSlot(
         if (text != null) lastText = text
     }
     Box(modifier = modifier.fillMaxWidth()) {
-        // Never seen or read: it only sizes the slot.
+        // Never seen, read or selected: it only sizes the slot.
         InlineNotice(
             text = reserveText,
             modifier = Modifier
                 .alpha(0f)
                 .clearAndSetSemantics {},
             severity = severity,
+            selectable = false,
         )
         AnimatedVisibility(
             visible = text != null,

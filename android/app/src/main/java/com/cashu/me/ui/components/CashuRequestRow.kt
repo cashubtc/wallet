@@ -157,7 +157,10 @@ fun CashuRequestRow(
             }
         },
         secondaryAmount = {
-            if (secondaryAmountText != null) Box(amountSemantics) {
+            // The primary amount already says "Amount hidden"; the row merges
+            // its children, so a second label here would be read twice.
+            val secondarySemantics = if (amountHidden) Modifier.clearAndSetSemantics {} else Modifier
+            if (secondaryAmountText != null) Box(secondarySemantics) {
                 AmountText(
                     // Keeps the line's height while the fiat value fades out.
                     text = if (amountHidden) "\u00A0" else secondaryAmountText,

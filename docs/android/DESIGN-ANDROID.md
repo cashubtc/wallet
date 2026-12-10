@@ -529,7 +529,9 @@ clipboard, so if the two minutes end while the app is in the background the
 clip stays until the app is next in front, and is cleared then. It is
 cleared only if the clipboard still holds that same clip, matched by the time
 it was set, so a later copy is never wiped and the app never reads the value
-back. If Android ends the app's process first, the clip stays. iOS marks the
+back. The clip's time and expiry are also kept on disk (never the value),
+so if Android ends the app's process first, the next launch still clears
+it. iOS marks the
 item local-only with the same expiry.
 
 ---

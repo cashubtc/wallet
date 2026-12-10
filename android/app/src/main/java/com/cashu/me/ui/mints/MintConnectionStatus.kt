@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
@@ -137,7 +138,9 @@ private fun RetryButton(checking: Boolean, onRetry: () -> Unit, labelAlignment: 
         // "Couldn't refresh" text beside it. The label keeps to the edge it
         // sat on before: the start when stacked, the end beside the text.
         Box(contentAlignment = labelAlignment) {
-            Box(Modifier.alpha(0f).clearAndSetSemantics {}) { RetryLabel(checking = true) }
+            // The reserve holds the spinner's room without running one: an
+            // unseen indicator would animate for as long as the row shows.
+            Box(Modifier.alpha(0f).clearAndSetSemantics {}) { RetryLabel(checking = true, reserveOnly = true) }
             Box(Modifier.alpha(0f).clearAndSetSemantics {}) { RetryLabel(checking = false) }
             RetryLabel(checking)
         }
@@ -145,9 +148,11 @@ private fun RetryButton(checking: Boolean, onRetry: () -> Unit, labelAlignment: 
 }
 
 @Composable
-private fun RetryLabel(checking: Boolean) {
+private fun RetryLabel(checking: Boolean, reserveOnly: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (checking) {
+        if (checking && reserveOnly) {
+            Spacer(Modifier.size(16.dp))
+        } else if (checking) {
             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

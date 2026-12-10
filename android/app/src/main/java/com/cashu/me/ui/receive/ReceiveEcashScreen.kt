@@ -104,6 +104,8 @@ fun ReceiveEcashScreen(
     prefilledPayload: String? = null,
     onPrefilledConsumed: () -> Unit = {},
     onCompactSheetChanged: (Boolean) -> Unit = {},
+    /** The sheet is on its way down. Typed input does not route meanwhile. */
+    sheetClosing: Boolean = false,
 ) {
     val walletState by walletManager.state.collectAsState()
     val clipboard = LocalClipboardManager.current
@@ -178,12 +180,17 @@ fun ReceiveEcashScreen(
     }
 
     // Typing settles for a beat before routing; paste/scan advance immediately.
-    LaunchedEffect(input) {
+    // A hand-off asked for while the sheet slides away is dropped, so the pause
+    // waits on the close instead: a close that finishes takes this screen with
+    // it, and a sheet caught and pulled back up starts the pause again (iOS
+    // routes a typed token the same way when a swipe is let go of).
+    LaunchedEffect(input, sheetClosing) {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) {
             inputHint = null
             return@LaunchedEffect
         }
+        if (sheetClosing) return@LaunchedEffect
         delay(TYPE_DEBOUNCE_MS)
         routeInput(input)
     }

@@ -232,6 +232,8 @@ fun UnifiedSendScreen(
     // Opens Transfer toward the empty mint that can pay this amountless
     // invoice, carrying the invoice so Transfer can hand it back to pay.
     onTransferToMint: ((mintUrl: String, invoice: String) -> Unit)? = null,
+    // The sheet is on its way down. Typed input does not route meanwhile.
+    sheetClosing: Boolean = false,
 ) {
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
@@ -606,8 +608,11 @@ fun UnifiedSendScreen(
         }
     }
 
-    // Typing debounces; paste/scan advance immediately.
-    LaunchedEffect(destination) {
+    // Typing debounces; paste/scan advance immediately. The pause waits on a
+    // closing sheet, as Receive's does: a token routed then would hide the
+    // keyboard and ask for a hand-off the closing sheet drops, leaving the
+    // token unrouted if the sheet is caught and pulled back up.
+    LaunchedEffect(destination, sheetClosing) {
         if (step != SendStep.Input || status != null) return@LaunchedEffect
         val trimmed = destination.trim()
         if (trimmed != suppressedValue) suppressedValue = null
@@ -615,6 +620,7 @@ fun UnifiedSendScreen(
             inputHint = null
             return@LaunchedEffect
         }
+        if (sheetClosing) return@LaunchedEffect
         delay(TYPE_DEBOUNCE_MS)
         // A paused keystroke is not a submit. Keep resolving valid destinations
         // automatically, but reserve the generic error for discrete complete
