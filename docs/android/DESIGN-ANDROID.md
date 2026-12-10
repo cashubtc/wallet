@@ -441,6 +441,16 @@ like a port, make the Android-native choice instead.
   mint pays, the same failure face an immediate failure gets when it gives
   the funds back (`SendStatus.resolvedBy`). The screen asks the mint again
   every 10 s while it waits, and the glyph crossfades from the clock.
+- **A refunded payment is a plain failure** (2026-12-10, both apps). When a
+  Lightning or on-chain payment fails and the mint gives the funds back,
+  at once or later from "Waiting for mint", Send shows "Payment failed"
+  with the red X, the same words as the History row, and "The payment
+  didn't go through, and your funds are back in your wallet." Try Again is
+  the main button and asks the mint for a new quote on the review, since
+  the old one is spent and is never sent again (`retryNeedsFreshQuote`);
+  Done sits under it as a text button and closes the flow. Android keeps
+  the title in sentence case. The "Waiting for mint" face and every other
+  failure keep their own words.
 - **Same-name mints show their address in pickers** (2026-12-10, both apps).
   When two mints in `MintPickerSheet` share a name, each row adds its host
   under the name, or host and path when the hosts match too, on one line cut

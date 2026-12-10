@@ -21,6 +21,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.Wallpapers
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
+import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
+import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
@@ -285,6 +287,26 @@ fun paymentFailureScreenshot() {
             detail = "The mint is temporarily unavailable. Try again.",
             doneLabel = "Try Again",
             onDone = {},
+        )
+    }
+}
+
+// A payment the mint failed and refunded: Try Again on a fresh quote, and
+// Done under it as the way out.
+@PreviewTest
+@Preview(name = "payment-refunded", widthDp = 390, heightDp = 640, showBackground = true)
+@Composable
+fun paymentRefundedScreenshot() {
+    val message = MeltPaymentRecoveryException("quote", null, unresolved = false).walletMessage
+    PreviewFrame(contentPadding = 0.dp) {
+        PaymentStatusScreen(
+            phase = PaymentStatusPhase.Failure,
+            title = checkNotNull(message.title),
+            detail = message.text,
+            doneLabel = "Try Again",
+            onDone = {},
+            failureAlternativeLabel = "Done",
+            onFailureAlternative = {},
         )
     }
 }

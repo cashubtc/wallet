@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
+import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
+import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.CashuRequestPayment
 import com.cashu.me.ui.components.CashuRequestRow
@@ -70,6 +72,24 @@ fun paymentFailureDemoLargeTextScreenshot() = Frame {
         detail = DemoError,
         doneLabel = "Try Again",
         onDone = {},
+    )
+}
+
+// The refunded-payment face keeps both of its actions on screen at the
+// largest text on a small phone.
+@PreviewTest
+@Preview(name = "payment-refunded-compact-large-text", widthDp = 320, heightDp = 703, fontScale = 2f)
+@Composable
+fun paymentRefundedLargeTextScreenshot() = Frame {
+    val message = MeltPaymentRecoveryException("quote", null, unresolved = false).walletMessage
+    PaymentStatusScreen(
+        phase = PaymentStatusPhase.Failure,
+        title = checkNotNull(message.title),
+        detail = message.text,
+        doneLabel = "Try Again",
+        onDone = {},
+        failureAlternativeLabel = "Done",
+        onFailureAlternative = {},
     )
 }
 

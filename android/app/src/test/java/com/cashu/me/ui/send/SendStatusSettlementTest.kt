@@ -40,7 +40,9 @@ class SendStatusSettlementTest {
 
         resolved as SendStatus.Failed
         assertEquals(ImmediateFailure, resolved.message)
+        assertEquals("Payment failed", resolved.message.title)
         assertFalse(resolved.message.awaitsMintConfirmation)
+        assertTrue(resolved.message.retryNeedsFreshQuote)
         assertNull(resolved.awaitedMeltQuoteId)
     }
 
@@ -58,6 +60,8 @@ class SendStatusSettlementTest {
 
         resolved as SendStatus.Failed
         assertEquals(ImmediateFailure, resolved.message)
+        assertEquals("Payment failed", resolved.message.title)
+        assertTrue(resolved.message.retryNeedsFreshQuote)
     }
 
     @Test

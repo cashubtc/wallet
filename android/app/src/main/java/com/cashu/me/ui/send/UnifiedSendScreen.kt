@@ -574,6 +574,20 @@ fun UnifiedSendScreen(
         }
     }
 
+    /**
+     * Asks the mint for a new melt quote on the review. Retry Quote uses it,
+     * and so does Try Again after a payment the mint refunded, whose quote is
+     * spent and must never be submitted again. The quote is dropped at once,
+     * not when the fetch starts, so Pay has nothing stale to send meanwhile.
+     */
+    fun requoteMelt() {
+        cachedMaxMeltQuote = null
+        meltQuote = null
+        quoteError = null
+        quoteErrorInsufficient = false
+        quoteRetryGeneration += 1
+    }
+
     fun goBack() {
         when {
             status != null -> Unit
@@ -879,7 +893,12 @@ fun UnifiedSendScreen(
                         formatter = formatter,
                         useBitcoinSymbol = settings.useBitcoinSymbol,
                         onClose = onClose,
-                        onRetry = { status = null },
+                        onRetry = {
+                            val needsFreshQuote = (status as? SendStatus.Failed)
+                                ?.message?.retryNeedsFreshQuote == true
+                            status = null
+                            if (needsFreshQuote && locked is LockedRail.Melt) requoteMelt()
+                        },
                         onViewHistory = onViewHistory,
                         modifier = Modifier.weight(1f),
                     )
@@ -1107,12 +1126,7 @@ fun UnifiedSendScreen(
                                 cashuRequestFeeEstimate = displayedCashuRequestFeeEstimate,
                                 quoteError = quoteError,
                                 quoteErrorInsufficient = quoteErrorInsufficient,
-                                onRetryQuote = {
-                                    cachedMaxMeltQuote = null
-                                    quoteError = null
-                                    quoteErrorInsufficient = false
-                                    quoteRetryGeneration += 1
-                                },
+                                onRetryQuote = ::requoteMelt,
                                 // goBack's Confirm→Amount branch is exactly the
                                 // "change amount" reset; fixed-amount rails
                                 // have no amount step to return to.
@@ -1250,6 +1264,10 @@ private fun SendStatusTerminal(
             }
         },
         rows = { SendPaymentDetailRows(status.details, formatter, useBitcoinSymbol, showAmount = successAmount == null) },
+        // A payment the mint refunded can be tried again on a fresh quote or
+        // left alone, so it offers both: Try Again above, Done under it.
+        failureAlternativeLabel = "Done",
+        onFailureAlternative = onClose.takeIf { failure?.retryNeedsFreshQuote == true },
     )
 }
 

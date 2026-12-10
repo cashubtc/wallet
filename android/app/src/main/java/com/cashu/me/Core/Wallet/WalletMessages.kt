@@ -18,6 +18,10 @@ enum class WalletMessageSeverity { Error, Caution, Info }
  * `awaitsMintConfirmation` marks a payment that left the wallet but the mint
  * hasn't confirmed, so the funds are held rather than lost. The UI shows a
  * waiting face, not a failure.
+ *
+ * `retryNeedsFreshQuote` marks a payment the mint failed and refunded: its
+ * quote is spent, so Try Again must ask the mint for a new one and never
+ * submit the old quote again.
  */
 data class WalletMessage(
     val text: String,
@@ -25,6 +29,7 @@ data class WalletMessage(
     val isTerminal: Boolean = false,
     val title: String? = null,
     val awaitsMintConfirmation: Boolean = false,
+    val retryNeedsFreshQuote: Boolean = false,
 ) {
     val isRetryable: Boolean get() = !isTerminal
 
@@ -69,13 +74,27 @@ object WalletErrorMessages {
         }
         if (error is MintTransferException) return transferMessage(error)
         if (error is com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
-            return WalletMessage(
-                text = checkNotNull(error.message),
-                severity = WalletMessageSeverity.Caution,
-                isTerminal = true,
-                title = if (error.unresolved) "Waiting for mint" else "Payment returned",
-                awaitsMintConfirmation = error.unresolved,
-            )
+            // Unresolved: the funds are held until the mint answers, so the
+            // face waits and offers nothing to retry. Resolved: the payment
+            // failed and the funds are back, which is a plain failure (the
+            // same words as the History row) that can be tried again on a
+            // fresh quote.
+            return if (error.unresolved) {
+                WalletMessage(
+                    text = checkNotNull(error.message),
+                    severity = WalletMessageSeverity.Caution,
+                    isTerminal = true,
+                    title = "Waiting for mint",
+                    awaitsMintConfirmation = true,
+                )
+            } else {
+                WalletMessage(
+                    text = checkNotNull(error.message),
+                    severity = WalletMessageSeverity.Error,
+                    title = "Payment failed",
+                    retryNeedsFreshQuote = true,
+                )
+            }
         }
         val raw = when (error) {
             is org.cashudevkit.FfiException.Cdk -> error.errorMessage

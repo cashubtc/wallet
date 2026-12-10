@@ -1,14 +1,17 @@
 package com.cashu.me.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -147,6 +150,11 @@ fun PaymentStatusScreen(
     // while [onSuccessAction] is non-null.
     successActionLabel: String? = null,
     onSuccessAction: (() -> Unit)? = null,
+    // A text action under a failure's main button, for a way out beside Try
+    // Again (Send's "Done" after a refunded payment). Failure only, and only
+    // while [onFailureAlternative] is non-null.
+    failureAlternativeLabel: String? = null,
+    onFailureAlternative: (() -> Unit)? = null,
     doneModifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -502,18 +510,47 @@ fun PaymentStatusScreen(
                         .then(if (showsSuccessAction) Modifier else Modifier.clearAndSetSemantics {}),
                 )
             }
-            PrimaryButton(
-                text = if (hasAction) doneLabel else " ",
-                onClick = onDone ?: {},
-                enabled = hasAction,
+            Column(
                 modifier = Modifier
-                    .padding(horizontal = CashuTheme.spacing.comfortable)
+                    .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = CashuTheme.spacing.comfortable)
-                    .graphicsLayer { alpha = if (hasAction) terminalAlpha else 0f }
-                    .then(if (hasAction) Modifier else Modifier.clearAndSetSemantics {})
-                    .then(doneModifier),
-            )
+                    .padding(bottom = CashuTheme.spacing.comfortable),
+            ) {
+                PrimaryButton(
+                    text = if (hasAction) doneLabel else " ",
+                    onClick = onDone ?: {},
+                    enabled = hasAction,
+                    modifier = Modifier
+                        .padding(horizontal = CashuTheme.spacing.comfortable)
+                        .graphicsLayer { alpha = if (hasAction) terminalAlpha else 0f }
+                        .then(if (hasAction) Modifier else Modifier.clearAndSetSemantics {})
+                        .then(doneModifier),
+                )
+                // Grows in under the main button rather than appearing in a
+                // held slot, so every face without it keeps its button where
+                // it was. A waiting face that resolves to a refunded failure
+                // eases its button up to make room.
+                AnimatedVisibility(
+                    visible = phase == PaymentStatusPhase.Failure &&
+                        failureAlternativeLabel != null && onFailureAlternative != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    enter = fadeIn(tween(CashuMotion.StatusFadeInMs)) +
+                        expandVertically(expandFrom = Alignment.Top),
+                    exit = fadeOut(tween(CashuMotion.StatusFadeOutMs)) +
+                        shrinkVertically(shrinkTowards = Alignment.Top),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        // As Receive's Receive Later: 12dp under the main button.
+                        Spacer(Modifier.height(CashuTheme.spacing.default))
+                        GhostButton(
+                            text = failureAlternativeLabel.orEmpty(),
+                            onClick = { onFailureAlternative?.invoke() },
+                            context = TextButtonContext.Screen,
+                            modifier = Modifier.graphicsLayer { alpha = terminalAlpha },
+                        )
+                    }
+                }
+            }
         }
     }
 }
