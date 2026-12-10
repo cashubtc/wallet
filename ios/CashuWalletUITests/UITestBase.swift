@@ -295,6 +295,31 @@ class UITestBase: XCTestCase {
         )
     }
 
+    /// CI has dropped a tap on a form's submit button made right after typing:
+    /// the form stayed exactly as typed, nothing was sent and no error showed.
+    /// Tap once more only when the form shows no reaction at all (it is still
+    /// there, the button reads the same and no new text appeared), so a form
+    /// that did react is never submitted twice.
+    func submitForm(
+        _ submit: XCUIElement,
+        field: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let idleLabel = submit.label
+        let textsBefore = app.staticTexts.allElementsBoundByIndex.map(\.label)
+        tapWhenReady(submit, file: file, line: line)
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if !field.exists || !submit.exists || submit.label != idleLabel { return }
+            if app.staticTexts.allElementsBoundByIndex.map(\.label) != textsBefore { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTContext.runActivity(named: "Submit again: the first tap left the form unchanged") { _ in
+            tapWhenReady(submit, file: file, line: line)
+        }
+    }
+
     func tapWhenReady(
         _ element: XCUIElement,
         timeout: TimeInterval = 5,

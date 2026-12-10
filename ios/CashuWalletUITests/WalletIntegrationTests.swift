@@ -350,7 +350,7 @@ final class LiveMintTransferUITests: LivePaymentUITestBase {
         let field = app.textFields["mints-add-url-field"]
         focusTextField(field)
         field.typeText(destinationURL)
-        tapWhenReady(app.buttons["mints-add-submit-button"])
+        submitForm(app.buttons["mints-add-submit-button"], field: field)
         let destination = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", destinationURL)).firstMatch
         XCTAssertTrue(destination.waitForExistence(timeout: 30))
 
