@@ -15,6 +15,8 @@ object AppLogger {
     private val bitcoinUriPattern = Regex("""\bbitcoin:(?://)?[^\s,;)"']+""", RegexOption.IGNORE_CASE)
     private val bech32BitcoinAddressPattern = Regex("""\b(?:bc1|tb1|bcrt1)[a-z0-9]{20,}\b""", RegexOption.IGNORE_CASE)
     private val base58BitcoinAddressPattern = Regex("""\b[13mn2][a-km-zA-HJ-NP-Z1-9]{25,34}\b""")
+    // BIP32 extended keys (xprv/tprv/xpub/…), alone or inside an output descriptor.
+    private val extendedKeyPattern = Regex("""\b[xtyzuvYZUV](?:prv|pub)[1-9A-HJ-NP-Za-km-z]{20,}""")
     private val emailPattern = Regex("""\b[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}\b""", RegexOption.IGNORE_CASE)
     private val urlPattern = Regex("""https?://[^\s,;)"']+""", RegexOption.IGNORE_CASE)
     private val localPathPattern = Regex("""(?<![A-Za-z0-9])/(?:Users|private|data|var|tmp|storage|sdcard)/[^\s,;)"']+""")
@@ -50,6 +52,7 @@ object AppLogger {
         return message
             .replace(nostrSecretPattern, "<redacted-nsec>")
             .replace(nwcUriPattern, "<redacted-nwc-uri>")
+            .replace(extendedKeyPattern, "<redacted-extended-key>")
             .replace(cashuTokenPattern, "<redacted-cashu-token>")
             .replace(cashuRequestPattern, "<redacted-cashu-request>")
             .replace(lightningPayloadPattern, "<redacted-lightning-payload>")

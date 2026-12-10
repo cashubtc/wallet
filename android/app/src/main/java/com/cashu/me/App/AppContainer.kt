@@ -23,6 +23,14 @@ import com.cashu.me.Core.SentryService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.BuildConfig
+import com.cashu.me.Core.Rails.Cashu.CashuPaymentRail
+import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
+import com.cashu.me.Core.Rails.PaymentRailRegistry
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class AppContainer(
     context: Context,
@@ -88,8 +96,36 @@ class AppContainer(
         requestStore = cashuRequestStore,
     )
 
+    // Payment rails (docs/product/onchain-wallet.md §3). The on-chain rail
+    // stays idle, with no wallet open and no server contacted, until a mint
+    // advertises the on-chain method.
+    private val railScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val onchainRail = OnchainPaymentRail(
+        walletState = walletManager.state,
+        settings = settingsManager.state,
+        retainNetwork = { settingsManager.retainOnchainNetwork(it.raw) },
+        factory = dependencies.onchainWalletServiceFactory(),
+        // Inside the wallet directory, so reset deletes it and a restore's
+        // replacement moves it with the rest of the wallet.
+        databaseFile = { network ->
+            File(walletDatabasePathManager.walletDirectory, "onchain/bdk-${network.raw}.sqlite")
+        },
+        mnemonic = { secureStorage.loadString(StorageKeys.secureWalletMnemonic) },
+        scope = railScope,
+        allowDebugForce = BuildConfig.DEBUG,
+        syncEnabled = runtimePolicy.syncOnchainRail,
+        recordFunds = { network, funded -> settingsManager.setOnchainNetworkFunded(network.raw, funded) },
+    )
+    val paymentRails = PaymentRailRegistry(
+        cashu = CashuPaymentRail(walletManager.state, railScope) { walletManager.refreshBalance() },
+        onchain = onchainRail,
+        walletState = walletManager.state,
+        scope = railScope,
+    )
+
     init {
         walletManager.cashuRequestListener = cashuRequestListener
+        walletManager.walletBoundaryHandler = onchainRail::resetForWalletBoundary
         npcService.quoteClaimHandler = walletManager
         settingsManager.sentryService = sentryService
         settingsManager.claimEligibleHeldPayments =

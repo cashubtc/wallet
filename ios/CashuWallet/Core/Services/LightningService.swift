@@ -1663,26 +1663,15 @@ class LightningService: ObservableObject {
         return mintQuoteInfo(from: quote, fallbackAmount: nil, paymentMethod: .onchain)
     }
 
+    /// One host mapping for the mint flows and the on-chain rail
+    /// (`OnchainNetwork.forMintURL`).
     private func bitcoinNetwork(for mintURLString: String) -> BitcoinNetwork {
-        guard let host = URL(string: mintURLString)?.host?.lowercased() else {
-            return .bitcoin
+        switch OnchainNetwork.forMintURL(mintURLString) {
+        case .bitcoin: return .bitcoin
+        case .signet: return .signet
+        case .testnet: return .testnet
+        case .regtest: return .regtest
         }
-
-        if host == "onchain.cashudevkit.org"
-            || host.contains("signet")
-            || host.contains("mutinynet") {
-            return .signet
-        }
-
-        if host.contains("regtest") {
-            return .regtest
-        }
-
-        if host.contains("testnet") {
-            return .testnet
-        }
-
-        return .bitcoin
     }
 
 }

@@ -4,6 +4,8 @@ struct TransactionDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject var walletManager: WalletManager
+    /// Whether the on-chain rail exists, which makes "Private" worth saying.
+    @EnvironmentObject private var rails: PaymentRailRegistry
     /// Snapshot at open; [transaction] prefers the live wallet row so a
     /// successful open-check can flip Pending → Completed without dismissing.
     private let seed: WalletTransaction
@@ -436,6 +438,10 @@ struct TransactionDetailView: View {
             rows.append(("Status", statusFieldValue, nil))
         }
         rows.append(("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil))
+        // Only once payments can go either way: ecash through a mint is private.
+        if rails.isOnchainAvailable {
+            rows.append(("Private", transaction.isPrivatePayment ? "Yes" : "No", nil))
+        }
         if transaction.fee > 0 {
             rows.append(("Fee", formattedNativeFee, nil))
         }

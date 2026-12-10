@@ -69,7 +69,20 @@ data class SettingsState(
     val nostrMintBackupEnabled: Boolean = true,
     val p2pkKeys: List<P2PKKeyInfo> = emptyList(),
     val p2pkUnavailableKeyIds: Set<String> = emptySet(),
+    /** The Private switch's remembered value; Settings → Bitcoin "Private by default". */
+    val privatePaymentsDefault: Boolean = true,
+    /** Network raw name → encoded custom server (Settings → Bitcoin → Server). */
+    val onchainServers: Map<String, String> = emptyMap(),
+    val onchainNetworkOverride: String? = null,
+    val onchainDebugForcedNetwork: String? = null,
+    val onchainRetainedNetworks: Set<String> = emptySet(),
+    /** Networks whose on-chain wallet held a balance at its last sync: never hidden. */
+    val onchainFundedNetworks: Set<String> = emptySet(),
 )
+
+/** Every network a custom on-chain server can be stored for. */
+private val OnchainNetworkNames: List<String> =
+    com.cashu.me.Core.Rails.Onchain.OnchainNetwork.entries.map { it.raw }
 
 internal data class LegacySettingsSecretMigration(
     val p2pkKeysToPersist: List<P2PKKeyInfo>?,
@@ -272,6 +285,43 @@ class SettingsManager internal constructor(
         if (value) sentryService?.initialize() else sentryService?.shutdown()
     }
     fun setAppLockEnabled(value: Boolean) = update { settingsStore.appLockEnabled = value }
+
+    /** Flipping the Private switch anywhere updates the value the next payment starts with. */
+    fun setPrivatePaymentsDefault(value: Boolean) {
+        if (state.value.privatePaymentsDefault == value) return
+        update { settingsStore.privatePaymentsDefault = value }
+    }
+
+    /** [encoded] null returns the network to its default server. */
+    fun setOnchainServer(networkRaw: String, encoded: String?) = update {
+        settingsStore.setOnchainServer(networkRaw, encoded)
+    }
+
+    fun setOnchainNetworkOverride(networkRaw: String?) = update {
+        settingsStore.onchainNetworkOverride = networkRaw
+    }
+
+    fun setOnchainDebugForcedNetwork(networkRaw: String?) = update {
+        settingsStore.onchainDebugForcedNetwork = networkRaw
+    }
+
+    /** Remembers that this wallet holds on-chain funds or history on [networkRaw]. */
+    fun retainOnchainNetwork(networkRaw: String) {
+        if (networkRaw in state.value.onchainRetainedNetworks) return
+        update { settingsStore.onchainRetainedNetworks = settingsStore.onchainRetainedNetworks + networkRaw }
+    }
+
+    /** Records whether this wallet holds on-chain funds on [networkRaw] now. */
+    fun setOnchainNetworkFunded(networkRaw: String, funded: Boolean) {
+        if ((networkRaw in state.value.onchainFundedNetworks) == funded) return
+        update {
+            settingsStore.onchainFundedNetworks = if (funded) {
+                settingsStore.onchainFundedNetworks + networkRaw
+            } else {
+                settingsStore.onchainFundedNetworks - networkRaw
+            }
+        }
+    }
     fun setBitcoinPriceCurrency(value: String) = update {
         val normalized = value.uppercase()
         if (normalized in supportedFiatCurrencies) {
@@ -541,6 +591,14 @@ class SettingsManager internal constructor(
             p2pkUnavailableKeyIds = keys
                 .filter { availableP2PKPrivateKey(it) == null }
                 .mapTo(mutableSetOf()) { it.id },
+            privatePaymentsDefault = settingsStore.privatePaymentsDefault,
+            onchainServers = OnchainNetworkNames.mapNotNull { network ->
+                settingsStore.onchainServer(network)?.let { network to it }
+            }.toMap(),
+            onchainNetworkOverride = settingsStore.onchainNetworkOverride,
+            onchainDebugForcedNetwork = settingsStore.onchainDebugForcedNetwork,
+            onchainRetainedNetworks = settingsStore.onchainRetainedNetworks,
+            onchainFundedNetworks = settingsStore.onchainFundedNetworks,
         )
     }
 

@@ -1408,6 +1408,100 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   because it is the thing you'd usually share; the destructive-ish rotate
   lives on the right.
 
+### Private switch (on-chain rail)
+
+*Added 2026-12-10.* The wallet's own on-chain Bitcoin (BDK) is a second rail
+behind the ecash one, never a second wallet: one balance, one history, one
+Send and one Receive (`docs/product/onchain-wallet.md`). The only choice the
+user sees is one switch row, **Private**.
+
+- **One native switch row, only when it decides something.** iOS: a `Toggle`
+  in the payment's detail rows, titled "Private", with `shield.lefthalf.filled`
+  (on) or `shield` (off) as its leading image and one caption line under the
+  title that says what the current position does: "Paid through your mint as
+  ecash" / "Sent on-chain. Visible on the blockchain" on Send, "Received as
+  ecash at your mint" / "Your own address. Visible on the blockchain" on
+  Receive (`PrivatePaymentToggleRow`). Android: a Material 3 `ListItem` with a
+  trailing `Switch` and the same copy. The row is hidden whenever only one rail
+  can take the payment: Lightning, Cashu tokens and requests, a non-sat unit,
+  or no on-chain rail.
+  Why: a switch that can't change anything is a dead control, and the caption
+  is the whole explanation of the trade-off, so there is no help screen.
+- **Where it sits.** Send → Review: under the destination, above the fee rows.
+  Receive → on-chain address: right under the QR, above the Address row.
+  Flipping it swaps the fee and total rows (Send) or the QR and address
+  (Receive) in place with the reflow animation; nothing else moves.
+  Why: the choice is made where its consequence (the fee, the address) is on
+  screen.
+- **It remembers.** Flipping it sets the remembered default
+  (`privatePaymentsDefault`, on by default) that the next payment starts with;
+  Settings → Bitcoin → "Private by default" is the same value. A mint deposit
+  reopened from History shows that deposit whatever the default.
+  Why: a choice that resets every time is a choice the user has to make every
+  time.
+- **On-chain review (Private off).** The amount stays the hero, in the
+  scaffold's compact band (a 16pt inset, no fixed 220pt band) so every row
+  below sits above Send on a standard iPhone at default text size; the mint
+  review uses the same band whenever the switch shows, so flipping it moves no
+  amount. Rows: To,
+  Private, a native segmented Slow / Normal / Fast picker with one line under
+  it ("Arrives in ~1 hr · 6 sat/vB"; "Checking fee rate…" until the server's
+  estimates arrive, never an invented rate, and "Fee rates unavailable. Set a
+  custom fee rate." when they fail), "Custom fee rate" one tap deeper (a
+  `.medium` sheet), Network fee in sats (and fiat when shown), Total, and
+  Coins ("Automatic", chevron to coin control; frozen coins listed but
+  disabled). Not enough on-chain balance dims the amount and says "Not enough
+  on-chain balance. N sat available" in the amount's note line, in the error
+  colour; Send is disabled and the Private row stays usable. The commit is the
+  quiet "Send ₿N"; success is the shared status screen titled "Sent on-chain"
+  with "View in Explorer" above Done, showing the broadcast amount and fee. A
+  broadcast with no definite answer wears the pending clock, "Checking
+  Payment", the message "This payment may already be on its way. Checking the
+  network before anything else is sent." and Check Again above Done; it never
+  offers Try Again, which would pay twice. The amount step's source line reads
+  "From on-chain balance" with its balance and Max (Send max).
+  Why: same anatomy as every other pay confirm, so the only new thing to learn
+  is the fee speed.
+- **Own address on Receive.** Same anatomy as the mint deposit address (see
+  On-chain receive status): QR, Private, Address (8…6 cut, tap to copy),
+  "Private: No", and once a payment is seen its amount replaces the QR with
+  "Pending" and "N of 3 confirmations".
+- **History.** On-chain rail rows use the shared row and the ecash rail's
+  on-chain titles, "Bitcoin received" / "Bitcoin sent" (one wallet, one
+  vocabulary: only the receipt's "Private: No" tells the rails apart), the
+  pending styling while unconfirmed, and "N of 3
+  confirmations" where the time sits until the third, then the date. Every
+  receipt gains a "Private: Yes/No" row once the on-chain rail exists; an
+  on-chain receipt adds Fee (only when paid, copy-guidance class 2), Fee rate,
+  Status with confirmations, Block height, Transaction ID (copy), the explorer,
+  and **Speed Up** (replace-by-fee, a `.medium` sheet: Normal / Fast / Custom,
+  every rate at least the original + 1 sat/vB, a fee-too-low refusal says "That
+  fee rate is too low for the network. Pick a higher one.") while an outgoing
+  payment is unconfirmed.
+
+### Settings → Bitcoin
+
+*Added 2026-12-10.* A "Bitcoin" row under Payments, present only while the
+on-chain rail is available (a Cashu-only wallet never sees it), opening a
+page in the Settings canvas style (`SettingsSectionGroup` + footers):
+
+- **Private by default** toggle, its caption the switch's Send caption.
+- **Wallet:** on-chain balance, incoming (only when something is), sync
+  status in words ("Scanning the chain…", "Synced 2 min ago").
+- **Server:** Esplora or Electrum URL, "Test connection", "Use the default
+  server". Footer, on both the row and its page: "Your Bitcoin addresses and
+  balance are visible to this server. Use your own for full privacy."
+  Why: the default server learns the wallet's addresses; saying so where the
+  server is chosen is the honest place.
+- **Coins:** native list, one switch per coin to freeze it; "Export public
+  descriptor" with Copy and Share. Footer: "Lets apps watch this wallet. It
+  can't spend."
+- **Advanced:** Network (Automatic from the mint, or an override, native
+  inline picker) and "Rescan wallet" behind the shared confirmation sheet.
+- **Debug builds only:** "Use on-chain without an on-chain mint" with a
+  network picker, for testing on mutinynet. Debug builds show the Bitcoin row
+  outside UI tests so this switch is reachable.
+
 ### Notifications
 
 - **Received delta beat** (home screen): when `cashuTokenReceived` fires, the

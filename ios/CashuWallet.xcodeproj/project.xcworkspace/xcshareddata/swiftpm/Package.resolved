@@ -1,6 +1,15 @@
 {
-  "originHash" : "2ed1896600e7e226b2f6487cd0836a99018c090583667435dc201a48a8cbd60d",
+  "originHash" : "407e3648fbe85969cf59efd46429bf0a5f97922dd2409c5b23d947d150372a6a",
   "pins" : [
+    {
+      "identity" : "bdk-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/bitcoindevkit/bdk-swift",
+      "state" : {
+        "revision" : "0548979f4be34d2495a361edd3f54e8e631e159a",
+        "version" : "3.2.0"
+      }
+    },
     {
       "identity" : "cdk-swift",
       "kind" : "remoteSourceControl",

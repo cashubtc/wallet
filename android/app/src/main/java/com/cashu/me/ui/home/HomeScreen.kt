@@ -81,6 +81,8 @@ import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.displayText
 import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.ui.bitcoin.LocalPaymentRails
+import com.cashu.me.ui.bitcoin.collectUnifiedWalletState
 import com.cashu.me.ui.components.BalanceDisplay
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.balanceHeroHeight
@@ -144,7 +146,9 @@ fun HomeScreen(
     contentPadding: PaddingValues,
     arrival: HomeArrivalCoordinator,
 ) {
-    val walletState by walletManager.state.collectAsState()
+    // One balance and one history across rails (docs/product/onchain-wallet.md §2).
+    val walletState by collectUnifiedWalletState(walletManager)
+    val rails = LocalPaymentRails.current
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
     val formatter = remember { AmountFormatter() }
@@ -207,6 +211,7 @@ fun HomeScreen(
                         // reloads the transactions shown in Recent.
                         walletManager.syncPendingMintQuotes(force = true)
                         walletManager.checkAllPendingTokens()
+                        rails?.onchain?.refresh()
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Throwable) {

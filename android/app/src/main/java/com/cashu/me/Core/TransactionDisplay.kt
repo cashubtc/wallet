@@ -15,6 +15,10 @@ data class TransactionDetailField(
     // Full untruncated payload for tap-to-copy rows (the display `value` may be
     // middle-truncated); null = row is not copyable.
     val copyValue: String? = null,
+    /** Forces the value's typeface; null leaves it to the screen's label rules. */
+    val monospaced: Boolean? = null,
+    /** What the toast says after a copy; null lets the screen word it from the label. */
+    val copyMessage: String? = null,
 )
 
 object TransactionDisplay {
@@ -23,6 +27,11 @@ object TransactionDisplay {
     // read identically. [mints] names a transfer's destination; a mint the
     // wallet no longer holds is named by its host (iOS `displayTitle(mints:)`).
     fun title(transaction: WalletTransaction, mints: List<MintInfo> = emptyList()): String = when {
+        // The wallet's own on-chain rail reads like the mint's on-chain
+        // deposits and withdrawals: one wallet, one vocabulary. Which rail
+        // moved it shows only as "Private: Yes/No" on the detail.
+        transaction.onchainRail != null ->
+            if (transaction.type == TransactionType.Incoming) "Bitcoin received" else "Bitcoin sent"
         // Neither received nor sent: both ends are the user's own mints, so
         // the row says where the ecash went.
         transaction.transfer != null -> transaction.transfer.destinationMintUrl.let { url ->
@@ -56,11 +65,16 @@ object TransactionDisplay {
      * The line under a row's title. A deposit still on its way says so in
      * place of its time, because its muted amount alone was being missed.
      */
-    fun rowSubtitle(transaction: WalletTransaction, relativeTime: String): String =
-        if (transaction.isPendingOnchainDeposit) transaction.statusNote ?: "Pending" else relativeTime
+    fun rowSubtitle(transaction: WalletTransaction, relativeTime: String): String = when {
+        transaction.isPendingOnchainDeposit -> transaction.statusNote ?: "Pending"
+        // "N of 3 confirmations" until settled, then the date (§2).
+        transaction.onchainRail?.isSettled == false -> transaction.statusNote ?: relativeTime
+        else -> relativeTime
+    }
 
     // Explicit, monochrome lifecycle text in the shared receipt inspector.
     fun statusText(transaction: WalletTransaction): String = when {
+        transaction.onchainRail != null -> onchainConfirmationsText(transaction.onchainRail.confirmations)
         // Says which leg is outstanding while the transfer is in flight.
         transaction.transfer != null ->
             if (transaction.status == TransactionStatus.Completed) "Completed" else transaction.displayStatusText
@@ -102,8 +116,10 @@ object TransactionDisplay {
                 transaction.status == TransactionStatus.Pending
         // A deposit address is a live request only until money is seen; a
         // funded address is not handed out again, so its receipt retires the QR.
+        // The on-chain rail's own payments carry no request at all.
         TransactionKind.Onchain ->
-            !transaction.invoice.isNullOrEmpty() &&
+            transaction.onchainRail == null &&
+                !transaction.invoice.isNullOrEmpty() &&
                 transaction.status == TransactionStatus.Pending &&
                 (transaction.type == TransactionType.Outgoing || transaction.isUnfundedAddress)
     }
@@ -140,11 +156,15 @@ object TransactionDisplay {
     // name the wallet knows it by; the host is the fallback.
     fun detailFields(
         transaction: WalletTransaction,
+        // Shown once the wallet has a second rail, so the choice it records
+        // means something; a Cashu-only wallet's receipts stay as they were.
+        showsPrivacy: Boolean = false,
         mintName: (String) -> String = ::mintHost,
     ): List<TransactionDetailField> =
-        buildList {
+        transaction.onchainRail?.let { onchainDetailFields(transaction, it) } ?: buildList {
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
+            if (showsPrivacy) add(TransactionDetailField(PrivacyLabel, "Yes"))
             if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit)))
             transaction.transfer?.let { transfer ->
                 // Both ends are the user's own mints; the Lightning payment
@@ -177,6 +197,63 @@ object TransactionDisplay {
                 }
             }
         }
+
+    const val PrivacyLabel = "Private"
+
+    /**
+     * The on-chain rail's receipt (§2): Private: No, the address, Fee (only
+     * when paid), Fee rate, Status with confirmations, Date, Block height and
+     * the Transaction ID. The amount is the sheet's hero.
+     */
+    private fun onchainDetailFields(
+        transaction: WalletTransaction,
+        details: com.cashu.me.Models.OnchainRailDetails,
+    ): List<TransactionDetailField> = buildList {
+        add(TransactionDetailField(PrivacyLabel, "No"))
+        transaction.invoice?.let { address ->
+            add(
+                TransactionDetailField(
+                    label = if (transaction.type == TransactionType.Incoming) "From" else "To",
+                    value = middleTruncated(address),
+                    copyValue = address,
+                    monospaced = true,
+                    copyMessage = "Copied Bitcoin address",
+                ),
+            )
+        }
+        if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit)))
+        details.feeRateSatPerVb?.takeIf { transaction.type == TransactionType.Outgoing }?.let {
+            add(TransactionDetailField("Fee rate", formatFeeRate(it), monospaced = true))
+        }
+        add(TransactionDetailField("Status", statusText(transaction)))
+        add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
+        details.blockHeight?.let {
+            add(TransactionDetailField("Block height", it.toString(), monospaced = true))
+        }
+        add(
+            TransactionDetailField(
+                label = "Transaction ID",
+                value = middleTruncated(details.txid),
+                copyValue = details.txid,
+                monospaced = true,
+                copyMessage = "Copied transaction ID",
+            ),
+        )
+    }
+
+    /** "Unconfirmed", "1 confirmation", "12 confirmations". */
+    fun onchainConfirmationsText(confirmations: Int): String = when {
+        confirmations <= 0 -> "Unconfirmed"
+        confirmations == 1 -> "1 confirmation"
+        else -> "${AmountFormatter().grouped(confirmations.toLong())} confirmations"
+    }
+
+    /** "2 sat/vB", "1.5 sat/vB". */
+    fun formatFeeRate(satPerVb: Double): String {
+        val rounded = kotlin.math.round(satPerVb * 10.0) / 10.0
+        val text = if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
+        return "$text sat/vB"
+    }
 
     /** `prefix(8)…suffix(6)` middle-truncation, the decoder's convention for
      *  opaque destination blobs; short strings pass through untouched. */

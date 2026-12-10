@@ -191,6 +191,7 @@ fun CashuNavHost(
                 onOpenLockedEcash = { navController.navigate(Routes.SETTINGS_P2PK) },
                 onOpenNostr = { navController.navigate(Routes.SETTINGS_NOSTR) },
                 onOpenPrivacy = { navController.navigate(Routes.SETTINGS_PRIVACY) },
+                onOpenBitcoin = { navController.navigate(Routes.SETTINGS_BITCOIN) },
                 onOpenLicenses = { navController.navigate(Routes.SETTINGS_LICENSES) },
                 contentPadding = contentPadding,
             )
@@ -296,6 +297,22 @@ fun CashuNavHost(
         composable(Routes.SETTINGS_PRIVACY) {
             PrivacyScreen(
                 settingsManager = container.settingsManager,
+                onClose = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.SETTINGS_BITCOIN) {
+            com.cashu.me.ui.bitcoin.BitcoinSettingsScreen(
+                settingsManager = container.settingsManager,
+                rail = container.onchainRail,
+                isDebugBuild = com.cashu.me.BuildConfig.DEBUG,
+                onOpenCoins = { navController.navigate(Routes.SETTINGS_BITCOIN_COINS) },
+                onClose = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.SETTINGS_BITCOIN_COINS) {
+            com.cashu.me.ui.bitcoin.BitcoinCoinsScreen(
+                settingsManager = container.settingsManager,
+                rail = container.onchainRail,
                 onClose = { navController.popBackStack() },
             )
         }

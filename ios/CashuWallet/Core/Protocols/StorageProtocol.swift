@@ -135,6 +135,8 @@ enum StorageKeys {
     static let hideBalances = "settings.hideBalances"
     static let appLockEnabled = "settings.appLockEnabled"
     static let sentryEnabled = "settings.sentryEnabled"
+    /// The Private switch's remembered position (on-chain rail). Default on.
+    static let privatePaymentsDefault = "settings.privatePaymentsDefault"
 
     /// Keys retired by the CDK 0.18 upgrade: pending/claimed send tracking,
     /// async-melt tracking, melt fee records, and the long-vestigial

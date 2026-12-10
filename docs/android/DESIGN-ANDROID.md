@@ -312,6 +312,67 @@ like a port, make the Android-native choice instead.
   `InspectorRow` values draw through `withHostBreaks`, which adds a zero-width
   space before each dot and after each hyphen inside a host, and keep their
   plain text for TalkBack and tests with `plainTextSemantics`.
+- **The Private switch** (2026-12-10, on-chain wallet): `ui/bitcoin/PrivatePaymentRow`
+  is one Material `ListItem` whose whole row is the control (`toggleable`,
+  `Role.Switch`, trailing `Switch(onCheckedChange = null)`), with
+  `Icons.Filled.Shield` on and `Icons.Outlined.Shield` off swapped by
+  `IconSwap`, and the consequence of the current state as its supporting line.
+  It sits under "To" on Send → Review and under the QR on Receive → on-chain,
+  and is not composed at all when only one rail can take the payment. The
+  on-chain Review's fee tiers are a `SingleChoiceSegmentedButtonRow`; Custom
+  fee, Coins and Speed up are `CashuModalBottomSheet`s.
+  Why: the one choice between rails should read as an ordinary Android
+  setting, one TalkBack stop that says what it does, not as a mode of the
+  screen; segmented buttons are Material's control for a few exclusive choices.
+- **On-chain Review layout** (2026-12-10): the recipient is the sheet's pinned
+  "To" row only (no second "To" row in the body), the hero sits at
+  `OnchainReviewTopFraction` with `OnchainReviewHeroMinHeight` (shorter than the
+  mint review's), and "Custom" is a compact `GhostButton` at the end of the
+  "Network fee" line. The line under the tiers reads "~1 hr · 2 sat/vB" once
+  estimates load and the arrival hint alone before, with the fee as a skeleton:
+  no rate is ever shown before the server's estimates. When estimates fail or the
+  server gives none, the standard `FeeTierRates.Fallback` rates are used with a
+  caution `InlineNotice` saying so (and "Try again" after a failure).
+  Why: Fee, Total and Coins must be visible above Send on a Pixel-size phone at
+  the default font scale without scrolling; an invented rate must never look
+  like an estimate.
+- **Possibly sent** (2026-12-10): when an on-chain broadcast fails without the
+  server confirming a refusal, Send shows `PaymentStatusScreen` in its pending
+  face (`awaitingMint`, the pending clock), "Checking payment…" while it asks
+  the server by transaction id and resends the same signed transaction, then
+  "Payment may have been sent" with "Check again" (`GhostButton`), "View in
+  explorer" and Done. There is no "Try again": that would build a second
+  payment. The coins stay reserved, the payment shows as pending in History,
+  and the rail keeps checking after the sheet closes.
+  Why: an ambiguous broadcast must never read as a failure that invites paying
+  twice.
+- **Speed up** (2026-12-10): every tier is at least the payment's rate plus
+  1 sat/vB (`FeeTierRates.forSpeedUp`), so flat estimates (mutinynet's ~1.2
+  sat/vB everywhere) still offer rates that replace it; the sheet states the
+  current rate and Custom refuses anything lower than that minimum.
+  While an unconfirmed on-chain payment's detail is open the rail syncs every
+  30 s (15 s with Speed up open); once it confirms, the Speed up button goes
+  and an open sheet swaps to a quiet "Already confirmed" face with Done
+  instead of offering a Speed up that can only fail.
+- **On-chain amount step** (2026-12-10): with Private off, a shortfall reads
+  "Not enough on-chain balance. N sat available" as the amount note. Continue
+  stays enabled when the Private switch will be on review (the mint could pay),
+  so the user can switch there; Send on review stays disabled until they do. It
+  is blocked only when no other rail can pay. A BIP21 URI's "To" row shows the
+  shortened address, never the `bitcoin:` URI.
+- **History titles** (2026-12-10): the on-chain rail's rows use the mint's
+  on-chain titles, "Bitcoin received" / "Bitcoin sent" (`TransactionDisplay.title`).
+  The rail shows only as "Private: Yes/No" on the detail.
+  Why: one wallet, one vocabulary; users shouldn't notice which rail moved it.
+- **Coin control** (2026-12-10): unconfirmed coins received from others are
+  listed but disabled, subtitled "Spendable once confirmed"; our own
+  unconfirmed change stays selectable.
+- **Settings → Bitcoin** (2026-12-10): a pushed screen of `ListItem` rows
+  (Private by default, Server, Coins, Export public descriptor, Advanced),
+  listed under Payments only while the on-chain rail is available; debug
+  builds always list it so "Use on-chain without an on-chain mint" can be
+  reached. Coins are `ListItem`s with a trailing Frozen `Switch`.
+  Why: a Cashu-only wallet shows no settings for a feature it doesn't have.
 - Text inputs go through `CashuTextField`. **One carve-out (2026-08-08):** the
   seed-entry card in `SeedWordEntry.kt` uses a bare `BasicTextField`, because
   `CashuTextField`'s job is to supply the container and here the *card is* the

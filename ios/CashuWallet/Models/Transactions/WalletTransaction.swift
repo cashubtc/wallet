@@ -84,12 +84,27 @@ struct WalletTransaction: Identifiable {
     /// Bitcoin has been seen at the address, but the ecash is not in the
     /// wallet yet. Never titled "received" until it is.
     var isPendingOnchainDeposit: Bool {
-        kind == .onchain && type == .incoming && status == .pending && !isUnfundedAddress
+        onchainRail == nil && kind == .onchain && type == .incoming && status == .pending && !isUnfundedAddress
     }
 
     /// Set when this row stands for a whole transfer between two held mints
     /// rather than for the Lightning payment that carried it.
     var transfer: MintTransferLeg? = nil
+
+    /// Set when this row comes from the wallet's own on-chain rail (BDK), not
+    /// from a mint. Such a payment is not private: it is on the blockchain.
+    var onchainRail: OnchainRailDetails? = nil
+
+    /// Whether the payment went through a mint as ecash (Private: Yes) or
+    /// on-chain from this wallet (Private: No).
+    var isPrivatePayment: Bool { onchainRail == nil }
+
+    /// The on-chain rail's row note: "N of 3 confirmations" until the third,
+    /// then nil so the row shows its date.
+    var onchainConfirmationText: String? {
+        guard onchainRail != nil else { return nil }
+        return statusNote
+    }
 
     /// The Quiet Pending treatment (bare, muted amount) covers expired too:
     /// an expired invoice never credited the balance.
@@ -159,6 +174,10 @@ struct WalletTransaction: Identifiable {
     /// paid"). Single source of truth for the History/Home rows and the
     /// transaction detail nav title.
     var displayTitle: String {
+        // One wallet, one vocabulary: the wallet's own on-chain payments read
+        // like the mint's on-chain ones. Only the receipt's "Private: No"
+        // tells the rails apart.
+        if onchainRail != nil { return type == .incoming ? "Bitcoin received" : "Bitcoin sent" }
         if transfer != nil { return "Transfer" }
         if isPendingReceiveToken { return "Ecash to claim" }
         // Nothing has been received while the invoice awaits payment.

@@ -91,6 +91,26 @@ struct IntegrationTestConfig {
         ProcessInfo.processInfo.environment["UITEST_SEED_MINT_URL"] ?? nutshellMintURL
     }
 
+    /// The seeded placeholder mint also advertises on-chain minting and
+    /// melting, so a Bitcoin address can go either way (Private switch).
+    static var shouldSeedOnchainMint: Bool {
+        ProcessInfo.processInfo.environment["UITEST_SEED_MINT_ONCHAIN"] == "1"
+    }
+
+    /// Debug UI tests only: the on-chain rail runs on an in-memory wallet
+    /// holding this many confirmed sats, with no BDK and no chain server.
+    /// Pair it with `-onchainDebugForceNetwork signet` to make the rail
+    /// available without an on-chain mint.
+    static var fakeOnchainBalanceSat: UInt64? {
+        #if DEBUG
+        guard isEnabled,
+              let raw = ProcessInfo.processInfo.environment["UITEST_FAKE_ONCHAIN_SAT"] else { return nil }
+        return UInt64(raw)
+        #else
+        return nil
+        #endif
+    }
+
     /// Replaces the app root with the debug component catalog. Used to capture
     /// every inline-error variant for cross-platform comparison; the catalog
     /// itself is `#if DEBUG`, so this never resolves in Release.

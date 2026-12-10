@@ -93,6 +93,56 @@ class SettingsStore(
         get() = store.boolean(StorageKeys.settingsHideBalances, false)
         set(value) = store.putBoolean(StorageKeys.settingsHideBalances, value)
 
+    /** The Private switch's remembered value (docs/product/onchain-wallet.md §1). */
+    var privatePaymentsDefault: Boolean
+        get() = store.boolean(StorageKeys.settingsPrivatePaymentsDefault, true)
+        set(value) = store.putBoolean(StorageKeys.settingsPrivatePaymentsDefault, value)
+
+    /** Settings → Bitcoin → Server, per network raw name; absent uses the network's default. */
+    fun onchainServer(networkRaw: String): String? =
+        store.string(StorageKeys.settingsOnchainServerPrefix + networkRaw)
+
+    fun setOnchainServer(networkRaw: String, encoded: String?) {
+        val key = StorageKeys.settingsOnchainServerPrefix + networkRaw
+        if (encoded == null) store.remove(key) else store.putString(key, encoded)
+    }
+
+    var onchainNetworkOverride: String?
+        get() = store.string(StorageKeys.settingsOnchainNetworkOverride)
+        set(value) = if (value == null) {
+            store.remove(StorageKeys.settingsOnchainNetworkOverride)
+        } else {
+            store.putString(StorageKeys.settingsOnchainNetworkOverride, value)
+        }
+
+    var onchainDebugForcedNetwork: String?
+        get() = store.string(StorageKeys.settingsOnchainDebugForcedNetwork)
+        set(value) = if (value == null) {
+            store.remove(StorageKeys.settingsOnchainDebugForcedNetwork)
+        } else {
+            store.putString(StorageKeys.settingsOnchainDebugForcedNetwork, value)
+        }
+
+    var onchainRetainedNetworks: Set<String>
+        get() = loadList(StorageKeys.settingsOnchainRetainedNetworks, String.serializer()).toSet()
+        set(value) {
+            if (value.isEmpty()) {
+                store.remove(StorageKeys.settingsOnchainRetainedNetworks)
+            } else {
+                saveList(StorageKeys.settingsOnchainRetainedNetworks, String.serializer(), value.sorted())
+            }
+        }
+
+    var onchainFundedNetworks: Set<String>
+        get() = loadList(StorageKeys.settingsOnchainFundedNetworks, String.serializer()).toSet()
+        set(value) {
+            if (value.isEmpty()) {
+                store.remove(StorageKeys.settingsOnchainFundedNetworks)
+            } else {
+                saveList(StorageKeys.settingsOnchainFundedNetworks, String.serializer(), value.sorted())
+            }
+        }
+
     var sentryEnabled: Boolean
         get() = store.boolean(StorageKeys.settingsSentryEnabled, false)
         set(value) = store.putBoolean(StorageKeys.settingsSentryEnabled, value)
@@ -298,6 +348,10 @@ class SettingsStore(
         StorageKeys.nwcBudgetSats,
         StorageKeys.onboardingCompleted,
         StorageKeys.walletRestoreIncomplete,
+        // Follows the seed: another wallet's on-chain history must not keep
+        // the rail on.
+        StorageKeys.settingsOnchainRetainedNetworks,
+        StorageKeys.settingsOnchainFundedNetworks,
     )
 }
 

@@ -1,0 +1,640 @@
+package com.cashu.me.Core.Rails.Onchain
+
+import com.cashu.me.Core.AppLogger
+import com.cashu.me.Core.Rails.Bip21
+import com.cashu.me.Core.Rails.FeeRateRules
+import com.cashu.me.Core.Rails.FeeTierRates
+import com.cashu.me.Core.Rails.PaymentDestination
+import com.cashu.me.Core.Rails.PaymentPrivacy
+import com.cashu.me.Core.Rails.PaymentRailID
+import com.cashu.me.Core.Rails.RailActivity
+import com.cashu.me.Core.Rails.RailActivityDirection
+import com.cashu.me.Core.Rails.RailActivityStatus
+import com.cashu.me.Core.Rails.RailBalance
+import com.cashu.me.Core.Rails.RailReceiveRequest
+import com.cashu.me.Core.Rails.RailSendQuote
+import com.cashu.me.Core.Rails.RailSendRequest
+import com.cashu.me.Core.Rails.RailSendResult
+import com.cashu.me.Core.Rails.ReceiveKind
+import com.cashu.me.Core.Rails.ReceivingRail
+import com.cashu.me.Core.Rails.SendingRail
+import com.cashu.me.Core.SettingsState
+import com.cashu.me.Core.WalletState
+import com.cashu.me.Models.MintInfo
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Where the on-chain rail stands, for Home, History, Send, Receive and Settings → Bitcoin. */
+data class OnchainRailState(
+    val decision: OnchainRailActivation.Decision = OnchainRailActivation.Decision(
+        reason = OnchainRailActivation.Reason.WalletNotReady,
+        network = null,
+        server = null,
+    ),
+    val phase: Phase = Phase.Idle,
+    val balance: OnchainBalance = OnchainBalance.Zero,
+    /** Newest first. */
+    val transactions: List<OnchainTransaction> = emptyList(),
+    val tipHeight: Int = 0,
+    val lastSyncEpochMillis: Long? = null,
+    /** The last sync's failure, in words; cleared by the next success. */
+    val syncError: String? = null,
+) {
+    enum class Phase { Idle, Opening, Scanning, Syncing, Ready, Failed }
+
+    val isAvailable: Boolean get() = decision.isAvailable
+    val network: OnchainNetwork? get() = decision.network
+    val server: OnchainChainServer? get() = decision.server
+    val hasUnconfirmed: Boolean get() = transactions.any { !it.isConfirmed }
+    val isBusy: Boolean get() = phase == Phase.Opening || phase == Phase.Scanning || phase == Phase.Syncing
+}
+
+/** An incoming on-chain payment first seen by a sync: Home's arrival beat and haptic. */
+data class OnchainArrival(val txid: String, val amountSat: Long)
+
+/**
+ * The on-chain rail (§3): a [SendingRail]/[ReceivingRail] over
+ * [OnchainWalletService]. It decides availability with
+ * [OnchainRailActivation], opens one BDK wallet per network, and keeps
+ * [state] current. Without an on-chain mint it stays idle: no wallet opens and
+ * no chain server is contacted.
+ */
+class OnchainPaymentRail(
+    private val walletState: StateFlow<WalletState>,
+    private val settings: StateFlow<SettingsState>,
+    private val retainNetwork: (OnchainNetwork) -> Unit,
+    private val factory: OnchainWalletServiceFactory,
+    private val databaseFile: (OnchainNetwork) -> File?,
+    private val mnemonic: () -> String?,
+    private val scope: CoroutineScope,
+    /** Debug builds only: honours "Use on-chain without an on-chain mint". */
+    private val allowDebugForce: Boolean = false,
+    /** False in deterministic UI tests: the wallet opens but never reaches a server. */
+    private val syncEnabled: Boolean = true,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val unconfirmedPollMillis: Long = 60_000,
+    private val feeCacheMillis: Long = 60_000,
+    /** Background checks after a possibly sent payment. */
+    private val possiblySentRetryMillis: List<Long> = listOf(5_000, 20_000, 60_000),
+    /**
+     * Records whether this wallet holds funds on a network, so activation
+     * never hides them behind another network's mint (§1, "funds are never
+     * hidden"). Called with true whenever the balance is above zero, and with
+     * false only after a successful sync finds it empty.
+     */
+    private val recordFunds: (OnchainNetwork, Boolean) -> Unit = { _, _ -> },
+) : SendingRail, ReceivingRail {
+
+    override val id: PaymentRailID = PaymentRailID.Onchain
+    override val privacy: PaymentPrivacy = PaymentPrivacy.Standard
+
+    private val mutableState = MutableStateFlow(OnchainRailState())
+    val state: StateFlow<OnchainRailState> = mutableState.asStateFlow()
+
+    private val mutableAvailable = MutableStateFlow(false)
+    override val isAvailable: StateFlow<Boolean> = mutableAvailable.asStateFlow()
+    private val mutableBalance = MutableStateFlow(RailBalance.Zero)
+    override val balance: StateFlow<RailBalance> = mutableBalance.asStateFlow()
+    private val mutableActivity = MutableStateFlow<List<RailActivity>>(emptyList())
+    override val activity: StateFlow<List<RailActivity>> = mutableActivity.asStateFlow()
+
+    private val mutableArrivals = MutableSharedFlow<OnchainArrival>(
+        extraBufferCapacity = 8,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val arrivals: SharedFlow<OnchainArrival> = mutableArrivals.asSharedFlow()
+
+    /** The open wallet, for Settings → Bitcoin (coins, descriptor export). Null while unavailable. */
+    @Volatile
+    var service: OnchainWalletService? = null
+        private set
+
+    private val lifecycleMutex = Mutex()
+    private val syncMutex = Mutex()
+    /** One payment (or Speed up) is signed and broadcast at a time. */
+    private val sendMutex = Mutex()
+    /**
+     * Set at a wallet boundary while the old wallet is still marked ready, so
+     * nothing reopens it before its files move; cleared once it is not ready.
+     */
+    private val suspendedForBoundary = MutableStateFlow(false)
+    private val announced = HashSet<String>()
+    private var pollJob: Job? = null
+    private var cachedFees: Pair<Long, FeeTierRates>? = null
+
+    init {
+        scope.launch {
+            combine(walletState, settings, suspendedForBoundary) { wallet, prefs, suspended ->
+                Triple(wallet.isRuntimeReady && !wallet.needsOnboarding, suspended, activationInput(wallet, prefs))
+            }
+                .distinctUntilChanged()
+                .collect { (ready, suspended, input) ->
+                    // The wallet went away (deleted, or being replaced): the
+                    // next ready wallet may open, with whatever seed it has.
+                    if (!ready && suspended) suspendedForBoundary.value = false
+                    apply(OnchainRailActivation.decide(input.copy(walletReady = ready && !suspended)))
+                }
+        }
+    }
+
+    private fun activationInput(wallet: WalletState, prefs: SettingsState) = OnchainRailActivation.Input(
+        walletReady = true,
+        // Only what activation reads, so balance refreshes don't re-decide.
+        mints = wallet.mints.filter(OnchainRailActivation::isOnchainMint).map {
+            MintInfo(
+                url = it.url,
+                supportedMintMethods = it.supportedMintMethods,
+                supportedMeltMethods = it.supportedMeltMethods,
+                lastUpdatedEpochMillis = 0,
+            )
+        },
+        networkOverride = OnchainNetwork.fromRaw(prefs.onchainNetworkOverride),
+        debugForcedNetwork = if (allowDebugForce) OnchainNetwork.fromRaw(prefs.onchainDebugForcedNetwork) else null,
+        retainedNetworks = prefs.onchainRetainedNetworks.mapNotNullTo(HashSet(), OnchainNetwork::fromRaw),
+        fundedNetworks = prefs.onchainFundedNetworks.mapNotNullTo(HashSet(), OnchainNetwork::fromRaw),
+        customServers = prefs.onchainServers.mapNotNull { (network, encoded) ->
+            val parsedNetwork = OnchainNetwork.fromRaw(network) ?: return@mapNotNull null
+            val server = OnchainChainServer.decode(encoded) ?: return@mapNotNull null
+            parsedNetwork to server
+        }.toMap(),
+    )
+
+    // --- Lifecycle -------------------------------------------------------------
+
+    private suspend fun apply(decision: OnchainRailActivation.Decision) {
+        val opened = lifecycleMutex.withLock {
+            val current = service
+            if (!decision.isAvailable) {
+                if (current == null && state.value.decision == decision) return
+                current?.closeQuietly()
+                service = null
+                publish(OnchainRailState(decision = decision))
+                return
+            }
+            val network = checkNotNull(decision.network)
+            // A network with no server (regtest) still opens, so its coins
+            // show; it just can't reach the chain until one is set.
+            val server = decision.server ?: NoServer
+            if (current != null && current.network == network && current.server == server) {
+                mutableState.update { it.copy(decision = decision) }
+                publishAvailability()
+                return
+            }
+            current?.closeQuietly()
+            service = null
+            announced.clear()
+            cachedFees = null
+            publish(OnchainRailState(decision = decision, phase = OnchainRailState.Phase.Opening))
+            val created = factory.create(
+                network = network,
+                server = server,
+                databaseFile = databaseFile(network),
+                mnemonic = mnemonic,
+            )
+            val needsFullScan = try {
+                created.open()
+            } catch (error: CancellationException) {
+                created.closeQuietly()
+                throw error
+            } catch (error: Throwable) {
+                created.closeQuietly()
+                AppLogger.wallet.error("On-chain rail could not open its wallet", error)
+                mutableState.update {
+                    it.copy(phase = OnchainRailState.Phase.Failed, syncError = error.userMessage())
+                }
+                return
+            }
+            service = created
+            publishSnapshot(created, phase = OnchainRailState.Phase.Ready)
+            needsFullScan
+        }
+        if (decision.server == null) {
+            mutableState.update { it.copy(syncError = OnchainWalletException.NoServer().message) }
+            return
+        }
+        // Outside the decision's collector, so a settings change never waits on a scan.
+        scope.launch { sync(fullScan = opened) }
+    }
+
+    /**
+     * Closes the wallet before the seed and the wallet files change (delete,
+     * restore, new wallet). The next ready state opens the new seed's wallet;
+     * a restored seed starts with a full scan.
+     */
+    suspend fun resetForWalletBoundary() {
+        lifecycleMutex.withLock {
+            stopPolling()
+            service?.closeQuietly()
+            service = null
+            announced.clear()
+            cachedFees = null
+            publish(OnchainRailState())
+            suspendedForBoundary.value = true
+        }
+    }
+
+    // --- Sync ----------------------------------------------------------------
+
+    override suspend fun refresh() {
+        sync(fullScan = false)
+    }
+
+    /** Foreground: sync now, then every minute while a transaction is unconfirmed. */
+    fun onAppForeground() {
+        scope.launch { refresh() }
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
+            while (isActive) {
+                delay(unconfirmedPollMillis)
+                if (state.value.isAvailable && state.value.hasUnconfirmed) refresh()
+            }
+        }
+    }
+
+    fun onAppBackground() = stopPolling()
+
+    private fun stopPolling() {
+        pollJob?.cancel()
+        pollJob = null
+    }
+
+    private suspend fun sync(fullScan: Boolean) {
+        val target = service ?: return
+        if (!syncEnabled || state.value.server == null) return
+        syncMutex.withLock {
+            if (service !== target) return
+            mutableState.update {
+                it.copy(phase = if (fullScan) OnchainRailState.Phase.Scanning else OnchainRailState.Phase.Syncing)
+            }
+            try {
+                val report = target.sync(fullScan)
+                announceArrivals(report)
+                publishSnapshot(target, phase = OnchainRailState.Phase.Ready, syncedAt = now())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: OnchainWalletException.Closed) {
+                // The wallet changed under the sync; the new one syncs itself.
+            } catch (error: Throwable) {
+                AppLogger.wallet.error("On-chain sync failed", error)
+                if (service === target) {
+                    mutableState.update {
+                        it.copy(phase = OnchainRailState.Phase.Ready, syncError = error.userMessage())
+                    }
+                }
+            }
+        }
+    }
+
+    private fun announceArrivals(report: OnchainSyncReport) {
+        // A full scan replays the wallet's whole history: nothing new arrived.
+        if (report.wasFullScan) {
+            report.events.forEach { announced += it.txid }
+            return
+        }
+        report.events
+            .filter { it.isNew && it.isIncoming && it.kind != OnchainWalletEvent.Kind.Dropped }
+            .filter { announced.add(it.txid) }
+            .forEach { mutableArrivals.tryEmit(OnchainArrival(it.txid, it.netSat)) }
+    }
+
+    private suspend fun publishSnapshot(
+        target: OnchainWalletService,
+        phase: OnchainRailState.Phase,
+        syncedAt: Long? = null,
+    ) {
+        if (service != null && service !== target) return
+        val balance = target.balance()
+        val transactions = target.transactions()
+        val tip = target.tipHeight()
+        if (balance.totalSat > 0 || transactions.isNotEmpty()) retainNetwork(target.network)
+        // A wallet not yet synced (a fresh database before its scan) may just
+        // not know its coins yet: only a completed sync clears the mark.
+        if (balance.totalSat > 0) {
+            recordFunds(target.network, true)
+        } else if (syncedAt != null) {
+            recordFunds(target.network, false)
+        }
+        mutableState.update {
+            it.copy(
+                phase = phase,
+                balance = balance,
+                transactions = transactions,
+                tipHeight = tip,
+                lastSyncEpochMillis = syncedAt ?: it.lastSyncEpochMillis,
+                syncError = if (syncedAt != null) null else it.syncError,
+            )
+        }
+        publishAvailability()
+    }
+
+    private fun publish(newState: OnchainRailState) {
+        mutableState.value = newState
+        publishAvailability()
+    }
+
+    private fun publishAvailability() {
+        val current = mutableState.value
+        mutableAvailable.value = current.isAvailable
+        mutableBalance.value = if (current.isAvailable) current.railBalance() else RailBalance.Zero
+        mutableActivity.value = if (current.isAvailable) current.railActivity(now()) else emptyList()
+    }
+
+    // --- Routing -----------------------------------------------------------------
+
+    override fun canPay(destination: PaymentDestination): Boolean {
+        if (destination !is PaymentDestination.BitcoinAddress) return false
+        if (!destination.unit.equals("sat", ignoreCase = true)) return false
+        val current = state.value
+        val network = current.network ?: return false
+        return current.isAvailable && network.accepts(destination.address)
+    }
+
+    override fun canReceive(kind: ReceiveKind): Boolean = kind == ReceiveKind.Onchain && state.value.isAvailable
+
+    // --- Sending -----------------------------------------------------------------
+
+    /** Slow / Normal / Fast from the server, cached for a minute. */
+    suspend fun feeTierRates(forceRefresh: Boolean = false): FeeTierRates {
+        val cached = cachedFees
+        if (!forceRefresh && cached != null && now() - cached.first < feeCacheMillis) return cached.second
+        val rates = FeeTierRates.from(requireService().feeEstimates())
+        cachedFees = now() to rates
+        return rates
+    }
+
+    /**
+     * Prices [request] from an unsigned transaction. The quote records the
+     * coins it spends, so [send] signs exactly what was reviewed.
+     */
+    override suspend fun prepareSend(request: RailSendRequest): RailSendQuote {
+        val rate = feeTierRates().rate(request.fee)
+        val preview = requireService().preview(request.draft(rate))
+        return RailSendQuote(
+            request = request,
+            amountSat = preview.amountSat,
+            feeSat = preview.feeSat,
+            feeRateSatPerVb = preview.feeRateSatPerVb,
+            inputs = preview.inputs,
+        )
+    }
+
+    /**
+     * Signs and broadcasts [quote]: the same coins, the same amount, and never
+     * more than the reviewed fee (otherwise [OnchainWalletException.QuoteChanged]
+     * and nothing is signed). One send at a time; a quote whose coins a
+     * previous send already spent can't be sent again.
+     *
+     * [OnchainWalletException.PossiblySent] means the payment may be on its
+     * way: its coins stay reserved, the rail keeps checking in the background,
+     * and [confirmBroadcast] resends the same transaction. Never re-quote it.
+     */
+    override suspend fun send(quote: RailSendQuote): RailSendResult {
+        val target = requireService()
+        val broadcast = sendMutex.withLock {
+            try {
+                target.send(quote.pinnedDraft())
+            } catch (possiblySent: OnchainWalletException.PossiblySent) {
+                publishSnapshotQuietly(target)
+                keepConfirming(target, possiblySent.txid)
+                throw possiblySent
+            }
+        }
+        return sent(target, broadcast)
+    }
+
+    /**
+     * Checks a possibly sent payment by its transaction id and, when the
+     * server doesn't have it, broadcasts the same signed transaction again.
+     */
+    suspend fun confirmBroadcast(txid: String): RailSendResult {
+        val target = requireService()
+        val broadcast = try {
+            target.confirmBroadcast(txid)
+        } catch (released: OnchainWalletException.BroadcastRejected) {
+            publishSnapshotQuietly(target)
+            throw released
+        }
+        return sent(target, broadcast)
+    }
+
+    private suspend fun sent(target: OnchainWalletService, broadcast: OnchainBroadcast): RailSendResult {
+        scope.launch {
+            // The broadcast is already recorded locally; the sync confirms it.
+            refresh()
+        }
+        publishSnapshotQuietly(target)
+        return RailSendResult(
+            railId = id,
+            amountSat = broadcast.amountSat,
+            feeSat = broadcast.feeSat,
+            txid = broadcast.txid,
+            explorerUrl = target.network.explorerTransactionUrl(broadcast.txid),
+        )
+    }
+
+    /** A few background checks after an unclear broadcast, so closing Send doesn't strand it. */
+    private fun keepConfirming(target: OnchainWalletService, txid: String) {
+        scope.launch {
+            for (wait in possiblySentRetryMillis) {
+                delay(wait)
+                if (service !== target) return@launch
+                try {
+                    target.confirmBroadcast(txid)
+                    publishSnapshotQuietly(target)
+                    return@launch
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (released: OnchainWalletException.BroadcastRejected) {
+                    publishSnapshotQuietly(target)
+                    return@launch
+                } catch (error: Throwable) {
+                    // Still unclear: try again later; a sync also settles it.
+                }
+            }
+        }
+    }
+
+    /**
+     * The lowest rate that can replace [txid], from the rate it paid; null
+     * when the rail doesn't know that rate.
+     */
+    fun minimumSpeedUpRate(txid: String): Double? =
+        FeeRateRules.minimumSpeedUpRate(state.value.transactions.firstOrNull { it.txid == txid }?.feeRateSatPerVb)
+
+    /** The replacement fee for Speed up, unsigned. */
+    suspend fun previewSpeedUp(txid: String, feeRateSatPerVb: Double): OnchainSendPreview =
+        requireService().previewSpeedUp(txid, speedUpRate(txid, feeRateSatPerVb))
+
+    suspend fun speedUp(txid: String, feeRateSatPerVb: Double): RailSendResult {
+        val target = requireService()
+        val rate = speedUpRate(txid, feeRateSatPerVb)
+        val broadcast = sendMutex.withLock {
+            try {
+                target.speedUp(txid, rate)
+            } catch (refused: OnchainWalletException.BroadcastRejected) {
+                // The original payment is untouched and still on its way.
+                publishSnapshotQuietly(target)
+                throw OnchainWalletException.SpeedUpRejected()
+            } catch (possiblySent: OnchainWalletException.PossiblySent) {
+                publishSnapshotQuietly(target)
+                keepConfirming(target, possiblySent.txid)
+                throw possiblySent
+            }
+        }
+        return sent(target, broadcast)
+    }
+
+    /** Refuses a rate that can't replace [txid] before BDK is asked. */
+    private fun speedUpRate(txid: String, feeRateSatPerVb: Double): Double {
+        val rate = FeeTierRates.normalizedRate(feeRateSatPerVb)
+        val floor = minimumSpeedUpRate(txid)
+        if (floor != null && rate < floor) throw OnchainWalletException.FeeTooLow(floor)
+        return rate
+    }
+
+    private suspend fun publishSnapshotQuietly(target: OnchainWalletService) {
+        runCatching { publishSnapshot(target, phase = state.value.phase) }
+            .onFailure { if (it is CancellationException) throw it }
+    }
+
+    // --- Receiving -----------------------------------------------------------------
+
+    override suspend fun receiveRequest(amountSat: Long?): RailReceiveRequest {
+        val address = requireService().nextReceiveAddress()
+        return RailReceiveRequest(address = address, uri = Bip21.build(address, amountSat), amountSat = amountSat)
+    }
+
+    // --- Settings → Bitcoin ----------------------------------------------------------
+
+    suspend fun utxos(): List<OnchainUtxo> = requireService().utxos()
+
+    suspend fun setFrozen(outpoint: OnchainOutpoint, frozen: Boolean) {
+        requireService().setFrozen(outpoint, frozen)
+    }
+
+    suspend fun publicDescriptors(): OnchainPublicDescriptors = requireService().publicDescriptors()
+
+    suspend fun testConnection(server: OnchainChainServer): Int = factory.testConnection(server)
+
+    /** Drops this network's chain data and scans again from the seed. */
+    suspend fun rescan() {
+        val target = requireService()
+        syncMutex.withLock {
+            mutableState.update { it.copy(phase = OnchainRailState.Phase.Scanning) }
+            try {
+                val report = target.rescan()
+                report.events.forEach { announced += it.txid }
+                publishSnapshot(target, phase = OnchainRailState.Phase.Ready, syncedAt = now())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mutableState.update {
+                    it.copy(phase = OnchainRailState.Phase.Ready, syncError = error.userMessage())
+                }
+                throw error
+            }
+        }
+    }
+
+    private fun requireService(): OnchainWalletService = service ?: throw OnchainWalletException.Closed()
+
+    private suspend fun OnchainWalletService.closeQuietly() {
+        runCatching { close() }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    private fun Throwable.userMessage(): String =
+        (this as? OnchainWalletException)?.message ?: OnchainWalletException.Failed().message.orEmpty()
+
+    /** The reviewed quote as a draft: its coins, its amount, its fee at most. */
+    private fun RailSendQuote.pinnedDraft() = request.draft(feeRateSatPerVb).copy(
+        coins = inputs.takeIf { it.isNotEmpty() } ?: request.coins,
+        maxFeeSat = feeSat,
+        expectedAmountSat = amountSat,
+    )
+
+    private fun RailSendRequest.draft(feeRateSatPerVb: Double) = OnchainSendDraft(
+        address = destination.address,
+        amountSat = amountSat,
+        sendMax = sendMax,
+        feeRateSatPerVb = feeRateSatPerVb,
+        coins = coins,
+    )
+}
+
+/** Whether Speed up still applies to a transaction, as the rail last saw it. */
+enum class SpeedUpAvailability {
+    Available,
+
+    /** It confirmed: nothing left to speed up. */
+    Confirmed,
+
+    /** Replaced, dropped, or no longer replaceable. */
+    Unavailable,
+}
+
+fun OnchainRailState.speedUpAvailability(txid: String): SpeedUpAvailability {
+    val transaction = transactions.firstOrNull { it.txid == txid } ?: return SpeedUpAvailability.Unavailable
+    return when {
+        transaction.isConfirmed -> SpeedUpAvailability.Confirmed
+        transaction.canSpeedUp -> SpeedUpAvailability.Available
+        else -> SpeedUpAvailability.Unavailable
+    }
+}
+
+/** The rail's balance: confirmed plus own unconfirmed change; incoming unconfirmed is pending. */
+fun OnchainRailState.railBalance(): RailBalance {
+    val pendingOutgoing = transactions
+        .filter { !it.isConfirmed && it.direction == OnchainDirection.Outgoing }
+        .sumOf { it.amountSat + (it.feeSat ?: 0) }
+    return RailBalance(
+        spendableSat = balance.spendableSat,
+        pendingIncomingSat = balance.untrustedPendingSat,
+        pendingOutgoingSat = pendingOutgoing,
+    )
+}
+
+fun OnchainRailState.railActivity(nowEpochMillis: Long): List<RailActivity> = transactions.map { tx ->
+    val confirmations = tx.confirmations(tipHeight)
+    RailActivity(
+        id = onchainActivityId(tx.txid),
+        railId = PaymentRailID.Onchain,
+        direction = if (tx.direction == OnchainDirection.Incoming) {
+            RailActivityDirection.Incoming
+        } else {
+            RailActivityDirection.Outgoing
+        },
+        amountSat = tx.amountSat,
+        feeSat = tx.feeSat ?: 0,
+        timestampEpochMillis = tx.timestampEpochMillis(nowEpochMillis),
+        status = if (tx.isConfirmed) RailActivityStatus.Completed else RailActivityStatus.Pending,
+        confirmations = confirmations,
+        blockHeight = tx.confirmationHeight,
+        counterparty = tx.counterpartyAddress,
+        txid = tx.txid,
+        feeRateSatPerVb = tx.feeRateSatPerVb,
+        canSpeedUp = tx.canSpeedUp,
+    )
+}
+
+/** Stands in for a missing server; the rail never syncs against it. */
+private val NoServer = OnchainChainServer.Esplora("")
+
+/** History id of an on-chain rail transaction; distinct from every CDK id. */
+fun onchainActivityId(txid: String): String = "onchain:$txid"

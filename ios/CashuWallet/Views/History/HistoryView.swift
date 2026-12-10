@@ -2,6 +2,8 @@ import SwiftUI
 
 struct HistoryView: View {
     @EnvironmentObject var walletManager: WalletManager
+    /// One history across the ecash and on-chain rails.
+    @EnvironmentObject private var rails: PaymentRailRegistry
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var requestStore = CashuRequestStore.shared
@@ -160,9 +162,7 @@ struct HistoryView: View {
                 }
             }
             .sheet(item: $selectedTransaction) { transaction in
-                TransactionDetailView(transaction: transaction)
-                    .environmentObject(walletManager)
-                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
+                transactionDetailSheet(transaction)
             }
             .sheet(item: $selectedRequest) { request in
                 CashuRequestReceiptView(request: request)
@@ -303,8 +303,25 @@ struct HistoryView: View {
         let task = Task { @MainActor in
             await walletManager.syncPendingMintQuotes(force: true)
             await walletManager.checkAllPendingTokens()
+            await rails.refreshOnchain()
         }
         await task.value
+    }
+
+    /// Detail sheet for a history row: on-chain rail rows get their own
+    /// receipt (fee rate, confirmations, Speed Up); ecash rows keep theirs.
+    @ViewBuilder
+    private func transactionDetailSheet(_ transaction: WalletTransaction) -> some View {
+        Group {
+            if transaction.onchainRail != nil {
+                OnchainTransactionDetailView(transaction: transaction)
+            } else {
+                TransactionDetailView(transaction: transaction)
+            }
+        }
+        .environmentObject(walletManager)
+        .environmentObject(rails)
+        .observeBottomSheetDismissal { isSheetDismissing = $0 }
     }
 
     private func extendWindow() {
@@ -409,8 +426,13 @@ struct HistoryView: View {
     /// Identity and order of everything the wallet put on the timeline,
     /// before filter and search.
     private var timelineKey: [String] {
-        walletManager.transactions.map(\.id)
+        allTransactions.map(\.id)
             + requestStore.requests.map { "\($0.id)/\($0.receivedPayments.count)" }
+    }
+
+    /// Ecash and on-chain rail rows, newest first.
+    private var allTransactions: [WalletTransaction] {
+        rails.mergedTransactions(walletManager.transactions)
     }
 
     /// Set of CDK transaction ids that are claimed by some Cashu Request.
@@ -462,7 +484,7 @@ struct HistoryView: View {
 
     private func filteredItems(receivedTotals: [String: UInt64]) -> [HistoryItem] {
         let claimed = requestClaimedTxIds
-        let txItems: [HistoryItem] = walletManager.transactions
+        let txItems: [HistoryItem] = allTransactions
             .filter { !claimed.contains($0.id) }
             .filter { matchesFilter(transaction: $0) }
             .map(HistoryItem.transaction)
@@ -711,4 +733,5 @@ private struct HistorySearchMount: ViewModifier {
 #Preview {
     HistoryView()
         .environmentObject(WalletManager())
+        .environmentObject(PaymentRailRegistry.preview())
 }

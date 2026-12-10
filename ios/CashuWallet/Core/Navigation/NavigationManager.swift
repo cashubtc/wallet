@@ -280,10 +280,8 @@ enum ScanRouter {
                 ?? PaymentRequestParser.normalizeLightningRequest(trimmed)
             return .send(.melt(request: request, mode: .lightning, decoded: decoded), explanation: nil)
         case .onchain:
-            return .send(
-                .melt(request: PaymentRequestParser.normalizeBitcoinRequest(trimmed), mode: .onchain, decoded: decoded),
-                explanation: nil
-            )
+            // Keeps a BIP21 amount for the keypad.
+            return .send(.bitcoin(trimmed), explanation: nil)
         case .lightningAddress:
             return .send(.melt(request: trimmed, mode: .lightning, decoded: decoded), explanation: nil)
         case .cashuPaymentRequest, .unrecognized:

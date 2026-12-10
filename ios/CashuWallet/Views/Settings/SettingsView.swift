@@ -3,6 +3,8 @@ import LocalAuthentication
 
 struct SettingsView: View {
     @EnvironmentObject var walletManager: WalletManager
+    /// Settings → Bitcoin exists only while the on-chain rail is available.
+    @EnvironmentObject private var rails: PaymentRailRegistry
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject var npcService = NPCService.shared
     @ObservedObject var nwc = NWCManager.shared
@@ -45,6 +47,12 @@ struct SettingsView: View {
                     }
                     navRow("Lightning", icon: "bolt.fill") {
                         lightningDetailView
+                    }
+                    if showsBitcoinSettings {
+                        navRow("Bitcoin", icon: "bitcoinsign.circle") {
+                            BitcoinSettingsView()
+                        }
+                        .accessibilityIdentifier("settings-bitcoin-row")
                     }
                     navRow("Locked Ecash", icon: "lock.fill") {
                         p2pkDetailView
@@ -113,6 +121,16 @@ struct SettingsView: View {
         // Softens this page while any sheet reported from its subtree is up —
         // the same canvas blur Home and History wear behind their sheets.
         .bottomSheetBackdropHost()
+    }
+
+    /// Only while on-chain payments exist. Debug builds also show it outside
+    /// UI tests, so the debug switch that turns them on is reachable.
+    private var showsBitcoinSettings: Bool {
+        #if DEBUG
+        return rails.isOnchainAvailable || !IntegrationTestConfig.isEnabled
+        #else
+        return rails.isOnchainAvailable
+        #endif
     }
 
     // MARK: - Section + Row Helpers
@@ -1724,5 +1742,6 @@ struct ImportNsecSheet: View {
     NavigationStack {
         SettingsView()
             .environmentObject(WalletManager())
+            .environmentObject(PaymentRailRegistry.preview())
     }
 }

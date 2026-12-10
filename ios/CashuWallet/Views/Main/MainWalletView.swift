@@ -24,6 +24,8 @@ struct MainWalletView: View {
 
     @EnvironmentObject var walletManager: WalletManager
     @EnvironmentObject var navigationManager: NavigationManager
+    /// One balance and one history across the ecash and on-chain rails.
+    @EnvironmentObject private var rails: PaymentRailRegistry
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject var priceService = PriceService.shared
     @ObservedObject private var appLock = AppLockManager.shared
@@ -80,11 +82,26 @@ struct MainWalletView: View {
     /// Balances as home shows them: held while something covers home, then
     /// moved in the same beat as the rows.
     private var shownBalancesByUnit: [String: UInt64] {
-        arrival.shown?.balancesByUnit ?? walletManager.balancesByUnit
+        arrival.shown?.balancesByUnit ?? liveBalancesByUnit
     }
 
     private var shownSatBalance: UInt64 {
-        arrival.shown?.satBalance ?? walletManager.balance
+        arrival.shown?.satBalance ?? liveSatBalance
+    }
+
+    /// Ecash plus the on-chain rail's spendable sats (confirmed and own
+    /// change). An incoming unconfirmed payment is a pending row, not balance.
+    private var liveBalancesByUnit: [String: UInt64] {
+        rails.unifiedBalancesByUnit(walletManager.balancesByUnit)
+    }
+
+    private var liveSatBalance: UInt64 {
+        rails.unifiedSatBalance(walletManager.balance)
+    }
+
+    /// Ecash and on-chain rail rows, newest first.
+    private var allTransactions: [WalletTransaction] {
+        rails.mergedTransactions(walletManager.transactions)
     }
 
     /// Units the home hero can page through: sat, then each held non-sat unit.
@@ -124,6 +141,7 @@ struct MainWalletView: View {
             .refreshable {
                 await walletManager.syncPendingMintQuotes(force: true)
                 await walletManager.checkAllPendingTokens()
+                await rails.refreshOnchain()
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 fixedTopSection
@@ -173,9 +191,16 @@ struct MainWalletView: View {
                     .observeBottomSheetDismissal { isSheetDismissing = $0 }
             }
             .sheet(item: $selectedTransaction, onDismiss: { isDetailSheetUp = false }) { transaction in
-                TransactionDetailView(transaction: transaction)
-                    .environmentObject(walletManager)
-                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
+                Group {
+                    if transaction.onchainRail != nil {
+                        OnchainTransactionDetailView(transaction: transaction)
+                    } else {
+                        TransactionDetailView(transaction: transaction)
+                    }
+                }
+                .environmentObject(walletManager)
+                .environmentObject(rails)
+                .observeBottomSheetDismissal { isSheetDismissing = $0 }
             }
             .task(id: walletManager.isRuntimeReady) {
                 guard walletManager.isRuntimeReady else { return }
@@ -700,7 +725,7 @@ struct MainWalletView: View {
     private var recentItems: [WalletTransaction] {
         guard let shown = arrival.shown else { return liveRecentItems }
         let live = Dictionary(
-            walletManager.transactions.map { ($0.id, $0) },
+            allTransactions.map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         return shown.rows.compactMap { live[$0.id] ?? arrival.cachedRow(id: $0.id) }
@@ -708,7 +733,7 @@ struct MainWalletView: View {
 
     private var liveRecentItems: [WalletTransaction] {
         HomeActivity.recentTransactions(
-            from: walletManager.transactions,
+            from: allTransactions,
             limit: recentRowCap
         )
     }
@@ -717,8 +742,8 @@ struct MainWalletView: View {
         LiveHomeState(
             snapshot: HomeSnapshot(
                 rows: liveRecentItems.map { .init(id: $0.id, isIncoming: $0.type == .incoming) },
-                balancesByUnit: walletManager.balancesByUnit,
-                satBalance: walletManager.balance
+                balancesByUnit: liveBalancesByUnit,
+                satBalance: liveSatBalance
             ),
             loaded: walletManager.hasLoadedTransactions
         )
@@ -956,5 +981,6 @@ private struct TopInsetHeightKey: PreferenceKey {
 #Preview {
     MainWalletView()
         .environmentObject(WalletManager())
+        .environmentObject(PaymentRailRegistry.preview())
         .environmentObject(NavigationManager())
 }

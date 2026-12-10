@@ -608,6 +608,7 @@ extension WalletManager {
                 try lightningService.requireNoActiveMeltSettlement()
                 await self.operationCoordinator.cancelPendingOperations()
                 resetRuntimeState()
+                await resetOnchainWalletForBoundary()
                 try await recoverWalletReplacement()
                 try DurableWalletReplacement(storage: keychainService, urls: walletDatabaseBoundaryURLs()).finishRestore()
                 try await recoverWalletReplacement()
@@ -744,6 +745,13 @@ extension WalletManager {
                 try await WalletReplacementCheckpoint.flushDatabases(in: replacementURLs)
                 try DurableWalletReplacement(storage: KeychainService(), urls: replacementURLs).begin(state: snapshotData)
             }.value
+            // A different seed: the on-chain wallet starts over and its first
+            // load does a full scan for the new seed. Only once the journal
+            // holds the old wallet's markers (`wallet.` defaults): a failure
+            // before it leaves the on-chain wallet untouched, and a rollback
+            // after it restores the markers, so retained on-chain funds are
+            // found again by a full scan instead of staying hidden.
+            await resetOnchainWalletForBoundary()
             removeWalletBoundaryDefaults(defaultsSnapshot)
             walletStore.removeAllWalletData()
             SettingsStore.shared.clearWalletScopedData()
@@ -791,6 +799,17 @@ extension WalletManager {
         if !IntegrationTestConfig.shouldUseDeterministicUIRuntime { performICloudBackup() }
     }
 
+    /// Closes the on-chain wallet and deletes its databases. They hold only
+    /// public descriptors and chain data, rebuilt by a full scan.
+    private func resetOnchainWalletForBoundary() async {
+        if let walletBoundaryParticipant {
+            await walletBoundaryParticipant.resetForWalletBoundary()
+        } else {
+            do { try OnchainWalletStorage.removeAllDatabases() }
+            catch { AppLogger.wallet.error("On-chain database removal failed: \(error)") }
+        }
+    }
+
     private func resumeCashuRequestListener() {
         guard walletRepository != nil else { return }
         CashuRequestListener.shared.attach(walletManager: self)
@@ -834,6 +853,9 @@ extension WalletManager {
         }
 
         let normalizedURL = MintURLIdentity.normalized(rawURL)
+        let methods: [PaymentMethodKind] = IntegrationTestConfig.shouldSeedOnchainMint
+            ? [.bolt11, .onchain]
+            : [.bolt11]
 
         let mint = MintInfo(
             url: normalizedURL,
@@ -843,8 +865,8 @@ extension WalletManager {
             balance: 0,
             iconUrl: nil,
             units: ["sat"],
-            supportedMintMethods: [.bolt11],
-            supportedMeltMethods: [.bolt11],
+            supportedMintMethods: methods,
+            supportedMeltMethods: methods,
             onchainMintConfirmations: nil,
             lastUpdated: Date()
         )

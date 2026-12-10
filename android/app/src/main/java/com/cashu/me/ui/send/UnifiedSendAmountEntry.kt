@@ -57,5 +57,15 @@ internal object UnifiedSendAmountEntry {
             else -> UnifiedSendAmountValidation.Valid
         }
 
-    private const val FIAT_DECIMALS = 2
+    /**
+     * Whether the amount step may go on to review. A shortfall blocks it only
+     * when no other rail could pay: with Private off and the Private switch
+     * on review, the user can still reach it and pay through the mint
+     * (docs/product/onchain-wallet.md §5; iOS parity).
+     */
+    fun canContinue(validation: UnifiedSendAmountValidation, anotherRailCanPay: Boolean): Boolean =
+        validation == UnifiedSendAmountValidation.Valid ||
+            (anotherRailCanPay && validation == UnifiedSendAmountValidation.InsufficientBalance)
+
+        private const val FIAT_DECIMALS = 2
 }

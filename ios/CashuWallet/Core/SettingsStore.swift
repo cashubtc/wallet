@@ -128,6 +128,13 @@ final class SettingsStore {
         set { set(newValue, forKey: StorageKeys.receivePaymentRequestsAutomatically) }
     }
 
+    /// Remembered position of the Private switch: the next payment that can
+    /// go either way starts with it. On (private, through a mint) by default.
+    var privatePaymentsDefault: Bool {
+        get { bool(StorageKeys.privatePaymentsDefault, default: true) }
+        set { set(newValue, forKey: StorageKeys.privatePaymentsDefault) }
+    }
+
     var nostrRelays: [String] {
         get { value(StorageKeys.nostrRelays, legacy: StorageKeys.Legacy.nostrRelays) ?? Self.defaultNostrRelays }
         set { set(newValue, forKey: StorageKeys.nostrRelays) }

@@ -165,6 +165,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.Core.OnchainDepositStatus
+import com.cashu.me.Core.Rails.PaymentPrivacy
+import com.cashu.me.Core.Rails.PaymentRouter
+import com.cashu.me.Core.Rails.RailReceiveRequest
+import com.cashu.me.ui.bitcoin.LocalPaymentRails
+import com.cashu.me.ui.bitcoin.OnchainOwnAddressFace
+import com.cashu.me.ui.bitcoin.PrivatePaymentContext
+import com.cashu.me.ui.bitcoin.PrivatePaymentRow
+import com.cashu.me.ui.bitcoin.collectOnchainRailState
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Core.WalletHaptic
@@ -217,6 +225,9 @@ internal class LatestRequestRunner(
 private sealed interface ReceiveLnFace {
     data object Input : ReceiveLnFace
     data class Display(val quote: MintQuoteInfo) : ReceiveLnFace
+
+    /** Private off: this wallet's own on-chain address, no mint involved. */
+    data object OwnAddress : ReceiveLnFace
     data class Failure(
         val title: String,
         val detail: String,
@@ -321,6 +332,8 @@ fun ReceiveLightningScreen(
     var onchainShowsQr by remember(displayedQuoteId) { mutableStateOf(false) }
     val onchainShowsPayment = onchainDeposit?.isSeen == true && !onchainShowsQr
     var methodPickerOpen by remember { mutableStateOf(false) }
+    // What the own-address face shows, for the header's Share.
+    var ownAddressRequest by remember { mutableStateOf<RailReceiveRequest?>(null) }
 
     var technicalDetailsOpen by remember(displayedQuote?.id) { mutableStateOf(false) }
     val detailRequest = cashuRequestState.requests.firstOrNull { it.quoteId == displayedQuote?.id }
@@ -342,8 +355,29 @@ fun ReceiveLightningScreen(
     val activeMint = if (displayedQuote != null) {
         walletState.mints.firstOrNull { it.url == displayedQuote.mintUrl }
     } else walletState.activeMint
-    val supportedMethods = activeMint?.supportedMintMethods?.ifEmpty { listOf(PaymentMethodKind.Bolt11) }
+    val mintMethods = activeMint?.supportedMintMethods?.ifEmpty { listOf(PaymentMethodKind.Bolt11) }
         ?: listOf(PaymentMethodKind.Bolt11)
+    // The on-chain rail (docs/product/onchain-wallet.md §5): "On-chain address"
+    // is offered whenever the rail is available, mint or not. The Private row
+    // under the QR picks the mint's deposit address or the wallet's own.
+    val rails = LocalPaymentRails.current
+    val onchainRail = rails?.onchain
+    val onchainState by collectOnchainRailState()
+    val ownOnchainAvailable = onchainRail != null && onchainState?.isAvailable == true
+    val mintOnchainAvailable = activeMint != null && PaymentMethodKind.Onchain in mintMethods
+    val supportedMethods = when {
+        // No mint: the wallet's own address is the one way in.
+        ownOnchainAvailable && activeMint == null -> listOf(PaymentMethodKind.Onchain)
+        ownOnchainAvailable && PaymentMethodKind.Onchain !in mintMethods ->
+            (mintMethods + PaymentMethodKind.Onchain).sortedBy { it.sortOrder }
+        else -> mintMethods
+    }
+    var receivePrivacy by remember { mutableStateOf(PaymentPrivacy.of(settings.privatePaymentsDefault)) }
+    val onchainPrivacyChoice = buildSet {
+        if (mintOnchainAvailable) add(PaymentPrivacy.Private)
+        if (ownOnchainAvailable) add(PaymentPrivacy.Standard)
+    }
+    val onchainPrivacy = PaymentRouter.effectivePrivacy(onchainPrivacyChoice, receivePrivacy) ?: PaymentPrivacy.Private
     // Fail closed: only mints that advertised NUT-04 bolt12 description=true
     // get a Description row / description minting.
     val mintSupportsBolt12Description = activeMint?.supportsBolt12MintDescription == true
@@ -593,6 +627,18 @@ fun ReceiveLightningScreen(
         }
     }
 
+    /** The Private row under an on-chain QR: swaps the mint's address and the wallet's own. */
+    fun setOnchainPrivacy(isPrivate: Boolean) {
+        receivePrivacy = PaymentPrivacy.of(isPrivate)
+        settingsManager.setPrivatePaymentsDefault(isPrivate)
+        errorText = null
+        if (isPrivate) {
+            createMintRequest(PaymentMethodKind.Onchain, amountless = true)
+        } else {
+            face = ReceiveLnFace.OwnAddress
+        }
+    }
+
     /**
      * Translate a picked method into state + side effects. Amountless rails
      * (reusable BOLT12, on-chain) skip the keypad and create immediately —
@@ -602,6 +648,10 @@ fun ReceiveLightningScreen(
         method = kind
         amount = ""
         errorText = null
+        if (kind == PaymentMethodKind.Onchain && onchainPrivacy == PaymentPrivacy.Standard) {
+            face = ReceiveLnFace.OwnAddress
+            return
+        }
         if (!kind.requiresMintAmount) {
             createMintRequest(requestMethod = kind, amountless = true)
         }
@@ -672,7 +722,7 @@ fun ReceiveLightningScreen(
         }
     }
 
-    val compactRequest = face is ReceiveLnFace.Display && successInfo == null
+    val compactRequest = (face is ReceiveLnFace.Display || face is ReceiveLnFace.OwnAddress) && successInfo == null
     LaunchedEffect(compactRequest) { onCompactSheetChanged(compactRequest) }
 
     // The paid terminal replaces the sheet body while retaining the same header
@@ -726,22 +776,26 @@ fun ReceiveLightningScreen(
                     receiveRequestHeaderTitle(current.quote.paymentMethod)
                 }
                 is ReceiveLnFace.Failure -> receiveRequestHeaderTitle(current.retry.method)
+                ReceiveLnFace.OwnAddress -> receiveRequestHeaderTitle(PaymentMethodKind.Onchain)
             },
             // Existing requests use the same dismissible sheet from Receive and History.
             // A back-to-input control would expose a different flow from History.
             navigationIcon = when (face) {
                 ReceiveLnFace.Input -> Icons.Outlined.Close
                 is ReceiveLnFace.Display -> null
+                ReceiveLnFace.OwnAddress -> null
                 is ReceiveLnFace.Failure -> Icons.Outlined.Close
             },
             navigationContentDescription = when (face) {
                 ReceiveLnFace.Input -> "Close"
                 is ReceiveLnFace.Display -> "Close"
+                ReceiveLnFace.OwnAddress -> "Close"
                 is ReceiveLnFace.Failure -> "Close"
             },
             onNavigationClick = when (face) {
                 ReceiveLnFace.Input -> onClose
                 is ReceiveLnFace.Display -> onClose
+                ReceiveLnFace.OwnAddress -> onClose
                 is ReceiveLnFace.Failure -> onClose
             },
             actions = {
@@ -830,6 +884,14 @@ fun ReceiveLightningScreen(
                             ToolbarIcon(Icons.Outlined.IosShare, contentDescription = "Share")
                         }
                     }
+                } else if (current is ReceiveLnFace.OwnAddress) {
+                    val shared = ownAddressRequest
+                    IconButton(
+                        enabled = shared != null,
+                        onClick = { shared?.let { context.shareText(it.uri, subject = "Bitcoin Address") } },
+                    ) {
+                        ToolbarIcon(Icons.Outlined.IosShare, contentDescription = "Share")
+                    }
                 } else if (current is ReceiveLnFace.Input) {
                     // Method picker rides the header (iOS parity): an icon
                     // opening a bottom sheet, shown only when >1 method exists.
@@ -863,7 +925,8 @@ fun ReceiveLightningScreen(
                 .fillMaxWidth(),
             // Display → Display (fresh on-chain address) also slides forward.
             forward = { _, target ->
-                target is ReceiveLnFace.Display || target is ReceiveLnFace.Failure
+                target is ReceiveLnFace.Display || target is ReceiveLnFace.Failure ||
+                    target is ReceiveLnFace.OwnAddress
             },
             label = "receive-lightning-face",
         ) { current ->
@@ -1230,6 +1293,18 @@ fun ReceiveLightningScreen(
                         if (depositStatus?.isSeen == true) liveQuote.mintUrl?.let(walletManager::refreshOnchainConfirmations)
                     }
                     DisplayFace(
+                        privacyRow = if (isOnchain && onchainPrivacyChoice.size > 1 && !onchainShowsPayment) {
+                            {
+                                PrivatePaymentRow(
+                                    isPrivate = true,
+                                    onPrivateChange = ::setOnchainPrivacy,
+                                    context = PrivatePaymentContext.Receive,
+                                    enabled = !creating,
+                                )
+                            }
+                        } else {
+                            null
+                        },
                         quote = liveQuote,
                         creating = creating,
                         // On-chain carries its amount inside the Status row.
@@ -1289,6 +1364,26 @@ fun ReceiveLightningScreen(
                         onDetails = if (detailRequest != null || detailTransaction != null) {
                             { technicalDetailsOpen = true }
                         } else null,
+                    )
+                }
+
+                ReceiveLnFace.OwnAddress -> if (onchainRail != null) {
+                    OnchainOwnAddressFace(
+                        rail = onchainRail,
+                        amountSat = null,
+                        privacyRow = if (onchainPrivacyChoice.size > 1) {
+                            {
+                                PrivatePaymentRow(
+                                    isPrivate = false,
+                                    onPrivateChange = ::setOnchainPrivacy,
+                                    context = PrivatePaymentContext.Receive,
+                                    enabled = !creating,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onRequestChanged = { ownAddressRequest = it },
                     )
                 }
 
@@ -1565,6 +1660,8 @@ private val PaymentMethodKind.copyActionTitle: String
 
 @Composable
 private fun DisplayFace(
+    // Under the QR of an on-chain address, when both rails can receive.
+    privacyRow: (@Composable () -> Unit)?,
     quote: MintQuoteInfo,
     creating: Boolean,
     amountLabel: String?,
@@ -1659,6 +1756,7 @@ private fun DisplayFace(
                 }
             },
         ) {
+            privacyRow?.invoke()
             if (amountLabel != null) {
                 GeneratedInvoiceAmount(
                     amount = quote.amount ?: 0L,

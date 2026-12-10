@@ -7,6 +7,29 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		158A30405F4E361452037ECB /* BdkOnchainWalletServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 965BBCEF52EC326AE878520E /* BdkOnchainWalletServiceTests.swift */; };
+		1665F48BBCFB1919FF6F6F99 /* OnchainRailTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53ABBF0F25CFD43A43CAA4E3 /* OnchainRailTests.swift */; };
+		703FA0365B0E06586AA573A2 /* OnchainReviewFixesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA6DAFDBC8CC28B9DAD75B15 /* OnchainReviewFixesTests.swift */; };
+		47A5D6EBFEC983822E435CBD /* BitcoinSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA276EB15FD55B6CA057CFD9 /* BitcoinSettingsView.swift */; };
+		49661FD82FAA37B5E48F70BD /* OnchainTransactionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B8F4353D67890CC1CFDFF15 /* OnchainTransactionDetailView.swift */; };
+		E762CA7504B3B3FBF0AB8D7B /* OnchainReceiveAddressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACF089E8B43E8E615EAAC37F /* OnchainReceiveAddressView.swift */; };
+		FC4132FF80F9328E7CB7B3F7 /* OnchainSendReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C83B4210CDDF126ECB87EA /* OnchainSendReview.swift */; };
+		0A24BD765D6B78E1CB3D5F5A /* PrivatePaymentToggleRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77D8730FAF26F91607DE17D8 /* PrivatePaymentToggleRow.swift */; };
+		56EE8B6FCDCF666ABA02BAF0 /* OnchainPaymentRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38A3F8CA63E40CFCD7D537D8 /* OnchainPaymentRail.swift */; };
+		4FBEEB3366AB728862452E8A /* FakeOnchainWalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41CCDF2A2EA18632A25CBC50 /* FakeOnchainWalletService.swift */; };
+		87E301D5BE5F4624333DD359 /* BdkOnchainWalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 769F42C3926A9E9E31CCC880 /* BdkOnchainWalletService.swift */; };
+		49794EC2E7F4EF0B1889E6A1 /* OnchainWalletStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F151839305BC6A5DD1DEAC /* OnchainWalletStorage.swift */; };
+		60E82818214F214B3D73298D /* OnchainWalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32B33C8E8F89F9969C41D284 /* OnchainWalletService.swift */; };
+		000DCDC085CF709FC68A7684 /* OnchainRailSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3204396E1098843A4190AC10 /* OnchainRailSettings.swift */; };
+		ECACB72F02BFE56F6F280E95 /* OnchainRailActivation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F48E27C3F25B9FB3B42519F /* OnchainRailActivation.swift */; };
+		A8C3314B169A81F2BCFFE37E /* OnchainChainServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DB4E2E24DDC0EE9401FADC5 /* OnchainChainServer.swift */; };
+		681DD10A331B6353C9DBB6C8 /* OnchainNetwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8AF8A5E2B96A8CBC7AABA40 /* OnchainNetwork.swift */; };
+		E31D336403B4757634D136D2 /* CashuPaymentRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 497AAC1434B02A71DB3DEDED /* CashuPaymentRail.swift */; };
+		16224125B72F5009F7B38198 /* PaymentRailRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FCCCDC7618A135010E3BE3F /* PaymentRailRegistry.swift */; };
+		E880516FCC17807D4253B4CC /* PaymentRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF8F229453B6E41382BB7901 /* PaymentRouter.swift */; };
+		18AC2DF5467CC42AF406552D /* RailModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 126B49322B14C72B7AD927EF /* RailModels.swift */; };
+		800852BBB99B78ECD25A7411 /* PaymentRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1C4A1C8B0B76DB94E759AB /* PaymentRail.swift */; };
+		CF1FC88E9B09C23705A49EAF /* PaymentPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED21EA8985F5B60C284A2110 /* PaymentPrivacy.swift */; };
 		428000000000000000000001 /* NDEFTextRecordTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 428000000000000000000002 /* NDEFTextRecordTests.swift */; };
 		0CDDC2436692F1886D7CD29A /* MintPickerRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14B9795059FDE9BAEE232693 /* MintPickerRow.swift */; };
 		60E000177DBCB05DF08580F0 /* RestoreStagedMintRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */; };
@@ -77,6 +100,7 @@
 		6A8EC94E2F25A0000058C21B /* NPCService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC94F2F25A0000058C21B /* NPCService.swift */; };
 		720E47A62FEC721E00E02CD0 /* Cdk in Frameworks */ = {isa = PBXBuildFile; productRef = 720E47A52FEC721E00E02CD0 /* Cdk */; };
 		72AF0EF32FEF2165001AD6AC /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = AACC000000000002 /* Sentry */; };
+		BDC0000000000003 /* BitcoinDevKit in Frameworks */ = {isa = PBXBuildFile; productRef = BDC0000000000002 /* BitcoinDevKit */; };
 		72AF0EF52FEF2300001AD6AC /* SentryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72AF0EF42FEF2300001AD6AC /* SentryService.swift */; };
 		895DF0E82C16A824D02D7FCB /* QRContextAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC76C191800770CE8D66B4A0 /* QRContextAccessibilityTests.swift */; };
 		927178DF5291C6C3273CCA86 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 460F5508C2B82DAECD0FEDDB /* Foundation.framework */; };
@@ -187,6 +211,7 @@
 		FC31D408CB5FAB113E9A5327 /* IntegrationTestConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB989C698CCB0CCD5FA8788D /* IntegrationTestConfig.swift */; };
 		T2A0000000000001 /* MainTabUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000001 /* MainTabUITests.swift */; };
 		T2A0000000000002 /* ReceiveUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000002 /* ReceiveUITests.swift */; };
+		C8D042804C5A31BBF2028428 /* OnchainSendReviewUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98D076796DE29FECBEA170AD /* OnchainSendReviewUITests.swift */; };
 		T2A0000000000003 /* SettingsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000003 /* SettingsUITests.swift */; };
 		T2A0000000000004 /* UITestBase.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000004 /* UITestBase.swift */; };
 		T2A0000000000009 /* OnboardingChassisUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1A0000000000009 /* OnboardingChassisUITests.swift */; };
@@ -254,6 +279,29 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		965BBCEF52EC326AE878520E /* BdkOnchainWalletServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BdkOnchainWalletServiceTests.swift; path = CashuWalletTests/BdkOnchainWalletServiceTests.swift; sourceTree = "<group>"; };
+		53ABBF0F25CFD43A43CAA4E3 /* OnchainRailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OnchainRailTests.swift; path = CashuWalletTests/OnchainRailTests.swift; sourceTree = "<group>"; };
+		CA6DAFDBC8CC28B9DAD75B15 /* OnchainReviewFixesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OnchainReviewFixesTests.swift; path = CashuWalletTests/OnchainReviewFixesTests.swift; sourceTree = "<group>"; };
+		EA276EB15FD55B6CA057CFD9 /* BitcoinSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitcoinSettingsView.swift; sourceTree = "<group>"; };
+		6B8F4353D67890CC1CFDFF15 /* OnchainTransactionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainTransactionDetailView.swift; sourceTree = "<group>"; };
+		ACF089E8B43E8E615EAAC37F /* OnchainReceiveAddressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainReceiveAddressView.swift; sourceTree = "<group>"; };
+		04C83B4210CDDF126ECB87EA /* OnchainSendReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainSendReview.swift; sourceTree = "<group>"; };
+		77D8730FAF26F91607DE17D8 /* PrivatePaymentToggleRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivatePaymentToggleRow.swift; sourceTree = "<group>"; };
+		38A3F8CA63E40CFCD7D537D8 /* OnchainPaymentRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainPaymentRail.swift; sourceTree = "<group>"; };
+		41CCDF2A2EA18632A25CBC50 /* FakeOnchainWalletService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeOnchainWalletService.swift; sourceTree = "<group>"; };
+		769F42C3926A9E9E31CCC880 /* BdkOnchainWalletService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BdkOnchainWalletService.swift; sourceTree = "<group>"; };
+		C2F151839305BC6A5DD1DEAC /* OnchainWalletStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainWalletStorage.swift; sourceTree = "<group>"; };
+		32B33C8E8F89F9969C41D284 /* OnchainWalletService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainWalletService.swift; sourceTree = "<group>"; };
+		3204396E1098843A4190AC10 /* OnchainRailSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainRailSettings.swift; sourceTree = "<group>"; };
+		5F48E27C3F25B9FB3B42519F /* OnchainRailActivation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainRailActivation.swift; sourceTree = "<group>"; };
+		8DB4E2E24DDC0EE9401FADC5 /* OnchainChainServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainChainServer.swift; sourceTree = "<group>"; };
+		E8AF8A5E2B96A8CBC7AABA40 /* OnchainNetwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainNetwork.swift; sourceTree = "<group>"; };
+		497AAC1434B02A71DB3DEDED /* CashuPaymentRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuPaymentRail.swift; sourceTree = "<group>"; };
+		6FCCCDC7618A135010E3BE3F /* PaymentRailRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentRailRegistry.swift; sourceTree = "<group>"; };
+		EF8F229453B6E41382BB7901 /* PaymentRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentRouter.swift; sourceTree = "<group>"; };
+		126B49322B14C72B7AD927EF /* RailModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RailModels.swift; sourceTree = "<group>"; };
+		CC1C4A1C8B0B76DB94E759AB /* PaymentRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentRail.swift; sourceTree = "<group>"; };
+		ED21EA8985F5B60C284A2110 /* PaymentPrivacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentPrivacy.swift; sourceTree = "<group>"; };
 		428000000000000000000002 /* NDEFTextRecordTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/NDEFTextRecordTests.swift; sourceTree = "<group>"; };
 		14B9795059FDE9BAEE232693 /* MintPickerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintPickerRow.swift; sourceTree = "<group>"; };
 		6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreStagedMintRow.swift; sourceTree = "<group>"; };
@@ -434,6 +482,7 @@
 		FC76C191800770CE8D66B4A0 /* QRContextAccessibilityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QRContextAccessibilityTests.swift; path = CashuWalletTests/QRContextAccessibilityTests.swift; sourceTree = "<group>"; };
 		T1A0000000000001 /* MainTabUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MainTabUITests.swift; path = CashuWalletUITests/MainTabUITests.swift; sourceTree = "<group>"; };
 		T1A0000000000002 /* ReceiveUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ReceiveUITests.swift; path = CashuWalletUITests/ReceiveUITests.swift; sourceTree = "<group>"; };
+		98D076796DE29FECBEA170AD /* OnchainSendReviewUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OnchainSendReviewUITests.swift; path = CashuWalletUITests/OnchainSendReviewUITests.swift; sourceTree = "<group>"; };
 		T1A0000000000003 /* SettingsUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsUITests.swift; path = CashuWalletUITests/SettingsUITests.swift; sourceTree = "<group>"; };
 		T1A0000000000004 /* UITestBase.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = UITestBase.swift; path = CashuWalletUITests/UITestBase.swift; sourceTree = "<group>"; };
 		T1A0000000000009 /* OnboardingChassisUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = OnboardingChassisUITests.swift; path = CashuWalletUITests/OnboardingChassisUITests.swift; sourceTree = "<group>"; };
@@ -490,6 +539,7 @@
 			files = (
 				72AF0EF32FEF2165001AD6AC /* Sentry in Frameworks */,
 				720E47A62FEC721E00E02CD0 /* Cdk in Frameworks */,
+				BDC0000000000003 /* BitcoinDevKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -513,6 +563,56 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0BD490311C4FE1C7E617A8D0 /* Bitcoin */ = {
+			isa = PBXGroup;
+			children = (
+				77D8730FAF26F91607DE17D8 /* PrivatePaymentToggleRow.swift */,
+				04C83B4210CDDF126ECB87EA /* OnchainSendReview.swift */,
+				ACF089E8B43E8E615EAAC37F /* OnchainReceiveAddressView.swift */,
+				6B8F4353D67890CC1CFDFF15 /* OnchainTransactionDetailView.swift */,
+				EA276EB15FD55B6CA057CFD9 /* BitcoinSettingsView.swift */,
+			);
+			path = Bitcoin;
+			sourceTree = "<group>";
+		};
+		DB69938B2976CA09FB4C8E05 /* Onchain */ = {
+			isa = PBXGroup;
+			children = (
+				E8AF8A5E2B96A8CBC7AABA40 /* OnchainNetwork.swift */,
+				8DB4E2E24DDC0EE9401FADC5 /* OnchainChainServer.swift */,
+				5F48E27C3F25B9FB3B42519F /* OnchainRailActivation.swift */,
+				3204396E1098843A4190AC10 /* OnchainRailSettings.swift */,
+				32B33C8E8F89F9969C41D284 /* OnchainWalletService.swift */,
+				C2F151839305BC6A5DD1DEAC /* OnchainWalletStorage.swift */,
+				769F42C3926A9E9E31CCC880 /* BdkOnchainWalletService.swift */,
+				41CCDF2A2EA18632A25CBC50 /* FakeOnchainWalletService.swift */,
+				38A3F8CA63E40CFCD7D537D8 /* OnchainPaymentRail.swift */,
+			);
+			path = Onchain;
+			sourceTree = "<group>";
+		};
+		39FD8BBCF56A20395FA9F68C /* Cashu */ = {
+			isa = PBXGroup;
+			children = (
+				497AAC1434B02A71DB3DEDED /* CashuPaymentRail.swift */,
+			);
+			path = Cashu;
+			sourceTree = "<group>";
+		};
+		96EC35C3D4AC2FDCD1DB08B6 /* Rails */ = {
+			isa = PBXGroup;
+			children = (
+				ED21EA8985F5B60C284A2110 /* PaymentPrivacy.swift */,
+				CC1C4A1C8B0B76DB94E759AB /* PaymentRail.swift */,
+				126B49322B14C72B7AD927EF /* RailModels.swift */,
+				EF8F229453B6E41382BB7901 /* PaymentRouter.swift */,
+				6FCCCDC7618A135010E3BE3F /* PaymentRailRegistry.swift */,
+				39FD8BBCF56A20395FA9F68C /* Cashu */,
+				DB69938B2976CA09FB4C8E05 /* Onchain */,
+			);
+			path = Rails;
+			sourceTree = "<group>";
+		};
 		172BA94269E4241413C46309 /* CashuWalletTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -575,6 +675,9 @@
 				T1B0000000000012 /* AsciiFieldTerrainTests.swift */,
 				T1B0000000000013 /* AsciiFieldErosionTests.swift */,
 				FC76C191800770CE8D66B4A0 /* QRContextAccessibilityTests.swift */,
+				53ABBF0F25CFD43A43CAA4E3 /* OnchainRailTests.swift */,
+				CA6DAFDBC8CC28B9DAD75B15 /* OnchainReviewFixesTests.swift */,
+				965BBCEF52EC326AE878520E /* BdkOnchainWalletServiceTests.swift */,
 			);
 			name = CashuWalletTests;
 			sourceTree = "<group>";
@@ -663,6 +766,7 @@
 				AC00000000000006 /* CDKCashuRequestInbox.swift */,
 				AC0000000000000C /* NostrMintBackupService.swift */,
 				AC00000000000007 /* CashuRequestListener.swift */,
+				96EC35C3D4AC2FDCD1DB08B6 /* Rails */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -693,6 +797,7 @@
 				4300000000000006 /* Settings */,
 				4300000000000007 /* Components */,
 				4300000000000008 /* Debug */,
+				0BD490311C4FE1C7E617A8D0 /* Bitcoin */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -828,6 +933,7 @@
 				T1A0000000000009 /* OnboardingChassisUITests.swift */,
 				T1A0000000000001 /* MainTabUITests.swift */,
 				T1A0000000000002 /* ReceiveUITests.swift */,
+				98D076796DE29FECBEA170AD /* OnchainSendReviewUITests.swift */,
 				T1A0000000000003 /* SettingsUITests.swift */,
 				A0C011000000000000000002 /* WalletLifecycleUITests.swift */,
 				T1A0000000000004 /* UITestBase.swift */,
@@ -1031,6 +1137,7 @@
 			packageProductDependencies = (
 				720E47A52FEC721E00E02CD0 /* Cdk */,
 				AACC000000000002 /* Sentry */,
+				BDC0000000000002 /* BitcoinDevKit */,
 			);
 			productName = CashuWallet;
 			productReference = 0100000000000001 /* CashuWallet.app */;
@@ -1107,6 +1214,7 @@
 			packageReferences = (
 				720E47A42FEC721E00E02CD0 /* XCRemoteSwiftPackageReference "cdk-swift" */,
 				AACC000000000001 /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
+				BDC0000000000001 /* XCRemoteSwiftPackageReference "bdk-swift" */,
 			);
 			productRefGroup = 4100000000000002 /* Products */;
 			projectDirPath = "";
@@ -1226,6 +1334,9 @@
 				T2B0000000000012 /* AsciiFieldTerrainTests.swift in Sources */,
 				T2B0000000000013 /* AsciiFieldErosionTests.swift in Sources */,
 				895DF0E82C16A824D02D7FCB /* QRContextAccessibilityTests.swift in Sources */,
+				1665F48BBCFB1919FF6F6F99 /* OnchainRailTests.swift in Sources */,
+				703FA0365B0E06586AA573A2 /* OnchainReviewFixesTests.swift in Sources */,
+				158A30405F4E361452037ECB /* BdkOnchainWalletServiceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1388,6 +1499,26 @@
 				E32692A9480E3C49BBF13F46 /* CashuTextRole.swift in Sources */,
 				CM00000000000001 /* CashuMotion.swift in Sources */,
 				B1790D26812303E8F31BC782 /* AmountLockup.swift in Sources */,
+				CF1FC88E9B09C23705A49EAF /* PaymentPrivacy.swift in Sources */,
+				800852BBB99B78ECD25A7411 /* PaymentRail.swift in Sources */,
+				18AC2DF5467CC42AF406552D /* RailModels.swift in Sources */,
+				E880516FCC17807D4253B4CC /* PaymentRouter.swift in Sources */,
+				16224125B72F5009F7B38198 /* PaymentRailRegistry.swift in Sources */,
+				E31D336403B4757634D136D2 /* CashuPaymentRail.swift in Sources */,
+				681DD10A331B6353C9DBB6C8 /* OnchainNetwork.swift in Sources */,
+				A8C3314B169A81F2BCFFE37E /* OnchainChainServer.swift in Sources */,
+				ECACB72F02BFE56F6F280E95 /* OnchainRailActivation.swift in Sources */,
+				000DCDC085CF709FC68A7684 /* OnchainRailSettings.swift in Sources */,
+				60E82818214F214B3D73298D /* OnchainWalletService.swift in Sources */,
+				49794EC2E7F4EF0B1889E6A1 /* OnchainWalletStorage.swift in Sources */,
+				87E301D5BE5F4624333DD359 /* BdkOnchainWalletService.swift in Sources */,
+				4FBEEB3366AB728862452E8A /* FakeOnchainWalletService.swift in Sources */,
+				56EE8B6FCDCF666ABA02BAF0 /* OnchainPaymentRail.swift in Sources */,
+				0A24BD765D6B78E1CB3D5F5A /* PrivatePaymentToggleRow.swift in Sources */,
+				FC4132FF80F9328E7CB7B3F7 /* OnchainSendReview.swift in Sources */,
+				E762CA7504B3B3FBF0AB8D7B /* OnchainReceiveAddressView.swift in Sources */,
+				49661FD82FAA37B5E48F70BD /* OnchainTransactionDetailView.swift in Sources */,
+				47A5D6EBFEC983822E435CBD /* BitcoinSettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1398,6 +1529,7 @@
 				67BDAA1154A191D7ACD57E34 /* WalletIntegrationTests.swift in Sources */,
 				T2A0000000000001 /* MainTabUITests.swift in Sources */,
 				T2A0000000000002 /* ReceiveUITests.swift in Sources */,
+				C8D042804C5A31BBF2028428 /* OnchainSendReviewUITests.swift in Sources */,
 				T2A0000000000003 /* SettingsUITests.swift in Sources */,
 				A0C011000000000000000001 /* WalletLifecycleUITests.swift in Sources */,
 				T2A0000000000004 /* UITestBase.swift in Sources */,
@@ -1742,6 +1874,14 @@
 				minimumVersion = 8.0.0;
 			};
 		};
+		BDC0000000000001 /* XCRemoteSwiftPackageReference "bdk-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/bitcoindevkit/bdk-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 3.2.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1759,6 +1899,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 720E47A42FEC721E00E02CD0 /* XCRemoteSwiftPackageReference "cdk-swift" */;
 			productName = Cdk;
+		};
+		BDC0000000000002 /* BitcoinDevKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BDC0000000000001 /* XCRemoteSwiftPackageReference "bdk-swift" */;
+			productName = BitcoinDevKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

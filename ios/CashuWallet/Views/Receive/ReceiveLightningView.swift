@@ -25,6 +25,15 @@ private struct ReceiveRequestFailure {
 struct ReceiveLightningView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
+    /// The payment rails. With Private off, an on-chain receive shows the
+    /// wallet's own address instead of the mint's deposit address.
+    @EnvironmentObject private var rails: PaymentRailRegistry
+    @State private var ownAddress: RailReceiveRequest?
+    @State private var ownAddressError: String?
+    @State private var ownAddressTask: Task<Void, Never>?
+    /// This screen's privacy once set by the switch or a reopened quote;
+    /// nil follows the remembered default.
+    @State private var receivePrivacy: PaymentPrivacy?
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var npcService = NPCService.shared
@@ -87,6 +96,9 @@ struct ReceiveLightningView: View {
 
     init(quote: MintQuoteInfo? = nil) {
         _mintQuote = State(initialValue: quote)
+        // A stored mint deposit reopened from History shows that address,
+        // whatever the remembered default; the switch can still change it.
+        _receivePrivacy = State(initialValue: quote == nil ? nil : .private)
         _selectedMethod = State(initialValue: quote?.paymentMethod ?? .bolt11)
         _isAmountless = State(initialValue: quote?.isAmountless ?? false)
         _quoteCreatedAt = State(initialValue: quote?.createdAt ?? quote?.updatedAt)
@@ -106,7 +118,90 @@ struct ReceiveLightningView: View {
     @State private var requestActionHeight: CGFloat = 0
 
     private var showsCompactRequest: Bool {
-        mintQuote != nil && !isPaid && requestFailure == nil
+        if showsOwnAddress { return ownAddress != nil }
+        return mintQuote != nil && !isPaid && requestFailure == nil
+    }
+
+    // MARK: Private switch (payment rails)
+
+    /// Which privacies an on-chain receive can take: the mint's deposit
+    /// address (private), the wallet's own address (standard), or both.
+    private var receivePrivacyChoice: PrivacyChoice {
+        rails.router.receivePrivacyChoice(for: .onchainAddress)
+    }
+
+    /// On-chain receive into the wallet's own address.
+    private var showsOwnAddress: Bool {
+        selectedMethod == .onchain && requestFailure == nil && !isPaid
+            && receivePrivacyChoice.resolved(default: receivePrivacy ?? settings.defaultPaymentPrivacy) == .standard
+    }
+
+    private var receivePrivacyRow: some View {
+        PrivatePaymentToggleRow(context: .receive, isPrivate: Binding(
+            get: { (receivePrivacy ?? settings.defaultPaymentPrivacy).isPrivate },
+            set: { isPrivate in
+                let privacy = PaymentPrivacy(isPrivate: isPrivate)
+                guard privacy != (receivePrivacy ?? settings.defaultPaymentPrivacy) else { return }
+                receivePrivacy = privacy
+                // The next payment starts where this one left the switch.
+                settings.privatePaymentsDefault = isPrivate
+                receivePrivacyChanged()
+            }
+        ))
+    }
+
+    /// The switch flipped under the QR: swap to the other address, making it
+    /// the first time it's needed.
+    private func receivePrivacyChanged() {
+        guard selectedMethod == .onchain else { return }
+        if showsOwnAddress {
+            if ownAddress == nil { createOwnAddress() }
+        } else if mintQuote == nil, !isCreatingRequest {
+            createRequest(method: .onchain, amountless: false)
+        }
+    }
+
+    private func createOwnAddress() {
+        ownAddressTask?.cancel()
+        ownAddressError = nil
+        let amount = amountSats > 0 ? amountSats : nil
+        ownAddressTask = Task { @MainActor in
+            do {
+                let request = try await rails.onchain.receiveRequest(amountSat: amount)
+                guard !Task.isCancelled else { return }
+                withAnimation(CashuMotion.reflow) { ownAddress = request }
+            } catch {
+                guard !Task.isCancelled else { return }
+                ownAddressError = OnchainPaymentRail.message(for: error)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var ownAddressContent: some View {
+        if let ownAddress {
+            OnchainOwnAddressContent(
+                request: ownAddress,
+                rail: rails.onchain,
+                showsPrivacySwitch: receivePrivacyChoice.showsSwitch,
+                privacyRow: {
+                    if receivePrivacyChoice.showsSwitch { receivePrivacyRow }
+                },
+                onContentHeight: { requestContentHeight = $0 },
+                onActionHeight: { requestActionHeight = $0 },
+                onDone: { dismiss() }
+            )
+        } else if let ownAddressError {
+            PaymentStatusView(
+                details: [],
+                phase: .failure(message: ownAddressError),
+                failureTitle: "Couldn't Create Address",
+                onDone: { dismiss() },
+                onRetry: { createOwnAddress() }
+            )
+        } else {
+            creatingOverlay
+        }
     }
 
     var body: some View {
@@ -114,6 +209,9 @@ struct ReceiveLightningView: View {
             Group {
                 if let failure = requestFailure {
                     requestFailureView(failure)
+                        .transition(.opacity)
+                } else if showsOwnAddress {
+                    ownAddressContent
                         .transition(.opacity)
                 } else if isPaid, let quote = mintQuote {
                     // Payment received → the same full-screen success the pay/send
@@ -158,7 +256,15 @@ struct ReceiveLightningView: View {
                     }
                 }
 
-                if requestFailure == nil, let quote = mintQuote, !isPaid {
+                if showsOwnAddress, let ownAddress {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ShareLink(item: ownAddress.paymentURI) {
+                            Image(systemName: "square.and.arrow.up")
+                                .toolbarIconTapTarget()
+                        }
+                        .accessibilityLabel("Share address")
+                    }
+                } else if requestFailure == nil, let quote = mintQuote, !isPaid {
                     ToolbarItem(placement: .topBarTrailing) {
                         if quote.paymentMethod == .bolt12 || quote.paymentMethod == .onchain {
                             // Overflow menu keeps Share + New quieter than a
@@ -342,6 +448,8 @@ struct ReceiveLightningView: View {
                 abandonedQuoteTask = nil
                 onchainObservationTask?.cancel()
                 onchainObservationTask = nil
+                ownAddressTask?.cancel()
+                ownAddressTask = nil
             }
         }
         .accessibilityIdentifier("receive-lightning-screen")
@@ -354,7 +462,11 @@ struct ReceiveLightningView: View {
     // MARK: - Computed Properties
 
     private var availableMintMethods: [PaymentMethodKind] {
-        let methods = walletManager.activeMint?.supportedMintMethods ?? [.bolt11]
+        var methods = walletManager.activeMint?.supportedMintMethods ?? [.bolt11]
+        // The on-chain rail can always give an address of its own.
+        if rails.onchain.isAvailable, !methods.contains(.onchain) {
+            methods.append(.onchain)
+        }
         let orderedMethods = PaymentMethodKind.allCases.filter { methods.contains($0) }
         return orderedMethods.isEmpty ? [.bolt11] : orderedMethods
     }
@@ -390,6 +502,12 @@ struct ReceiveLightningView: View {
     }
 
     private var screenTitle: String {
+        if showsOwnAddress {
+            if let ownAddress, rails.onchain.incomingTransaction(to: ownAddress.address) != nil {
+                return "Receiving Bitcoin"
+            }
+            return "Bitcoin Address"
+        }
         let method = requestFailure?.retry.method ?? mintQuote?.paymentMethod
         guard let method else { return "Receive" }
 
@@ -687,6 +805,9 @@ struct ReceiveLightningView: View {
                     }
 
                     VStack(spacing: 0) {
+                        if quote.paymentMethod == .onchain, receivePrivacyChoice.showsSwitch {
+                            receivePrivacyRow
+                        }
                         if quote.paymentMethod == .onchain {
                             // An address that expired with nothing paid has no
                             // amount to show, so it says so in a Status row.
@@ -1130,7 +1251,11 @@ struct ReceiveLightningView: View {
             selectedMethod = .onchain
             isAmountless = false
             amountString = ""
-            createRequest(method: .onchain, amountless: false)
+            if showsOwnAddress {
+                createOwnAddress()
+            } else {
+                createRequest(method: .onchain, amountless: false)
+            }
         } else if option.autoCreates {
             // Any-amount reusable offer: skip the keypad and create now. Set
             // state so the overlay/title/switcher reflect the reusable method,
@@ -1878,4 +2003,5 @@ struct ReusableMintPaymentObservation {
 #Preview {
     ReceiveLightningView()
         .environmentObject(WalletManager())
+        .environmentObject(PaymentRailRegistry.preview())
 }

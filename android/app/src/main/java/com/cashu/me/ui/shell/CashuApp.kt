@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.cashu.me.R
 import com.cashu.me.App.AppContainer
+import com.cashu.me.ui.bitcoin.LocalPaymentRails
 import com.cashu.me.Core.Navigation.CashuRoute
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
@@ -206,6 +207,9 @@ private fun CashuAppContent(container: AppContainer) {
             ) {
                 container.walletManager.onAppEnteredForeground()
             }
+            if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                container.onchainRail.onAppForeground()
+            }
         } else {
             container.cashuRequestListener.stop()
             container.walletManager.stopPendingQuoteForegroundPolling()
@@ -235,8 +239,12 @@ private fun CashuAppContent(container: AppContainer) {
                     if (container.runtimePolicy.pollQuotesInForeground && isRuntimeReadyRef) {
                         container.walletManager.onAppEnteredForeground()
                     }
+                    // A no-op without an on-chain rail; otherwise syncs, and
+                    // keeps syncing each minute while a payment is unconfirmed.
+                    if (isRuntimeReadyRef) container.onchainRail.onAppForeground()
                 }
                 Lifecycle.Event.ON_STOP -> {
+                    container.onchainRail.onAppBackground()
                     container.walletManager.stopPendingQuoteForegroundPolling()
                     container.priceService.stopAutoRefresh()
                     container.npcService.stopBackgroundRefresh()
@@ -293,6 +301,9 @@ private fun CashuAppContent(container: AppContainer) {
     // AnimatedContent — so the curtain survives the onboarding teardown it
     // conceals. See OnboardingHandoff.kt.
     val onboardingHandoff = remember { OnboardingHandoffController() }
+    // Rails reach every screen (and their sheets' windows) from here; previews
+    // and component tests have none and stay the Cashu-only wallet.
+    CompositionLocalProvider(LocalPaymentRails provides container.paymentRails) {
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = gate,
@@ -309,6 +320,7 @@ private fun CashuAppContent(container: AppContainer) {
                     walletManager = container.walletManager,
                     nostrMintBackupService = container.nostrMintBackupService,
                     handoff = onboardingHandoff,
+                    allowCleartextLocalTestMints = container.runtimePolicy.allowCleartextLocalTestMints,
                 )
                 AppGate.Shell -> AuthenticatedShell(container = container)
             }
@@ -323,6 +335,7 @@ private fun CashuAppContent(container: AppContainer) {
         // The handoff curtain — topmost, full cover; the gate flip plays
         // beneath it unseen.
         OnboardingHandoffHost(onboardingHandoff)
+    }
     }
 }
 
@@ -413,7 +426,8 @@ private fun AuthenticatedShell(container: AppContainer) {
         }
     }
     LaunchedEffect(homeArrival) {
-        container.walletManager.state
+        // One wallet: on-chain rail rows and balance arrive the same way.
+        container.paymentRails.unifiedWalletState
             .map { state ->
                 val rows = state.liveRecentRows()
                 Triple(state.homeSnapshot(rows), state.hasLoadedTransactions, rows)
@@ -426,6 +440,14 @@ private fun AuthenticatedShell(container: AppContainer) {
             homeArrival.receive(
                 HomeReceipt(event.amount, event.unit, homeOwned = event.homeOwnsSuccessHaptic),
             )
+        }
+    }
+    LaunchedEffect(homeArrival) {
+        // An incoming on-chain payment seen by a sync has no flow of its own
+        // to confirm it, so Home owns its haptic and beat, like a background
+        // ecash receipt.
+        container.onchainRail.arrivals.collect { arrival ->
+            homeArrival.receive(HomeReceipt(arrival.amountSat, "sat", homeOwned = true))
         }
     }
     var receiptSheetOpen by remember { mutableStateOf(false) }

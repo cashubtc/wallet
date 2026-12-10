@@ -154,6 +154,56 @@ internal fun buildSendPaymentDetails(
     return SendPaymentDetails(rows)
 }
 
+/**
+ * The on-chain rail's terminal rows (Private off): Method, To, Amount,
+ * Network fee and Total. While sending they show the reviewed quote; the
+ * sent face replaces them with what was actually broadcast
+ * ([onchainSendPaymentDetails] with a result). The rail refuses to sign a
+ * payment whose fee grew or whose amount changed since review, so the two
+ * normally agree; a Speed up later changes the fee, which History shows.
+ */
+internal fun onchainSendPaymentDetails(quote: com.cashu.me.Core.Rails.RailSendQuote): SendPaymentDetails =
+    onchainSendPaymentDetails(quote.request.destination.address, quote.amountSat, quote.feeSat)
+
+/** The rows for what was broadcast, keeping [sending]'s destination. */
+internal fun onchainSendPaymentDetails(
+    result: com.cashu.me.Core.Rails.RailSendResult,
+    sending: SendPaymentDetails,
+): SendPaymentDetails {
+    // Unknown amounts (a payment found only by its id) keep the reviewed rows.
+    if (result.amountSat <= 0) return sending
+    val address = sending.rows.firstOrNull { it.key == SendPaymentDetailKey.Destination }
+        ?.let { (it.value as? SendPaymentDetailValue.Text)?.text }
+        ?: return sending
+    return onchainSendPaymentDetails(address, result.amountSat, result.feeSat)
+}
+
+internal fun onchainSendPaymentDetails(address: String, amountSat: Long, feeSat: Long): SendPaymentDetails =
+    SendPaymentDetails(
+        listOf(
+            textRow(SendPaymentDetailKey.Method, "Method", "On-chain, from this wallet"),
+            textRow(
+                SendPaymentDetailKey.Destination,
+                "To",
+                address,
+                valueMonospaced = true,
+            ),
+            satsRow(SendPaymentDetailKey.Amount, "Amount", amountSat),
+            SendPaymentDetailRow(
+                key = SendPaymentDetailKey.NetworkFee,
+                label = "Network fee",
+                value = SendPaymentDetailValue.Sats(feeSat),
+                valueMonospaced = true,
+            ),
+            SendPaymentDetailRow(
+                key = SendPaymentDetailKey.Total,
+                label = "Total",
+                value = SendPaymentDetailValue.Sats(amountSat + feeSat),
+                valueMonospaced = true,
+            ),
+        ),
+    )
+
 private fun buildMeltDetails(
     rail: LockedRail.Melt,
     amountSats: Long,

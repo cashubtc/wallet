@@ -156,6 +156,22 @@ class SettingsManager: ObservableObject {
         }
     }
 
+    /// The Private switch's remembered position, shared by Send, Receive and
+    /// Settings → Bitcoin ("Private by default"). Flipping the switch on a
+    /// payment updates it, so the next payment starts where the last one left.
+    @Published var privatePaymentsDefault: Bool {
+        didSet {
+            guard privatePaymentsDefault != oldValue else { return }
+            settingsStore.privatePaymentsDefault = privatePaymentsDefault
+        }
+    }
+
+    /// `privatePaymentsDefault` as a privacy.
+    var defaultPaymentPrivacy: PaymentPrivacy {
+        get { PaymentPrivacy(isPrivate: privatePaymentsDefault) }
+        set { privatePaymentsDefault = newValue.isPrivate }
+    }
+
     @Published var sentryEnabled: Bool {
         didSet {
             settingsStore.sentryEnabled = sentryEnabled
@@ -203,6 +219,7 @@ class SettingsManager: ObservableObject {
         self.hideBalances = settingsStore.hideBalances
         self.appLockEnabled = settingsStore.appLockEnabled
         self.sentryEnabled = settingsStore.sentryEnabled
+        self.privatePaymentsDefault = settingsStore.privatePaymentsDefault
 
         if loadedP2PKKeys.encounteredLegacySecrets {
             do {

@@ -99,6 +99,13 @@ class WalletManager(
 
     internal var cashuRequestListener: CashuRequestListener? = null
 
+    /**
+     * Wired by AppContainer: closes the on-chain rail's wallet before this
+     * wallet's seed or files change (delete, restore, new wallet), so its
+     * database moves or goes with the rest of the wallet.
+     */
+    internal var walletBoundaryHandler: (suspend () -> Unit)? = null
+
     private val exceptionHandler = CoroutineExceptionHandler { _, error ->
         AppLogger.wallet.error("Unhandled wallet coroutine error", error)
         update { copy(isLoading = false, errorMessage = error.message ?: error::class.simpleName) }
@@ -385,6 +392,7 @@ class WalletManager(
             initializationMutex.withLock {
                 cashuRequestListener?.pauseForWalletBoundary()
                 nwcManager.stop()
+                walletBoundaryHandler?.invoke()
                 gateway.closeWalletRepository()
                 recoverWalletReplacement()
                 withContext(Dispatchers.IO) { replacement.finishRestore() }
@@ -1962,6 +1970,7 @@ class WalletManager(
         pendingMeltWaiters.values.toList().forEach { it.cancelAndJoin() }
         pendingMeltWaiters.clear()
         nwcManager.stop()
+        walletBoundaryHandler?.invoke()
         gateway.closeWalletRepository()
         mintInfoRefresher.clear()
         update { copy(isRuntimeReady = false) }
