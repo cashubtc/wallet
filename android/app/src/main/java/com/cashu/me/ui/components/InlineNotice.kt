@@ -1,7 +1,5 @@
 package com.cashu.me.ui.components
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import com.cashu.me.ui.theme.CashuColors
 import com.cashu.me.ui.theme.CashuTheme
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private val NoticeIconSize = 18.dp
 private val NoticePadding = 12.dp
@@ -157,24 +158,41 @@ fun InlineNotice(
                         textAlign = align,
                     )
                 }
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = content,
-                    textAlign = align,
-                )
-                if (detail != null) {
-                    // iOS sets the detail at the message's size.
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = content,
-                        textAlign = align,
-                    )
+                // An error or caution often carries the mint's own sentence,
+                // which people copy into a support message, so a long press
+                // selects it. Nothing here dismisses on a tap, so selection
+                // takes no gesture away.
+                Selectable(selectable = severity == NoticeSeverity.Error || severity == NoticeSeverity.Caution) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+                    ) {
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = content,
+                            textAlign = align,
+                        )
+                        if (detail != null) {
+                            // iOS sets the detail at the message's size.
+                            Text(
+                                text = detail,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = content,
+                                textAlign = align,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/** Wraps [content] in a [SelectionContainer] when [selectable], and leaves it alone otherwise. */
+@Composable
+internal fun Selectable(selectable: Boolean, content: @Composable () -> Unit) {
+    if (selectable) SelectionContainer(content = content) else content()
 }
 
 /**

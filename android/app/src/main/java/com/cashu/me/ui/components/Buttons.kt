@@ -11,10 +11,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -33,7 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,11 +44,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
+import androidx.compose.runtime.getValue
 
 // Full-width CTAs (incl. home Receive/Send). +10% over the original 58/16
 // iOS-large glass capsule sizing for a taller Android press target.
@@ -207,6 +204,18 @@ fun PrimaryButton(
         contentPadding = PaddingValues(horizontal = CashuTheme.spacing.section, vertical = ButtonContentVertical),
     ) {
         Box(contentAlignment = Alignment.Center) {
+            // The label's line box stays laid out, unseen, under whatever is
+            // showing, so the button keeps the label's height while the
+            // spinner stands in. At a large font scale the label is taller
+            // than the spinner, and the button shrank, moving the actions
+            // stacked beside it.
+            Text(
+                text = text,
+                modifier = Modifier
+                    .graphicsLayer { alpha = 0f }
+                    .clearAndSetSemantics {},
+                style = CashuTheme.type.buttonLabel,
+            )
             // The spinner is a morph *target*, not a branch outside the
             // animation — a `if (loading)` wrapper around this AnimatedContent
             // hard-cut the label away, which was the one place the CTA visibly

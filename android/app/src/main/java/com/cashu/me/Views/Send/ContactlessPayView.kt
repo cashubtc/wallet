@@ -1,7 +1,6 @@
 package com.cashu.me.Views.Send
 
 import com.cashu.me.ui.components.findActivity
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.nfc.NdefMessage
@@ -33,12 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -71,6 +68,8 @@ import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Android has no system-owned NFC reader sheet, so reader mode renders as a
@@ -177,7 +176,7 @@ fun ContactlessPayView(
                         lastPaymentAmount = null
                         error = null
                         runCatching {
-                            status = "Reading payment request..."
+                            status = "Reading payment request…"
                             val payload = withContext(Dispatchers.IO) { readFirstNdefPayload(tag) }
                             when (val input = service.decodePaymentInput(payload)) {
                                 is NFCPaymentInput.CashuRequest -> {

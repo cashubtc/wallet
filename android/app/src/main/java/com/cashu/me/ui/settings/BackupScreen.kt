@@ -1,6 +1,5 @@
 package com.cashu.me.ui.settings
 
-import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -25,17 +24,9 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -44,12 +35,13 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.ui.components.SheetHeader
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.security.rememberWalletAuthenticationLauncher
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
-import kotlinx.coroutines.launch
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Settings → Backup & Restore → "Backup seed phrase" (iOS `BackupView`): a quiet
@@ -72,10 +64,7 @@ fun BackupSeedSheet(
     } + CashuTheme.spacing.default * 2
     val revealedText = remember(words) { words.joinToString(" ") }
 
-    val haptics = LocalHapticFeedback.current
-    val clipboard = LocalClipboard.current
-    val clipboardScope = rememberCoroutineScope()
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val authenticate = rememberWalletAuthenticationLauncher(appLockManager)
     val reduceMotion = rememberReducedMotion()
     val revealEnterSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -160,13 +149,12 @@ fun BackupSeedSheet(
                     onClick = {
                         if (revealed) {
                             authenticate("Copy your seed phrase") {
-                                clipboardScope.launch {
-                                    clipboard.setClipEntry(
-                                        ClipEntry(ClipData.newPlainText("Recovery phrase", revealedText)),
-                                    )
-                                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    confirmationToastController?.show("Copied recovery phrase")
-                                }
+                                copyAction.copy(
+                                    revealedText,
+                                    "Copied recovery phrase",
+                                    label = "Recovery phrase",
+                                    sensitive = true,
+                                )
                             }
                         } else {
                             authenticate("Reveal your seed phrase") { revealed = true }

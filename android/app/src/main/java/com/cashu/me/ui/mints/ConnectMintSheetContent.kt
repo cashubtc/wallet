@@ -23,12 +23,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -60,6 +57,8 @@ import com.cashu.me.ui.navigation.connectMintBackAction
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Where the connect-a-mint sheet was opened from. Only the header differs: from
@@ -289,11 +288,6 @@ internal fun SuggestedMintsFace(
             }
         }
 
-        if (error != null) {
-            Spacer(Modifier.height(CashuTheme.spacing.default))
-            InlineNotice(text = error, severity = NoticeSeverity.Error)
-        }
-
         Spacer(Modifier.height(CashuTheme.spacing.loose))
         Column(verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default)) {
             GhostButton(
@@ -321,6 +315,13 @@ internal fun SuggestedMintsFace(
                         .testTag(UiTestTags.ConnectMintDiscover),
                 )
             }
+        }
+
+        // A failed add explains itself below the buttons, so neither the
+        // rows nor "Add by URL" move under the finger when it appears.
+        if (error != null) {
+            Spacer(Modifier.height(CashuTheme.spacing.default))
+            InlineNotice(text = error, severity = NoticeSeverity.Error)
         }
     }
 }

@@ -101,7 +101,10 @@ fun AmountHero(
             rollDigits = rollDigits,
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(
-                minFontSize = style.fontSize * AmountHeroMinScale,
+                // The floor is the default text size's floor: at large text a
+                // long amount may shrink back to what everyone else sees, so
+                // it is never cut short.
+                minFontSize = style.fontSize * AmountHeroMinScale / LocalDensity.current.fontScale.coerceAtLeast(1f),
                 maxFontSize = style.fontSize,
             ),
             semanticsLabel = accessibilityLabel
@@ -113,6 +116,16 @@ fun AmountHero(
 
 /** One autoscale floor for every hero, rather than the 0.4/0.5/0.7 spread. */
 const val AmountHeroMinScale = 0.5f
+
+/**
+ * Auto-size for a one-line amount that must never be cut short: it runs at
+ * [this] style's size and shrinks to the hero's floor when the line is too
+ * narrow (Home's fiat line under a long won or rupiah balance).
+ */
+internal fun TextStyle.shrinkToFit(): TextAutoSize = TextAutoSize.StepBased(
+    minFontSize = fontSize * AmountHeroMinScale,
+    maxFontSize = fontSize,
+)
 
 /** The height an [AmountHero] occupies, for parents that must pre-reserve it. */
 @Composable

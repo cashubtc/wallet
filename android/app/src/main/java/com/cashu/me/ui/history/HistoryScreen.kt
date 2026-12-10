@@ -78,6 +78,7 @@ import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.inertWhileLeaving
@@ -569,6 +570,9 @@ internal fun unifiedFiltered(
             is HistoryItem.Tx -> {
                 val tx = item.transaction
                 TransactionDisplay.title(tx, mints).contains(normalizedQuery, ignoreCase = true) ||
+                    // "Payment failed" doesn't name its rail, so the rail still finds it.
+                    (tx.status == TransactionStatus.Failed &&
+                        failedRailName(tx.kind).contains(normalizedQuery, ignoreCase = true)) ||
                     (!tx.isUnfundedAddress && tx.amount.toString().contains(normalizedQuery)) ||
                     tx.displayDescription?.contains(normalizedQuery, ignoreCase = true) == true
             }
@@ -638,4 +642,11 @@ private val FilterListCircleFilled: ImageVector by lazy {
         pathFillType = PathFillType.EvenOdd,
         fill = SolidColor(Color.Black),
     ).build()
+}
+
+/** The rail a failed payment went over, for History search. */
+private fun failedRailName(kind: TransactionKind): String = when (kind) {
+    TransactionKind.Lightning -> "lightning"
+    TransactionKind.Onchain -> "bitcoin"
+    TransactionKind.Ecash -> "ecash"
 }

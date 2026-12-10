@@ -191,7 +191,7 @@ fun TransactionRow(
  * takes the whole width.
  */
 @Composable
-private fun LedgerRowLayout(
+internal fun LedgerRowLayout(
     icon: @Composable () -> Unit,
     title: @Composable () -> Unit,
     subtitle: @Composable () -> Unit,

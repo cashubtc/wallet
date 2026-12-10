@@ -1,5 +1,9 @@
 package com.cashu.me.ui.home
 
+import androidx.compose.ui.unit.Constraints
+
+import androidx.compose.ui.layout.Layout
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -44,11 +48,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -100,6 +102,8 @@ import com.cashu.me.ui.components.neutralActionButtonColors
 import com.cashu.me.ui.components.formatRelativeTimestamp
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 internal object HomeActionAccessibility {
     const val ReceiveClickLabel =
@@ -699,16 +703,17 @@ internal fun ActionDuet(
     // chips) rather than the inverted-ink PrimaryButton default, which reads
     // as too strong for a pair of equally-weighted actions.
     val actionColors = neutralActionButtonColors()
-    Row(
+    // Side by side while both words fit whole in half the width; stacked,
+    // each full width, once they don't (a small phone at the largest text),
+    // so a label never breaks mid-word.
+    val gap = CashuTheme.spacing.default
+    Layout(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+        content = {
         PrimaryButton(
             text = "Receive",
             onClick = onReceive,
             modifier = Modifier
-                .weight(1f)
                 .homeActionSemantics(
                     label = "Receive",
                     onClickLabel = HomeActionAccessibility.ReceiveClickLabel,
@@ -723,7 +728,6 @@ internal fun ActionDuet(
             text = "Send",
             onClick = onSend,
             modifier = Modifier
-                .weight(1f)
                 .homeActionSemantics(
                     label = "Send",
                     onClickLabel = HomeActionAccessibility.SendClickLabel,
@@ -734,6 +738,32 @@ internal fun ActionDuet(
             enabled = sendEnabled,
             colors = actionColors,
         )
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val gapPx = gap.roundToPx()
+        val half = ((width - gapPx) / 2).coerceAtLeast(0)
+        val sideBySide = measurables.all { it.maxIntrinsicWidth(constraints.maxHeight) <= half }
+        val itemWidth = if (sideBySide) half else width
+        val placeables = measurables.map { it.measure(Constraints.fixedWidth(itemWidth)) }
+        val height = if (sideBySide) {
+            placeables.maxOf { it.height }
+        } else {
+            placeables.sumOf { it.height } + gapPx * (placeables.size - 1)
+        }
+        layout(width, height) {
+            var x = 0
+            var y = 0
+            placeables.forEach { placeable ->
+                if (sideBySide) {
+                    placeable.placeRelative(x, (height - placeable.height) / 2)
+                    x += placeable.width + gapPx
+                } else {
+                    placeable.placeRelative(0, y)
+                    y += placeable.height + gapPx
+                }
+            }
+        }
     }
 }
 

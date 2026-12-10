@@ -14,11 +14,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
@@ -35,6 +33,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.cashudevkit.Token as CdkToken
 import org.cashudevkit.TokenUrEncoder
+import androidx.compose.ui.keepScreenOn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 enum class QRSpeed(val label: String, val intervalMillis: Long) {
     Fast("F", 100),
@@ -116,7 +117,9 @@ fun QRCodeView(
     val imageBitmap = if (isDirectlyStatic) staticBitmap else animatedBitmap
     val unavailable = if (isDirectlyStatic) staticBitmap == null else animatedFailed
     Column(
-        modifier = modifier,
+        // An animated QR takes several seconds of steady scanning, so the
+        // screen stays awake while one shows. Brightness is left alone.
+        modifier = modifier.then(if (totalParts > 1) Modifier.keepScreenOn() else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

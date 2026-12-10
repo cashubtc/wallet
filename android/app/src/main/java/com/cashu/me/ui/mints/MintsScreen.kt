@@ -1,7 +1,9 @@
 package com.cashu.me.ui.mints
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.Constraints
+
+import androidx.compose.ui.layout.Layout
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,6 +83,8 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
 import com.cashu.me.ui.testing.UiTestTags
 import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -442,7 +446,7 @@ private fun SwipeableMintRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MintRow(
+internal fun MintRow(
     mint: MintInfo,
     balanceLabel: String,
     isActive: Boolean,
@@ -499,31 +503,35 @@ private fun MintRow(
                     }
                 }
             }
-            Column(
+            MintRowLabels(
+                name = {
+                    Text(
+                        text = mint.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                url = {
+                    Text(
+                        text = shortenMintUrl(mint.url),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                },
+                // Quiet trailing balance (iOS: "N sat" subheadline secondary).
+                // Payment-method chips live in Mint Detail, not on list rows.
+                balance = {
+                    Text(
+                        text = balanceLabel,
+                        style = MaterialTheme.typography.bodyMedium.withMonoDigits(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.micro),
-            ) {
-                Text(
-                    text = mint.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = shortenMintUrl(mint.url),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
-                )
-            }
-            // Quiet trailing balance (iOS: "N sat" subheadline secondary).
-            // Payment-method chips live in Mint Detail, not on list rows.
-            Text(
-                text = balanceLabel,
-                style = MaterialTheme.typography.bodyMedium.withMonoDigits(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
@@ -564,6 +572,54 @@ private fun MintRow(
                     onRemoveLongPress()
                 },
             )
+        }
+    }
+}
+
+/**
+ * A mint row's name over its address, with the balance beside them. The
+ * balance is never cut short and the name gives way first, ending in an
+ * ellipsis. When the balance would leave the name less room than it takes
+ * itself (a large balance on a small phone, or the largest text), the balance
+ * moves under the address, at the start, and the name takes the whole width,
+ * as History's rows do.
+ */
+@Composable
+private fun MintRowLabels(
+    name: @Composable () -> Unit,
+    url: @Composable () -> Unit,
+    balance: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val gap = CashuTheme.spacing.default
+    val lineGap = CashuTheme.spacing.micro
+    Layout(contents = listOf(name, url, balance), modifier = modifier) { slots, constraints ->
+        val (nameSlot, urlSlot, balanceSlot) = slots
+        val width = constraints.maxWidth
+        val gapPx = gap.roundToPx()
+        val lineGapPx = lineGap.roundToPx()
+        val balanceNeeds = balanceSlot.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
+        val besideRoom = width - balanceNeeds - gapPx
+        val stacked = besideRoom < balanceNeeds
+        val textWidth = if (stacked) width else besideRoom.coerceAtLeast(0)
+        val textConstraints = Constraints(maxWidth = textWidth)
+        val namePlaceables = nameSlot.map { it.measure(textConstraints) }
+        val urlPlaceables = urlSlot.map { it.measure(textConstraints) }
+        val balancePlaceables = balanceSlot.map { it.measure(Constraints(maxWidth = width)) }
+        val lines = if (stacked) namePlaceables + urlPlaceables + balancePlaceables else namePlaceables + urlPlaceables
+        val textHeight = lines.sumOf { it.height } + lineGapPx * (lines.size - 1).coerceAtLeast(0)
+        val balanceHeight = if (stacked) 0 else balancePlaceables.sumOf { it.height }
+        val height = maxOf(textHeight, balanceHeight)
+        layout(width, height) {
+            var y = (height - textHeight) / 2
+            lines.forEach { line ->
+                line.placeRelative(0, y)
+                y += line.height + lineGapPx
+            }
+            if (!stacked) {
+                var by = (height - balanceHeight) / 2
+                balancePlaceables.forEach { it.placeRelative(width - it.width, by); by += it.height }
+            }
         }
     }
 }

@@ -40,13 +40,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -73,6 +71,8 @@ import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.MintMethodChips
 import com.cashu.me.ui.theme.CashuTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private val DiscoveryActionGlyphSize = 28.dp
 
@@ -226,31 +226,8 @@ fun MintDiscoveryContent(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = CashuTheme.spacing.section),
                 ) {
-                    if (discoveryState.isDiscovering) {
-                        item(key = "discovering", contentType = "discovering") {
-                            DiscoveringRow(modifier = Modifier.animateItem())
-                        }
-                    }
-
-                    if (addedMints.isNotEmpty()) {
-                        item(key = "added-header", contentType = "section-header") {
-                            DiscoverySectionHeader("Added", modifier = Modifier.animateItem())
-                        }
-                        items(
-                            items = addedMints,
-                            key = { "mint-${it.url}" },
-                            contentType = { "discovery-row" },
-                        ) { mint ->
-                            Column(modifier = Modifier.animateItem()) {
-                                DiscoveryRow(
-                                    mint = mint,
-                                    state = DiscoveryRowState.Added,
-                                    onAdd = {},
-                                )
-                            }
-                        }
-                    }
-
+                    // Discovered first and Added after it, with the status
+                    // line at the end: rows above it don't move when it goes.
                     if (discoverableMints.isNotEmpty()) {
                         item(key = "discovered-header", contentType = "section-header") {
                             DiscoverySectionHeader("Discovered", modifier = Modifier.animateItem())
@@ -289,6 +266,31 @@ fun MintDiscoveryContent(
                                     },
                                 )
                             }
+                        }
+                    }
+
+                    if (addedMints.isNotEmpty()) {
+                        item(key = "added-header", contentType = "section-header") {
+                            DiscoverySectionHeader("Added", modifier = Modifier.animateItem())
+                        }
+                        items(
+                            items = addedMints,
+                            key = { "mint-${it.url}" },
+                            contentType = { "discovery-row" },
+                        ) { mint ->
+                            Column(modifier = Modifier.animateItem()) {
+                                DiscoveryRow(
+                                    mint = mint,
+                                    state = DiscoveryRowState.Added,
+                                    onAdd = {},
+                                )
+                            }
+                        }
+                    }
+
+                    if (discoveryState.isDiscovering) {
+                        item(key = "discovering", contentType = "discovering") {
+                            DiscoveringRow(modifier = Modifier.animateItem())
                         }
                     }
                 }

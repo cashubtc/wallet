@@ -1,9 +1,7 @@
 package com.cashu.me.ui.receive.nfc
 
 import com.cashu.me.ui.components.findActivity
-import android.app.Activity
 import android.content.ComponentName
-import android.content.Context
 import android.nfc.NfcAdapter
 import android.nfc.cardemulation.CardEmulation
 import android.os.Build
@@ -40,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -70,6 +67,7 @@ import com.cashu.me.ui.receive.isNfcTransferActive
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
+import androidx.compose.runtime.getValue
 
 private const val NfcIndicatorResizeMillis = 220
 private const val NfcIndicatorFadeOutMillis = 90
@@ -342,7 +340,7 @@ internal fun NfcReceiveOverlayContent(
             else -> "Transfer complete — you can move the phones apart."
         },
         successAmount = successAmountLabel,
-        doneLabel = if (phase == NfcReceivePhase.Failure) "Try again" else "Done",
+        doneLabel = if (phase == NfcReceivePhase.Failure) "Try Again" else "Done",
         onDone = when (phase) {
             NfcReceivePhase.Success -> onSuccessDone
             NfcReceivePhase.Failure -> onRetry

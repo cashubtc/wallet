@@ -2,9 +2,12 @@ package com.cashu.me.ui.mints
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.ui.theme.CashuTheme
 
@@ -17,9 +20,11 @@ fun mintConnectionStates() {
     CashuTheme {
         Surface {
             Column {
-                MintConnectionStatus(MintConnectionState.Offline, showsRecovery = true, onRetry = {})
-                MintConnectionStatus(MintConnectionState.Checking, showsRecovery = true, onRetry = {})
-                MintConnectionStatus(MintConnectionState.Online, showsRecovery = false, onRetry = {})
+                MintConnectionStatus(MintConnectionState.Offline, showsRecovery = true)
+                MintRefreshRecovery(checking = false, onRetry = {}, modifier = Modifier.padding(horizontal = 16.dp))
+                MintConnectionStatus(MintConnectionState.Checking, showsRecovery = true)
+                MintRefreshRecovery(checking = true, onRetry = {}, modifier = Modifier.padding(horizontal = 16.dp))
+                MintConnectionStatus(MintConnectionState.Online, showsRecovery = false)
             }
         }
     }

@@ -2,7 +2,6 @@
 
 package com.cashu.me.ui.receive
 
-import android.content.ClipData
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -29,13 +28,10 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -46,14 +42,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.inertWhileLeaving
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SheetHeader
+import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
@@ -62,10 +59,8 @@ import com.cashu.me.ui.theme.withSlashedZero
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -76,6 +71,9 @@ import com.cashu.me.Core.NPCService
 import com.cashu.me.Core.SettingsManager
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** A native modal owns one focused receive session, from QR through receipt. */
 @Composable
@@ -178,10 +176,9 @@ internal fun LightningAddressReceiveContent(
     retrying: Boolean = false,
     preparing: Boolean = false,
 ) {
-    val clipboard = LocalClipboard.current
+    val copyAction = rememberCopyAction()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val toast = LocalConfirmationToastController.current
     val reducedMotion = rememberReducedMotion()
     val hasAddress = shouldShowLightningAddressQrAndActions(address)
     Column(Modifier.fillMaxSize().testTag("lightning-address-modal-content")) {
@@ -223,7 +220,7 @@ internal fun LightningAddressReceiveContent(
                         ) {
                             if (hasAddress) {
                                 QrCard(address, size = qrSize, staticOnly = true,
-                                    shareSubject = "Lightning Address", confirmationMessage = "Copied lightning address")
+                                    shareSubject = "Lightning Address", confirmationMessage = "Copied Lightning address")
                                 Spacer(Modifier.height(CashuTheme.spacing.comfortable))
                                 Text(
                                     text = address,
@@ -247,7 +244,9 @@ internal fun LightningAddressReceiveContent(
                                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                             }
                             if (onRetry != null) {
-                                TextButton(onClick = onRetry, enabled = !retrying) { Text("Try again") }
+                                // The shared text action, so it dims under the finger like every other.
+                                GhostButton("Try again", onClick = onRetry, context = TextButtonContext.Compact,
+                                    enabled = !retrying)
                             }
                         }
                     }
@@ -257,10 +256,7 @@ internal fun LightningAddressReceiveContent(
                         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
                     ) {
                         SecondaryButton("Copy", onClick = {
-                            scope.launch {
-                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Lightning Address", address)))
-                                toast?.show("Copied lightning address")
-                            }
+                            copyAction.copy(address, "Copied Lightning address", label = "Lightning Address")
                         }, modifier = Modifier.weight(1f))
                         PrimaryButton("Share", onClick = { context.shareText(address, "Lightning Address") },
                             colors = ButtonDefaults.buttonColors(), modifier = Modifier.weight(1f))

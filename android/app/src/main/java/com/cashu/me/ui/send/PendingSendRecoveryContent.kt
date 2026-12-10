@@ -1,6 +1,5 @@
 package com.cashu.me.ui.send
 
-import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -35,18 +34,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -88,6 +83,10 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.fadeThrough
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.cashu.me.ui.components.rememberCopyAction
+import com.cashu.me.ui.components.rememberAccessibilityAnnouncer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 internal enum class SendRecoveryActivity { Idle, Checking, Reclaiming }
 
@@ -204,10 +203,11 @@ internal fun PendingSendRecoveryContent(
     BackHandler(enabled = working) {}
     val scope = rememberCoroutineScope()
     val toast = LocalConfirmationToastController.current
+    val announce = rememberAccessibilityAnnouncer()
 
     fun resolve(send: PendingSend? = null) {
         activity = if (send == null) SendRecoveryActivity.Checking else SendRecoveryActivity.Reclaiming
-        notice = null
+        // The last notice stays on screen until the new result replaces it.
         scope.launch {
             var snapshot = recovery
             var returned: ReclaimedEcash? = null
@@ -245,7 +245,13 @@ internal fun PendingSendRecoveryContent(
                     returned = returned,
                     formatAmount = amounts::text,
                 )
-                if (result?.isToast == true) toast?.show(result.message) else notice = result
+                if (result?.isToast == true) {
+                    notice = null
+                    toast?.show(result.message)
+                } else {
+                    if (result != null && result == notice) announce(listOfNotNull(result.title, result.message).joinToString(". "))
+                    notice = result
+                }
             } finally {
                 activity = SendRecoveryActivity.Idle
             }
@@ -613,8 +619,7 @@ private fun TokenBlock(
     modifier: Modifier = Modifier,
     dotsRoom: Boolean = false,
 ) {
-    val clipboard = LocalClipboard.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val scope = rememberCoroutineScope()
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -659,12 +664,7 @@ private fun TokenBlock(
                     InspectorRow(
                         label = "Token",
                         value = TransactionDisplay.middleTruncated(send.token),
-                        onClick = {
-                            scope.launch {
-                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Cashu token", send.token)))
-                                confirmationToastController?.show("Copied ecash token")
-                            }
-                        },
+                        onClick = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") },
                         trailingIcon = Icons.Outlined.ContentCopy,
                     )
                 }

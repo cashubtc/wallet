@@ -1,6 +1,5 @@
 package com.cashu.me.ui.shell
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -33,12 +32,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -116,6 +113,18 @@ import com.cashu.me.ui.security.SecureWindowEffect
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.testing.UiTestTags
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.BackEventCompat
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Top-level entry. Replaces `App.ContentView.CashuWalletApp`.
@@ -649,11 +658,45 @@ private fun AuthenticatedShell(container: AppContainer) {
                     }
                 },
         )
+        // Predictive back on the full-screen overlays: while the gesture is
+        // held, the topmost overlay shrinks a little and leans away from the
+        // edge it came from (Material's full-screen back preview), so letting
+        // go shows where back leads. Released without committing, it settles
+        // back; committed, it leaves from that pose and the next opening
+        // starts at rest.
+        val overlayBackPreview = remember { Animatable(0f) }
+        var overlayBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+        var overlayBackTarget by remember { mutableStateOf<ShellOverlay?>(null) }
+        LaunchedEffect(activeScannerTarget != null, receiveTokenDetail != null) {
+            // Whenever an overlay opens, it starts upright. One that just
+            // closed keeps its pose while it leaves.
+            if (activeScannerTarget != null || receiveTokenDetail != null) {
+                overlayBackTarget = null
+                overlayBackPreview.snapTo(0f)
+            }
+        }
+        val reducedMotion = rememberReducedMotion()
+        val density = LocalDensity.current
+        fun Modifier.overlayBackPreview(overlay: ShellOverlay): Modifier = graphicsLayer {
+            val progress = if (overlayBackTarget == overlay) overlayBackPreview.value else 0f
+            if (progress > 0f) {
+                val scale = 1f - OverlayBackPreviewShrink * progress
+                scaleX = scale
+                scaleY = scale
+                val lean = with(density) { OverlayBackPreviewLean.toPx() } * progress
+                translationX = if (overlayBackEdge == BackEventCompat.EDGE_LEFT) lean else -lean
+                shape = RoundedCornerShape(OverlayBackPreviewCorner * progress)
+                clip = true
+            }
+        }
         AnimatedVisibility(
             visible = activeScannerTarget != null,
             // The scanner's chrome leaves most of the screen empty; claim
             // every touch so a tap there never lands on the tabs beneath.
-            modifier = Modifier.testTag(UiTestTags.ScannerRoot).pointerInput(Unit) {},
+            modifier = Modifier
+                .testTag(UiTestTags.ScannerRoot)
+                .overlayBackPreview(ShellOverlay.Scanner)
+                .pointerInput(Unit) {},
             enter = overlayEnter,
             exit = overlayExit,
         ) {
@@ -727,6 +770,7 @@ private fun AuthenticatedShell(container: AppContainer) {
         if (receiveTokenDetail != null) lastReceiveTokenDetail = receiveTokenDetail!!
         AnimatedVisibility(
             visible = walletState.isRuntimeReady && receiveTokenDetail != null,
+            modifier = Modifier.overlayBackPreview(ShellOverlay.ReceiveDetail),
             enter = overlayEnter,
             exit = overlayExit,
         ) {
@@ -757,14 +801,43 @@ private fun AuthenticatedShell(container: AppContainer) {
         // OnBackPressedDispatcher and takes precedence over NavHost back handling
         // while an overlay is visible. Receive detail renders above the scanner.
         // Modal sheets live in their own windows and handle back themselves.
-        BackHandler(enabled = !appLockState.isLocked && !appLockState.isObscured && (receiveTokenDetail != null || activeScannerTarget != null)) {
-            when (shellBackAction(receiveTokenDetail != null, activeScannerTarget != null)) {
-                com.cashu.me.ui.navigation.ShellBackAction.CloseReceiveDetail -> {
-                    // Never abandon a redeem in flight.
-                    if (!receiveDetailDismissLocked) receiveTokenDetail = null
+        PredictiveBackHandler(
+            enabled = !appLockState.isLocked && !appLockState.isObscured &&
+                (receiveTokenDetail != null || activeScannerTarget != null),
+        ) { gesture ->
+            val action = shellBackAction(receiveTokenDetail != null, activeScannerTarget != null)
+            // Never preview leaving a redeem in flight: back does nothing then.
+            val previews = !reducedMotion && when (action) {
+                com.cashu.me.ui.navigation.ShellBackAction.CloseReceiveDetail -> !receiveDetailDismissLocked
+                com.cashu.me.ui.navigation.ShellBackAction.CloseScanner -> true
+                null -> false
+            }
+            overlayBackTarget = when (action) {
+                com.cashu.me.ui.navigation.ShellBackAction.CloseReceiveDetail -> ShellOverlay.ReceiveDetail
+                com.cashu.me.ui.navigation.ShellBackAction.CloseScanner -> ShellOverlay.Scanner
+                null -> null
+            }
+            try {
+                gesture.collect { event ->
+                    overlayBackEdge = event.swipeEdge
+                    if (previews) overlayBackPreview.snapTo(event.progress)
                 }
-                com.cashu.me.ui.navigation.ShellBackAction.CloseScanner -> closeScanner()
-                null -> Unit
+                when (action) {
+                    com.cashu.me.ui.navigation.ShellBackAction.CloseReceiveDetail -> {
+                        // Never abandon a redeem in flight.
+                        if (!receiveDetailDismissLocked) {
+                            receiveTokenDetail = null
+                        } else {
+                            overlayBackPreview.animateTo(0f, OverlayBackSettleSpec)
+                        }
+                    }
+                    com.cashu.me.ui.navigation.ShellBackAction.CloseScanner -> closeScanner()
+                    null -> Unit
+                }
+            } catch (cancelled: CancellationException) {
+                // Let go without committing: the overlay settles back upright.
+                withContext(NonCancellable) { overlayBackPreview.animateTo(0f, OverlayBackSettleSpec) }
+                throw cancelled
             }
         }
     }
@@ -969,6 +1042,14 @@ private val paymentRoutes = setOf(
 )
 
 // Camera-surface overlay motion: slide up over the shell, slide back down on close.
+private enum class ShellOverlay { Scanner, ReceiveDetail }
+
+/** Material's full-screen back preview: 90% scale, an 8dp lean, rounding corners. */
+private const val OverlayBackPreviewShrink = 0.1f
+private val OverlayBackPreviewLean = 8.dp
+private val OverlayBackPreviewCorner = 28.dp
+private val OverlayBackSettleSpec = spring<Float>(stiffness = Spring.StiffnessMedium)
+
 private val overlayEnter = slideInVertically(
     spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold),
 ) { it / 5 } + fadeIn(quietSpec())

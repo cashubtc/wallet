@@ -31,16 +31,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -72,7 +69,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -87,6 +83,10 @@ import com.cashu.me.ui.theme.scaledBy
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.atSize
 import com.cashu.me.ui.theme.withSlashedZero
+import androidx.compose.ui.text.input.KeyboardType
+import com.cashu.me.ui.components.IncognitoKeyboard
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // ---------------------------------------------------------------------------
 // Copy
@@ -419,50 +419,56 @@ private fun SeedWordCard(
                 )
             }
 
-            BasicTextField(
-                value = entry.draft,
-                onValueChange = onTyped,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(UiTestTags.SeedWordField)
-                    .focusRequester(focusRequester)
-                    .onPreviewKeyEvent { event ->
-                        // Backspace on an already-empty field steps back a word.
-                        // Inside a non-empty draft it stays an ordinary delete.
-                        if (event.type == KeyEventType.KeyDown &&
-                            event.key == Key.Backspace &&
-                            entry.draft.isEmpty()
-                        ) {
-                            onBackspaceOnEmpty()
-                            true
-                        } else {
-                            false
+            // Incognito: the keyboard must not learn seed words.
+            IncognitoKeyboard {
+                BasicTextField(
+                    value = entry.draft,
+                    onValueChange = onTyped,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(UiTestTags.SeedWordField)
+                        .focusRequester(focusRequester)
+                        .onPreviewKeyEvent { event ->
+                            // Backspace on an already-empty field steps back a word.
+                            // Inside a non-empty draft it stays an ordinary delete.
+                            if (event.type == KeyEventType.KeyDown &&
+                                event.key == Key.Backspace &&
+                                entry.draft.isEmpty()
+                            ) {
+                                onBackspaceOnEmpty()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    textStyle = CashuTheme.type.monoBody.atSize(20.sp).withSlashedZero()
+                        .copy(color = MaterialTheme.colorScheme.onSurface),
+                    singleLine = true,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                    // Seed words are English, so the keyboard opens on Latin
+                    // letters whatever language keyboard is in use.
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { onCommit() },
+                        onDone = { onCommit() },
+                    ),
+                    decorationBox = { inner ->
+                        if (entry.draft.isEmpty()) {
+                            Text(
+                                text = "word ${entry.index + 1}",
+                                style = CashuTheme.type.monoBody.atSize(20.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            )
                         }
+                        inner()
                     },
-                textStyle = CashuTheme.type.monoBody.atSize(20.sp).withSlashedZero()
-                    .copy(color = MaterialTheme.colorScheme.onSurface),
-                singleLine = true,
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
-                ),
-                keyboardActions = KeyboardActions(
-                    onNext = { onCommit() },
-                    onDone = { onCommit() },
-                ),
-                decorationBox = { inner ->
-                    if (entry.draft.isEmpty()) {
-                        Text(
-                            text = "word ${entry.index + 1}",
-                            style = CashuTheme.type.monoBody.atSize(20.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                        )
-                    }
-                    inner()
-                },
-            )
+                )
+            }
         }
     }
 }

@@ -1,7 +1,5 @@
 package com.cashu.me.ui.settings
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import com.cashu.me.Core.Wallet.ActionErrorMessages
 
 import androidx.compose.animation.AnimatedContent
@@ -20,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,11 +49,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.cashu.me.ui.theme.quietFade
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -70,7 +69,6 @@ import com.cashu.me.Core.nostrSignerSelectionAction
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
@@ -82,6 +80,13 @@ import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import com.cashu.me.ui.components.rememberCopyAction
+import com.cashu.me.ui.components.IncognitoKeyboard
+import com.cashu.me.ui.theme.fadeThrough
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** Shown inside the reveal sheet, at the moment the key is about to be exposed. */
 internal const val NostrPrivateKeyWarningText =
@@ -120,8 +125,7 @@ fun NostrScreen(
     val nostrState by nostrService.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
     val nwcState by nwcManager.state.collectAsState()
-    val clipboard = LocalClipboardManager.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val scope = rememberCoroutineScope()
     var showNsecReveal by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
@@ -190,6 +194,11 @@ fun NostrScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // Pads for the keyboard, so a focused field scrolls into view
+                // above it instead of the whole window panning up under the
+                // status bar.
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState()),
         ) {
             Text(
@@ -268,10 +277,7 @@ fun NostrScreen(
                     settings.nostrRelays.forEach { relay ->
                         NostrRelayRow(
                             relay = relay,
-                            onCopy = {
-                                clipboard.setText(AnnotatedString(relay))
-                                confirmationToastController?.show("Copied relay URL")
-                            },
+                            onCopy = { copyAction.copy(relay, "Copied relay URL", label = "Relay") },
                             onRemove = { settingsManager.removeRelay(relay) },
                         )
                     }
@@ -527,8 +533,10 @@ private fun NsecImportSheet(
                 )
                 AnimatedContent(
                     targetState = step,
+                    // The staged fade every sheet uses when it changes face:
+                    // the old face is gone before the new one arrives.
                     transitionSpec = {
-                        quietFade()
+                        fadeThrough()
                     },
                     label = "nsec-import-step",
                 ) { current ->
@@ -551,34 +559,46 @@ private fun NsecImportSheet(
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                CashuTextField(
-                                    value = input,
-                                    onValueChange = {
-                                        onInputChange(it)
-                                        onErrorChange(null)
-                                    },
-                                    label = "Nostr private key",
-                                    placeholder = "nsec1…",
-                                    singleLine = true,
-                                    isError = error != null,
-                                    supportingText = error,
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.None,
-                                    ),
-                                    trailingIcon = if (input.isNotBlank()) {
-                                        {
-                                            IconButton(onClick = {
-                                                onInputChange("")
-                                                onErrorChange(null)
-                                            }) {
-                                                Icon(Icons.Outlined.Cancel, contentDescription = "Clear")
+                                // Incognito: the keyboard must not learn a private key.
+                                IncognitoKeyboard {
+                                    CashuTextField(
+                                        value = input,
+                                        onValueChange = {
+                                            onInputChange(it)
+                                            onErrorChange(null)
+                                        },
+                                        label = "Nostr private key",
+                                        placeholder = "nsec1…",
+                                        singleLine = true,
+                                        isError = error != null,
+                                        supportingText = error,
+                                        // A key is plain ASCII the keyboard must not
+                                        // correct or capitalise; the enter key does
+                                        // what Review Import does.
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.None,
+                                            autoCorrectEnabled = false,
+                                            keyboardType = KeyboardType.Ascii,
+                                            imeAction = ImeAction.Done,
+                                        ),
+                                        keyboardActions = KeyboardActions(
+                                            onDone = { if (input.isNotBlank()) review() },
+                                        ),
+                                        trailingIcon = if (input.isNotBlank()) {
+                                            {
+                                                IconButton(onClick = {
+                                                    onInputChange("")
+                                                    onErrorChange(null)
+                                                }) {
+                                                    Icon(Icons.Outlined.Cancel, contentDescription = "Clear")
+                                                }
                                             }
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),

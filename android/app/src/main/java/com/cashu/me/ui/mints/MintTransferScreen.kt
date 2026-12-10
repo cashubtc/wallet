@@ -36,14 +36,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -121,6 +119,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import com.cashu.me.Core.FiatDecimals
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private enum class TransferStep { Entry, Review }
 
@@ -252,6 +253,7 @@ fun MintTransferScreen(
     val entryContext = UnifiedSendAmountEntry.context(
         preferredPrimary = settings.amountDisplayPrimary,
         btcPrice = entryFiatPrice ?: 0.0,
+        fiatCurrencyCode = priceState.currencyCode,
     )
     var previousEntryContext by remember { mutableStateOf(entryContext) }
     LaunchedEffect(entryContext.primary, entryContext.btcPrice) {
@@ -963,7 +965,7 @@ internal fun EntryFace(
                 onAmountChange = onAmountChange,
                 buttonText = "Continue",
                 onButtonClick = onContinue,
-                decimals = if (entryPrimary == com.cashu.me.Core.AmountDisplayPrimary.Fiat) 2 else 0,
+                decimals = if (entryPrimary == com.cashu.me.Core.AmountDisplayPrimary.Fiat) FiatDecimals.of(fiatCurrencyCode) else 0,
                 buttonEnabled = entryState == MintTransferEntry.Ready && !isFindingMax,
                 modifier = if (scrolls) Modifier else footerModifier,
                 // Arrives where Change Amount was tapped on the review face.
@@ -1218,7 +1220,7 @@ private fun StatusFace(
         settlementPending = settling != null,
         successAmount = successAmount,
         // A terminal outcome can't be retried; anything else re-quotes.
-        doneLabel = if (status is TransferStatus.Failed && !status.isTerminal) "Try again" else "Done",
+        doneLabel = if (status is TransferStatus.Failed && !status.isTerminal) "Try Again" else "Done",
         onDone = when (status) {
             TransferStatus.Transferring -> null
             is TransferStatus.Done -> onDone

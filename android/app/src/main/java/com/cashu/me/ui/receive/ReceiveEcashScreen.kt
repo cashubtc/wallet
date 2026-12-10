@@ -31,10 +31,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -69,6 +67,12 @@ import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.testing.UiTestTags
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import com.cashu.me.Core.WalletHaptic
+import com.cashu.me.Core.rememberWalletHaptics
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private const val TYPE_DEBOUNCE_MS = 400L
 
@@ -103,6 +107,7 @@ fun ReceiveEcashScreen(
 ) {
     val walletState by walletManager.state.collectAsState()
     val clipboard = LocalClipboardManager.current
+    val pasteHaptics = rememberWalletHaptics()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -256,7 +261,15 @@ fun ReceiveEcashScreen(
                 placeholder = "Paste a Cashu token",
                 singleLine = false,
                 maxLines = 4,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                // Everything this field takes is plain ASCII on one logical line:
+                // the keyboard opens on Latin letters and corrects nothing, and its
+                // enter key closes it instead of adding a stray line break.
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Done,
+                ),
                 // Paste ↔ Clear cross-fade, identical to the Send input face.
                 trailingIcon = {
                     AnimatedContent(
@@ -288,6 +301,10 @@ fun ReceiveEcashScreen(
                                     if (clip.isNotEmpty()) {
                                         input = clip
                                         routeInput(clip)
+                                    } else {
+                                        // Nothing to paste: a light tick says the
+                                        // tap landed (iOS parity), and no notice.
+                                        pasteHaptics.perform(WalletHaptic.Selection)
                                     }
                                 },
                                 modifier = Modifier.settlesBeforePresses(),

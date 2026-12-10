@@ -19,11 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.cashu.me.Core.MnemonicInput
 import com.cashu.me.Core.NostrMintBackupService
@@ -37,6 +35,10 @@ import com.cashu.me.ui.restore.RestoreSeedStep
 import com.cashu.me.ui.restore.restoreSeedInstallErrorMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private sealed interface InAppRestoreStep {
     data object Seed : InAppRestoreStep
@@ -64,6 +66,17 @@ fun RestoreWalletScreen(
     var restoring by remember { mutableStateOf(false) }
     var restoreGeneration by remember { mutableStateOf(0L) }
     var seedError by remember { mutableStateOf<String?>(null) }
+
+    // System back does what the on-screen Back does: from the mint step it
+    // returns to the seed, and while the seed installs or the restore runs it
+    // does nothing, as the hidden or disabled Back says. On the seed step,
+    // it is not taken, so back leaves Restore as usual.
+    BackHandler(enabled = restoring || step !is InAppRestoreStep.Seed) {
+        if (step is InAppRestoreStep.Mints && !restoring) {
+            seedError = null
+            step = InAppRestoreStep.Seed
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -107,6 +120,10 @@ fun RestoreWalletScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // The Scaffold already padded for the navigation bar, which
+                // the keyboard's inset includes; consumed here so the gap
+                // above the keyboard isn't counted twice.
+                .consumeWindowInsets(padding)
                 .imePadding(),
             transitionSpec = { fadeIn(tween(280)).togetherWith(fadeOut(tween(280))) },
             label = "restore-wallet-step",

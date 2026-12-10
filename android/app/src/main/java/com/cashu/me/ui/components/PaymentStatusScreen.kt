@@ -34,10 +34,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -65,6 +63,8 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.fadeThrough
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // Exact geometry shared with iOS PaymentStatusView / PayFlowScaffold.
 private val StatusIconSlotSize = 72.dp
@@ -221,11 +221,15 @@ fun PaymentStatusScreen(
         val hasAction = phase != PaymentStatusPhase.Processing && onDone != null
 
         Column(modifier = Modifier.fillMaxSize()) {
+            // A long failure message or many rows can run on under the
+            // buttons; while they do, a hairline over the buttons says so.
+            val scroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .scrollEndDivider(scroll, CashuTheme.colors.canvasDivider)
+                    .verticalScroll(scroll)
                     // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
                     .padding(bottom = CashuTheme.spacing.section),
             ) {
@@ -423,18 +427,26 @@ fun PaymentStatusScreen(
                                     )
                                 } else {
                                     Spacer(Modifier.height(CashuTheme.spacing.snug))
-                                    Text(
-                                        text = shownDetail ?: " ",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 3,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = StatusDescriptionMinHeight)
-                                            .padding(horizontal = StatusDescriptionHorizontalPadding)
-                                            .graphicsLayer { alpha = if (shownDetail == null) 0f else 1f },
-                                    )
+                                    // No line limit: this is often a mint's own
+                                    // sentence, and its end says what happened to
+                                    // the money. The screen scrolls, so a long one
+                                    // pushes the rows down instead of being cut.
+                                    // A failure's message is selectable, so the
+                                    // mint's words can be copied into a support
+                                    // message.
+                                    Selectable(selectable = phase == PaymentStatusPhase.Failure) {
+                                        Text(
+                                            text = shownDetail ?: " ",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = StatusDescriptionMinHeight)
+                                                .padding(horizontal = StatusDescriptionHorizontalPadding)
+                                                .graphicsLayer { alpha = if (shownDetail == null) 0f else 1f },
+                                        )
+                                    }
                                 }
                             }
                         }

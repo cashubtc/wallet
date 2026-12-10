@@ -1,7 +1,5 @@
 package com.cashu.me.ui.onboarding
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -87,7 +85,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag as semanticsTestTag
 import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,7 +102,6 @@ import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.IconSwap
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
@@ -140,6 +136,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // ---------------------------------------------------------------------------
 // iOS OnboardingView parity. Source of truth: ios/CashuWallet/Views/Main/
@@ -1181,8 +1182,7 @@ internal fun ShowMnemonicStageContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val clipboard = LocalClipboardManager.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val haptics = LocalHapticFeedback.current
     val words = remember(mnemonic) { mnemonic.trim().split(' ').filter { it.isNotBlank() } }
 
@@ -1248,8 +1248,12 @@ internal fun ShowMnemonicStageContent(
                 text = "Copy",
                 leadingIcon = Icons.Outlined.ContentCopy,
                 onClick = {
-                    clipboard.setText(AnnotatedString(words.joinToString(" ")))
-                    confirmationToastController?.show("Copied recovery phrase")
+                    copyAction.copy(
+                        words.joinToString(" "),
+                        "Copied recovery phrase",
+                        label = "Recovery phrase",
+                        sensitive = true,
+                    )
                 },
                 // The card edge already separates the link from the words, so
                 // the total gap is 16 (snug + snug), not the bare grid's 20.
@@ -1624,9 +1628,15 @@ private fun FirstMintList(
                 // below is a different thing: by then the mint is staged, so
                 // the message is about the staged row, not the text.
                 supportingText = state.customDraft.error,
+                // The enter key adds the mint, as the arrow does.
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { if (state.customDraft.input.isNotBlank()) state.commitCustomUrl() },
                 ),
                 trailingIcon = {
                     // Paste and Add mint take each other's spot, so each one

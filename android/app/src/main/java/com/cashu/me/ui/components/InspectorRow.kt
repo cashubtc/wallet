@@ -1,7 +1,5 @@
 package com.cashu.me.ui.components
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +27,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // Inspector leading icon stays at 18dp (a touch smaller than the 20dp body icon size)
 // so the inspector reads as denser metadata, not list-row chrome.
@@ -109,9 +108,13 @@ fun InspectorRow(
         InspectorRowStyle.History -> modifier.fillMaxWidth().heightIn(min = 48.dp)
         InspectorRowStyle.Standard -> modifier.fillMaxWidth()
     }
-    // Standard rows never stack, so bypass BoxWithConstraints subcomposition
-    // and TextMeasurer text measurement on this hot path.
-    if (!canStack) {
+    // Standard rows keep to one line at ordinary text sizes, so they bypass
+    // BoxWithConstraints subcomposition and TextMeasurer text measurement on
+    // this hot path. They stack like the others when asked to ([canStack]),
+    // at large text, and when an amount can't fit beside its label, since an
+    // amount is never cut short.
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    if (!canStack && !largeText && !valueMonospaced) {
         InspectorRowContent(
             label = label,
             value = value,
@@ -325,7 +328,7 @@ fun DescriptionDetailRow(
             Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (overflowing) {
-                TextButton(onClick = { showFullDescription = true }) { Text("Read more") }
+                GhostButton("Read more", onClick = { showFullDescription = true }, context = TextButtonContext.Compact)
             }
         }
         SelectionContainer {

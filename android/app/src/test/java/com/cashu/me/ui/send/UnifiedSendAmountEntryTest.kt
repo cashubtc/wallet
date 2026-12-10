@@ -22,6 +22,18 @@ class UnifiedSendAmountEntryTest {
     }
 
     @Test
+    fun zeroDecimalCurrenciesTakeWholeUnitsOnTheKeypad() {
+        val yen = UnifiedSendAmountEntry.context("fiat", btcPrice = 15_000_000.0, fiatCurrencyCode = "JPY")
+        assertEquals(0, yen.fiatDecimals)
+        assertEquals(0, yen.keypadDecimals)
+        // 1,500 yen at 15,000,000 per BTC is 10,000 sats.
+        assertEquals(10_000L, UnifiedSendAmountEntry.amountSats("1500", yen))
+        assertEquals("1500", UnifiedSendAmountEntry.rawForSats(10_000L, yen))
+        assertEquals(2, UnifiedSendAmountEntry.context("fiat", 50_000.0, "USD").keypadDecimals)
+        assertEquals(0, UnifiedSendAmountEntry.context("sats", 50_000.0, "USD").keypadDecimals)
+    }
+
+    @Test
     fun fiatEntryFallsBackToSatsWithoutAUsablePrice() {
         assertEquals(
             AmountDisplayPrimary.Sats,

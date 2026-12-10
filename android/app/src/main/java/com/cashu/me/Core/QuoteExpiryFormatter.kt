@@ -10,7 +10,8 @@ internal fun quoteExpiryText(expiryEpochSeconds: Long?, nowEpochSeconds: Long): 
     val seconds = remaining % 60
     return when {
         hours > 0 -> "${hours}h ${minutes}m"
-        minutes > 0 -> "${minutes}m ${seconds}s"
+        // Two-digit seconds, so the line keeps its length as it counts down.
+        minutes > 0 -> "${minutes}m ${seconds.toString().padStart(2, '0')}s"
         else -> "${seconds}s"
     }
 }

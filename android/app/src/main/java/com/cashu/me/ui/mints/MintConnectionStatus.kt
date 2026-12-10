@@ -1,6 +1,7 @@
 package com.cashu.me.ui.mints
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,19 +18,24 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
 
-/** Persistent connection feedback stays with the affected metadata. */
+/**
+ * The Connection row. When a refresh failed ([showsRecovery]) a retry reads
+ * "Refreshing" here; the explanation and its Retry are [MintRefreshRecovery],
+ * which the screen sets below its buttons so it never pushes them down.
+ */
 @Composable
 internal fun MintConnectionStatus(
     connection: MintConnectionState,
     showsRecovery: Boolean,
-    onRetry: () -> Unit,
 ) {
     val configuration = LocalConfiguration.current
     val stacked = configuration.fontScale > 1.3f || configuration.screenWidthDp < 360
@@ -74,16 +80,35 @@ internal fun MintConnectionStatus(
                     verticalAlignment = Alignment.CenterVertically) { label(); status() }
             }
         }
-        if (showsRecovery) {
-            if (stacked) {
-                RecoveryText()
-                RetryButton(checking, onRetry)
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RecoveryText(Modifier.weight(1f))
-                    RetryButton(checking, onRetry)
-                }
-            }
+    }
+}
+
+/**
+ * "Couldn't refresh mint information" with its Retry. Mint detail shows it
+ * below its buttons, as every error there is, so the page above holds still
+ * when a refresh fails or is retried.
+ */
+@Composable
+internal fun MintRefreshRecovery(
+    checking: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val configuration = LocalConfiguration.current
+    val stacked = configuration.fontScale > 1.3f || configuration.screenWidthDp < 360
+    if (stacked) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            RecoveryText()
+            RetryButton(checking, onRetry, Alignment.CenterStart)
+        }
+    } else {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RecoveryText(Modifier.weight(1f))
+            RetryButton(checking, onRetry, Alignment.CenterEnd)
         }
     }
 }
@@ -99,22 +124,35 @@ private fun RecoveryText(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RetryButton(checking: Boolean, onRetry: () -> Unit) {
+private fun RetryButton(checking: Boolean, onRetry: () -> Unit, labelAlignment: Alignment) {
     TextButton(onClick = onRetry, enabled = !checking,
         colors = ButtonDefaults.textButtonColors(
             contentColor = MaterialTheme.colorScheme.onSurface,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         )) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (checking) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text(
-                text = if (checking) "Checking…" else "Retry",
-                color = if (checking) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.onSurface,
-            )
+        // Both states share one box as wide as the wider one, so the tap
+        // that starts a retry doesn't widen the button and re-wrap the
+        // "Couldn't refresh" text beside it. The label keeps to the edge it
+        // sat on before: the start when stacked, the end beside the text.
+        Box(contentAlignment = labelAlignment) {
+            Box(Modifier.alpha(0f).clearAndSetSemantics {}) { RetryLabel(checking = true) }
+            Box(Modifier.alpha(0f).clearAndSetSemantics {}) { RetryLabel(checking = false) }
+            RetryLabel(checking)
         }
+    }
+}
+
+@Composable
+private fun RetryLabel(checking: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (checking) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            text = if (checking) "Checking…" else "Retry",
+            color = if (checking) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }

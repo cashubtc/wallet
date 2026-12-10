@@ -283,7 +283,7 @@ fun paymentFailureScreenshot() {
             phase = PaymentStatusPhase.Failure,
             title = "Payment failed",
             detail = "The mint is temporarily unavailable. Try again.",
-            doneLabel = "Try again",
+            doneLabel = "Try Again",
             onDone = {},
         )
     }

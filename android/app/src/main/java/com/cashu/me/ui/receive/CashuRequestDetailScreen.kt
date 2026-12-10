@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.IosShare
@@ -36,20 +34,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.testTag
 import com.cashu.me.ui.testing.UiTestTags
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -87,7 +80,6 @@ import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.history.RequestTechnicalDetailsSheet
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -111,6 +103,9 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.receive.nfc.NfcReceiveIndicator
 import com.cashu.me.ui.receive.nfc.NfcReceiveLifecycle
 import com.cashu.me.ui.receive.nfc.NfcReceiveOverlay
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,8 +128,7 @@ fun CashuRequestDetailScreen(
     val nfcState by nfcReceiveCoordinator.state.collectAsState()
     val formatter = remember { AmountFormatter() }
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var displayedRequestId by rememberSaveable(requestId) { mutableStateOf(requestId) }
@@ -373,7 +367,7 @@ fun CashuRequestDetailScreen(
                                         size = qrSize,
                                         shareSubject = request.displayTitle,
                                         staticOnly = true,
-                                        confirmationMessage = "Copied payment request",
+                                        confirmationMessage = "Copied Cashu request",
                                     )
                                 },
                             ) {
@@ -484,8 +478,7 @@ fun CashuRequestDetailScreen(
                                     SecondaryButton(
                                         text = "Copy",
                                         onClick = {
-                                            clipboard.setText(AnnotatedString(request.encoded))
-                                            confirmationToastController?.show("Copied Cashu request")
+                                            copyAction.copy(request.encoded, "Copied Cashu request", label = "Cashu request")
                                         },
                                         // Back where Done was tapped on a reusable
                                         // request's receipt, so it settles first.

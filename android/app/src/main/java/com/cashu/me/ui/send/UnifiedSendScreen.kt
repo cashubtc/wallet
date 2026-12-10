@@ -7,7 +7,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
@@ -44,12 +43,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -75,7 +72,6 @@ import com.cashu.me.Core.CashuRequestAcquireResult
 import com.cashu.me.Core.CashuRequestMintSettling
 import com.cashu.me.Core.CashuPaymentRequestRoute
 import com.cashu.me.Core.MintDiscoveryManager
-import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
@@ -128,7 +124,6 @@ import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SheetHeader
-import com.cashu.me.ui.components.SkeletonValue
 import com.cashu.me.ui.components.SpinnerRing
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.TwoFaceScreen
@@ -156,6 +151,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import com.cashu.me.Core.FiatDecimals
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private const val TYPE_DEBOUNCE_MS = 400L
 private const val CASHU_FEE_DEBOUNCE_MS = 250L
@@ -286,6 +286,7 @@ fun UnifiedSendScreen(
     val entryContext = UnifiedSendAmountEntry.context(
         preferredPrimary = settings.amountDisplayPrimary,
         btcPrice = entryFiatPrice ?: 0.0,
+        fiatCurrencyCode = priceState.currencyCode,
     )
     var previousEntryContext by remember { mutableStateOf(entryContext) }
     val enteredAmount = UnifiedSendAmountEntry.amountSats(amount, entryContext)
@@ -1204,7 +1205,7 @@ private fun SendStatusTerminal(
         awaitingMint = awaitingMint,
         doneLabel = when {
             viewHistory != null -> "View in history"
-            failure != null && !failure.isTerminal -> "Try again"
+            failure != null && !failure.isTerminal -> "Try Again"
             else -> "Done"
         },
         onDone = when (status) {
@@ -1333,7 +1334,15 @@ private fun InputFace(
             placeholder = "Address, invoice, or Cashu Request",
             singleLine = false,
             maxLines = 4,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+            // Everything this field takes is plain ASCII on one logical line:
+            // the keyboard opens on Latin letters and corrects nothing, and its
+            // enter key closes it instead of adding a stray line break.
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Ascii,
+                imeAction = ImeAction.Done,
+            ),
             // Deliberate divergence from the iOS ClipboardPaymentChip: Android
             // surfaces paste as an M3 trailing affordance. The Paste ↔ Clear
             // swap cross-fades (no hard cut) as input state changes.
@@ -1531,7 +1540,7 @@ private fun AmountFace(
                 buttonText = "Continue",
                 onButtonClick = onContinue,
                 modifier = Modifier.leavingRoomAbove(amountHeroHeight(AmountScale.Compact) + noteRoom),
-                decimals = if (isFiatEntry) 2 else 0,
+                decimals = if (isFiatEntry) FiatDecimals.of(fiatCurrencyCode) else 0,
                 buttonEnabled = validation == UnifiedSendAmountValidation.Valid && !isFindingMax,
                 // Arrives where Change Amount was tapped on the confirm face.
                 buttonModifier = Modifier.settlesBeforePresses(),
@@ -1569,7 +1578,6 @@ private fun ConfirmFace(
     onPay: () -> Unit,
 ) {
     val isMelt = rail is LockedRail.Melt
-    val isOnchain = (rail as? LockedRail.Melt)?.decoded is PaymentRequestDecodeResult.Onchain
     val cashuAmountLabel = (rail as? LockedRail.Creq)?.decoded?.summary?.let(PaymentRequestDecoder::amountLabel)
     val amountUnit = (rail as? LockedRail.Creq)?.decoded?.summary?.unit ?: "sat"
     val creqDescription = (rail as? LockedRail.Creq)?.decoded?.summary?.description
@@ -1668,16 +1676,8 @@ private fun ConfirmFace(
                 .padding(top = CashuTheme.spacing.snug),
         ) {
             if (isMelt) {
-                if (isOnchain && rail != null) {
-                    InspectorRow(
-                        label = "To",
-                        value = PaymentRequestDecoder.shortRepresentation(
-                            "",
-                            (rail as LockedRail.Melt).decoded,
-                        ),
-                        valueMonospaced = true,
-                    )
-                }
+                // No To row here: the pinned To row above already shows the
+                // address, and a second copy only made the review longer.
                 quote?.let {
                     val summary = MeltPaymentSummary(it)
                     InspectorRow(
@@ -2052,7 +2052,12 @@ private fun TopUpQuoteSheet(
                     style = MaterialTheme.typography.headlineSmall.withMonoDigits(),
                 )
             }
-            QrCard(content = liveQuote.request, shareSubject = "Top-up request", staticOnly = true)
+            QrCard(
+                content = liveQuote.request,
+                shareSubject = "Top-up request",
+                staticOnly = true,
+                confirmationMessage = "Copied payment request",
+            )
             Text(
                 text = "Pay this invoice to fund the mint and complete the Cashu Request.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -2083,7 +2088,7 @@ private fun TopUpQuoteSheet(
                     enabled = false,
                 )
                 CashuRequestTopUpPhase.Failed -> PrimaryButton(
-                    text = "Try again",
+                    text = "Try Again",
                     onClick = { retryGeneration += 1 },
                 )
                 CashuRequestTopUpPhase.Done -> PrimaryButton(text = "Sent", onClick = {}, enabled = false)
