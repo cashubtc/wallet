@@ -52,7 +52,7 @@ private enum ConnectMintMetrics {
 
 // MARK: - Picker
 
-/// Recognition over recall: a curated shortlist to tap instead of a URL to
+/// Recognition over recall: the best rated mints to tap instead of a URL to
 /// remember. Body only — the host owns the `NavigationStack`, the title and the
 /// presentation detents.
 struct ConnectMintPicker: View {
@@ -61,8 +61,6 @@ struct ConnectMintPicker: View {
     let onAdd: (String) -> Void
     /// URLs the wallet already has — filtered out of the shortlist.
     var existingURLs: Set<String> = []
-    /// Whether Nostr discovery can run at all (WebSockets setting).
-    var discoveryAvailable: Bool = false
     var errorMessage: String?
     var onHeightChange: (CGFloat) -> Void = { _ in }
 
@@ -100,16 +98,11 @@ struct ConnectMintPicker: View {
                     systemImage: "plus",
                     route: .addCustom
                 )
-                // Discovery rides Nostr relays over WebSockets. With the
-                // setting off it can only show a "turn this on" dead end, so
-                // it isn't offered at all.
-                if discoveryAvailable {
-                    footerLink(
-                        title: "Discover mints",
-                        systemImage: "magnifyingglass",
-                        route: .discover
-                    )
-                }
+                footerLink(
+                    title: "Discover mints",
+                    systemImage: "magnifyingglass",
+                    route: .discover
+                )
             }
             // The first link carries 12pt of its own padding; net gap is the
             // designed 20pt.
@@ -146,40 +139,66 @@ struct ConnectMintPicker: View {
     }
 }
 
-// MARK: - Known mints
+// MARK: - Top rated mints
 
-/// Quick-add rows for known public mints, filtered against what the wallet
-/// already has. Rows sit on the bare canvas.
+/// Quick-add rows for the directory's best rated mints, filtered against what
+/// the wallet already has. Rows sit on the bare canvas.
 struct SuggestedMintsSection: View {
     /// URLs already added — filtered out of the suggestions.
     let existingURLs: Set<String>
     let onAdd: (String) -> Void
 
-    private var available: [RecommendedMint] {
-        RecommendedMint.suggested.filter { !existingURLs.contains($0.url) }
+    /// Matches the placeholder count so the sheet keeps its height when rows load.
+    private static let rowCount = 3
+
+    @ObservedObject private var directory = MintDirectory.shared
+
+    private var existing: Set<String> {
+        Set(existingURLs.compactMap(canonicalDiscoveredMintURL))
     }
 
-    var body: some View {
-        if !available.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                // Not "Suggested": the disclaimer on the pushed step says this
-                // wallet isn't affiliated with any mint, and suggesting implies
-                // it is.
-                Text("Known mints")
-                    .cashuText(.overline)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, ConnectMintMetrics.sectionToRows)
-
-                ForEach(Array(available.enumerated()), id: \.element.id) { index, mint in
-                    mintButton(mint)
-                }
-            }
-            .padding(.top, ConnectMintMetrics.subtitleToSection)
+    private var available: [DiscoveredMint]? {
+        directory.recommendations.map { mints in
+            Array(mints.filter { !existing.contains($0.url) }.prefix(Self.rowCount))
         }
     }
 
+    var body: some View {
+        Group {
+            if let available {
+                if !available.isEmpty {
+                    section(available.contains { $0.rating != nil } ? "Top rated" : "Known mints") {
+                        ForEach(available) { mint in mintButton(mint) }
+                    }
+                }
+            } else {
+                section("Top rated") {
+                    ForEach(0..<Self.rowCount, id: \.self) { _ in
+                        row(for: DiscoveredMint(url: "https://mint.example.com", name: "Mint name", pubkey: nil))
+                    }
+                    .redacted(reason: .placeholder)
+                    .accessibilityHidden(true)
+                }
+            }
+        }
+        .task { await directory.loadRecommendations(retryingFallback: true) }
+    }
+
+    private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Ranked by community reviews rather than chosen by this wallet,
+            // which isn't affiliated with any mint.
+            Text(title)
+                .cashuText(.overline)
+                .foregroundStyle(.secondary)
+                .padding(.bottom, ConnectMintMetrics.sectionToRows)
+            rows()
+        }
+        .padding(.top, ConnectMintMetrics.subtitleToSection)
+    }
+
     @ViewBuilder
-    private func mintButton(_ mint: RecommendedMint) -> some View {
+    private func mintButton(_ mint: DiscoveredMint) -> some View {
         Button {
             onAdd(mint.url)
             HapticFeedback.selection()
@@ -187,23 +206,22 @@ struct SuggestedMintsSection: View {
             row(for: mint)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Add \(mint.name)")
-        .accessibilityHint("Connects \(displayHost(mint.url)) to your wallet")
+        .accessibilityLabel("Add \(mint.displayName)")
+        .accessibilityHint("Connects \(mint.host) to your wallet")
     }
 
-    private func row(for mint: RecommendedMint) -> some View {
+    private func row(for mint: DiscoveredMint) -> some View {
         HStack(spacing: ConnectMintMetrics.avatarGap) {
-            MintAvatarView(iconUrl: mint.iconUrl, name: mint.name, size: ConnectMintMetrics.avatar)
+            MintAvatarView(iconUrl: mint.iconUrl, name: mint.displayName, size: ConnectMintMetrics.avatar)
 
             // Title and the subtitle above it share a size and separate by weight
             // and colour — that is what keeps this sheet to four type sizes.
             VStack(alignment: .leading, spacing: 2) {
-                Text(mint.name)
+                Text(mint.displayName)
                     .font(.subheadline.weight(.semibold))
-                Text(displayHost(mint.url))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
+                DiscoveredMintSubtitle(mint: mint)
+                    .font(.footnote)
             }
 
             Spacer()
@@ -217,14 +235,6 @@ struct SuggestedMintsSection: View {
         }
         .padding(.vertical, ConnectMintMetrics.rowVertical)
         .contentShape(Rectangle())
-    }
-
-    private func displayHost(_ url: String) -> String {
-        var host = url
-            .replacingOccurrences(of: "https://", with: "")
-            .replacingOccurrences(of: "http://", with: "")
-        if host.hasSuffix("/") { host = String(host.dropLast()) }
-        return host
     }
 }
 
@@ -288,7 +298,6 @@ struct ConnectMintBackButton: View {
 struct ConnectMintSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var walletManager: WalletManager
-    @ObservedObject private var settings = SettingsManager.shared
 
     @State private var route: ConnectMintRoute?
     /// A store per step, never one shared value. `contentFitMeasured` only
@@ -324,7 +333,6 @@ struct ConnectMintSheet: View {
                         route: $route,
                         onAdd: addMint,
                         existingURLs: Set(walletManager.mints.map(\.url)),
-                        discoveryAvailable: settings.useWebsockets,
                         errorMessage: addMintError,
                         onHeightChange: { pickerHeight = $0 }
                     )
@@ -374,11 +382,11 @@ struct ConnectMintSheet: View {
 }
 
 #Preview("Connect a mint — from Send") {
-    ConnectMintPicker(context: .send, route: .constant(nil), onAdd: { _ in }, discoveryAvailable: true)
+    ConnectMintPicker(context: .send, route: .constant(nil), onAdd: { _ in })
         .environmentObject(WalletManager())
 }
 
 #Preview("Connect a mint — from Add mint") {
-    ConnectMintPicker(context: .addMint, route: .constant(nil), onAdd: { _ in }, discoveryAvailable: true)
+    ConnectMintPicker(context: .addMint, route: .constant(nil), onAdd: { _ in })
         .environmentObject(WalletManager())
 }

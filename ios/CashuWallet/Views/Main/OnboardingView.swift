@@ -5,6 +5,7 @@ struct OnboardingView: View {
     @EnvironmentObject var handoff: OnboardingHandoffCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var nostrBackupService = NostrMintBackupService.shared
+    @ObservedObject private var mintDirectory = MintDirectory.shared
 
     @State private var restore = RestoreFlowState()
     @State private var currentStep: OnboardingStep = .welcome
@@ -110,7 +111,13 @@ struct OnboardingView: View {
         case iCloudRestore
     }
 
-    private let recommendedMints: [RecommendedMint] = RecommendedMint.suggested
+    private var recommendedMints: [DiscoveredMint] { mintDirectory.recommendations ?? [] }
+
+    /// Starts while the seed phrase is on screen so the list is usually ready
+    /// by the mint step. Unstructured: leaving the step must not cancel it.
+    private func loadRecommendedMints() {
+        Task { await mintDirectory.loadRecommendations() }
+    }
 
     var body: some View {
         ZStack {
@@ -1199,6 +1206,7 @@ struct OnboardingView: View {
             // composable (OnboardingScreen.kt).
             seedRevealed = false
             seedAcknowledged = false
+            loadRecommendedMints()
             triggerEntrance { mnemonicAppeared = true }
         }
     }
@@ -1249,6 +1257,7 @@ struct OnboardingView: View {
         }
         .animation(CashuMotion.settle, value: firstMintError)
         .onAppear {
+            loadRecommendedMints()
             triggerEntrance { firstMintAppeared = true }
         }
     }
@@ -1256,9 +1265,14 @@ struct OnboardingView: View {
     private var firstMintList: some View {
         ScrollView {
             VStack(spacing: 0) {
-                let allRows: [String] = recommendedMints.map(\.url) + customMintUrls
+                if mintDirectory.recommendations == nil {
+                    ForEach(0..<3, id: \.self) { _ in firstMintPlaceholderRow }
+                }
 
-                ForEach(Array(allRows.enumerated()), id: \.element) { index, url in
+                let recommendedURLs = recommendedMints.map(\.url)
+                let allRows = recommendedURLs + customMintUrls.filter { !recommendedURLs.contains($0) }
+
+                ForEach(allRows, id: \.self) { url in
                     firstMintRow(url: url)
                 }
             }
@@ -1333,11 +1347,16 @@ struct OnboardingView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
-                    Text(shortenUrl(url))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    if let recommended {
+                        DiscoveredMintSubtitle(mint: recommended)
+                            .font(.caption2)
+                    } else {
+                        Text(shortenUrl(url))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
 
                 Spacer()
@@ -1353,6 +1372,25 @@ struct OnboardingView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var firstMintPlaceholderRow: some View {
+        HStack(spacing: 12) {
+            MintAvatarView(iconUrl: nil, name: " ")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Mint name")
+                    .font(.subheadline.weight(.medium))
+                Text("mint.example.com")
+                    .font(.caption2)
+            }
+            Spacer()
+            Image(systemName: "circle")
+                .font(.title2)
+                .foregroundStyle(Color.primary.opacity(0.22))
+        }
+        .padding(.vertical, 12)
+        .redacted(reason: .placeholder)
+        .accessibilityHidden(true)
     }
 
     private var customMintInputRow: some View {
@@ -1424,8 +1462,9 @@ struct OnboardingView: View {
 
         Task { @MainActor in
             // Preserve recommended list order; custom URLs go last in entry order.
-            let ordered = recommendedMints.map(\.url).filter { selectedMintUrls.contains($0) }
-                + customMintUrls.filter { selectedMintUrls.contains($0) }
+            let recommendedURLs = recommendedMints.map(\.url)
+            let ordered = recommendedURLs.filter { selectedMintUrls.contains($0) }
+                + customMintUrls.filter { selectedMintUrls.contains($0) && !recommendedURLs.contains($0) }
 
             for url in ordered {
                 currentAddingMint = url
