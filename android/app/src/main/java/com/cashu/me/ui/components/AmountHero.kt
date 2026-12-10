@@ -159,9 +159,12 @@ private fun lockup(parts: AmountParts, style: TextStyle): AnnotatedString {
         fontSize = 1.sp,
         letterSpacing = (style.fontSize.value * UnitGapEm).sp,
     )
-    val symbolSpan = SpanStyle(fontSize = style.fontSize * SymbolScale)
+    // Sized relative to the line, not in fixed sp: when auto-size shrinks a
+    // long amount the symbol shrinks with its digits. In sp it stayed full
+    // size, set the line's height, and the shrunken digits were clipped.
+    val symbolSpan = SpanStyle(fontSize = SymbolScale.em)
     val bitcoinSymbolSpan = SpanStyle(
-        fontSize = style.fontSize,
+        fontSize = 1.em,
         fontFamily = BitcoinSymbol,
         fontWeight = style.fontWeight,
     )

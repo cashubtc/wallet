@@ -67,6 +67,23 @@ fun homeBalanceWonLargeTextScreenshot() = Frame {
     )
 }
 
+/** The largest balance a wallet can hold, at 2x text on a 320dp phone: it
+ * shrinks to fit, symbol and digits together, and is never clipped. */
+@PreviewTest
+@Preview(name = "home-balance-max-compact-large-text", widthDp = 320, heightDp = 200, fontScale = 2f)
+@Composable
+fun homeBalanceMaxLargeTextScreenshot() = Frame {
+    BalanceDisplay(
+        amount = AmountDisplayText(
+            primary = "₿2,100,000,000,000,000",
+            secondary = "₩2,988,633,480,000,000",
+            effectivePrimary = AmountDisplayPrimary.Sats,
+        ),
+        primaryMaxWidth = 288.dp,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
 @PreviewTest
 @Preview(name = "mint-picker-sat-word-compact-large-text", widthDp = 320, heightDp = 420, fontScale = 2f)
 @Composable
