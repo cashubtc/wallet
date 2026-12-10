@@ -182,7 +182,9 @@ struct AddMintFormView: View {
             if candidate.hasSuffix("/") {
                 candidate = String(candidate.dropLast())
             }
-            if let url = URL(string: candidate), url.host != nil {
+            if let url = URL(string: candidate),
+               let host = url.host,
+               !MintURLIdentity.isMistypedSchemeHost(host) {
                 return candidate
             }
         }

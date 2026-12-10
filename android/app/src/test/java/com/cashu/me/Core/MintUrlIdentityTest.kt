@@ -35,4 +35,15 @@ class MintUrlIdentityTest {
         // A bare host with a port still gets the default scheme.
         assertEquals("https://mint.example:8443", MintUrlIdentity.withDefaultScheme("mint.example:8443"))
     }
+
+    @Test fun aMistypedSchemeIsRejectedInsteadOfBecomingTheHost() {
+        // Without "://" these got https:// put in front, and the host read as "https".
+        for (typo in listOf("https:/mint.example", "https//mint.example", "HTTP:/mint.example", "https:mint.example")) {
+            assertNull(typo, normalizeUserMintUrl(typo))
+            assertNull(typo, com.cashu.me.ui.restore.normalizeMintUrl(typo))
+        }
+        assertEquals("https://mint.example", normalizeUserMintUrl("mint.example"))
+        assertEquals("https://mint.example", com.cashu.me.ui.restore.normalizeMintUrl("mint.example/"))
+        assertEquals("http://mint.example", com.cashu.me.ui.restore.normalizeMintUrl("http://mint.example"))
+    }
 }
