@@ -44,7 +44,7 @@ struct SendView: View {
     // Lock-ecash flow (scan a public key to lock the token to)
     @State private var showLockScanner = false
 
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
 
     var body: some View {
         NavigationStack {
@@ -1169,7 +1169,7 @@ struct UnifiedSendView: View {
     @EnvironmentObject var walletManager: WalletManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var settings = SettingsManager.shared
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
     // Step machine
     @State private var step: Step
     @State private var destination: String

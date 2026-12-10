@@ -22,10 +22,17 @@ extension WalletManager {
     /// Reconcile melts still recorded as pending — e.g. after a relaunch killed
     /// the in-process waiter. Cheap no-op when no saga is incomplete.
     func syncPendingMeltQuotes() async {
-        guard walletRepository != nil else { return }
+        guard walletRepository != nil, let db else { return }
 
         do {
             try await operationCoordinator.performIfIdle(kind: .pendingMeltPoll) {
+                // O(1) fast-path: skip iterating every mint/wallet when no incomplete
+                // sagas and no abandoned reservations exist in SQLite.
+                let hasIncompleteSagas = ((try? await db.getIncompleteSagas().isEmpty) == false)
+                guard hasIncompleteSagas || self.lightningService.hasAbandonedReservationOwners else {
+                    return
+                }
+
                 var settledAny = false
                 for wallet in await self.trackedWalletsAssumingWalletOperationLease() {
                     guard !Task.isCancelled else { break }

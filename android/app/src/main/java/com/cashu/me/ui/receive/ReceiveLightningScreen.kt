@@ -1595,18 +1595,26 @@ private fun DisplayFace(
     val haptics = rememberWalletHaptics()
     val isReusable = quote.paymentMethod == PaymentMethodKind.Bolt12
     val displayExpiry = mintQuoteDisplayExpiry(quote.expiryEpochSeconds)
-    var nowSeconds by remember(quote.id, displayExpiry) {
-        mutableStateOf(System.currentTimeMillis() / 1000)
+    var expiredByClock by remember(quote.id, displayExpiry) {
+        mutableStateOf(
+            displayExpiry != null && (System.currentTimeMillis() / 1000) >= displayExpiry,
+        )
     }
+    // Wait once for the expiry deadline instead of ticking state every second
+    // on DisplayFace; ExpiryCaption owns its own local 1-second ticker.
     LaunchedEffect(quote.id, displayExpiry, isReusable) {
-        if (isReusable || displayExpiry == null) return@LaunchedEffect
-        while (nowSeconds < displayExpiry) {
-            delay(1000)
-            nowSeconds = System.currentTimeMillis() / 1000
+        if (isReusable || displayExpiry == null || expiredByClock) return@LaunchedEffect
+        val remainingMillis = (displayExpiry * 1000L) - System.currentTimeMillis()
+        if (remainingMillis > 0L) {
+            delay(remainingMillis)
         }
+        expiredByClock = true
     }
     val isExpired = receiveInvoiceIsExpired(
-        quote.paymentMethod, quote.expiryEpochSeconds, nowSeconds, settlementState,
+        quote.paymentMethod,
+        quote.expiryEpochSeconds,
+        if (expiredByClock && displayExpiry != null) displayExpiry else (System.currentTimeMillis() / 1000),
+        settlementState,
     )
     val reduceMotion = rememberReducedMotion()
     val depositAmountFormatter = remember { AmountFormatter() }
@@ -1705,7 +1713,7 @@ private fun DisplayFace(
             }
             errorText?.let { InlineNotice(text = it, severity = NoticeSeverity.Error) }
             if (quote.paymentMethod == PaymentMethodKind.Bolt11 && settlementState == null && !isExpired) {
-                ExpiryCaption(expirySeconds = quote.expiryEpochSeconds, nowSeconds = nowSeconds)
+                ExpiryCaption(expirySeconds = quote.expiryEpochSeconds)
             }
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (depositStatus != null) {
@@ -2291,8 +2299,17 @@ private fun ReceiveMethodPickerSheet(
  *  under a minute. Reuses the shared [quoteExpiryText] formatter; hidden for
  *  never-expiring reusable offers (BOLT12 amountless). */
 @Composable
-private fun ExpiryCaption(expirySeconds: Long?, nowSeconds: Long) {
+private fun ExpiryCaption(expirySeconds: Long?) {
     val displayExpiry = mintQuoteDisplayExpiry(expirySeconds) ?: return
+    var nowSeconds by remember(displayExpiry) {
+        mutableStateOf(System.currentTimeMillis() / 1000)
+    }
+    LaunchedEffect(displayExpiry) {
+        while (nowSeconds < displayExpiry) {
+            delay(1000)
+            nowSeconds = System.currentTimeMillis() / 1000
+        }
+    }
     val text = quoteExpiryText(expirySeconds, nowSeconds) ?: return
     val remaining = displayExpiry - nowSeconds
     val urgent = remaining < 60

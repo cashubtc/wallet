@@ -81,13 +81,15 @@ extension LightningService {
         }
     }
 
+    var hasAbandonedReservationOwners: Bool { !abandonedReservationOwners.isEmpty }
+
     func recoverAbandonedReservations(wallet: Wallet) async throws -> Bool {
         guard !abandonedReservationOwners.isEmpty, let database = walletDatabaseForReservationRecovery else { return false }
         try requireNoActiveMeltSettlement()
         let recovery = AbandonedReservationRecovery(
             eligibleOwners: abandonedReservationOwners,
             loadProofs: {
-                try await database.getProofs(mintUrl: nil, unit: nil, state: nil, spendingConditions: nil).map {
+                try await database.getProofs(mintUrl: nil, unit: nil, state: [.reserved], spendingConditions: nil).map {
                     ReservationProof(id: $0.y.hex, owner: $0.usedByOperation, mintURL: $0.mintUrl.url,
                                      unit: PaymentRequestDecoder.unitDescription($0.unit), reserved: $0.state == .reserved)
                 }

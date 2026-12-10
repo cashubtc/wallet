@@ -142,8 +142,12 @@ struct LoadingView: View {
 struct MainTabView: View {
     @EnvironmentObject var walletManager: WalletManager
     @State private var selectedTab: Tab
+    /// Lazy-mount non-default tabs on first selection, then keep them alive
+    /// across switches so scroll position, filter/search state, and loaded
+    /// lists survive without blank flashes or redundant DB/network reloads.
+    @State private var mountedTabs: Set<Tab>
 
-    enum Tab {
+    enum Tab: Hashable {
         case wallet
         case history
         case mints
@@ -153,6 +157,7 @@ struct MainTabView: View {
     /// the wallet.
     init(initialTab: Tab = .wallet) {
         _selectedTab = State(initialValue: initialTab)
+        _mountedTabs = State(initialValue: [initialTab])
     }
     
     var body: some View {
@@ -183,6 +188,9 @@ struct MainTabView: View {
                 .tag(Tab.mints)
             
         }
+        .onChange(of: selectedTab) { _, tab in
+            mountedTabs.insert(tab)
+        }
     }
 
     @ViewBuilder
@@ -190,7 +198,7 @@ struct MainTabView: View {
         for tab: Tab,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        if selectedTab == tab {
+        if mountedTabs.contains(tab) || selectedTab == tab {
             content()
         } else {
             Color.clear

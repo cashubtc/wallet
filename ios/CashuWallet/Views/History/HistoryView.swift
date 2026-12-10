@@ -3,7 +3,7 @@ import SwiftUI
 struct HistoryView: View {
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject var settings = SettingsManager.shared
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
     @ObservedObject private var requestStore = CashuRequestStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -62,6 +62,12 @@ struct HistoryView: View {
 
     @State private var visibleCount: Int = 30
     @State private var scrollResetToken: UInt = 0
+    /// Cached derived timeline state so `body` does not re-filter, re-sort, or
+    /// re-group the full ledger on unrelated renders (price ticks, pagination,
+    /// sheet open/close).
+    @State private var cachedReceivedTotals: [String: UInt64] = [:]
+    @State private var cachedFilteredItems: [HistoryItem] = []
+    @State private var cachedTimelineKey: [String] = []
     private let pageStep: Int = 30
     private let prefetchLead: Int = 5
 
@@ -75,8 +81,8 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        let receivedTotals = receivedTotalByRequestID
-        let items = filteredItems(receivedTotals: receivedTotals)
+        let receivedTotals = cachedReceivedTotals
+        let items = cachedFilteredItems
 
         NavigationStack {
             Group {
@@ -196,13 +202,28 @@ struct HistoryView: View {
                 // in history just by opening the tab — no pull-to-refresh.
                 // Held payments get the same check, so "View in History" from
                 // a payment the mint hasn't confirmed asks the mint right away.
+                recomputeTimeline()
                 await walletManager.loadTransactions()
                 didInitialLoad = true
+                recomputeTimeline()
                 await walletManager.syncPendingMintQuotesIfStale()
                 await walletManager.syncPendingMeltQuotes()
             }
             .onReceive(NotificationCenter.default.publisher(for: .cashuTransactionsUpdated)) { _ in
-                visibleCount = min(visibleCount, max(pageStep, filteredItems.count))
+                recomputeTimeline()
+                visibleCount = min(visibleCount, max(pageStep, cachedFilteredItems.count))
+            }
+            .onChange(of: filter) { _, _ in
+                recomputeTimeline()
+            }
+            .onChange(of: searchText) { _, _ in
+                recomputeTimeline()
+            }
+            .onChange(of: requestStore.requests.map { "\($0.id)/\($0.receivedPayments.count)/\($0.memo ?? "")" }) { _, _ in
+                recomputeTimeline()
+            }
+            .onChange(of: walletManager.transactions.count) { _, _ in
+                recomputeTimeline()
             }
         }
         .bottomSheetBackdropHost()
@@ -276,7 +297,7 @@ struct HistoryView: View {
             // Reduce motion: rows change in place, nothing moves.
             .animation(
                 didInitialLoad && !reduceMotion ? .smooth(duration: 0.4) : nil,
-                value: timelineKey
+                value: cachedTimelineKey
             )
             .refreshable {
                 await performRefresh()
@@ -308,9 +329,16 @@ struct HistoryView: View {
     }
 
     private func extendWindow() {
-        let items = filteredItems
-        guard visibleCount < items.count else { return }
-        visibleCount = min(visibleCount + pageStep, items.count)
+        let totalCount = cachedFilteredItems.count
+        guard visibleCount < totalCount else { return }
+        visibleCount = min(visibleCount + pageStep, totalCount)
+    }
+
+    private func recomputeTimeline() {
+        let totals = receivedTotalByRequestID
+        cachedReceivedTotals = totals
+        cachedFilteredItems = filteredItems(receivedTotals: totals)
+        cachedTimelineKey = timelineKey
     }
 
     private func sectionHeader(_ title: String) -> some View {

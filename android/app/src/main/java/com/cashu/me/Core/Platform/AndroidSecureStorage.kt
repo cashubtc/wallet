@@ -16,6 +16,10 @@ class AndroidSecureStorage(context: Context) : SecureStorage {
     private val prefs = appContext.getSharedPreferences("secure_store", Context.MODE_PRIVATE)
     private val keyAlias = "cashu_wallet_secure_storage"
 
+    @Volatile
+    private var cachedSecretKey: SecretKey? = null
+    private val keyLock = Any()
+
     override fun loadString(key: String): String? {
         val encoded = prefs.getString(key, null) ?: return null
         val parts = encoded.split(":")
@@ -57,20 +61,28 @@ class AndroidSecureStorage(context: Context) : SecureStorage {
     override fun contains(key: String): Boolean = prefs.contains(key)
 
     private fun getOrCreateKey(): SecretKey {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+        cachedSecretKey?.let { return it }
+        synchronized(keyLock) {
+            cachedSecretKey?.let { return it }
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val existing = keyStore.getKey(keyAlias, null) as? SecretKey
+            if (existing != null) {
+                cachedSecretKey = existing
+                return existing
+            }
 
-        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        val spec = KeyGenParameterSpec.Builder(
-            keyAlias,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .setUserAuthenticationRequired(false)
-            .build()
-        keyGenerator.init(spec)
-        return keyGenerator.generateKey()
+            val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            val spec = KeyGenParameterSpec.Builder(
+                keyAlias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(false)
+                .build()
+            keyGenerator.init(spec)
+            return keyGenerator.generateKey().also { cachedSecretKey = it }
+        }
     }
 }

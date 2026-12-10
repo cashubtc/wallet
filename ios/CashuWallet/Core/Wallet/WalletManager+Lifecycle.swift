@@ -462,6 +462,7 @@ extension WalletManager {
     }
 
     private func installLaunchRuntime(_ runtime: WalletLaunchRuntime, mnemonic: String) {
+        cachedDiscoveredAccounts = nil
         db = runtime.db
         walletRepository = runtime.repository
         NostrMintBackupService.shared.walletRepository = runtime.repository
@@ -584,7 +585,7 @@ extension WalletManager {
             // wallet-scoped and are included in subsequent iCloud backups.
             setICloudRestoreIncomplete(false)
             if iCloudBackupEnabled {
-                performICloudBackup()
+                performICloudBackupInBackground()
             }
         }
         needsOnboarding = false
@@ -788,7 +789,7 @@ extension WalletManager {
         // Cleanup failure leaves a committed journal that startup can safely finish.
         do { try await recoverWalletReplacement() }
         catch { AppLogger.wallet.error("Committed wallet recovery cleanup deferred: \(error)") }
-        if !IntegrationTestConfig.shouldUseDeterministicUIRuntime { performICloudBackup() }
+        if !IntegrationTestConfig.shouldUseDeterministicUIRuntime { performICloudBackupInBackground() }
     }
 
     private func resumeCashuRequestListener() {
@@ -864,6 +865,7 @@ extension WalletManager {
         let databaseURL = try walletDatabaseURL()
         let repository = try initializeRepositoryWithRecovery(mnemonic: mnemonic, databaseURL: databaseURL)
         
+        cachedDiscoveredAccounts = nil
         db = repository.db
         walletRepository = repository.repository
         NostrMintBackupService.shared.walletRepository = repository.repository
@@ -896,6 +898,7 @@ extension WalletManager {
             self.npcQuoteObserver = nil
         }
 
+        cachedDiscoveredAccounts = nil
         walletRepository = nil
         NostrMintBackupService.shared.walletRepository = nil
         db = nil
@@ -1369,9 +1372,16 @@ extension WalletManager {
     }
 
     func recoverIncompleteSagasAssumingWalletOperationLease() async -> Bool {
-        guard walletRepository != nil else { return false }
+        guard walletRepository != nil, let db else { return false }
         let mintUrls = trackedMintUrlsForWalletAccess()
         guard !mintUrls.isEmpty else { return false }
+
+        // O(1) fast-path: skip per-wallet recovery when SQLite has zero
+        // incomplete sagas and no abandoned reservations are tracked.
+        let hasIncompleteSagas = ((try? await db.getIncompleteSagas().isEmpty) == false)
+        guard hasIncompleteSagas || lightningService.hasAbandonedReservationOwners else {
+            return false
+        }
 
         var recoveredAny = false
         let wallets = await trackedWalletsAssumingWalletOperationLease()

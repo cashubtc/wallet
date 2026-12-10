@@ -98,10 +98,17 @@ struct PaymentCodeCard: View {
 /// QR Code display view with animation support for large data
 /// Includes per-QR speed and size controls like cashu.me
 struct QRCodeView: View {
-    private nonisolated(unsafe) static let ciContext = CIContext()
+    /// Disable intermediate caching and color management: QR codes are tiny 1-bit
+    /// matrices (~37x37 px), so skipping color-space conversion and intermediate
+    /// caches cuts per-frame rasterization cost sharply on Metal.
+    private nonisolated(unsafe) static let ciContext = CIContext(options: [
+        .workingColorSpace: NSNull(),
+        .outputColorSpace: NSNull(),
+        .cacheIntermediates: false,
+    ])
     private nonisolated(unsafe) static let imageCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 32
+        cache.countLimit = 64
         return cache
     }()
 
@@ -110,7 +117,10 @@ struct QRCodeView: View {
         let staticOnly: Bool
         let size: QRSize
         let speed: QRSpeed
+        let isActive: Bool
     }
+
+    @Environment(\.scenePhase) private var scenePhase
 
     let content: String
     var showControls: Bool = true
@@ -145,13 +155,20 @@ struct QRCodeView: View {
     private var displayedQRImage: UIImage? {
         if isDirectlyStatic {
             if let renderedQR, renderedQR.source == content { return renderedQR.image }
-            return Self.cachedQRImage(for: content)
+            // Read-only memory cache lookup in body — never rasterize synchronously on MainActor.
+            return Self.memoryCachedQRImage(for: content)
         }
         return renderedQR?.image
     }
 
     private var playbackKey: PlaybackKey {
-        PlaybackKey(content: content, staticOnly: staticOnly, size: size, speed: speed)
+        PlaybackKey(
+            content: content,
+            staticOnly: staticOnly,
+            size: size,
+            speed: speed,
+            isActive: scenePhase == .active
+        )
     }
 
     var body: some View {
@@ -251,16 +268,24 @@ struct QRCodeView: View {
         interval: Double
     ) async {
         // Static-only and short payloads stay a single standard QR frame and
-        // reuse the 1x module cache with no background encoding work.
+        // reuse the 1x module cache, rasterizing off MainActor on cache miss.
         if staticOnly || content.count <= chunkSize {
             totalParts = 1
-            if renderedQR?.source != content {
-                renderedQR = Self.cachedQRImage(for: content).map { (content, $0) }
+            if renderedQR?.source == content { return }
+            if let cached = Self.memoryCachedQRImage(for: content) {
+                renderedQR = (content, cached)
+                return
             }
+            let image = await Task.detached(priority: .userInitiated) {
+                Self.cachedQRImage(for: content)
+            }.value
+            guard !Task.isCancelled else { return }
+            renderedQR = image.map { (content, $0) }
             return
         }
 
         let disableAnimations = IntegrationTestConfig.shouldDisableAnimations
+        let shouldAnimate = !disableAnimations && scenePhase == .active
         let publish: @MainActor (String, UIImage?, Int) -> Void = { source, image, parts in
             self.totalParts = parts
             if let image {
@@ -278,20 +303,19 @@ struct QRCodeView: View {
                !urEncoder.isSingleFragment() {
                 let parts = max(1, Int(urEncoder.fragmentCount()))
                 let firstPart = (try? urEncoder.nextPart()) ?? content
-                let firstImage = Self.generateQRImage(from: firstPart)
+                let firstImage = Self.cachedQRImage(for: firstPart)
                 guard !Task.isCancelled else { return }
                 await publish(firstPart, firstImage, parts)
 
-                // Keep the initial encoded frame in deterministic UI journeys. Updating
-                // it every 100 ms prevents XCTest accessibility snapshots from settling.
-                guard !disableAnimations else { return }
+                // Keep the initial encoded frame in deterministic UI journeys or while backgrounded.
+                guard shouldAnimate else { return }
 
                 let sleepNanos = UInt64(interval * 1_000_000_000)
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: sleepNanos)
                     guard !Task.isCancelled else { break }
                     guard let part = try? urEncoder.nextPart(),
-                          let image = Self.generateQRImage(from: part) else {
+                          let image = Self.cachedQRImage(for: part) else {
                         continue
                     }
                     guard !Task.isCancelled else { break }
@@ -309,6 +333,11 @@ struct QRCodeView: View {
         } onCancel: {
             worker.cancel()
         }
+    }
+
+    private nonisolated static func memoryCachedQRImage(for string: String) -> UIImage? {
+        guard !string.isEmpty else { return nil }
+        return imageCache.object(forKey: string as NSString)
     }
 
     private nonisolated static func cachedQRImage(for string: String) -> UIImage? {

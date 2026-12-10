@@ -4,7 +4,7 @@ import Cdk
 struct MintDetailView: View {
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -751,9 +751,12 @@ struct MintDetailView: View {
 
     /// Durable account units remain visible when metadata removes a payment unit.
     private func loadUnitBalances() async {
-        if let units = await walletManager.storedAccountUnits(mintURL: liveMint.url) { storedUnits = units }
-        for unit in nonSatUnits {
-            if let balance = await walletManager.unitBalance(mintURL: liveMint.url, unit: unit) {
+        if let result = await walletManager.storedUnitBalances(
+            mintURL: liveMint.url,
+            advertisedUnits: liveMint.units
+        ) {
+            storedUnits = result.units
+            for (unit, balance) in result.balances {
                 unitBalances[unit] = balance
             }
         }

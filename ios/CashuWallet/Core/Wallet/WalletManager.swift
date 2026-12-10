@@ -77,6 +77,11 @@ class WalletManager: ObservableObject {
     let walletStore: WalletStore
     var processedQuotes: Set<String>
     var npcQuotesInFlight: Set<String> = []
+    /// Cached `(mintURL, unit)` accounts discovered from SQLite for the active
+    /// repository session. Cleared on repository open/close/reset and updated
+    /// incrementally with live repository wallets to avoid repeated 4-table
+    /// SQLite/UniFFI scans on every balance or history refresh.
+    var cachedDiscoveredAccounts: [StoredWalletAccount]?
     
     /// Mint management service
     private(set) lazy var mintService = MintService(

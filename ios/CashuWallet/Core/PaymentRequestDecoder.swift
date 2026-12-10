@@ -155,7 +155,7 @@ struct DecodedInvoiceSnapshot: Equatable, Sendable {
     let description: String?
 }
 
-/// Bounded thread-safe cache for synchronous `decodeInvoice` FFI calls.
+/// Bounded thread-safe LRU cache for synchronous `decodeInvoice` FFI calls.
 /// Caches both decoded invoices and negative lookups so repeated History search
 /// and receipt renders do not re-enter Rust FFI for the same request string.
 private final class DecodedInvoiceCache: @unchecked Sendable {
@@ -166,14 +166,27 @@ private final class DecodedInvoiceCache: @unchecked Sendable {
         case invalid
     }
 
+    private final class Node {
+        let key: String
+        var entry: Entry
+        var prev: Node?
+        var next: Node?
+
+        init(key: String, entry: Entry) {
+            self.key = key
+            self.entry = entry
+        }
+    }
+
     private let lock = NSLock()
     private let capacity: Int
-    private var entries: [String: Entry] = [:]
-    private var insertionOrder: [String] = []
+    private var nodes: [String: Node] = [:]
+    private var head: Node? // Most recently used
+    private var tail: Node? // Least recently used
     private var generation: UInt64 = 0
     private var decoder: RawDecoder = DecodedInvoiceCache.defaultDecode
 
-    init(capacity: Int = 256) {
+    init(capacity: Int = 2048) {
         self.capacity = capacity
     }
 
@@ -184,8 +197,9 @@ private final class DecodedInvoiceCache: @unchecked Sendable {
         }
 
         let lookup: Lookup = lock.withLock {
-            if let entry = entries[normalized] {
-                return .hit(entry)
+            if let node = nodes[normalized] {
+                moveToHeadLocked(node)
+                return .hit(node.entry)
             }
             return .miss(generation: generation, decoder: decoder)
         }
@@ -201,31 +215,74 @@ private final class DecodedInvoiceCache: @unchecked Sendable {
             let entry: Entry = snapshot.map(Entry.decoded) ?? .invalid
             lock.withLock {
                 guard generation == lookupGeneration else { return }
-                if entries[normalized] == nil {
-                    if insertionOrder.count >= capacity, let evicted = insertionOrder.first {
-                        insertionOrder.removeFirst()
-                        entries.removeValue(forKey: evicted)
+                if let existing = nodes[normalized] {
+                    existing.entry = entry
+                    moveToHeadLocked(existing)
+                } else {
+                    let node = Node(key: normalized, entry: entry)
+                    nodes[normalized] = node
+                    insertAtHeadLocked(node)
+                    if nodes.count > capacity, let lru = tail {
+                        removeNodeLocked(lru)
+                        nodes.removeValue(forKey: lru.key)
                     }
-                    insertionOrder.append(normalized)
                 }
-                entries[normalized] = entry
             }
             return snapshot
         }
     }
 
+    func hasCached(_ normalized: String) -> Bool {
+        lock.withLock { nodes[normalized] != nil }
+    }
+
+    private func insertAtHeadLocked(_ node: Node) {
+        node.prev = nil
+        node.next = head
+        head?.prev = node
+        head = node
+        if tail == nil {
+            tail = node
+        }
+    }
+
+    private func removeNodeLocked(_ node: Node) {
+        let prev = node.prev
+        let next = node.next
+        if let prev {
+            prev.next = next
+        } else {
+            head = next
+        }
+        if let next {
+            next.prev = prev
+        } else {
+            tail = prev
+        }
+        node.prev = nil
+        node.next = nil
+    }
+
+    private func moveToHeadLocked(_ node: Node) {
+        guard head !== node else { return }
+        removeNodeLocked(node)
+        insertAtHeadLocked(node)
+    }
+
     func reset() {
         lock.withLock {
-            entries.removeAll()
-            insertionOrder.removeAll()
+            nodes.removeAll()
+            head = nil
+            tail = nil
             generation &+= 1
         }
     }
 
     func setDecoder(_ override: RawDecoder?) {
         lock.withLock {
-            entries.removeAll()
-            insertionOrder.removeAll()
+            nodes.removeAll()
+            head = nil
+            tail = nil
             generation &+= 1
             decoder = override ?? Self.defaultDecode
         }
@@ -256,7 +313,28 @@ private final class DecodedInvoiceCache: @unchecked Sendable {
 /// preview, recents tap, scan callback, and live decode feedback all share this
 /// single classification path.
 enum PaymentRequestDecoder {
-    private static let invoiceCache = DecodedInvoiceCache(capacity: 256)
+    private static let invoiceCache = DecodedInvoiceCache(capacity: 2048)
+
+    /// Pre-warms uncached invoice descriptions off the main actor so subsequent
+    /// History rendering and search never block the UI thread in Rust FFI.
+    nonisolated static func prewarmDescriptions(for invoices: [String]) async {
+        var uncached: [String] = []
+        var seen = Set<String>()
+        for raw in invoices {
+            let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !normalized.isEmpty, seen.insert(normalized).inserted else { continue }
+            if !invoiceCache.hasCached(normalized) {
+                uncached.append(normalized)
+            }
+        }
+        guard !uncached.isEmpty else { return }
+        await Task.detached(priority: .utility) {
+            for invoice in uncached {
+                if Task.isCancelled { break }
+                _ = description(from: invoice)
+            }
+        }.value
+    }
 
     static let invoiceCacheCapacity = 256
 

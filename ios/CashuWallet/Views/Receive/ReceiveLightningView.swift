@@ -26,7 +26,7 @@ struct ReceiveLightningView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
     @ObservedObject private var npcService = NPCService.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -62,7 +62,7 @@ struct ReceiveLightningView: View {
     @State private var qrShareText = ""
     @State private var quoteStatusTask: Task<Void, Never>?
     @State private var requestCreationTask: Task<Void, Never>?
-    @State private var expiryTimeRemaining: TimeInterval = 0
+    @State private var expiryDate: Date?
     @State private var expiryTimer: Timer?
     @State private var isExpired = false
     @State private var onchainObservation: OnchainPaymentObservation?
@@ -676,14 +676,11 @@ struct ReceiveLightningView: View {
                     if quote.paymentMethod != .onchain { statusBadge }
 
                     if quote.paymentMethod == .bolt11, quote.amountPaid == 0,
-                       !isPaid && !isExpired && expiryTimeRemaining > 0 {
-                        HStack(spacing: 5) {
-                            Image(systemName: "timer").font(.caption2)
-                            Text("Expires in \(formatTimeRemaining(expiryTimeRemaining))")
-                                .font(.footnote)
-                        }
-                        .foregroundStyle(expiryTimeRemaining < 60
-                            ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
+                       !isPaid && !isExpired, let expiryDate {
+                        InvoiceExpiryCountdownView(
+                            expiryDate: expiryDate,
+                            formatTimeRemaining: formatTimeRemaining
+                        )
                     }
 
                     VStack(spacing: 0) {
@@ -1314,7 +1311,7 @@ struct ReceiveLightningView: View {
         onchainObservation = nil
         quoteCreatedAt = nil
         monitoredQuoteId = nil
-        expiryTimeRemaining = 0
+        expiryDate = nil
         quoteStatusTask?.cancel()
         expiryTimer?.invalidate()
 
@@ -1391,7 +1388,7 @@ struct ReceiveLightningView: View {
         onchainObservation = nil
         quoteCreatedAt = nil
         monitoredQuoteId = nil
-        expiryTimeRemaining = 0
+        expiryDate = nil
         quoteStatusTask?.cancel()
         onchainObservationTask?.cancel()
         expiryTimer?.invalidate()
@@ -1458,25 +1455,27 @@ struct ReceiveLightningView: View {
         expiryTimer = nil
 
         guard let expiry = quote.expiry, expiry > 0 else {
-            expiryTimeRemaining = 0
+            expiryDate = nil
             isExpired = false
             return
         }
 
-        let expiryDate = Date(timeIntervalSince1970: Double(expiry))
-        expiryTimeRemaining = expiryDate.timeIntervalSince(Date())
+        let targetDate = Date(timeIntervalSince1970: Double(expiry))
+        let remaining = targetDate.timeIntervalSince(Date())
+        expiryDate = targetDate
 
-        if expiryTimeRemaining <= 0 {
+        if remaining <= 0 {
             isExpired = true
             return
         }
 
-        expiryTimer?.invalidate()
-        expiryTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            expiryTimeRemaining -= 1
-            if expiryTimeRemaining <= 0 {
+        // Schedule a single one-shot timer for the expiry deadline instead of a
+        // 1 Hz timer mutating root @State (the leaf countdown view ticks locally).
+        expiryTimer = Timer.scheduledTimer(withTimeInterval: remaining, repeats: false) { _ in
+            Task { @MainActor in
                 isExpired = true
                 expiryTimer?.invalidate()
+                expiryTimer = nil
                 if quote.paymentMethod != .onchain, (mintQuote?.mintableAmount ?? 0) == 0 {
                     quoteStatusTask?.cancel()
                 }
@@ -1872,6 +1871,28 @@ struct ReusableMintPaymentObservation {
         let received = currentAmountIssued - amountIssued
         amountIssued = currentAmountIssued
         return received
+    }
+}
+
+/// Leaf view that ticks once per second for the invoice expiry label without
+/// invalidating the surrounding 1,800-line `ReceiveLightningView` hierarchy.
+private struct InvoiceExpiryCountdownView: View {
+    let expiryDate: Date
+    let formatTimeRemaining: (TimeInterval) -> String
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let remaining = expiryDate.timeIntervalSince(context.date)
+            if remaining > 0 {
+                HStack(spacing: 5) {
+                    Image(systemName: "timer").font(.caption2)
+                    Text("Expires in \(formatTimeRemaining(remaining))")
+                        .font(.footnote)
+                }
+                .foregroundStyle(remaining < 60
+                    ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
+            }
+        }
     }
 }
 
