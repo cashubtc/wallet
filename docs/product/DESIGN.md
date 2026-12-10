@@ -1332,9 +1332,11 @@ is happening. Reviewers read the old "In mempool" Status value as a payment
 that had arrived, and a single confirmation as money in the wallet when the
 mint still wanted more, so the sheet now says "Pending" until the ecash lands.
 
-- **Waiting:** the address QR, then Address, Mint, Created and the explorer
-  link. No Status row and no waiting label. **Copy Address** is the primary
-  button.
+- **Waiting:** the address QR, then Address, Amount ("Any amount"), To
+  ("Ecash · <mint>") and the explorer link, the same card as the wallet's own
+  address (see Private switch → Receive, one card both ways). Created and
+  Details sit behind the ⋯ menu. No Status row and no waiting label. **Copy
+  Address** is the primary button.
 - **Seen:** once a deposit is seen, the amount takes the QR's place, in the
   same square so the sheet keeps its height, at the confirm amount size
   (`AmountLockup` `.amountConfirm` on iOS, `CashuTheme.type.amountConfirm` on
@@ -1418,7 +1420,7 @@ user sees is one switch row, **Private**.
 - **One native switch row, only when it decides something.** iOS: a `Toggle`
   in the payment's detail rows, titled "Private", with `shield.lefthalf.filled`
   (on) or `shield` (off) as its leading image and one caption line under the
-  title that says what the current position does: "Paid through your mint as
+  title (two lines held) that says what the current position does: "Paid through your mint as
   ecash" / "Sent on-chain. Visible on the blockchain" on Send, "Received as
   ecash at your mint" / "Your own address. Visible on the blockchain" on
   Receive (`PrivatePaymentToggleRow`). Android: a Material 3 `ListItem` with a
@@ -1427,57 +1429,94 @@ user sees is one switch row, **Private**.
   or no on-chain rail.
   Why: a switch that can't change anything is a dead control, and the caption
   is the whole explanation of the trade-off, so there is no help screen.
-- **Where it sits.** Send → Review: under the destination, above the fee rows.
-  Receive → on-chain address: right under the QR, above the Address row.
-  Flipping it swaps the fee and total rows (Send) or the QR and address
-  (Receive) in place with the reflow animation; nothing else moves.
+- **Where it sits.** Send → Review: the first row under the hero, above
+  Speed. Receive → Bitcoin address: right under the QR, above the Address
+  row. Flipping it changes the values in place (Send's fee, total and From;
+  Receive's QR, address and To) with content transitions; nothing moves and
+  the sheet keeps its height.
   Why: the choice is made where its consequence (the fee, the address) is on
   screen.
-- **It remembers.** Flipping it sets the remembered default
-  (`privatePaymentsDefault`, on by default) that the next payment starts with;
-  Settings → Bitcoin → "Private by default" is the same value. A mint deposit
-  reopened from History shows that deposit whatever the default.
-  Why: a choice that resets every time is a choice the user has to make every
-  time.
-- **On-chain review (Private off).** The amount stays the hero, in the
-  scaffold's compact band (a 16pt inset, no fixed 220pt band) so every row
-  below sits above Send on a standard iPhone at default text size; the mint
-  review uses the same band whenever the switch shows, so flipping it moves no
-  amount. Rows: To,
-  Private, a native segmented Slow / Normal / Fast picker with one line under
-  it ("Arrives in ~1 hr · 6 sat/vB"; "Checking fee rate…" until the server's
-  estimates arrive, never an invented rate, and "Fee rates unavailable. Set a
-  custom fee rate." when they fail), "Custom fee rate" one tap deeper (a
-  `.medium` sheet), Network fee in sats (and fiat when shown), Total, and
-  Coins ("Automatic", chevron to coin control; frozen coins listed but
-  disabled). Not enough on-chain balance dims the amount and says "Not enough
-  on-chain balance. N sat available" in the amount's note line, in the error
-  colour; Send is disabled and the Private row stays usable. The commit is the
-  quiet "Send ₿N"; success is the shared status screen titled "Sent on-chain"
-  with "View in Explorer" above Done, showing the broadcast amount and fee. A
-  broadcast with no definite answer wears the pending clock, "Checking
-  Payment", the message "This payment may already be on its way. Checking the
-  network before anything else is sent." and Check Again above Done; it never
-  offers Try Again, which would pay twice. The amount step's source line reads
-  "From on-chain balance" with its balance and Max (Send max).
-  Why: same anatomy as every other pay confirm, so the only new thing to learn
-  is the fee speed.
-- **Own address on Receive.** Same anatomy as the mint deposit address (see
-  On-chain receive status): QR, Private, Address (8…6 cut, tap to copy),
-  "Private: No", and once a payment is seen its amount replaces the QR with
-  "Pending" and "N of 3 confirmations".
+- **Preference per direction, saved on commit.** Send and Receive each start
+  at their own remembered preference (`sendPrivacyPreference`,
+  `receivePrivacyPreference`, Private by default). Flipping the switch
+  changes only the payment on screen; Send saves it when the payment is
+  submitted, Receive when the shown address is copied or shared or a
+  payment to it arrives. A mint deposit reopened from History shows that
+  deposit whatever the preference.
+  Why: a flip to try the other price is not a decision about every payment
+  after it.
+- **The router picks, the switch prefers.** The review shows the quote
+  `PaymentRouter.plan` selected (onchain-wallet.md §7): balances and quotes
+  decide, privacy is never lowered automatically. The switch shows the
+  selected rail's privacy.
+  - **Disabled, not hidden,** when the other side can't pay this amount
+    (short, or couldn't price it). Its caption becomes the reason, e.g.
+    "Not enough on-chain balance. ₿4,000 available" or the mint's own
+    failure message. The caption always holds two lines, so a reason never
+    moves the rows below.
+  - **Notes** go in the review's one reserved note line, in the note ink
+    (a caution is never red): "Not enough ecash. Turn off Private to pay
+    on-chain (N available)" while Private stays on and only on-chain can pay
+    (or the mint's failure message followed by "Turn off Private to pay
+    on-chain."), and "Not enough on-chain balance, paying through your mint"
+    (info) when on-chain was preferred but the mint pays. When nothing can
+    pay, the selected rail's own insufficient message takes the line.
+  Why: a switch that starts on a rail that can't pay is a trap; one that
+  silently drops privacy is worse.
+- **One look for both rails (Bitcoin address).** Flipping Private changes
+  values, never the screen (onchain-wallet.md §8). Send → Review always shows,
+  in this order under the compact hero: Private, **Speed** (native segmented
+  Slow / Normal / Fast with one hint line; on-chain: the wallet's fee tiers
+  and a "Custom" link on the hint line for a rate of its own; mint: its
+  on-chain melt fee options by confirmation target, ≤2 blocks Fast, ≤12
+  Normal, else Slow, with tiers it doesn't offer disabled), Network fee
+  (exact, or "Up to N" for the mint's reserve), Total, and **From** ("Ecash ·
+  <mint>" with a chevron to choose another mint, or "Your Bitcoin ·
+  Automatic / N coins" with a chevron to coin control), then the reserved
+  note line and "Send ₿N" for both rails ("Try Again" in the same slot when
+  the selected rail couldn't price it). A re-quote shows the priced rows
+  pending at their final height; there is no waiting face, no reflow, no
+  sheet resize; values change with content transitions. The amount step's
+  source is one line, "N available · Max", for the rail the payment would
+  take; the rail is named on review's From row. Success is titled "Bitcoin
+  sent" for both, with the pending clock and "Confirming" (on-chain) or
+  "Processing" (mint) as the status line, and the rows Amount, To, Network
+  fee, Total, From, Private (Yes/No), then the rail's extras (transaction
+  ID; "View in Explorer" above Done on-chain). A broadcast with no definite
+  answer wears the pending clock, "Checking Payment" and Check Again above
+  Done; it never offers Try Again, which would pay twice.
+  Why: the only thing the switch decides is how the payment travels, so
+  that is the only thing that should change on screen.
+- **Receive, one card both ways.** A Bitcoin address receive is the same
+  sheet at the same height whichever way Private is set: QR, Private,
+  Address (8…6 cut, tap to copy), Amount (or "Any amount"), To ("Ecash ·
+  <mint>" or "Your Bitcoin"), "View address in block explorer", and **Copy
+  Address**. The mint-only Created and Details live behind the ⋯ menu.
+  Flipping cross-fades the QR and the values in place; an address still
+  being made shows the QR's loading state in the same square. Once a payment
+  is seen its amount replaces the QR with "Pending" and "N of 3
+  confirmations".
 - **History.** On-chain rail rows use the shared row and the ecash rail's
   on-chain titles, "Bitcoin received" / "Bitcoin sent" (one wallet, one
-  vocabulary: only the receipt's "Private: No" tells the rails apart), the
-  pending styling while unconfirmed, and "N of 3
-  confirmations" where the time sits until the third, then the date. Every
-  receipt gains a "Private: Yes/No" row once the on-chain rail exists; an
-  on-chain receipt adds Fee (only when paid, copy-guidance class 2), Fee rate,
-  Status with confirmations, Block height, Transaction ID (copy), the explorer,
-  and **Speed Up** (replace-by-fee, a `.medium` sheet: Normal / Fast / Custom,
-  every rate at least the original + 1 sat/vB, a fee-too-low refusal says "That
-  fee rate is too low for the network. Pick a higher one.") while an outgoing
-  payment is unconfirmed.
+  vocabulary), the pending styling while unconfirmed, and "N of 3
+  confirmations" where the time sits until the third, then the date. A
+  Bitcoin receipt reads the same whichever rail moved the money (§8): sent
+  shows Amount, To (tap to copy), Network fee ("—" when unknown), Total,
+  From ("Ecash · <mint>" or "Your Bitcoin"), Private (Yes/No), Status, Date,
+  then the rail's extras (fee rate and block height on-chain, the
+  transaction ID for both) and **Speed Up** (replace-by-fee, a `.medium`
+  sheet: Normal / Fast / Custom, every rate at least the original + 1
+  sat/vB, a fee-too-low refusal says "That fee rate is too low for the
+  network. Pick a higher one.") while an outgoing on-chain payment is
+  unconfirmed. Received shows Amount, Address, To ("Ecash · <mint>" or
+  "Your Bitcoin"), Private, Status, Date, then block height and transaction
+  ID. A seen mint deposit keeps its stage under the amount instead of a
+  Status row.
+- **The mint is asked last.** A melt quote shows the mint the address, so
+  while on-chain is preferred the mint side is judged by its balance only and
+  the address goes to the mint only once its side is selected (preferred,
+  flipped to, or the only way). Flipped to, its rows wait in their pending
+  state at final height until its quote lands.
 
 ### Settings → Bitcoin
 
@@ -1485,7 +1524,11 @@ user sees is one switch row, **Private**.
 on-chain rail is available (a Cashu-only wallet never sees it), opening a
 page in the Settings canvas style (`SettingsSectionGroup` + footers):
 
-- **Private by default** toggle, its caption the switch's Send caption.
+- **Private by default:** two toggles, **Sending** and **Receiving**, each
+  captioned with the switch's caption for that direction. They are what a
+  payment that can go either way starts with; the switch on a payment
+  changes only that payment until it's sent, or its address copied or
+  shared.
 - **Wallet:** on-chain balance, incoming (only when something is), sync
   status in words ("Scanning the chain…", "Synced 2 min ago").
 - **Server:** Esplora or Electrum URL, "Test connection", "Use the default

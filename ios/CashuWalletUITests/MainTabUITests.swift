@@ -442,7 +442,17 @@ final class ActivityDetailUITests: XCTestCase {
             if ["paid-lightning", "sent-lightning", "received-ecash", "received-bitcoin"].contains(id) {
                 XCTAssertTrue(app.images["Completed"].exists)
             }
-            XCTAssertTrue(app.staticTexts["Mint"].exists)
+            if id.hasSuffix("-bitcoin") {
+                // A Bitcoin receipt names the mint in its To row, the same
+                // rows as the wallet's own on-chain receipt (§8).
+                XCTAssertTrue(app.staticTexts["To"].exists)
+                let mintSide = app.descendants(matching: .any).matching(
+                    NSPredicate(format: "value BEGINSWITH %@ OR label BEGINSWITH %@", "Ecash", "Ecash")
+                ).firstMatch
+                XCTAssertTrue(mintSide.exists, "The To row names the mint")
+            } else {
+                XCTAssertTrue(app.staticTexts["Mint"].exists)
+            }
             XCTAssertFalse(app.buttons["Close"].exists)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = id

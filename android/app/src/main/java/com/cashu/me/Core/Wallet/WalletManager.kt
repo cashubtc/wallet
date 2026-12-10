@@ -130,7 +130,11 @@ class WalletManager(
     )
     private val focusedMintQuoteMonitor = FocusedMintQuoteMonitor()
     private val mintInfoRefresher = MintInfoRefresher()
-    private val transactionLoader = WalletTransactionLoader(walletStore, gateway)
+    private val transactionLoader = WalletTransactionLoader(
+        walletStore = walletStore,
+        gateway = gateway,
+        probeQuoteIds = { settingsManager.state.value.onchainProbeQuoteIds },
+    )
     private val npcQuotesInFlight = mutableSetOf<String>()
     private var processedNPCQuotes = walletStore.loadProcessedNPCQuotes().toMutableSet()
 
@@ -699,7 +703,32 @@ class WalletManager(
             quotes = gateway.listUnissuedMintQuotes(),
             mintUrl = mintUrl,
             nowEpochSeconds = System.currentTimeMillis() / 1000,
+        )?.also { quote ->
+            // Receive shows it now: a network probe becomes an ordinary
+            // deposit address, listed and polled from here on (§1).
+            settingsManager.releaseOnchainProbeQuote(quote.id)
+        }
+    }
+
+    /**
+     * The address of an unpaid on-chain mint quote at [mintUrl], for reading
+     * the mint's network (docs/product/onchain-wallet.md §1 "Network"). Reuses
+     * the address Receive would hand out; creates one only when there is none,
+     * which Receive then reuses. No loading state: this runs in the background.
+     */
+    suspend fun onchainDepositAddressForNetwork(mintUrl: String): String {
+        val existing = findReusableOnchainAddress(
+            quotes = gateway.listUnissuedMintQuotes(),
+            mintUrl = mintUrl,
+            nowEpochSeconds = System.currentTimeMillis() / 1000,
         )
+        val quote = existing ?: gateway.createMintQuote(null, PaymentMethodKind.Onchain, mintUrl, "sat", null).also {
+            // Created only to learn the network: a probe, invisible in
+            // History, pending payments and polling until Receive shows it.
+            settingsManager.markOnchainProbeQuote(it.id)
+            mintQuoteSyncService.rememberMintQuoteTimestamp(it.id)
+        }
+        return quote.request
     }
 
     /**
@@ -910,6 +939,8 @@ class WalletManager(
                 // A transfer still under review has an invoice nothing will
                 // pay until the user confirms.
                 .minus(transfers.draftMintQuoteIds)
+                // A network-detection probe nobody was shown can't be paid (§1).
+                .minus(settingsManager.state.value.onchainProbeQuoteIds)
                 .sorted()
             if (!force && focusedMintQuoteMonitor.isActive) return 0
             val selectedQuoteIds = mintQuoteSyncService.selectQuoteIdsForSync(
@@ -1009,6 +1040,15 @@ class WalletManager(
 
     suspend fun createMeltQuote(request: String, amountSats: Long? = null, preferredMintURL: String? = null): MeltQuoteInfo =
         withLoadingResult { gateway.createMeltQuote(request, amountSats, preferredMintURL) }
+
+    /** An on-chain melt quote at the mint's fee option for [feeTier] (§8); null is the mint's first. */
+    suspend fun createOnchainMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        feeTier: com.cashu.me.Core.Rails.FeeTier?,
+    ): MeltQuoteInfo =
+        withLoadingResult { gateway.createOnchainMeltQuote(request, amountSats, preferredMintURL, feeTier) }
 
     suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltPaymentResult =
         withLoadingResult {

@@ -82,7 +82,8 @@ struct CashuWalletApp: App {
             SettingsStore.shared.appLockEnabled = false
             SettingsStore.shared.hideBalances = false
             SettingsStore.shared.amountDisplayPrimary = AmountDisplayPrimary.sats.rawValue
-            SettingsStore.shared.privatePaymentsDefault = true
+            SettingsStore.shared.sendPrivacyPreference = .private
+            SettingsStore.shared.receivePrivacyPreference = .private
         }
         #endif
         let walletManager = WalletManager()

@@ -32,7 +32,11 @@ class OnchainSendFlowTest {
         assertEquals(200_000L, UnifiedSendAmountEntry.amountSats(raw, context))
 
         val destination = PaymentDestination.from(resolution.request, resolution.decoded)
-        assertEquals(PaymentDestination.BitcoinAddress(address, amountSat = 200_000), destination)
+        // The mint is quoted with what was entered, the BIP21 URI.
+        assertEquals(
+            PaymentDestination.BitcoinAddress(address, amountSat = 200_000, raw = "bitcoin:$address?amount=0.002"),
+            destination,
+        )
     }
 
     @Test

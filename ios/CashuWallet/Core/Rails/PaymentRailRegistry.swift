@@ -20,15 +20,22 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
     private let settings: OnchainRailSettings
     private weak var walletManager: WalletManager?
     private var cancellables: Set<AnyCancellable> = []
+    /// Reads each on-chain mint's network from its deposit address.
+    let networkDetector: OnchainMintNetworkDetector
 
     init(
         walletManager: WalletManager,
         onchainService: OnchainWalletService = BdkOnchainWalletService(),
         settings: OnchainRailSettings = .shared,
-        mnemonicProvider: @escaping @Sendable () throws -> String? = { try KeychainService().loadMnemonic() }
+        mnemonicProvider: @escaping @Sendable () throws -> String? = { try KeychainService().loadMnemonic() },
+        depositAddressProvider: OnchainMintNetworkDetector.DepositAddressProvider? = nil
     ) {
         self.walletManager = walletManager
         self.settings = settings
+        networkDetector = OnchainMintNetworkDetector(
+            settings: settings,
+            depositAddress: depositAddressProvider ?? Self.depositAddressProvider(walletManager: walletManager, settings: settings)
+        )
         cashu = CashuPaymentRail(walletManager: walletManager)
         onchain = OnchainPaymentRail(
             service: onchainService,
@@ -36,6 +43,7 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
             mnemonicProvider: mnemonicProvider
         )
         walletManager.walletBoundaryParticipant = self
+        networkDetector.onDetected = { [weak self] in self?.reevaluate() }
 
         onchain.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -64,6 +72,16 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
 
     var isOnchainAvailable: Bool { onchain.isAvailable }
 
+    /// A rail other than the mints can pay, so Send works with no mint.
+    var canPayWithoutMint: Bool {
+        rails.contains { $0.id != .cashu && $0.isAvailable }
+    }
+
+    /// Money a rail other than the mints can spend.
+    var hasSpendableFundsOutsideMints: Bool {
+        rails.contains { $0.id != .cashu && $0.isAvailable && $0.balance.spendableSat > 0 }
+    }
+
     // MARK: - Availability
 
     var activationInput: OnchainRailActivation.Input {
@@ -74,6 +92,7 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
                 mints: manager?.mints ?? [],
                 activeMintURL: manager?.activeMint?.url
             ),
+            mintNetworks: settings.mintNetworks,
             networkOverride: settings.networkOverride,
             retainedNetworks: settings.retainedNetworks,
             debugForcedNetwork: settings.debugForcedNetwork,
@@ -83,11 +102,46 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
 
     /// Re-checks whether the on-chain rail is available and on which network.
     func reevaluate() {
-        let decision = OnchainRailActivation.resolve(activationInput)
+        let input = activationInput
+        // Read the network of every on-chain mint that hasn't told it yet,
+        // unless the network is forced or chosen by the user.
+        if input.isWalletReady, input.debugForcedNetwork == nil, input.networkOverride == nil {
+            networkDetector.detectMissing(input.onchainMintURLs)
+        }
+        let decision = OnchainRailActivation.resolve(input)
         guard decision != onchain.decision || (decision != nil && !onchain.isLoaded && onchain.syncError == nil) else {
             return
         }
         onchain.apply(decision)
+    }
+
+    /// The address of an on-chain mint quote at `mintURL`: an unpaid one is
+    /// reused, as Receive does; otherwise one is created, and kept out of
+    /// History until Receive shows it or money arrives.
+    private static func depositAddressProvider(
+        walletManager: WalletManager,
+        settings: OnchainRailSettings
+    ) -> OnchainMintNetworkDetector.DepositAddressProvider {
+        { [weak walletManager] mintURL in
+            guard let walletManager else { throw WalletError.notInitialized }
+            if let existing = try await walletManager.existingOnchainMintQuote(mintURL: mintURL) {
+                return (existing.request, existing.id)
+            }
+            let quote = try await walletManager.createMintQuote(amount: nil, method: .onchain, targetMintURL: mintURL)
+            settings.setNetworkProbeQuote(true, quoteID: quote.id)
+            await walletManager.loadTransactions(includeRemoteObservations: false)
+            return (quote.request, quote.id)
+        }
+    }
+
+    /// Receive is showing this on-chain mint quote: if it was made only to
+    /// read the mint's network, it's a real request now and lists in History.
+    /// True when that changed anything.
+    @discardableResult
+    func markOnchainQuoteShown(_ quoteID: String) -> Bool {
+        guard settings.networkProbeQuoteIDs.contains(quoteID) else { return false }
+        settings.setNetworkProbeQuote(false, quoteID: quoteID)
+        return true
     }
 
     // MARK: - Aggregation

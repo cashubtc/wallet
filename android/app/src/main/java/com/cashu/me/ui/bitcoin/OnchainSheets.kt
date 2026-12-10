@@ -315,8 +315,12 @@ internal fun SpeedUpSheet(
     val scope = rememberCoroutineScope()
     // Every choice must replace the payment: at least its rate plus the
     // relay increment, even when the estimates are flat (mutinynet).
+    // The caller keeps the rail syncing while this is open: once the payment
+    // confirms (or is replaced elsewhere) the sheet says so quietly instead
+    // of offering a Speed up that can only fail.
+    val railState by rail.state.collectAsState()
     val originalRate = currentFeeRate
-        ?: rail.state.value.transactions.firstOrNull { it.txid == txid }?.feeRateSatPerVb
+        ?: railState.transactions.firstOrNull { it.txid == txid }?.feeRateSatPerVb
     val minimumRate = FeeRateRules.minimumSpeedUpRate(originalRate)
     var rates by remember { mutableStateOf<FeeTierRates?>(null) }
     var ratesFailed by remember { mutableStateOf(false) }
@@ -326,10 +330,6 @@ internal fun SpeedUpSheet(
     var previewError by remember { mutableStateOf<String?>(null) }
     var customOpen by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
-    // The caller keeps the rail syncing while this is open: once the payment
-    // confirms (or is replaced elsewhere) the sheet says so quietly instead
-    // of offering a Speed up that can only fail.
-    val railState by rail.state.collectAsState()
     var finished by remember { mutableStateOf(false) }
     val availability = railState.speedUpAvailability(txid)
     val settled = availability != SpeedUpAvailability.Available && !sending && !finished

@@ -1,21 +1,34 @@
 import Foundation
 
 /// The ecash rail, as an adapter over the existing `WalletManager`. It exposes
-/// balance, activity and availability so the registry can aggregate, and
-/// answers `canPay` for routing. It does not run payments: with Private on,
-/// the existing Send and Receive flows run unchanged.
+/// balance, activity and availability so the registry can aggregate, answers
+/// `canPay` for routing, and prices and pays melts (Lightning invoices,
+/// offers and addresses, Bitcoin addresses) with today's mint code unchanged:
+/// mint selection, the fee reserve ("Up to"), Max, NUT-05 async settlement
+/// and melt recovery all stay in `WalletManager` / `LightningService`.
 @MainActor
-final class CashuPaymentRail: PaymentRail {
+final class CashuPaymentRail: SendingRail {
     let id = PaymentRailID.cashu
     let privacy = PaymentPrivacy.private
+    /// A melt quote tells the mint where the money goes.
+    let revealsDestination = true
 
     private weak var walletManager: WalletManager?
+    /// The amount step's winning Max quote, reused once when Continue asks
+    /// for exactly that amount at that mint (no second round-trip).
+    private var cachedMaxQuote: CachedMaxMeltQuote?
 
     init(walletManager: WalletManager) {
         self.walletManager = walletManager
     }
 
     private var mints: [MintInfo] { walletManager?.mints ?? [] }
+
+    /// The mints a melt can come from: every mint, or the active one alone
+    /// when the list hasn't loaded.
+    private var meltMints: [MintInfo] {
+        mints.isEmpty ? (walletManager?.activeMint.map { [$0] } ?? []) : mints
+    }
 
     var isAvailable: Bool { !mints.isEmpty }
 
@@ -54,7 +67,7 @@ final class CashuPaymentRail: PaymentRail {
         case .bitcoinAddress:
             return destination.isSatUnit && mints.contains { $0.supportedMeltMethods.contains(.onchain) }
         case .lightningInvoice:
-            return mints.contains { $0.supportedMeltMethods.contains(.bolt11) }
+            return mints.contains { $0.canMelt(.bolt11, amountless: destination.isAmountless) }
         case .lightningOffer:
             return mints.contains { $0.supportedMeltMethods.contains(.bolt12) }
         case .lightningAddress:
@@ -81,5 +94,240 @@ final class CashuPaymentRail: PaymentRail {
         guard let walletManager else { return }
         await walletManager.syncPendingMintQuotes(force: true)
         await walletManager.checkAllPendingTokens()
+    }
+
+    // MARK: - Mint selection (as Send always chose)
+
+    static func meltMethod(for destination: PaymentDestination) -> PaymentMethodKind? {
+        switch destination.kind {
+        case .bitcoinAddress: return .onchain
+        case .lightningInvoice: return .bolt11
+        case .lightningOffer: return .bolt12
+        case .lightningAddress: return .bolt11
+        case .cashuToken, .cashuRequest: return nil
+        }
+    }
+
+    /// Mints that can melt to this destination.
+    func compatibleMints(for destination: PaymentDestination) -> [MintInfo] {
+        guard let method = Self.meltMethod(for: destination) else { return [] }
+        return meltMints.filter { $0.canMelt(method, amountless: destination.isAmountless) }
+    }
+
+    /// The mint a melt pays from: the one asked for, else the active mint
+    /// when it can cover the amount, else the first that can (sorted), else
+    /// any compatible mint.
+    func payingMint(for destination: PaymentDestination, amountSat: UInt64, preferredURL: String?) -> MintInfo? {
+        let compatible = compatibleMints(for: destination)
+        if let preferredURL, let match = compatible.first(where: { $0.url == preferredURL }) {
+            return match
+        }
+        guard !compatible.isEmpty else { return nil }
+        let affordable = amountSat > 0 ? compatible.filter { $0.balance >= amountSat } : compatible
+        let candidates = affordable.isEmpty ? compatible : affordable
+        if let active = walletManager?.activeMint, candidates.contains(where: { $0.id == active.id }) {
+            return active
+        }
+        return MintSelection.sorted(candidates).first
+    }
+
+    private func mint(url: String) -> MintInfo? {
+        mints.first { $0.url == url }
+            ?? (walletManager?.activeMint?.url == url ? walletManager?.activeMint : nil)
+    }
+
+    // MARK: - SendingRail
+
+    func spendableSat(for destination: PaymentDestination, options: RailQuoteOptions) -> UInt64 {
+        let compatible = compatibleMints(for: destination)
+        if let url = options.mintURL, let chosen = compatible.first(where: { $0.url == url }) {
+            return chosen.balance
+        }
+        return compatible.map(\.balance).max() ?? 0
+    }
+
+    func quote(_ request: RailQuoteRequest) async -> RailQuoteResult {
+        guard walletManager != nil, let target = request.destination.target else {
+            return .failed(message: "No mint supports \(methodName(request.destination)) payments.")
+        }
+        guard let mint = payingMint(
+            for: request.destination,
+            amountSat: request.amountSat,
+            preferredURL: request.options.mintURL
+        ) else {
+            return .failed(message: "No mint supports \(methodName(request.destination)) payments.")
+        }
+        // The amount step's Max already priced exactly this.
+        if request.sendsMax(on: id), let cached = cachedMaxQuote,
+           cached.matches(request: target, amount: request.amountSat, mintURL: mint.url),
+           request.options.mintFeeTier == nil
+            || cached.quote.estimatedBlocks.map(FeeTier.init(estimatedBlocks:)) == request.options.mintFeeTier {
+            cachedMaxQuote = nil
+            return result(for: cached.quote, request: request)
+        }
+        do {
+            let quote = try await meltQuote(
+                destination: request.destination,
+                target: target,
+                amount: request.amountSat,
+                mintURL: mint.url,
+                feeTier: request.options.mintFeeTier
+            )
+            return result(for: quote, request: request)
+        } catch {
+            if error.isInsufficientBalanceError {
+                // The mint refused the quote for balance: the same shortfall
+                // as a quote the balance can't cover, in the mint's words.
+                return .unaffordable(
+                    availableSat: mint.balance,
+                    neededSat: request.amountSat,
+                    detail: RailShortfallDetail(message: error.walletMessage.text)
+                )
+            }
+            return .failed(RailQuoteFailure(error: error))
+        }
+    }
+
+    /// A landed quote the paying mint can't cover is a shortfall, not a price.
+    private func result(for quote: MeltQuoteInfo, request: RailQuoteRequest) -> RailQuoteResult {
+        if let balance = mint(url: quote.mintUrl)?.balance, balance < quote.totalAmount {
+            return .unaffordable(
+                availableSat: balance,
+                neededSat: quote.totalAmount,
+                detail: RailShortfallDetail(payload: .ecashMelt(quote))
+            )
+        }
+        return .quoted(RailQuote(
+            railID: id,
+            privacy: privacy,
+            request: request,
+            amountSat: quote.amount,
+            feeSat: quote.feeReserve,
+            feeKind: .upTo,
+            payload: .ecashMelt(quote)
+        ))
+    }
+
+    /// Lightning and on-chain payments also spend the mint's fee reserve, so
+    /// Max asks the mint what fits instead of filling the gross balance.
+    func maxSendable(_ request: RailQuoteRequest) async -> RailMaxResult {
+        guard let target = request.destination.target,
+              let mint = payingMint(for: request.destination, amountSat: 0, preferredURL: request.options.mintURL) else {
+            return .unavailable
+        }
+        cachedMaxQuote = nil
+        do {
+            let payable = try await largestPayableMeltAmount(balance: mint.balance) { amount in
+                do {
+                    let quote = try await self.meltQuote(
+                        destination: request.destination,
+                        target: target,
+                        amount: amount,
+                        mintURL: mint.url,
+                        feeTier: request.options.mintFeeTier
+                    )
+                    return .quote(quote)
+                } catch NFCPaymentError.insufficientBalance(let required, _) where required > mint.balance {
+                    // The quote didn't fit; its required total is what we need.
+                    return .insufficientBalance(requiredTotal: required)
+                }
+            }
+            guard let payable else {
+                let canChooseAnother = meltMints.count > 1
+                return .unaffordable(
+                    message: "This mint's balance can't cover the network fee for this payment."
+                        + (canChooseAnother ? " Choose another mint." : "")
+                )
+            }
+            cachedMaxQuote = CachedMaxMeltQuote(
+                request: target,
+                amount: payable.amount,
+                mintURL: mint.url,
+                quote: payable.quote
+            )
+            return .amount(payable.amount, adjustedForFee: payable.amount < mint.balance)
+        } catch {
+            return .failed(RailQuoteFailure(error: error))
+        }
+    }
+
+    func pay(_ quote: RailQuote) async throws -> RailPaymentResult {
+        cachedMaxQuote = nil
+        guard case .ecashMelt(let melt) = quote.payload, let walletManager else {
+            let error = WalletError.networkError("This payment can't be made through a mint.")
+            return .failed(RailPaymentFailure(error: error, message: error.walletMessage.text))
+        }
+        do {
+            let result = try await walletManager.meltTokens(quoteId: melt.id, mintUrl: melt.mintUrl)
+            let receipt = RailPaymentReceipt(
+                railID: id,
+                reference: result.preimage,
+                amountSat: result.amount,
+                feeSat: result.feePaid,
+                explorerURL: nil,
+                payload: .ecashMelt(result)
+            )
+            if result.settlement == .pending {
+                // The mint took it and pays out in the background (NUT-05).
+                return .pending(RailPendingPayment(kind: .processing, railID: id, reference: nil, receipt: receipt))
+            }
+            return .settled(receipt)
+        } catch {
+            let message = error.walletMessage
+            return .failed(RailPaymentFailure(
+                error: error,
+                message: message.text,
+                severity: message.severity,
+                isTerminal: message.recoverability == .terminal,
+                isInsufficientBalance: error.isInsufficientBalanceError,
+                awaitsConfirmation: message.awaitsMintConfirmation,
+                requiresFreshQuote: error.meltRetryRequiresFreshQuote
+            ))
+        }
+    }
+
+    /// An accepted melt settles in the background (the foreground poll and
+    /// startup recovery reconcile it): nothing to ask here.
+    func recheck(_ pending: RailPendingPayment) async -> RailPaymentResult {
+        .pending(pending)
+    }
+
+    // MARK: - Melt quotes (unchanged mint calls)
+
+    /// One melt quote for the destination at `amount` (0 lets an invoice or
+    /// offer that carries its own amount use it).
+    private func meltQuote(
+        destination: PaymentDestination,
+        target: String,
+        amount: UInt64,
+        mintURL: String,
+        feeTier: FeeTier? = nil
+    ) async throws -> MeltQuoteInfo {
+        guard let walletManager else { throw WalletError.notInitialized }
+        switch destination.kind {
+        case .bitcoinAddress:
+            return try await walletManager.createOnchainMeltQuote(
+                address: target, amount: amount, preferredMintURL: mintURL, feeTier: feeTier
+            )
+        case .lightningAddress:
+            return try await walletManager.createHumanReadableMeltQuote(
+                address: target, amount: amount, preferredMintURL: mintURL
+            )
+        case .lightningInvoice, .lightningOffer:
+            return try await walletManager.createMeltQuote(
+                request: target,
+                amount: amount > 0 ? amount : nil,
+                preferredMintURL: mintURL
+            )
+        case .cashuToken, .cashuRequest:
+            throw WalletError.networkError("This payment can't be made through a mint.")
+        }
+    }
+
+    private func methodName(_ destination: PaymentDestination) -> String {
+        Self.meltMethod(for: destination).map { method in
+            if destination.kind == .lightningAddress { return PaymentMethodKind.bolt11.displayName }
+            return method.displayName
+        } ?? "this"
     }
 }

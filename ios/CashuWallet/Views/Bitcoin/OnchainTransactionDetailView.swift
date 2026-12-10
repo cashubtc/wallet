@@ -123,7 +123,7 @@ struct OnchainTransactionDetailView: View {
                     ) {
                         UIPasteboard.general.string = copyValue
                         HapticFeedback.notification(.success)
-                        ConfirmationToast.show(row.copied)
+                        ConfirmationToast.show(Self.copiedText(row.label))
                     }
                 } else {
                     PaymentMetadataRow(label: row.label, value: row.value, layout: .history)
@@ -136,55 +136,29 @@ struct OnchainTransactionDetailView: View {
         .padding(.horizontal, 4)
     }
 
-    private struct Row {
-        let label: String
-        let value: String
-        var copyValue: String? = nil
-        var copied: String = ""
+    /// The same rows, in the same order, as a mint's on-chain receipt (§8).
+    private var rows: [BitcoinReceiptRows.Row] {
+        let isOutgoing = transaction.type == .outgoing
+        return BitcoinReceiptRows.rows(BitcoinReceiptRows.Facts(
+            isOutgoing: isOutgoing,
+            amount: transaction.amount,
+            fee: isOutgoing ? transaction.fee : nil,
+            counterpartyAddress: details?.counterpartyAddress,
+            ownAddress: details?.ownAddress,
+            railName: BitcoinReceiptRows.walletName,
+            isPrivate: false,
+            showsPrivate: true,
+            status: statusText,
+            date: transaction.date,
+            // Only a send's own fee rate is this wallet's to show.
+            feeRate: isOutgoing ? details?.feeRateSatPerVb.map(Self.feeRateText) : nil,
+            blockHeight: details?.blockHeight,
+            txid: details?.txid
+        ))
     }
 
-    private var rows: [Row] {
-        var rows: [Row] = [
-            Row(label: "Status", value: statusText),
-            Row(label: "Date", value: transaction.date.formatted(date: .abbreviated, time: .shortened)),
-            Row(label: "Private", value: "No")
-        ]
-        let isOutgoing = transaction.type == .outgoing
-        if isOutgoing, let address = details?.counterpartyAddress {
-            rows.append(Row(
-                label: "To",
-                value: PaymentRequestDecoder.middleTruncated(address),
-                copyValue: address,
-                copied: "Copied Bitcoin address"
-            ))
-        } else if !isOutgoing, let address = details?.ownAddress {
-            rows.append(Row(
-                label: "Address",
-                value: PaymentRequestDecoder.middleTruncated(address),
-                copyValue: address,
-                copied: "Copied Bitcoin address"
-            ))
-        }
-        // A receipt records what was paid: no fee row at zero, and none for a
-        // payment someone else paid the fee on.
-        if isOutgoing, transaction.fee > 0 {
-            rows.append(Row(label: "Fee", value: AmountFormatter.sats(transaction.fee, useBitcoinSymbol: false)))
-        }
-        if let rate = details?.feeRateSatPerVb {
-            rows.append(Row(label: "Fee rate", value: Self.feeRateText(rate)))
-        }
-        if let height = details?.blockHeight {
-            rows.append(Row(label: "Block height", value: height.formatted()))
-        }
-        if let txid = details?.txid {
-            rows.append(Row(
-                label: "Transaction ID",
-                value: PaymentRequestDecoder.middleTruncated(txid),
-                copyValue: txid,
-                copied: "Copied transaction ID"
-            ))
-        }
-        return rows
+    private static func copiedText(_ label: String) -> String {
+        label == "Transaction ID" ? "Copied transaction ID" : "Copied Bitcoin address"
     }
 
     private var statusText: String {

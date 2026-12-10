@@ -285,10 +285,15 @@ fun AmountEntryMintSelector(
     onUseMax: (() -> Unit)? = null,
     enabled: Boolean = true,
     isFindingMax: Boolean = false,
+    /**
+     * False leaves only the "N available · Max" line: a Bitcoin address names
+     * the paying rail on review's From row instead (docs/product/onchain-wallet.md §8).
+     */
+    showsMint: Boolean = true,
 ) {
     val description = "${direction.label} ${mint.name}"
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(
+        if (showsMint) Row(
             modifier = Modifier
                 .heightIn(min = MinimumTouchTarget)
                 .then(

@@ -57,6 +57,7 @@ import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.Rails.Onchain.OnchainChainServer
 import com.cashu.me.Core.Rails.Onchain.OnchainNetwork
 import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
+import com.cashu.me.Core.Rails.PaymentPrivacy
 import com.cashu.me.Core.Rails.Onchain.OnchainPublicDescriptors
 import com.cashu.me.Core.Rails.Onchain.OnchainRailActivation
 import com.cashu.me.Core.Rails.Onchain.OnchainRailState
@@ -146,15 +147,27 @@ fun BitcoinSettingsScreen(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            item("payments-header") { SectionHeader("Payments") }
-            item("private-default") {
+            // What Send and Receive start with (§1). Each also saves itself
+            // when a payment is submitted or a request is used with the
+            // switch flipped.
+            item("private-default-header") { SectionHeader("Private by default") }
+            item("private-default-send") {
                 ToggleRow(
-                    title = "Private by default",
-                    subtitle = "Pay and receive through your mint as ecash. Off, payments to Bitcoin " +
-                        "addresses start on-chain from this wallet.",
+                    title = "Sending",
+                    subtitle = "Pay through your mint as ecash. Off, payments to Bitcoin addresses " +
+                        "start on-chain from this wallet.",
                     leadingIcon = Icons.Outlined.Shield,
-                    checked = settings.privatePaymentsDefault,
-                    onCheckedChange = settingsManager::setPrivatePaymentsDefault,
+                    checked = settings.sendPrivacyPreference.isPrivate,
+                    onCheckedChange = { settingsManager.setSendPrivacyPreference(PaymentPrivacy.of(it)) },
+                )
+            }
+            item("private-default-receive") {
+                ToggleRow(
+                    title = "Receiving",
+                    subtitle = "Show your mint's Bitcoin address. Off, show this wallet's own address.",
+                    leadingIcon = Icons.Outlined.Shield,
+                    checked = settings.receivePrivacyPreference.isPrivate,
+                    onCheckedChange = { settingsManager.setReceivePrivacyPreference(PaymentPrivacy.of(it)) },
                 )
             }
             if (state.isAvailable) {
@@ -316,6 +329,7 @@ fun BitcoinSettingsScreen(
 internal fun bitcoinStatusLine(state: OnchainRailState): String {
     val network = state.network ?: return when (state.decision.reason) {
         OnchainRailActivation.Reason.WalletNotReady -> "Preparing the wallet…"
+        OnchainRailActivation.Reason.DetectingNetwork -> "Asking your mint which Bitcoin network it uses…"
         else -> "On-chain payments turn on when you add a mint that supports them."
     }
     return when {

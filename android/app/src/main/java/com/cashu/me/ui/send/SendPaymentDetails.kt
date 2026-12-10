@@ -39,6 +39,9 @@ internal enum class SendPaymentDetailKey {
     Mint,
     Memo,
     Route,
+    From,
+    Private,
+    TransactionId,
 }
 
 /** Typed values prevent unresolved fees from being formatted as zero. */
@@ -93,7 +96,8 @@ internal data class SendPaymentDetails(
                 SendPaymentDetailKey.Amount -> if (isMelt) row.copy(value = SendPaymentDetailValue.Sats(summary.amount)) else row
                 SendPaymentDetailKey.NetworkFee -> row.copy(value = summary.fee.detailValue(summary.isUpperBound))
                 SendPaymentDetailKey.Total -> row.copy(
-                    label = summary.totalLabel,
+                    // A Bitcoin-address payment keeps "Total" (§8).
+                    label = if (rows.any { it.key == SendPaymentDetailKey.Private }) row.label else summary.totalLabel,
                     value = summary.total.detailValue(summary.isUpperBound),
                 )
                 else -> row
@@ -165,11 +169,56 @@ internal fun buildSendPaymentDetails(
 internal fun onchainSendPaymentDetails(quote: com.cashu.me.Core.Rails.RailSendQuote): SendPaymentDetails =
     onchainSendPaymentDetails(quote.request.destination.address, quote.amountSat, quote.feeSat)
 
+/**
+ * A Bitcoin-address payment's rows, whichever rail pays it
+ * (docs/product/onchain-wallet.md §8): Amount, To, Network fee, Total, From,
+ * Private; the rail's extras (the transaction ID) follow once sent.
+ */
+internal fun bitcoinSendPaymentDetails(
+    address: String,
+    amount: Long,
+    networkFee: SendPaymentDetailValue,
+    total: SendPaymentDetailValue,
+    from: String,
+    isPrivate: Boolean,
+): SendPaymentDetails = SendPaymentDetails(
+    listOf(
+        satsRow(SendPaymentDetailKey.Amount, "Amount", amount),
+        textRow(SendPaymentDetailKey.Destination, "To", address, valueMonospaced = true),
+        SendPaymentDetailRow(SendPaymentDetailKey.NetworkFee, "Network fee", networkFee, valueMonospaced = true),
+        SendPaymentDetailRow(SendPaymentDetailKey.Total, "Total", total, valueMonospaced = true),
+        textRow(SendPaymentDetailKey.From, "From", from),
+        textRow(SendPaymentDetailKey.Private, "Private", if (isPrivate) "Yes" else "No"),
+    ),
+)
+
 /** The rows for what was broadcast, keeping [sending]'s destination. */
 internal fun onchainSendPaymentDetails(
     result: com.cashu.me.Core.Rails.RailSendResult,
     sending: SendPaymentDetails,
 ): SendPaymentDetails {
+    if (sending.rows.any { it.key == SendPaymentDetailKey.Private }) {
+        // The shared Bitcoin rows (§8): what was broadcast, then its id.
+        val amount = result.amountSat.takeIf { it > 0 }
+        val rows = sending.rows.map { row ->
+            when (row.key) {
+                SendPaymentDetailKey.Amount -> amount?.let { row.copy(value = SendPaymentDetailValue.Sats(it)) } ?: row
+                SendPaymentDetailKey.NetworkFee -> amount?.let { row.copy(value = SendPaymentDetailValue.Sats(result.feeSat)) } ?: row
+                SendPaymentDetailKey.Total -> amount?.let { row.copy(value = SendPaymentDetailValue.Sats(it + result.feeSat)) } ?: row
+                else -> row
+            }
+        }.filter { it.key != SendPaymentDetailKey.TransactionId }
+        val txid = result.txid?.takeIf { it.isNotBlank() }
+            ?: return SendPaymentDetails(rows)
+        return SendPaymentDetails(
+            rows + textRow(
+                SendPaymentDetailKey.TransactionId,
+                "Transaction ID",
+                com.cashu.me.Core.TransactionDisplay.middleTruncated(txid),
+                valueMonospaced = true,
+            ),
+        )
+    }
     // Unknown amounts (a payment found only by its id) keep the reviewed rows.
     if (result.amountSat <= 0) return sending
     val address = sending.rows.firstOrNull { it.key == SendPaymentDetailKey.Destination }

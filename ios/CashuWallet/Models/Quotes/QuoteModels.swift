@@ -295,7 +295,7 @@ enum MintQuoteCreatedAtStore {
 }
 
 /// Melt quote information
-struct MeltQuoteInfo: Identifiable {
+struct MeltQuoteInfo: Identifiable, Equatable {
 
     let id: String
     let mintUrl: String
@@ -304,6 +304,11 @@ struct MeltQuoteInfo: Identifiable {
     let paymentMethod: PaymentMethodKind
     var state: MeltQuoteState
     let expiry: UInt64?
+    /// On-chain melts: the mint's confirmation target for this quote.
+    var estimatedBlocks: UInt32? = nil
+    /// On-chain melts: every fee option the mint offered, one per
+    /// confirmation target (NUT-05 on-chain `fee_options`).
+    var onchainFeeOptions: [OnchainMeltFeeOption] = []
     
     var totalAmount: UInt64 {
         let total = amount.addingReportingOverflow(feeReserve)

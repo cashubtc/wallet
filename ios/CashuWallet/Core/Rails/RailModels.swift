@@ -133,6 +133,28 @@ enum FeeTier: String, CaseIterable, Identifiable, Hashable, Sendable {
     }
 }
 
+extension FeeTier {
+    /// The tier a mint's on-chain fee option belongs to, by its confirmation
+    /// target: up to 2 blocks Fast, up to 12 Normal, else Slow
+    /// (onchain-wallet.md §8).
+    init(estimatedBlocks: UInt32) {
+        switch estimatedBlocks {
+        case ...2: self = .fast
+        case ...12: self = .normal
+        default: self = .slow
+        }
+    }
+}
+
+/// One of the fee options a mint offers for an on-chain melt.
+struct OnchainMeltFeeOption: Equatable, Hashable, Sendable {
+    let estimatedBlocks: UInt32
+    /// The most the mint may charge for the transaction fee.
+    let feeReserve: UInt64
+
+    var tier: FeeTier { FeeTier(estimatedBlocks: estimatedBlocks) }
+}
+
 /// The fee the user picked: a tier, or a custom rate one tap deeper.
 enum FeeSelection: Equatable, Hashable, Sendable {
     case tier(FeeTier)
@@ -263,6 +285,199 @@ struct RailSendResult: Equatable, Sendable {
     let feeSat: UInt64
 
     var totalSat: UInt64 { amountSat.saturatingAdd(feeSat) }
+}
+
+// MARK: - Routing quotes (onchain-wallet.md §7)
+
+/// What the user asked to pay, as every rail is asked to price it.
+struct RailQuoteRequest: Equatable {
+    let destination: PaymentDestination
+    /// 0 lets an invoice or offer that carries its own amount use it.
+    var amountSat: UInt64
+    /// The amount step's Max was filled from this rail: that rail spends
+    /// everything it can (the on-chain wallet drains, the mint reuses the
+    /// winning max quote). Every other rail pays `amountSat`.
+    var sendMaxRailID: PaymentRailID? = nil
+    /// Choices made on the review, each rail reading its own.
+    var options = RailQuoteOptions()
+
+    func sendsMax(on rail: PaymentRailID) -> Bool { sendMaxRailID == rail }
+}
+
+/// Rail-specific choices the review made. A rail ignores what isn't its own.
+struct RailQuoteOptions: Equatable {
+    /// Ecash: the mint to pay from; nil lets the wallet recommend one.
+    var mintURL: String?
+    /// On-chain: the fee speed or a custom rate.
+    var fee: FeeSelection = .default
+    /// On-chain: the coins to spend; nil is Automatic.
+    var coins: [String]?
+    /// Ecash: the speed of the mint's on-chain fee option; nil takes the
+    /// mint's first option, as a melt always did.
+    var mintFeeTier: FeeTier?
+}
+
+/// Whether a quoted fee is what will be paid, or a ceiling ("Up to").
+enum RailFeeKind: Equatable {
+    case exact
+    case upTo
+    /// Not priced yet: the rail's balance covers the amount, its fee is
+    /// unknown until it's asked. Never paid as is.
+    case unknown
+}
+
+/// What a rail needs back to pay the quote it gave. Opaque to the router;
+/// the rail's own review view reads it for its rows.
+enum RailQuotePayload: Equatable {
+    /// The mint's melt quote.
+    case ecashMelt(MeltQuoteInfo)
+    /// The on-chain wallet's priced transaction: pinned inputs and fee rate.
+    case onchain(RailSendQuote)
+    /// Not a price: the balance covers the amount (the amount step's check,
+    /// before any rail is asked). Never paid.
+    case balanceEstimate
+}
+
+/// A priced payment one rail can make.
+struct RailQuote: Equatable {
+    let railID: PaymentRailID
+    let privacy: PaymentPrivacy
+    let request: RailQuoteRequest
+    /// What the recipient receives.
+    let amountSat: UInt64
+    let feeSat: UInt64
+    let feeKind: RailFeeKind
+    let payload: RailQuotePayload
+
+    var totalSat: UInt64 { amountSat.saturatingAdd(feeSat) }
+
+    /// A balance check standing in for a price (§7 step 2).
+    var isEstimate: Bool { feeKind == .unknown }
+}
+
+/// A rail's own words for why it can't price a payment.
+struct RailQuoteFailure: Equatable {
+    let message: String
+    var severity: ErrorSeverity = .error
+
+    init(message: String, severity: ErrorSeverity = .error) {
+        self.message = message
+        self.severity = severity
+    }
+
+    /// The wallet's message and severity for an error.
+    init(error: Error) {
+        let classified = error.walletMessage
+        self.init(message: classified.text, severity: classified.severity)
+    }
+}
+
+/// What a short rail knows beyond the numbers, for its own review face.
+struct RailShortfallDetail: Equatable {
+    /// The rail's words for it (a mint refusing the quote for balance).
+    var message: String?
+    /// What was priced, when the price landed but the balance can't cover it.
+    var payload: RailQuotePayload?
+}
+
+enum RailQuoteResult: Equatable {
+    case quoted(RailQuote)
+    /// The rail could pay this kind of payment, but not this much.
+    case unaffordable(availableSat: UInt64, neededSat: UInt64, detail: RailShortfallDetail? = nil)
+    /// The rail couldn't price it (mint down, no fee rates, …).
+    case failed(RailQuoteFailure)
+
+    static func failed(message: String) -> RailQuoteResult {
+        .failed(RailQuoteFailure(message: message))
+    }
+
+    var quote: RailQuote? {
+        if case .quoted(let quote) = self { return quote }
+        return nil
+    }
+
+    /// Only a quote can be paid.
+    var isAffordable: Bool { quote != nil }
+
+    /// What the rail can't cover, when it's short.
+    var shortfall: (availableSat: UInt64, neededSat: UInt64, detail: RailShortfallDetail?)? {
+        if case .unaffordable(let available, let needed, let detail) = self { return (available, needed, detail) }
+        return nil
+    }
+
+    var failure: RailQuoteFailure? {
+        if case .failed(let failure) = self { return failure }
+        return nil
+    }
+}
+
+/// The amount step's Max on one rail.
+enum RailMaxResult: Equatable {
+    /// The largest amount that pays, fee included. `adjustedForFee` when it
+    /// is less than the rail's balance.
+    case amount(UInt64, adjustedForFee: Bool)
+    /// The balance can't cover any payment once the fee is added.
+    case unaffordable(message: String)
+    case failed(RailQuoteFailure)
+    /// Nothing to compute from (no mint to pay from).
+    case unavailable
+}
+
+/// What a rail reports about a payment that went out.
+enum RailPaymentPayload {
+    case ecashMelt(MeltPaymentResult)
+    case onchain(RailSendResult)
+}
+
+struct RailPaymentReceipt {
+    let railID: PaymentRailID
+    /// Public reference: the on-chain transaction id, or the Lightning preimage.
+    let reference: String?
+    let amountSat: UInt64
+    let feeSat: UInt64?
+    /// Where the payment can be looked up, when the rail has an explorer.
+    let explorerURL: URL?
+    let payload: RailPaymentPayload
+}
+
+/// A payment that left but isn't settled.
+struct RailPendingPayment {
+    enum Kind: Equatable {
+        /// The mint accepted it and pays out in the background (NUT-05 async).
+        case processing
+        /// The broadcast had no definite answer: it may be out. Check it by
+        /// its reference, never pay again.
+        case possiblySent
+    }
+
+    let kind: Kind
+    let railID: PaymentRailID
+    let reference: String?
+    /// What's known so far (the mint's accepted melt).
+    var receipt: RailPaymentReceipt?
+    /// The rail's words for the state, when it has its own.
+    var message: String?
+}
+
+/// Why a payment didn't go out, in the words and tiers the screen shows.
+struct RailPaymentFailure {
+    let error: Error
+    let message: String
+    var severity: ErrorSeverity = .error
+    /// Retrying can't help (a permanent fact).
+    var isTerminal = false
+    /// The source didn't hold enough: the screen can offer another mint.
+    var isInsufficientBalance = false
+    /// The payment left; the mint hasn't confirmed it yet.
+    var awaitsConfirmation = false
+    /// Paying again needs a new quote (the old one is spent or stale).
+    var requiresFreshQuote = false
+}
+
+enum RailPaymentResult {
+    case settled(RailPaymentReceipt)
+    case pending(RailPendingPayment)
+    case failed(RailPaymentFailure)
 }
 
 // MARK: - Receive

@@ -179,13 +179,14 @@ data class RailSendQuote(
     val totalSat: Long get() = amountSat + feeSat
 }
 
+/** A broadcast transaction: what was actually sent, and where to follow it. */
 data class RailSendResult(
     val railId: PaymentRailID,
     val amountSat: Long,
     val feeSat: Long,
     val txid: String?,
     val explorerUrl: String?,
-)
+) : RailPaymentDetail
 
 /** What Receive shows: the address, and the URI the QR, Copy and Share carry. */
 data class RailReceiveRequest(

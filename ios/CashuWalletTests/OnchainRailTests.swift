@@ -4,16 +4,21 @@ import XCTest
 // MARK: - Activation policy
 
 final class OnchainRailActivationTests: XCTestCase {
+    /// `mints`: on-chain mint URLs, each with the network read from its
+    /// deposit address (nil: not detected yet).
     private func input(
         ready: Bool = true,
-        mints: [String] = [],
+        mints: KeyValuePairs<String, OnchainNetwork?> = [:],
         override: OnchainNetwork? = nil,
         retained: Set<OnchainNetwork> = [],
         forced: OnchainNetwork? = nil
     ) -> OnchainRailActivation.Input {
         OnchainRailActivation.Input(
             isWalletReady: ready,
-            onchainMintURLs: mints,
+            onchainMintURLs: mints.map(\.key),
+            mintNetworks: Dictionary(uniqueKeysWithValues: mints.compactMap { url, network in
+                network.map { (MintURLIdentity.normalized(url), $0) }
+            }),
             networkOverride: override,
             retainedNetworks: retained,
             debugForcedNetwork: forced
@@ -25,32 +30,59 @@ final class OnchainRailActivationTests: XCTestCase {
     }
 
     func testUnavailableUntilTheWalletIsReady() {
-        XCTAssertNil(OnchainRailActivation.resolve(input(ready: false, mints: ["https://mint.example.com"])))
+        XCTAssertNil(OnchainRailActivation.resolve(input(ready: false, mints: ["https://mint.example.com": .bitcoin])))
         XCTAssertNil(OnchainRailActivation.resolve(input(ready: false, forced: .signet)))
     }
 
-    func testAnOnchainMintActivatesOnItsNetwork() {
+    func testAnOnchainMintActivatesOnItsDetectedNetwork() {
         XCTAssertEqual(
-            OnchainRailActivation.resolve(input(mints: ["https://onchain.cashudevkit.org"])),
+            OnchainRailActivation.resolve(input(mints: ["https://onchain.cashudevkit.org": .signet])),
             .init(network: .signet, reason: .mint)
         )
         XCTAssertEqual(
-            OnchainRailActivation.resolve(input(mints: ["https://mint.example.com"])),
+            OnchainRailActivation.resolve(input(mints: ["https://mint.example.com": .bitcoin])),
             .init(network: .bitcoin, reason: .mint)
+        )
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(mints: ["http://127.0.0.1:3338": .regtest]))?.network,
+            .regtest,
+            "a local mint is on the network its address says, not mainnet"
         )
     }
 
-    func testTheFirstQualifyingMintWins() {
+    func testAMintStaysOffUntilItsNetworkIsKnown() {
+        XCTAssertNil(
+            OnchainRailActivation.resolve(input(mints: ["http://127.0.0.1:3338": nil])),
+            "no guessing from the hostname"
+        )
+        XCTAssertNil(OnchainRailActivation.resolve(input(mints: ["https://onchain.cashudevkit.org": nil])))
+    }
+
+    func testTheFirstMintWithAKnownNetworkWins() {
         XCTAssertEqual(
-            OnchainRailActivation.resolve(input(mints: ["https://regtest.local", "https://mint.example.com"]))?.network,
+            OnchainRailActivation.resolve(input(mints: [
+                "https://a.example": .regtest, "https://b.example": .bitcoin,
+            ]))?.network,
             .regtest
+        )
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(mints: [
+                "https://a.example": nil, "https://b.example": .signet,
+            ]))?.network,
+            .signet,
+            "a mint still being read doesn't hold up one that's known"
         )
     }
 
     func testTheOverrideReplacesTheMintsNetwork() {
         XCTAssertEqual(
-            OnchainRailActivation.resolve(input(mints: ["https://mint.example.com"], override: .testnet)),
+            OnchainRailActivation.resolve(input(mints: ["https://mint.example.com": .bitcoin], override: .testnet)),
             .init(network: .testnet, reason: .mint)
+        )
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(mints: ["https://mint.example.com": nil], override: .testnet)),
+            .init(network: .testnet, reason: .mint),
+            "the user's override needs no detection"
         )
     }
 
@@ -72,7 +104,7 @@ final class OnchainRailActivationTests: XCTestCase {
 
     func testDebugForcingWinsAndNeedsNoMint() {
         XCTAssertEqual(
-            OnchainRailActivation.resolve(input(mints: ["https://mint.example.com"], forced: .signet)),
+            OnchainRailActivation.resolve(input(mints: ["https://mint.example.com": .bitcoin], forced: .signet)),
             .init(network: .signet, reason: .debugForced)
         )
     }
@@ -99,6 +131,8 @@ final class OnchainRailActivationTests: XCTestCase {
 // MARK: - Network and server mapping
 
 final class OnchainNetworkMappingTests: XCTestCase {
+    /// The host mapping is only the mint's BIP-353 network hint now; the
+    /// rail's network comes from the mint's deposit address.
     func testMintHostsMapToNetworks() {
         XCTAssertEqual(OnchainNetwork.forMintURL("https://onchain.cashudevkit.org"), .signet)
         XCTAssertEqual(OnchainNetwork.forMintURL("https://mint.mutinynet.example"), .signet)
@@ -209,7 +243,7 @@ final class OnchainNetworkMappingTests: XCTestCase {
 // MARK: - Router and switch visibility
 
 @MainActor
-private final class StubRail: PaymentRail {
+private final class StubRail: SendingRail {
     let id: PaymentRailID
     let privacy: PaymentPrivacy
     var isAvailable: Bool
@@ -217,6 +251,7 @@ private final class StubRail: PaymentRail {
     let activity: [RailActivity] = []
     var payable: (PaymentDestination) -> Bool
     var receivable: Set<String>
+    var feeSat: UInt64 = 10
 
     init(
         id: PaymentRailID,
@@ -237,14 +272,42 @@ private final class StubRail: PaymentRail {
     func canPay(_ destination: PaymentDestination) -> Bool { payable(destination) }
     func canReceive(_ kind: ReceiveKind) -> Bool { receivable.contains(String(describing: kind)) }
     func refresh() async {}
+
+    func spendableSat(for destination: PaymentDestination, options: RailQuoteOptions) -> UInt64 {
+        balance.spendableSat
+    }
+
+    func quote(_ request: RailQuoteRequest) async -> RailQuoteResult {
+        let needed = request.amountSat + feeSat
+        guard needed <= balance.spendableSat else {
+            return .unaffordable(availableSat: balance.spendableSat, neededSat: needed)
+        }
+        return .quoted(RailQuote(
+            railID: id, privacy: privacy, request: request,
+            amountSat: request.amountSat, feeSat: feeSat, feeKind: .exact, payload: .balanceEstimate
+        ))
+    }
+
+    func maxSendable(_ request: RailQuoteRequest) async -> RailMaxResult {
+        .amount(balance.spendableSat.saturatingSubtract(feeSat), adjustedForFee: feeSat > 0)
+    }
+
+    func pay(_ quote: RailQuote) async throws -> RailPaymentResult {
+        .settled(RailPaymentReceipt(
+            railID: id, reference: nil, amountSat: quote.amountSat, feeSat: quote.feeSat,
+            explorerURL: nil, payload: .onchain(RailSendResult(reference: "stub", amountSat: quote.amountSat, feeSat: quote.feeSat))
+        ))
+    }
+
+    func recheck(_ pending: RailPendingPayment) async -> RailPaymentResult { .pending(pending) }
 }
 
 @MainActor
 final class PaymentRouterTests: XCTestCase {
     private let address = PaymentDestination.bitcoinAddress("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
 
-    private func cashu(available: Bool = true, onchainMelt: Bool = true) -> StubRail {
-        StubRail(id: .cashu, privacy: .private, available: available, payable: { destination in
+    private func cashu(available: Bool = true, onchainMelt: Bool = true, balance: UInt64 = 100_000) -> StubRail {
+        StubRail(id: .cashu, privacy: .private, available: available, balance: RailBalance(spendableSat: balance, pendingIncomingSat: 0, pendingOutgoingSat: 0), payable: { destination in
             switch destination.kind {
             case .bitcoinAddress: return onchainMelt && destination.isSatUnit
             default: return true
@@ -252,50 +315,85 @@ final class PaymentRouterTests: XCTestCase {
         }, receivable: ["onchainAddress", "lightningInvoice", "ecash"])
     }
 
-    private func onchain(available: Bool = true) -> StubRail {
-        StubRail(id: .onchain, privacy: .standard, available: available, payable: { destination in
+    private func onchain(available: Bool = true, balance: UInt64 = 100_000) -> StubRail {
+        StubRail(id: .onchain, privacy: .standard, available: available, balance: RailBalance(spendableSat: balance, pendingIncomingSat: 0, pendingOutgoingSat: 0), payable: { destination in
             destination.kind == .bitcoinAddress && destination.isSatUnit
         }, receivable: ["onchainAddress"])
     }
 
-    func testBitcoinAddressWithBothRailsShowsTheSwitch() {
+    func testBitcoinAddressWithBothRailsShowsTheSwitch() async {
         let router = PaymentRouter(rails: [cashu(), onchain()])
         XCTAssertEqual(router.privacyChoice(for: address), .choosable)
         XCTAssertTrue(router.privacyChoice(for: address).showsSwitch)
-        XCTAssertEqual(router.rail(for: address, privacy: .private)?.id, .cashu)
-        XCTAssertEqual(router.rail(for: address, privacy: .standard)?.id, .onchain)
+        let mint = await router.plan(destination: address, amount: 1_000, preference: .private)
+        XCTAssertEqual(mint.selected?.railID, .cashu)
+        XCTAssertEqual(mint.switchState, .enabled)
+        let own = await router.plan(destination: address, amount: 1_000, preference: .standard)
+        XCTAssertEqual(own.selected?.railID, .onchain)
     }
 
-    func testLightningAndCashuDestinationsNeverShowTheSwitch() {
+    func testLightningAndCashuDestinationsNeverShowTheSwitch() async {
         let router = PaymentRouter(rails: [cashu(), onchain()])
         for destination in [
-            PaymentDestination.lightningInvoice(), .lightningOffer(), .lightningAddress(), .cashuToken, .cashuRequest
+            PaymentDestination.lightningInvoice("lnbc1"), .lightningOffer("lno1"), .lightningAddress("a@b.c"), .cashuToken, .cashuRequest
         ] {
             XCTAssertEqual(router.privacyChoice(for: destination), .fixed(.private), "\(destination.kind)")
-            XCTAssertFalse(router.privacyChoice(for: destination).showsSwitch)
+            let plan = await router.plan(destination: destination, amount: 1_000, preference: .standard)
+            XCTAssertEqual(plan.switchState, .hidden, "\(destination.kind)")
+            XCTAssertEqual(plan.selected?.railID, .cashu)
         }
     }
 
-    func testUnavailableOnchainRailHidesTheSwitch() {
+    func testUnavailableOnchainRailHidesTheSwitch() async {
         let router = PaymentRouter(rails: [cashu(), onchain(available: false)])
         XCTAssertEqual(router.privacyChoice(for: address), .fixed(.private))
+        let plan = await router.plan(destination: address, amount: 1_000, preference: .standard)
+        XCTAssertEqual(plan.switchState, .hidden)
+        XCTAssertEqual(plan.selected?.railID, .cashu)
     }
 
-    func testNonSatUnitHidesTheSwitch() {
+    func testNonSatUnitHidesTheSwitch() async {
         let router = PaymentRouter(rails: [cashu(), onchain()])
-        XCTAssertEqual(router.privacyChoice(for: .bitcoinAddress("bc1qexample", unit: "usd")), .unavailable)
+        let destination = PaymentDestination.bitcoinAddress("bc1qexample", unit: "usd")
+        XCTAssertEqual(router.privacyChoice(for: destination), .unavailable)
+        let plan = await router.plan(destination: destination, amount: 1_000, preference: .private)
+        XCTAssertTrue(plan.hasNoCandidates)
+        XCTAssertEqual(plan.switchState, .hidden)
     }
 
-    func testOnlyTheOnchainRailCanPay() {
+    func testOnlyTheOnchainRailCanPay() async {
         let router = PaymentRouter(rails: [cashu(onchainMelt: false), onchain()])
         XCTAssertEqual(router.privacyChoice(for: address), .fixed(.standard))
-        XCTAssertEqual(router.rail(for: address, privacy: .private)?.id, .onchain, "falls back to the only rail")
+        let plan = await router.plan(destination: address, amount: 1_000, preference: .private)
+        XCTAssertEqual(plan.selected?.railID, .onchain, "the only rail, whatever the preference")
+        XCTAssertEqual(plan.switchState, .hidden)
+        XCTAssertTrue(plan.payable)
     }
 
-    func testNoRailCanPay() {
+    func testNoRailCanPay() async {
         let router = PaymentRouter(rails: [cashu(onchainMelt: false), onchain(available: false)])
         XCTAssertEqual(router.privacyChoice(for: address), .unavailable)
-        XCTAssertNil(router.rail(for: address, privacy: .private))
+        let plan = await router.plan(destination: address, amount: 1_000, preference: .private)
+        XCTAssertNil(plan.selected)
+        XCTAssertFalse(plan.payable)
+    }
+
+    func testBalancesDecideBeforeTheSwitchShows() async {
+        // Private preferred and the mint can't cover it: privacy stays, Send waits.
+        let short = PaymentRouter(rails: [cashu(balance: 500), onchain()])
+        let keep = await short.plan(destination: address, amount: 1_000, preference: .private)
+        XCTAssertEqual(keep.selected?.railID, .cashu)
+        XCTAssertFalse(keep.payable)
+        XCTAssertEqual(keep.note, .keepPrivateCannotPay)
+        XCTAssertEqual(keep.switchState, .enabled)
+
+        // Standard preferred and on-chain is short: the mint pays, the switch can't go back.
+        let onchainShort = PaymentRouter(rails: [cashu(), onchain(balance: 500)])
+        let fallback = await onchainShort.plan(destination: address, amount: 1_000, preference: .standard)
+        XCTAssertEqual(fallback.selected?.railID, .cashu)
+        XCTAssertTrue(fallback.payable)
+        XCTAssertEqual(fallback.note, .fellBackToPrivate)
+        XCTAssertEqual(fallback.switchState, .disabled)
     }
 
     func testReceiveChoice() {
@@ -304,7 +402,7 @@ final class PaymentRouterTests: XCTestCase {
         XCTAssertEqual(PaymentRouter(rails: [cashu(), onchain()]).receivePrivacyChoice(for: .lightningInvoice), .fixed(.private))
     }
 
-    func testChoiceResolvesWithTheRememberedDefault() {
+    func testChoiceResolvesWithTheRememberedPreference() {
         XCTAssertEqual(PrivacyChoice.choosable.resolved(default: .standard), .standard)
         XCTAssertEqual(PrivacyChoice.choosable.resolved(default: .private), .private)
         XCTAssertEqual(PrivacyChoice.fixed(.private).resolved(default: .standard), .private)
@@ -535,33 +633,56 @@ final class RailAggregationTests: XCTestCase {
 // MARK: - Privacy default
 
 final class PrivacyDefaultPersistenceTests: XCTestCase {
-    func testDefaultsToPrivateAndPersists() {
+    func testEachDirectionDefaultsToPrivateAndPersistsOnItsOwn() {
         let storage = InMemoryStorage()
         let store = SettingsStore(storage: storage)
-        XCTAssertTrue(store.privatePaymentsDefault, "Private is on by default")
+        XCTAssertEqual(store.sendPrivacyPreference, .private, "Private is on by default")
+        XCTAssertEqual(store.receivePrivacyPreference, .private)
 
-        store.privatePaymentsDefault = false
-        XCTAssertFalse(SettingsStore(storage: storage).privatePaymentsDefault, "the remembered value survives a relaunch")
+        store.sendPrivacyPreference = .standard
+        let relaunched = SettingsStore(storage: storage)
+        XCTAssertEqual(relaunched.sendPrivacyPreference, .standard, "survives a relaunch")
+        XCTAssertEqual(relaunched.receivePrivacyPreference, .private, "Receive keeps its own")
 
-        store.privatePaymentsDefault = true
-        XCTAssertTrue(SettingsStore(storage: storage).privatePaymentsDefault)
+        store.receivePrivacyPreference = .standard
+        store.sendPrivacyPreference = .private
+        XCTAssertEqual(SettingsStore(storage: storage).sendPrivacyPreference, .private)
+        XCTAssertEqual(SettingsStore(storage: storage).receivePrivacyPreference, .standard)
+    }
+
+    func testTheOldSharedValueMigratesIntoBoth() throws {
+        let storage = InMemoryStorage()
+        try storage.set(false, forKey: StorageKeys.privatePaymentsDefault)
+        let store = SettingsStore(storage: storage)
+        XCTAssertEqual(store.sendPrivacyPreference, .standard)
+        XCTAssertEqual(store.receivePrivacyPreference, .standard)
+
+        // Once migrated, each direction moves on its own.
+        store.sendPrivacyPreference = .private
+        XCTAssertEqual(SettingsStore(storage: storage).sendPrivacyPreference, .private)
+        XCTAssertEqual(SettingsStore(storage: storage).receivePrivacyPreference, .standard)
     }
 
     func testIsADevicePreferenceNotWalletData() {
-        XCTAssertFalse(StorageKeys.privatePaymentsDefault.hasPrefix(StorageKeys.walletDataPrefix))
-        XCTAssertFalse(StorageKeys.walletBoundaryKeys.contains(StorageKeys.privatePaymentsDefault))
+        for key in [StorageKeys.sendPrivacyPreference, StorageKeys.receivePrivacyPreference] {
+            XCTAssertFalse(key.hasPrefix(StorageKeys.walletDataPrefix), key)
+            XCTAssertFalse(StorageKeys.walletBoundaryKeys.contains(key), key)
+        }
     }
 
     @MainActor
-    func testSettingsManagerReadsAndWritesTheRememberedValue() {
+    func testSettingsManagerReadsAndWritesEachDirection() {
         let storage = InMemoryStorage()
         let store = SettingsStore(storage: storage)
-        store.privatePaymentsDefault = false
+        store.sendPrivacyPreference = .standard
         let manager = SettingsManager(settingsStore: store, secureStorage: KeychainService())
-        XCTAssertEqual(manager.defaultPaymentPrivacy, .standard)
+        XCTAssertEqual(manager.sendPrivacyPreference, .standard)
+        XCTAssertEqual(manager.receivePrivacyPreference, .private)
 
-        manager.defaultPaymentPrivacy = .private
-        XCTAssertTrue(SettingsStore(storage: storage).privatePaymentsDefault)
+        manager.sendPrivacyPreference = .private
+        manager.receivePrivacyPreference = .standard
+        XCTAssertEqual(SettingsStore(storage: storage).sendPrivacyPreference, .private)
+        XCTAssertEqual(SettingsStore(storage: storage).receivePrivacyPreference, .standard)
     }
 
     func testSwitchCopy() {

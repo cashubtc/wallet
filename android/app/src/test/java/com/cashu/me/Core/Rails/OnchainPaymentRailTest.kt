@@ -4,7 +4,11 @@ import com.cashu.me.Core.Rails.Onchain.FakeOnchainWalletService
 import com.cashu.me.Core.Rails.Onchain.FakeOnchainWalletServiceFactory
 import com.cashu.me.Core.Rails.Onchain.OnchainBalance
 import com.cashu.me.Core.Rails.Onchain.OnchainNetwork
+import com.cashu.me.Core.Rails.Onchain.OnchainMintNetworkDetector
 import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
+import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
+import com.cashu.me.Core.Rails.Onchain.OnchainQuoteOptions
+import com.cashu.me.Core.Rails.Onchain.OnchainRailActivation
 import com.cashu.me.Core.Rails.Onchain.OnchainRailState
 import com.cashu.me.Core.Rails.Onchain.OnchainWalletEvent
 import com.cashu.me.Core.Rails.Onchain.OnchainWalletException
@@ -33,6 +37,7 @@ import org.junit.Test
  * sends and the wallet boundary, with no BDK and no network.
  */
 class OnchainPaymentRailTest {
+    private val signetMintKey = OnchainRailActivation.mintKey("https://onchain.cashudevkit.org")
     private val signetMint = MintInfo(
         url = "https://onchain.cashudevkit.org",
         supportedMintMethods = listOf(PaymentMethodKind.Onchain),
@@ -61,7 +66,8 @@ class OnchainPaymentRailTest {
         configure: (FakeOnchainWalletService) -> Unit = {},
     ): Harness {
         val wallet = MutableStateFlow(readyWallet.copy(mints = mints))
-        val settings = MutableStateFlow(SettingsState())
+        // The signet mint's deposit address was read as signet (§1 "Network").
+        val settings = MutableStateFlow(SettingsState(onchainMintNetworks = mapOf(signetMintKey to "signet")))
         val factory = FakeOnchainWalletServiceFactory { network, server ->
             FakeOnchainWalletService(network = network, server = server).also(configure)
         }
@@ -206,4 +212,139 @@ class OnchainPaymentRailTest {
         assertEquals(1, h.factory.created.size)
         h.scope.cancel()
     }
+
+    @Test
+    fun `the rail quotes and pays through the routing interface`() = runBlocking {
+        val h = harness(listOf(signetMint)) { it.balance = OnchainBalance(confirmedSat = 100_000) }
+        h.awaitReady()
+        val destination = PaymentDestination.BitcoinAddress("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx")
+        val quoted = h.rail.quote(RailQuoteRequest(destination, amountSat = 20_000)) as RailQuoteResult.Quoted
+        assertEquals(PaymentPrivacy.Standard, quoted.quote.privacy)
+        assertEquals(20_000L, quoted.quote.amountSat)
+        assertFalse(quoted.quote.feeIsUpperBound)
+        assertEquals(20_000L + quoted.quote.feeSat, quoted.quote.totalSat)
+        val detail = quoted.quote.detail as OnchainQuoteDetail
+        assertEquals(FeeSelection.Tier(FeeTier.Normal), detail.options.fee)
+        assertFalse(detail.ratesFailed)
+        assertEquals(20_000L, detail.sendQuote!!.amountSat)
+
+        // Review's options price it again: a faster tier costs more.
+        val fast = h.rail.quote(
+            RailQuoteRequest(destination, amountSat = 20_000, options = OnchainQuoteOptions(fee = FeeSelection.Tier(FeeTier.Fast))),
+        ) as RailQuoteResult.Quoted
+        assertTrue(fast.quote.feeSat > quoted.quote.feeSat)
+
+        // A shortfall is unaffordable, and still carries the fee picker's tiers.
+        val short = h.rail.quote(RailQuoteRequest(destination, amountSat = 200_000)) as RailQuoteResult.Unaffordable
+        assertEquals(100_000L, short.availableSat)
+        assertTrue(short.detail is OnchainQuoteDetail)
+
+        // Max drains the balance only when asked for this rail.
+        val max = h.rail.quote(RailQuoteRequest(destination, amountSat = 100_000, sendMax = true)) as RailQuoteResult.Quoted
+        assertEquals(100_000L - max.quote.feeSat, max.quote.amountSat)
+
+        val paid = h.rail.pay(quoted.quote) as RailPaymentResult.Settled
+        val broadcast = paid.detail as RailSendResult
+        assertEquals("https://mutinynet.com/tx/${broadcast.txid}", broadcast.explorerUrl)
+        assertEquals(1, h.service.sentDrafts.size)
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `an unclear broadcast is pending and rechecked by its id, never re-quoted`() = runBlocking {
+        val h = harness(listOf(signetMint)) { it.balance = OnchainBalance(confirmedSat = 100_000) }
+        h.awaitReady()
+        val destination = PaymentDestination.BitcoinAddress("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx")
+        val quote = (h.rail.quote(RailQuoteRequest(destination, amountSat = 20_000)) as RailQuoteResult.Quoted).quote
+        h.service.broadcastFailure = com.cashu.me.Core.Rails.Onchain.OnchainBroadcastPolicy.Failure.Unknown
+        val pending = h.rail.pay(quote) as RailPaymentResult.Pending
+        assertEquals(PendingKind.PossiblySent, pending.kind)
+        assertTrue(pending.reference!!.isNotBlank())
+        assertEquals("https://mutinynet.com/tx/${pending.reference}", pending.explorerUrl)
+        // Still unclear: the same pending comes back.
+        assertEquals(pending, h.rail.recheck(pending))
+        // The server takes it now: settled, with the same transaction.
+        h.service.broadcastFailure = null
+        val settled = h.rail.recheck(pending) as RailPaymentResult.Settled
+        assertEquals(pending.reference, (settled.detail as RailSendResult).txid)
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `an on-chain mint turns the rail on once its deposit address says which network`() = runBlocking {
+        val wallet = MutableStateFlow(readyWallet.copy(mints = listOf(signetMint.copy(url = "http://127.0.0.1:3338"))))
+        val settings = MutableStateFlow(SettingsState())
+        val asked = mutableListOf<String>()
+        val factory = FakeOnchainWalletServiceFactory { network, server -> FakeOnchainWalletService(network = network, server = server) }
+        val railScope = CoroutineScope(coroutineContext + SupervisorJob())
+        val rail = OnchainPaymentRail(
+            walletState = wallet,
+            settings = settings,
+            retainNetwork = {},
+            factory = factory,
+            databaseFile = { null },
+            mnemonic = { "abandon ".repeat(11) + "about" },
+            scope = railScope,
+            now = { 1_800_000_000_000L },
+            networkDetector = OnchainMintNetworkDetector(
+                depositAddress = { mintUrl ->
+                    asked += mintUrl
+                    // A local mint on mainnet: the host would have said otherwise.
+                    "bitcoin:bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+                },
+                cached = { settings.value.onchainMintNetworks },
+                store = { mintUrl, network ->
+                    settings.value = settings.value.copy(
+                        onchainMintNetworks = settings.value.onchainMintNetworks +
+                            (OnchainRailActivation.mintKey(mintUrl) to network.raw),
+                    )
+                },
+            ),
+        )
+        val state = withTimeout(5_000) { rail.state.first { it.isAvailable } }
+        assertEquals(OnchainNetwork.Bitcoin, state.network)
+        assertEquals(listOf("http://127.0.0.1:3338"), asked)
+        assertEquals(mapOf(OnchainRailActivation.mintKey("http://127.0.0.1:3338") to "bitcoin"), settings.value.onchainMintNetworks)
+        railScope.cancel()
+    }
+
+    @Test
+    fun `a mint whose address can't be read keeps the rail off and is asked again`() = runBlocking {
+        val wallet = MutableStateFlow(readyWallet.copy(mints = listOf(signetMint)))
+        val settings = MutableStateFlow(SettingsState())
+        var attempts = 0
+        val railScope = CoroutineScope(coroutineContext + SupervisorJob())
+        val rail = OnchainPaymentRail(
+            walletState = wallet,
+            settings = settings,
+            retainNetwork = {},
+            factory = FakeOnchainWalletServiceFactory { network, server -> FakeOnchainWalletService(network = network, server = server) },
+            databaseFile = { null },
+            mnemonic = { "abandon ".repeat(11) + "about" },
+            scope = railScope,
+            networkDetector = OnchainMintNetworkDetector(
+                depositAddress = {
+                    attempts += 1
+                    if (attempts == 1) error("offline") else "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
+                },
+                cached = { settings.value.onchainMintNetworks },
+                store = { mintUrl, network ->
+                    settings.value = settings.value.copy(
+                        onchainMintNetworks = mapOf(OnchainRailActivation.mintKey(mintUrl) to network.raw),
+                    )
+                },
+            ),
+            unconfirmedPollMillis = 60_000,
+        )
+        settle()
+        assertFalse(rail.isAvailable.value)
+        assertEquals(OnchainRailActivation.Reason.DetectingNetwork, rail.state.value.decision.reason)
+        rail.onAppForeground()
+        val state = withTimeout(5_000) { rail.state.first { it.isAvailable } }
+        assertEquals(OnchainNetwork.Signet, state.network)
+        assertEquals(2, attempts)
+        rail.onAppBackground()
+        railScope.cancel()
+    }
 }
+

@@ -28,14 +28,11 @@ class OnchainCopyTest {
     }
 
     @Test
-    fun `payments start private by default`() {
-        // The remembered value defaults to Private (the mint), as on iOS.
-        assertTrue(SettingsState().privatePaymentsDefault)
-        assertEquals(PaymentPrivacy.Private, PaymentPrivacy.of(SettingsState().privatePaymentsDefault))
-        assertEquals(
-            PaymentPrivacy.Standard,
-            PaymentPrivacy.of(SettingsState(privatePaymentsDefault = false).privatePaymentsDefault),
-        )
+    fun `payments start private by default, in each direction`() {
+        // The remembered values default to Private (the mint), as on iOS.
+        assertEquals(PaymentPrivacy.Private, SettingsState().sendPrivacyPreference)
+        assertEquals(PaymentPrivacy.Private, SettingsState().receivePrivacyPreference)
+        assertTrue(SettingsState().sendPrivacyPreference.isPrivate)
     }
 
     @Test

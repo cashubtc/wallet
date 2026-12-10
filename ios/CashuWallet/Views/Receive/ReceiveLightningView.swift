@@ -34,6 +34,9 @@ struct ReceiveLightningView: View {
     /// This screen's privacy once set by the switch or a reopened quote;
     /// nil follows the remembered default.
     @State private var receivePrivacy: PaymentPrivacy?
+    /// The user flipped the switch on this receive: copying, sharing or a
+    /// payment arriving saves that choice as the Receive preference.
+    @State private var receivePrivacyFlipped = false
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var npcService = NPCService.shared
@@ -133,21 +136,34 @@ struct ReceiveLightningView: View {
     /// On-chain receive into the wallet's own address.
     private var showsOwnAddress: Bool {
         selectedMethod == .onchain && requestFailure == nil && !isPaid
-            && receivePrivacyChoice.resolved(default: receivePrivacy ?? settings.defaultPaymentPrivacy) == .standard
+            && receivePrivacyChoice.resolved(default: currentReceivePrivacy) == .standard
+    }
+
+    /// This receive's privacy: the flipped one, else the remembered preference.
+    private var currentReceivePrivacy: PaymentPrivacy {
+        receivePrivacy ?? settings.receivePrivacyPreference
     }
 
     private var receivePrivacyRow: some View {
         PrivatePaymentToggleRow(context: .receive, isPrivate: Binding(
-            get: { (receivePrivacy ?? settings.defaultPaymentPrivacy).isPrivate },
+            get: { currentReceivePrivacy.isPrivate },
             set: { isPrivate in
                 let privacy = PaymentPrivacy(isPrivate: isPrivate)
-                guard privacy != (receivePrivacy ?? settings.defaultPaymentPrivacy) else { return }
+                guard privacy != currentReceivePrivacy else { return }
+                // Only this receive changes; the preference is saved when the
+                // user commits to the shown request.
                 receivePrivacy = privacy
-                // The next payment starts where this one left the switch.
-                settings.privatePaymentsDefault = isPrivate
+                receivePrivacyFlipped = true
                 receivePrivacyChanged()
             }
         ))
+    }
+
+    /// The shown on-chain request was copied or shared, or a payment to it
+    /// arrived: a flipped switch becomes the remembered Receive preference.
+    private func commitReceivePrivacy() {
+        guard receivePrivacyFlipped, selectedMethod == .onchain, receivePrivacyChoice.showsSwitch else { return }
+        settings.receivePrivacyPreference = currentReceivePrivacy
     }
 
     /// The switch flipped under the QR: swap to the other address, making it
@@ -177,21 +193,166 @@ struct ReceiveLightningView: View {
         }
     }
 
+    // MARK: Bitcoin address (onchain-wallet.md §8)
+
+    /// The mint's on-chain deposit address on screen, if that's the mode.
+    private var onchainMintQuote: MintQuoteInfo? {
+        guard !showsOwnAddress, let mintQuote, mintQuote.paymentMethod == .onchain else { return nil }
+        return mintQuote
+    }
+
+    /// Every on-chain receive state (the mint's address or the wallet's own,
+    /// being made or shown) wears one card, so flipping Private changes values
+    /// in place and the sheet keeps its height.
+    private var showsOnchainCard: Bool {
+        guard selectedMethod == .onchain, requestFailure == nil, !isPaid else { return false }
+        if showsOwnAddress { return ownAddressError == nil }
+        return onchainMintQuote != nil || isCreatingRequest
+    }
+
+    /// The payment seen on the wallet's own address.
+    private var ownIncoming: OnchainTransaction? {
+        ownAddress.flatMap { rails.onchain.incomingTransaction(to: $0.address) }
+    }
+
+    private var ownDeposit: OnchainReceiveCard<EmptyView>.Deposit? {
+        guard let incoming = ownIncoming else { return nil }
+        let confirmations = incoming.confirmations(tipHeight: rails.onchain.snapshot.tipHeight)
+        let status: OnchainDepositStatus
+        if confirmations >= OnchainActivityProjection.settledConfirmations {
+            status = .received(amount: incoming.amount)
+        } else if confirmations == 0 {
+            status = .inMempool(amount: incoming.amount)
+        } else {
+            status = .confirming(amount: incoming.amount, confirmations: confirmations)
+        }
+        return .init(status: status, requiredConfirmations: OnchainActivityProjection.settledConfirmations)
+    }
+
+    /// The wallet's own address in the explorer, like the mint's: the
+    /// address until a payment is seen, then its transaction.
+    private var ownExplorer: OnchainReceiveCard<EmptyView>.Explorer? {
+        guard let network = rails.onchain.network else { return nil }
+        if let incoming = ownIncoming, let url = network.explorerTransactionURL(txid: incoming.txid) {
+            return .init(label: "View transaction in block explorer", url: url)
+        }
+        guard let address = ownAddress?.address, let base = network.explorerBaseURL,
+              let url = URL(string: "\(base)/address/\(address)") else { return nil }
+        return .init(label: "View address in block explorer", url: url)
+    }
+
     @ViewBuilder
-    private var ownAddressContent: some View {
-        if let ownAddress {
-            OnchainOwnAddressContent(
-                request: ownAddress,
-                rail: rails.onchain,
-                showsPrivacySwitch: receivePrivacyChoice.showsSwitch,
-                privacyRow: {
-                    if receivePrivacyChoice.showsSwitch { receivePrivacyRow }
-                },
-                onContentHeight: { requestContentHeight = $0 },
-                onActionHeight: { requestActionHeight = $0 },
-                onDone: { dismiss() }
-            )
-        } else if let ownAddressError {
+    private var onchainCard: some View {
+        let own = showsOwnAddress
+        let quote = onchainMintQuote
+        let useSymbol = settings.useBitcoinSymbol
+        let mintDeposit: OnchainReceiveCard<EmptyView>.Deposit? = quote.flatMap { quote in
+            showsDepositFace(for: quote)
+                ? .init(status: depositStatus(for: quote), requiredConfirmations: requiredConfirmations(for: quote.mintURL))
+                : nil
+        }
+        let deposit = own ? ownDeposit : mintDeposit
+        let explorer: OnchainReceiveCard<EmptyView>.Explorer? = own
+            ? ownExplorer
+            : quote.flatMap { quote in
+                blockExplorerURL(for: quote).map { .init(label: blockExplorerLabel(for: quote), url: $0) }
+            }
+        let mintName = quote.flatMap(mintDisplayValue(for:)) ?? walletManager.activeMint?.name
+        let needsAttention = quote.map { depositStatus(for: $0).needsAttention } ?? false
+        OnchainReceiveCard(
+            paymentURI: own ? ownAddress?.paymentURI : quote?.request,
+            address: own ? ownAddress?.address : quote?.request,
+            amountText: (own ? ownAddress?.amountSat : nil)
+                .map { AmountFormatter.sats($0, useBitcoinSymbol: useSymbol) } ?? "Any amount",
+            toText: own ? "Your Bitcoin" : mintName.map { "Ecash · \($0)" } ?? "Ecash",
+            deposit: deposit.map { .init(status: $0.status, requiredConfirmations: $0.requiredConfirmations) },
+            explorer: explorer.map { .init(label: $0.label, url: $0.url) },
+            addressStatus: quote.flatMap { quote in
+                if case .expired = depositStatus(for: quote) { return .expired }
+                return nil
+            },
+            privateValue: receivePrivacyChoice.showsSwitch ? nil : (own ? "No" : nil),
+            primaryTitle: deposit == nil ? "Copy Address" : (needsAttention ? "Retry Now" : "Done"),
+            primaryHint: deposit == nil ? "Copies the Bitcoin address" : "Closes this screen",
+            isBusy: isCreatingRequest && !own,
+            privacyRow: {
+                if receivePrivacyChoice.showsSwitch { receivePrivacyRow }
+            },
+            onCopy: copyShownOnchainAddress,
+            onShare: shareShownOnchainAddress,
+            onPrimary: {
+                if deposit == nil {
+                    copyShownOnchainAddress()
+                } else if quote != nil, needsAttention {
+                    retryPendingMintQuote()
+                } else {
+                    HapticFeedback.selection()
+                    dismiss()
+                }
+            },
+            onContentHeight: { requestContentHeight = $0 },
+            onActionHeight: { requestActionHeight = $0 }
+        )
+        .sheet(isPresented: $showShareSheet) {
+            ShareSheet(items: [qrShareText])
+        }
+        .sheet(isPresented: $showTechnicalDetails) {
+            if let quote {
+                if let request = CashuRequestStore.shared.intent(forQuoteId: quote.id) {
+                    RequestTechnicalDetailsView(request: request)
+                } else if let transaction = detailTransaction(for: quote) {
+                    TransactionTechnicalDetailsView(transaction: transaction)
+                }
+            }
+        }
+        // The mint's address: monitor it while it's the one on screen.
+        .task(id: quote?.id) {
+            guard let quote else { return }
+            startDisplayingQuote(quote)
+            await walletManager.loadTransactions(includeRemoteObservations: false)
+        }
+        // The wallet's own address: look for the payment more often than the
+        // rail's background schedule while it waits.
+        .task(id: own ? ownAddress?.address : nil) {
+            guard own, ownAddress != nil else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
+                await rails.onchain.syncNow()
+            }
+        }
+        .onChange(of: ownIncoming != nil) { _, seen in
+            guard seen, showsOwnAddress else { return }
+            commitReceivePrivacy()
+            AccessibilityNotification.Announcement("Payment seen. Waiting for confirmations.").post()
+        }
+    }
+
+    private var shownOnchainURI: String? {
+        showsOwnAddress ? ownAddress?.paymentURI : onchainMintQuote?.request
+    }
+
+    private func copyShownOnchainAddress() {
+        guard let uri = shownOnchainURI else { return }
+        if showsOwnAddress {
+            commitReceivePrivacy()
+            UIPasteboard.general.string = uri
+            HapticFeedback.notification(.success)
+            ConfirmationToast.show("Copied Bitcoin address")
+        } else {
+            copyRequest(uri)
+        }
+    }
+
+    private func shareShownOnchainAddress() {
+        guard let uri = shownOnchainURI else { return }
+        shareQuoteRequest(uri)
+    }
+
+    /// The wallet's own address couldn't be made.
+    @ViewBuilder
+    private var ownAddressFailure: some View {
+        if let ownAddressError {
             PaymentStatusView(
                 details: [],
                 phase: .failure(message: ownAddressError),
@@ -199,8 +360,6 @@ struct ReceiveLightningView: View {
                 onDone: { dismiss() },
                 onRetry: { createOwnAddress() }
             )
-        } else {
-            creatingOverlay
         }
     }
 
@@ -210,8 +369,12 @@ struct ReceiveLightningView: View {
                 if let failure = requestFailure {
                     requestFailureView(failure)
                         .transition(.opacity)
+                } else if showsOnchainCard {
+                    // One card for both rails: a flip changes values only.
+                    onchainCard
+                        .transition(.opacity)
                 } else if showsOwnAddress {
-                    ownAddressContent
+                    ownAddressFailure
                         .transition(.opacity)
                 } else if isPaid, let quote = mintQuote {
                     // Payment received → the same full-screen success the pay/send
@@ -257,12 +420,19 @@ struct ReceiveLightningView: View {
                 }
 
                 if showsOwnAddress, let ownAddress {
+                    // The same ⋯ menu as the mint's address, so a flip moves
+                    // nothing in the bar either.
                     ToolbarItem(placement: .topBarTrailing) {
-                        ShareLink(item: ownAddress.paymentURI) {
-                            Image(systemName: "square.and.arrow.up")
+                        Menu {
+                            ShareLink(item: ownAddress.paymentURI) {
+                                Label("Share", systemImage: "square.and.arrow.up")
+                            }
+                            .simultaneousGesture(TapGesture().onEnded { commitReceivePrivacy() })
+                        } label: {
+                            Image(systemName: "ellipsis")
                                 .toolbarIconTapTarget()
                         }
-                        .accessibilityLabel("Share address")
+                        .accessibilityLabel("More options")
                     }
                 } else if requestFailure == nil, let quote = mintQuote, !isPaid {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -275,6 +445,7 @@ struct ReceiveLightningView: View {
                                 ShareLink(item: quote.request) {
                                     Label("Share", systemImage: "square.and.arrow.up")
                                 }
+                                .simultaneousGesture(TapGesture().onEnded { commitReceivePrivacy() })
                                 .disabled(isCreatingRequest)
                                 if quote.paymentMethod == .bolt12 {
                                     Button {
@@ -307,6 +478,19 @@ struct ReceiveLightningView: View {
                                         )
                                     }
                                     .disabled(isCreatingRequest)
+                                    // The mint-only facts live here, so the
+                                    // card reads the same for both rails (§8).
+                                    if let created = quote.createdAt ?? quoteCreatedAt {
+                                        Section("Created \(created.formatted(date: .abbreviated, time: .shortened))") {}
+                                    }
+                                    if CashuRequestStore.shared.intent(forQuoteId: quote.id) != nil
+                                        || detailTransaction(for: quote) != nil {
+                                        Button {
+                                            showTechnicalDetails = true
+                                        } label: {
+                                            Label("Details", systemImage: "info.circle")
+                                        }
+                                    }
                                 }
                             } label: {
                                 Image(systemName: "ellipsis")
@@ -1525,7 +1709,19 @@ struct ReceiveLightningView: View {
             defer { if !Task.isCancelled { isCreatingRequest = false } }
             do {
                 let quote: MintQuoteInfo
-                if !forceNew,
+                var uiTestDeposit: MintQuoteInfo?
+                #if DEBUG
+                if requestMethod == .onchain, let address = IntegrationTestConfig.fakeMintDepositAddress {
+                    uiTestDeposit = MintQuoteInfo(
+                        id: "uitest-deposit", request: address, amount: nil, isAmountless: true,
+                        paymentMethod: .onchain, state: .pending, expiry: nil, createdAt: nil,
+                        mintURL: requestedMintURL
+                    )
+                }
+                #endif
+                if let uiTestDeposit {
+                    quote = uiTestDeposit
+                } else if !forceNew,
                    requestMethod == .onchain,
                    let existing = try await walletManager.existingOnchainMintQuote(mintURL: requestedMintURL) {
                     quote = existing
@@ -1549,6 +1745,11 @@ struct ReceiveLightningView: View {
                     mintQuote = quote
                     isCreatingRequest = false
                 }
+                // An address first made to read the mint's network is the
+                // user's request now: it lists in History like any other.
+                if rails.markOnchainQuoteShown(quote.id) {
+                    await walletManager.loadTransactions(includeRemoteObservations: false)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 requestFailure = ReceiveRequestFailure(
@@ -1567,9 +1768,11 @@ struct ReceiveLightningView: View {
     private func shareQuoteRequest(_ request: String) {
         qrShareText = request
         showShareSheet = true
+        commitReceivePrivacy()
     }
 
     private func copyRequest(_ request: String) {
+        commitReceivePrivacy()
         UIPasteboard.general.string = request
         HapticFeedback.notification(.success)
         let copiedItem = mintQuote?.paymentMethod == .onchain
@@ -1829,6 +2032,7 @@ struct ReceiveLightningView: View {
         // the paid flag, the monitor state, and the wallet notification the
         // home screen listens to. Any of them landing outside it turned the
         // QR face's fast exit into a single-frame cut.
+        commitReceivePrivacy()
         withAnimation(CashuMotion.reflow) {
             self.receivedAmount = receivedAmount
             isPaid = true

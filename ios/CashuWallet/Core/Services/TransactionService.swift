@@ -397,6 +397,7 @@ class TransactionService: ObservableObject {
     ) async -> [WalletTransaction] {
         var transactions: [WalletTransaction] = []
         let savedObservations = walletStore.loadOnchainPaymentObservations()
+        let networkProbeQuoteIDs = walletStore.loadOnchainNetworkProbeQuoteIDs()
         let retryStates = retryStates ?? onchainRetryStates()
         var savedPreimages = walletStore.loadPaymentPreimages()
         var savedPreimagesDirty = false
@@ -481,6 +482,12 @@ class TransactionService: ObservableObject {
             }
 
             guard let amount, amount > 0 || isUnfundedAddress else {
+                continue
+            }
+            // An address made only to read the mint's network (on-chain rail
+            // activation) isn't a request the user made: it lists once
+            // Receive shows it or money reaches it.
+            if isUnfundedAddress, networkProbeQuoteIDs.contains(quote.id) {
                 continue
             }
 

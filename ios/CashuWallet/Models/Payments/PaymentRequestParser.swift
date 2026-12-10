@@ -258,9 +258,39 @@ enum PaymentRequestParser {
     }
 }
 
-private enum BitcoinAddressValidator {
+/// Bitcoin address checks without BDK: bech32 (BIP173) / bech32m (BIP350)
+/// segwit and base58check P2PKH / P2SH, checksum and shape.
+enum BitcoinAddressValidator {
     private static let base58Alphabet = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
     private static let base58VersionBytes: Set<UInt8> = [0x00, 0x05, 0x6f, 0xc4]
+
+    /// The family of network a valid address belongs to.
+    enum NetworkKind: Equatable {
+        case mainnet
+        /// testnet and signet (and regtest's base58 addresses, which share
+        /// their version bytes).
+        case test
+        case regtest
+    }
+
+    /// The network family of `address`, nil when it isn't a valid address.
+    static func networkKind(of address: String) -> NetworkKind? {
+        guard isValidAddress(address) else { return nil }
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isValidBech32Address(trimmed), let decoded = try? Bech32.decodeWords(trimmed) {
+            switch decoded.hrp {
+            case "bc": return .mainnet
+            case "tb": return .test
+            case "bcrt": return .regtest
+            default: return nil
+            }
+        }
+        switch decodeBase58(trimmed)?.first {
+        case 0x00?, 0x05?: return .mainnet
+        case 0x6f?, 0xc4?: return .test
+        default: return nil
+        }
+    }
 
     private static var base58Values: [Character: Int] {
         Dictionary(uniqueKeysWithValues: base58Alphabet.enumerated().map { ($0.element, $0.offset) })

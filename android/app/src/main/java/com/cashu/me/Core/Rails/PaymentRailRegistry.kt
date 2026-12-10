@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
+/** One rail as routing sees it at a glance. */
+data class RailStatus(val isAvailable: Boolean, val spendableSat: Long)
+
 /**
  * Holds the rails and what they add up to (§3): one balance and one history
  * for the whole wallet, plus the router screens ask which rail pays what.
@@ -25,6 +28,15 @@ class PaymentRailRegistry(
     val rails: List<PaymentRail> = listOfNotNull(cashu, onchain)
 
     val router = PaymentRouter { rails }
+
+    /**
+     * Each rail's availability and spendable balance: what Send's amount step
+     * and routing read, as one value screens can observe.
+     */
+    val statuses: StateFlow<Map<PaymentRailID, RailStatus>> = combine(rails.map { rail ->
+        combine(rail.isAvailable, rail.balance) { available, balance -> rail.id to RailStatus(available, balance.spendableSat) }
+    }) { pairs -> pairs.toMap() }
+        .stateIn(scope, SharingStarted.Eagerly, rails.associate { it.id to RailStatus(it.isAvailable.value, it.balance.value.spendableSat) })
 
     private val onchainState: StateFlow<OnchainRailState>? = onchain?.state
 

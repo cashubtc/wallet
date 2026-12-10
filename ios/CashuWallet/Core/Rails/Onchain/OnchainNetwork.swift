@@ -19,9 +19,10 @@ enum OnchainNetwork: String, Codable, CaseIterable, Identifiable, Hashable, Send
         }
     }
 
-    /// Network derived from a mint URL. Same host mapping the mint on-chain
-    /// flows use: the CDK on-chain test mint and any "signet"/"mutinynet" host
-    /// are signet (mutinynet), "regtest" and "testnet" hosts map by name, and
+    /// A guess from a mint URL's host, used only until the mint's network is
+    /// read from its deposit address (`forMint(_:)`, `detect(address:host:)`):
+    /// the CDK on-chain test mint and any "signet"/"mutinynet" host are
+    /// signet (mutinynet), "regtest" and "testnet" hosts map by name, and
     /// everything else is bitcoin.
     static func forMintURL(_ mintURL: String) -> OnchainNetwork {
         guard let host = URL(string: mintURL)?.host?.lowercased() else {

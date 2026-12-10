@@ -3,21 +3,29 @@ package com.cashu.me.Core.Rails.Onchain
 import com.cashu.me.Core.AppLogger
 import com.cashu.me.Core.Rails.Bip21
 import com.cashu.me.Core.Rails.FeeRateRules
+import com.cashu.me.Core.Rails.FeeSelection
+import com.cashu.me.Core.Rails.FeeTier
 import com.cashu.me.Core.Rails.FeeTierRates
 import com.cashu.me.Core.Rails.PaymentDestination
 import com.cashu.me.Core.Rails.PaymentPrivacy
 import com.cashu.me.Core.Rails.PaymentRailID
+import com.cashu.me.Core.Rails.PendingKind
 import com.cashu.me.Core.Rails.RailActivity
 import com.cashu.me.Core.Rails.RailActivityDirection
 import com.cashu.me.Core.Rails.RailActivityStatus
 import com.cashu.me.Core.Rails.RailBalance
+import com.cashu.me.Core.Rails.RailPaymentResult
+import com.cashu.me.Core.Rails.RailQuote
+import com.cashu.me.Core.Rails.RailQuoteDetail
+import com.cashu.me.Core.Rails.RailQuoteOptions
+import com.cashu.me.Core.Rails.RailQuoteRequest
+import com.cashu.me.Core.Rails.RailQuoteResult
 import com.cashu.me.Core.Rails.RailReceiveRequest
 import com.cashu.me.Core.Rails.RailSendQuote
 import com.cashu.me.Core.Rails.RailSendRequest
 import com.cashu.me.Core.Rails.RailSendResult
 import com.cashu.me.Core.Rails.ReceiveKind
 import com.cashu.me.Core.Rails.ReceivingRail
-import com.cashu.me.Core.Rails.SendingRail
 import com.cashu.me.Core.SettingsState
 import com.cashu.me.Core.WalletState
 import com.cashu.me.Models.MintInfo
@@ -69,8 +77,33 @@ data class OnchainRailState(
 /** An incoming on-chain payment first seen by a sync: Home's arrival beat and haptic. */
 data class OnchainArrival(val txid: String, val amountSat: Long)
 
+/** The on-chain rail's quote options: Review's fee and coins (§5). */
+data class OnchainQuoteOptions(
+    val fee: FeeSelection = FeeSelection.Tier(FeeTier.Normal),
+    /** Null spends automatically. */
+    val coins: List<OnchainOutpoint>? = null,
+    /** Bumped by "Try again" on the fee estimates: fetches them afresh. */
+    val ratesAttempt: Int = 0,
+) : RailQuoteOptions
+
 /**
- * The on-chain rail (§3): a [SendingRail]/[ReceivingRail] over
+ * What the on-chain review shows, priced or not: the fee tiers (and whether
+ * they are standard rates because estimates failed), the options they were
+ * priced with, and the unsigned transaction whose inputs [OnchainPaymentRail.pay]
+ * signs exactly.
+ */
+data class OnchainQuoteDetail(
+    val address: String,
+    val options: OnchainQuoteOptions,
+    val rates: FeeTierRates,
+    val ratesFailed: Boolean,
+    val sendMax: Boolean,
+    val spendableSat: Long,
+    val sendQuote: RailSendQuote? = null,
+) : RailQuoteDetail
+
+/**
+ * The on-chain rail (§3, §7): a [ReceivingRail] that quotes and pays over
  * [OnchainWalletService]. It decides availability with
  * [OnchainRailActivation], opens one BDK wallet per network, and keeps
  * [state] current. Without an on-chain mint it stays idle: no wallet opens and
@@ -100,10 +133,16 @@ class OnchainPaymentRail(
      * false only after a successful sync finds it empty.
      */
     private val recordFunds: (OnchainNetwork, Boolean) -> Unit = { _, _ -> },
-) : SendingRail, ReceivingRail {
+    /**
+     * Reads each on-chain mint's network from its deposit address (§1
+     * "Network"); null leaves the cached networks as they are (tests).
+     */
+    private val networkDetector: OnchainMintNetworkDetector? = null,
+) : ReceivingRail {
 
     override val id: PaymentRailID = PaymentRailID.Onchain
     override val privacy: PaymentPrivacy = PaymentPrivacy.Standard
+    override val sourceLabel: String = "your on-chain balance"
 
     private val mutableState = MutableStateFlow(OnchainRailState())
     val state: StateFlow<OnchainRailState> = mutableState.asStateFlow()
@@ -139,7 +178,25 @@ class OnchainPaymentRail(
     private var pollJob: Job? = null
     private var cachedFees: Pair<Long, FeeTierRates>? = null
 
+    @Volatile
+    private var lastRatesAttempt = 0
+
     init {
+        if (networkDetector != null) {
+            scope.launch {
+                combine(walletState, settings) { wallet, prefs ->
+                    val ready = wallet.isRuntimeReady && !wallet.needsOnboarding
+                    if (!ready) {
+                        emptyList()
+                    } else {
+                        wallet.mints.filter(OnchainRailActivation::isOnchainMint).map { it.url }
+                            .filter { OnchainRailActivation.mintKey(it) !in prefs.onchainMintNetworks }
+                    }
+                }
+                    .distinctUntilChanged()
+                    .collect { undetected -> if (undetected.isNotEmpty()) detectNetworks(undetected) }
+            }
+        }
         scope.launch {
             combine(walletState, settings, suspendedForBoundary) { wallet, prefs, suspended ->
                 Triple(wallet.isRuntimeReady && !wallet.needsOnboarding, suspended, activationInput(wallet, prefs))
@@ -165,6 +222,9 @@ class OnchainPaymentRail(
                 lastUpdatedEpochMillis = 0,
             )
         },
+        mintNetworks = prefs.onchainMintNetworks.mapNotNull { (mint, raw) ->
+            OnchainNetwork.fromRaw(raw)?.let { mint to it }
+        }.toMap(),
         networkOverride = OnchainNetwork.fromRaw(prefs.onchainNetworkOverride),
         debugForcedNetwork = if (allowDebugForce) OnchainNetwork.fromRaw(prefs.onchainDebugForcedNetwork) else null,
         retainedNetworks = prefs.onchainRetainedNetworks.mapNotNullTo(HashSet(), OnchainNetwork::fromRaw),
@@ -256,9 +316,26 @@ class OnchainPaymentRail(
         sync(fullScan = false)
     }
 
-    /** Foreground: sync now, then every minute while a transaction is unconfirmed. */
+    /** Reads the networks of [mintUrls] off their deposit addresses, outside the collector. */
+    private fun detectNetworks(mintUrls: List<String>) {
+        val detector = networkDetector ?: return
+        scope.launch { detector.detect(mintUrls) }
+    }
+
+    /**
+     * Foreground: sync now, then every minute while a transaction is
+     * unconfirmed. An on-chain mint whose network couldn't be read yet (it
+     * was offline) is asked again.
+     */
     fun onAppForeground() {
         scope.launch { refresh() }
+        if (networkDetector != null && walletState.value.isRuntimeReady && !walletState.value.needsOnboarding) {
+            val known = settings.value.onchainMintNetworks
+            walletState.value.mints.filter(OnchainRailActivation::isOnchainMint).map { it.url }
+                .filter { OnchainRailActivation.mintKey(it) !in known }
+                .takeIf { it.isNotEmpty() }
+                ?.let(::detectNetworks)
+        }
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
             while (isActive) {
@@ -380,11 +457,119 @@ class OnchainPaymentRail(
     }
 
     /**
+     * §7: prices a payment to a Bitcoin address from an unsigned transaction
+     * at Review's fee and coins. A shortfall is [RailQuoteResult.Unaffordable];
+     * every result carries the fee tiers so Review can show its picker. Fee
+     * estimates that fail fall back to [FeeTierRates.Fallback], said on Review.
+     */
+    override suspend fun quote(request: RailQuoteRequest): RailQuoteResult {
+        val destination = request.destination as? PaymentDestination.BitcoinAddress
+            ?: return RailQuoteResult.Failed("This isn't a Bitcoin address.")
+        val options = request.options as? OnchainQuoteOptions ?: OnchainQuoteOptions()
+        val forceRefresh = options.ratesAttempt > lastRatesAttempt
+        lastRatesAttempt = maxOf(lastRatesAttempt, options.ratesAttempt)
+        var ratesFailed = false
+        val rates = try {
+            feeTierRates(forceRefresh = forceRefresh)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            ratesFailed = true
+            FeeTierRates.Fallback
+        }
+        val spendable = state.value.balance.spendableSat
+        val amount = request.amountSat ?: destination.amountSat ?: 0L
+        val detail = OnchainQuoteDetail(
+            address = destination.address,
+            options = options,
+            rates = rates,
+            ratesFailed = ratesFailed,
+            sendMax = request.sendMax,
+            spendableSat = spendable,
+        )
+        val sendRequest = RailSendRequest(
+            destination = destination,
+            amountSat = amount,
+            sendMax = request.sendMax,
+            fee = options.fee,
+            coins = options.coins,
+        )
+        return try {
+            val priced = prepareSend(sendRequest, rates)
+            RailQuoteResult.Quoted(
+                RailQuote(
+                    railId = id,
+                    privacy = privacy,
+                    amountSat = priced.amountSat,
+                    feeSat = priced.feeSat,
+                    feeIsUpperBound = false,
+                    totalSat = priced.totalSat,
+                    detail = detail.copy(sendQuote = priced),
+                ),
+            )
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (shortfall: OnchainWalletException.InsufficientFunds) {
+            RailQuoteResult.Unaffordable(availableSat = spendable, neededSat = amount, detail = detail)
+        } catch (error: Throwable) {
+            RailQuoteResult.Failed(error.userMessage(), detail)
+        }
+    }
+
+    /**
+     * Signs and broadcasts the reviewed transaction ([send]). An unclear
+     * broadcast is [PendingKind.PossiblySent]: never re-quoted, rechecked by
+     * its transaction id.
+     */
+    override suspend fun pay(quote: RailQuote): RailPaymentResult {
+        val reviewed = (quote.detail as? OnchainQuoteDetail)?.sendQuote
+            ?: return RailPaymentResult.Failed(id, OnchainWalletException.Failed())
+        return try {
+            val result = send(reviewed)
+            RailPaymentResult.Settled(id, result.amountSat, result.feeSat, result)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (possiblySent: OnchainWalletException.PossiblySent) {
+            RailPaymentResult.Pending(
+                railId = id,
+                kind = PendingKind.PossiblySent,
+                amountSat = reviewed.amountSat,
+                feeSat = reviewed.feeSat,
+                reference = possiblySent.txid,
+                explorerUrl = state.value.network?.explorerTransactionUrl(possiblySent.txid),
+            )
+        } catch (error: Throwable) {
+            RailPaymentResult.Failed(id, error)
+        }
+    }
+
+    /**
+     * A possibly sent payment, by its transaction id: sent once the server
+     * has it (the same transaction is broadcast again when it doesn't), failed
+     * only on a definite refusal, otherwise still pending.
+     */
+    override suspend fun recheck(pending: RailPaymentResult.Pending): RailPaymentResult {
+        val txid = pending.reference ?: return pending
+        return try {
+            val result = confirmBroadcast(txid)
+            RailPaymentResult.Settled(id, result.amountSat, result.feeSat, result)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (released: OnchainWalletException.BroadcastRejected) {
+            RailPaymentResult.Failed(id, released)
+        } catch (stillUnclear: Throwable) {
+            pending
+        }
+    }
+
+    /**
      * Prices [request] from an unsigned transaction. The quote records the
      * coins it spends, so [send] signs exactly what was reviewed.
      */
-    override suspend fun prepareSend(request: RailSendRequest): RailSendQuote {
-        val rate = feeTierRates().rate(request.fee)
+    suspend fun prepareSend(request: RailSendRequest): RailSendQuote = prepareSend(request, feeTierRates())
+
+    private suspend fun prepareSend(request: RailSendRequest, rates: FeeTierRates): RailSendQuote {
+        val rate = rates.rate(request.fee)
         val preview = requireService().preview(request.draft(rate))
         return RailSendQuote(
             request = request,
@@ -405,7 +590,7 @@ class OnchainPaymentRail(
      * way: its coins stay reserved, the rail keeps checking in the background,
      * and [confirmBroadcast] resends the same transaction. Never re-quote it.
      */
-    override suspend fun send(quote: RailSendQuote): RailSendResult {
+    suspend fun send(quote: RailSendQuote): RailSendResult {
         val target = requireService()
         val broadcast = sendMutex.withLock {
             try {

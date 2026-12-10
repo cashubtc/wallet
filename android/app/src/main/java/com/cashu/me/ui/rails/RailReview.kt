@@ -1,0 +1,232 @@
+package com.cashu.me.ui.rails
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.PaymentRequestDecodeResult
+import com.cashu.me.Core.PaymentRequestParser
+import com.cashu.me.Core.Rails.Cashu.CashuMeltDetail
+import com.cashu.me.Core.Rails.Cashu.CashuQuoteOptions
+import com.cashu.me.Core.Rails.PaymentPrivacy
+import com.cashu.me.Core.Rails.RailQuoteResult
+import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
+import com.cashu.me.Core.Rails.RailQuote
+import com.cashu.me.Core.Rails.RailQuoteOptions
+import com.cashu.me.Core.Rails.RouteOption
+import com.cashu.me.ui.bitcoin.OnchainReviewSheets
+import com.cashu.me.ui.bitcoin.onchainBitcoinReviewModel
+import com.cashu.me.ui.bitcoin.railShortfallText
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.NoticeSeverity
+import com.cashu.me.ui.send.CashuMeltReview
+import com.cashu.me.ui.send.GenericRailReview
+import com.cashu.me.ui.send.SendPaymentDetailValue
+import com.cashu.me.ui.send.SendPaymentDetails
+import com.cashu.me.ui.send.bitcoinSendPaymentDetails
+import com.cashu.me.ui.send.cashuMeltPaymentDetails
+import com.cashu.me.ui.send.genericRailPaymentDetails
+import com.cashu.me.ui.send.onchainSendPaymentDetails
+
+/**
+ * Everything a rail's review needs from Send that isn't the rail's own
+ * (docs/product/onchain-wallet.md §7): the amount, the Private row, the
+ * plan's notes, and what Send does on Pay, on an option change and on retry.
+ */
+internal class RailReviewContext(
+    /** The amount as entered (or the invoice's). */
+    val amountSats: Long,
+    /** The destination as Send decoded it, for its "To" row and method. */
+    val decoded: PaymentRequestDecodeResult?,
+    /** The Private switch, when the plan shows it. */
+    val privacyRow: (@Composable () -> Unit)?,
+    /** The plan's routing notes (§7), under the rail's own. */
+    val routeNotes: List<DetailNote>,
+    /** Whether Send may pay the shown quote (the plan's `payable`). */
+    val payable: Boolean,
+    /** A re-quote of this rail is on its way: fee and total wait for it. */
+    val requoting: Boolean,
+    /** A payment that failed and returned here, said under the rows. */
+    val confirmError: String?,
+    val formatter: AmountFormatter,
+    val useBitcoinSymbol: Boolean,
+    val preferredPrimary: String,
+    val showFiat: Boolean,
+    val btcPrice: Double?,
+    val currencyCode: String,
+    val onPay: () -> Unit,
+    /** Prices this rail again with new options (a fee tier, coins). */
+    val onOptionsChange: (RailQuoteOptions) -> Unit,
+    /** Plans the payment again (the mint was unreachable…). */
+    val onRetry: () -> Unit,
+    /** Back to the keypad; null when the destination fixes the amount. */
+    val onChangeAmount: (() -> Unit)?,
+    /** Opens the mint picker (the ecash rail's source). */
+    val onPickMint: () -> Unit,
+    val canPickMint: Boolean,
+)
+
+/**
+ * The selected quote's review: each rail renders its own rows, chosen by the
+ * quote's detail, so Send never branches on a rail. A Bitcoin address gets
+ * one anatomy for both rails (§8, [BitcoinAddressReview]), each rail
+ * supplying its values; [option] is null there while the plan is still being
+ * priced, which shows the same rows pending. A rail without rows of its own
+ * gets the generic amount, fee and total.
+ */
+@Composable
+internal fun RailReview(option: RouteOption?, context: RailReviewContext) {
+    val detail = option?.result?.detail
+    if (context.decoded is PaymentRequestDecodeResult.Onchain &&
+        (detail == null || detail is CashuMeltDetail || detail is OnchainQuoteDetail)
+    ) {
+        val state = remember { BitcoinReviewState() }
+        // A choice shows at once; its quote follows, and the choice settles
+        // into the plan's once the re-quote is done.
+        LaunchedEffect(context.requoting, detail) {
+            if (!context.requoting) state.pendingOptions = null
+        }
+        val model = when (detail) {
+            is CashuMeltDetail -> cashuBitcoinReviewModel(checkNotNull(option).result, detail, context, state)
+            is OnchainQuoteDetail -> onchainBitcoinReviewModel(checkNotNull(option).result, detail, context, state)
+            else -> pendingBitcoinReviewModel(context)
+        }
+        // One call site for every rail and the pending state, so a flip or a
+        // re-quote only changes values, which cross-fade in place.
+        BitcoinAddressReview(model, context)
+        if (detail is OnchainQuoteDetail) OnchainReviewSheets(state, detail, context)
+        return
+    }
+    when (detail) {
+        is CashuMeltDetail -> CashuMeltReview(checkNotNull(option).result, detail, context)
+        else -> option?.let { GenericRailReview(it, context) }
+    }
+}
+
+/** What the Bitcoin-address review remembers between quotes: a choice not yet priced, and its sheets. */
+internal class BitcoinReviewState {
+    var pendingOptions by mutableStateOf<RailQuoteOptions?>(null)
+    var customFeeOpen by mutableStateOf(false)
+    var coinControlOpen by mutableStateOf(false)
+
+    /** Shows [next] at once and asks for its quote; the same choice again asks nothing. */
+    fun choose(next: RailQuoteOptions, current: RailQuoteOptions?, context: RailReviewContext) {
+        if (next == (pendingOptions ?: current)) return
+        pendingOptions = next
+        context.onOptionsChange(next)
+    }
+}
+
+/** The rows while the plan is being priced: the same anatomy, every value pending. */
+internal fun pendingBitcoinReviewModel(context: RailReviewContext) = BitcoinReviewModel(
+    amountSat = context.amountSats,
+    speed = SpeedModel(selected = null, enabled = emptySet(), hint = "", onSelect = {}),
+    networkFee = null,
+    total = null,
+    from = null,
+    onFrom = null,
+    note = reviewNote(context, own = null),
+    sendEnabled = false,
+)
+
+/**
+ * The ecash rail's values (§8): Speed from the mint's on-chain fee options
+ * (tiers it doesn't offer disabled), the fee reserve as "Up to", and
+ * "Ecash · <mint>" whose chevron chooses another mint.
+ */
+internal fun cashuBitcoinReviewModel(
+    result: RailQuoteResult,
+    detail: CashuMeltDetail,
+    context: RailReviewContext,
+    state: BitcoinReviewState,
+): BitcoinReviewModel {
+    fun sats(amount: Long) = context.formatter.formatWalletSats(amount, context.useBitcoinSymbol)
+    val pending = state.pendingOptions as? CashuQuoteOptions
+    val waiting = context.requoting || pending != null
+    val meltQuote = detail.meltQuote?.takeUnless { waiting }
+    val selected = pending?.feeTier ?: detail.selectedTier
+    val current = CashuQuoteOptions(selectedMintUrl = detail.mintUrl, feeTier = detail.selectedTier)
+    val unpriced = if (waiting) null else "Unavailable"
+    val own = when (result) {
+        is RailQuoteResult.Quoted -> null
+        is RailQuoteResult.Unaffordable -> ReviewNote(
+            railShortfallText(PaymentPrivacy.Private, sats(result.availableSat)),
+            NoticeSeverity.Caution,
+        )
+        is RailQuoteResult.Failed -> ReviewNote(result.message, NoticeSeverity.Error, "Retry", context.onRetry)
+    }
+    return BitcoinReviewModel(
+        amountSat = meltQuote?.amount ?: context.amountSats,
+        speed = SpeedModel(
+            selected = selected,
+            enabled = detail.offeredTiers,
+            hint = selected?.arrivalHint ?: "Set by your mint",
+            onSelect = { tier -> state.choose(current.copy(feeTier = tier), current, context) },
+        ),
+        networkFee = meltQuote?.let { "Up to ${sats(it.feeReserve)}" } ?: unpriced,
+        total = meltQuote?.let { "${sats(it.totalAmount)} + mint fees" } ?: unpriced,
+        from = detail.mint?.name?.let { "Ecash · $it" } ?: "Ecash",
+        onFrom = context.onPickMint.takeIf { context.canPickMint },
+        note = reviewNote(context, own),
+        sendEnabled = result is RailQuoteResult.Quoted && context.payable && !waiting,
+    )
+}
+
+/**
+ * The note line's one note (§8), most pressing first: a payment that failed
+ * and came back here, the plan's routing note, then the rail's own shortfall
+ * or failure (whose action, such as Retry, the routing note keeps).
+ */
+internal fun reviewNote(context: RailReviewContext, own: ReviewNote?): ReviewNote? {
+    context.confirmError?.let { return ReviewNote(it, NoticeSeverity.Error) }
+    context.routeNotes.firstOrNull()?.let { return ReviewNote(it.text, it.severity, own?.actionLabel, own?.onAction) }
+    return own
+}
+
+/** The status rows Send carries from Pay to the receipt, in the rail's own words. */
+internal fun railPaymentDetails(
+    quote: RailQuote,
+    amountSats: Long,
+    decoded: PaymentRequestDecodeResult?,
+): SendPaymentDetails {
+    // A Bitcoin address reads the same whichever rail pays it (§8): Amount,
+    // To, Network fee, Total, From, Private.
+    val address = (decoded as? PaymentRequestDecodeResult.Onchain)?.address
+        ?.let(PaymentRequestParser::normalizeBitcoinRequest)
+    val detail = quote.detail
+    if (address != null && detail is CashuMeltDetail) {
+        return bitcoinSendPaymentDetails(
+            address = address,
+            amount = quote.amountSat,
+            networkFee = SendPaymentDetailValue.Sats(quote.feeSat, isUpperBound = true),
+            total = SendPaymentDetailValue.Sats(quote.totalSat, excludesMintFees = true),
+            from = detail.mint?.name?.let { "Ecash · $it" } ?: "Ecash",
+            isPrivate = true,
+        )
+    }
+    if (address != null && detail is OnchainQuoteDetail) {
+        return bitcoinSendPaymentDetails(
+            address = address,
+            amount = quote.amountSat,
+            networkFee = SendPaymentDetailValue.Sats(quote.feeSat),
+            total = SendPaymentDetailValue.Sats(quote.totalSat),
+            from = "Your Bitcoin",
+            isPrivate = false,
+        )
+    }
+    return railOwnPaymentDetails(quote, amountSats, decoded)
+}
+
+private fun railOwnPaymentDetails(
+    quote: RailQuote,
+    amountSats: Long,
+    decoded: PaymentRequestDecodeResult?,
+): SendPaymentDetails = when (val detail = quote.detail) {
+    is CashuMeltDetail -> cashuMeltPaymentDetails(detail, decoded, amountSats)
+    is OnchainQuoteDetail -> detail.sendQuote?.let(::onchainSendPaymentDetails)
+        ?: onchainSendPaymentDetails(detail.address, quote.amountSat, quote.feeSat)
+    else -> genericRailPaymentDetails(quote)
+}

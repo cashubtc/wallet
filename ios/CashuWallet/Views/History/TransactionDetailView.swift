@@ -452,6 +452,25 @@ struct TransactionDetailView: View {
             rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletManager.mints), nil))
             return rows
         }
+        if transaction.kind == .onchain, isSatUnit {
+            // The same rows, in the same order, as the wallet's own on-chain
+            // receipt (§8); a seen deposit's stage sits under its amount.
+            let isOutgoing = transaction.type == .outgoing
+            let mintName = transaction.mintUrl.map { MintInfo.displayName(for: $0, in: walletManager.mints) }
+            return BitcoinReceiptRows.rows(BitcoinReceiptRows.Facts(
+                isOutgoing: isOutgoing,
+                amount: transaction.amount,
+                fee: isOutgoing ? transaction.fee : nil,
+                counterpartyAddress: isOutgoing ? transaction.invoice : nil,
+                ownAddress: isOutgoing ? nil : transaction.invoice,
+                railName: BitcoinReceiptRows.mintName(mintName),
+                isPrivate: transaction.isPrivatePayment,
+                showsPrivate: rails.isOnchainAvailable,
+                status: pendingDeposit == nil ? statusFieldValue : nil,
+                date: transaction.date,
+                txid: transaction.preimage
+            )).map { ($0.label, $0.value, $0.copyValue) }
+        }
         if transaction.kind == .onchain {
             if let mintUrl = transaction.mintUrl {
                 rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletManager.mints), nil))
@@ -515,7 +534,7 @@ struct TransactionDetailView: View {
 
     private func copyConfirmationMessage(for label: String) -> String {
         switch label {
-        case "Address": return "Copied Bitcoin address"
+        case "Address", "To": return "Copied Bitcoin address"
         case "Transaction ID": return "Copied transaction ID"
         case "Payment Proof": return "Copied payment proof"
         default: return "Copied \(label.lowercased())"

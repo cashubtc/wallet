@@ -21,10 +21,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,12 +38,10 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.Rails.FeeSelection
 import com.cashu.me.Core.Rails.FeeTier
 import com.cashu.me.Core.Rails.FeeTierRates
-import com.cashu.me.Core.Rails.Onchain.OnchainOutpoint
 import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
-import com.cashu.me.Core.Rails.Onchain.OnchainWalletException
-import com.cashu.me.Core.Rails.PaymentDestination
-import com.cashu.me.Core.Rails.RailSendQuote
-import com.cashu.me.Core.Rails.RailSendRequest
+import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
+import com.cashu.me.Core.Rails.Onchain.OnchainQuoteOptions
+import com.cashu.me.Core.Rails.RailQuoteResult
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
@@ -58,219 +53,106 @@ import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SkeletonValue
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.paymentDetailWidth
+import com.cashu.me.ui.rails.BitcoinReviewModel
+import com.cashu.me.ui.rails.BitcoinReviewState
+import com.cashu.me.ui.rails.RailReviewContext
+import com.cashu.me.ui.rails.ReviewNote
+import com.cashu.me.ui.rails.SpeedModel
+import com.cashu.me.ui.rails.reviewNote
 import com.cashu.me.ui.send.PaymentConfirmationAmount
 import com.cashu.me.ui.theme.CashuTheme
 import kotlinx.coroutines.CancellationException
 
-/** The on-chain Review's quote, as it loads. */
-internal sealed interface OnchainQuoteState {
-    data object Loading : OnchainQuoteState
-    data class Ready(val quote: RailSendQuote) : OnchainQuoteState
-    data class Insufficient(val availableSat: Long) : OnchainQuoteState
-    data class Failed(val message: String) : OnchainQuoteState
-}
-
 /**
- * Send → Review with Private off (§5): the payment goes on-chain from this
- * wallet. A Slow / Normal / Fast segmented picker (and "Custom" one tap
- * deeper) prices it live from an unsigned transaction; Total and Coins follow.
- * A shortfall disables Send and says so where the amount is, while the Private
- * row above stays usable so the user can switch back to the mint.
+ * The on-chain rail's values for the shared Bitcoin-address review (§5, §8):
+ * the wallet's fee tiers (all three, Custom one tap deeper, "Try again" when
+ * estimates failed), the exact fee, and "Your Bitcoin · Automatic / N coins"
+ * whose chevron opens coin control. A choice shows at once; its quote, which
+ * pins the inputs Send then signs, follows.
  */
+internal fun onchainBitcoinReviewModel(
+    result: RailQuoteResult,
+    detail: OnchainQuoteDetail,
+    context: RailReviewContext,
+    state: BitcoinReviewState,
+): BitcoinReviewModel {
+    fun sats(amount: Long) = context.formatter.formatWalletSats(amount, context.useBitcoinSymbol)
+    val pending = state.pendingOptions as? OnchainQuoteOptions
+    val options = pending ?: detail.options
+    val waiting = context.requoting || pending != null
+    val priced = (result as? RailQuoteResult.Quoted)?.quote?.takeUnless { waiting }
+    val unpriced = if (waiting) null else "Unavailable"
+    fun choose(next: OnchainQuoteOptions) = state.choose(next, detail.options, context)
+    val own = when {
+        waiting -> null
+        result is RailQuoteResult.Unaffordable -> ReviewNote(
+            onchainShortfallText(sats(result.availableSat)),
+            NoticeSeverity.Caution,
+        )
+        result is RailQuoteResult.Failed -> ReviewNote(
+            result.message,
+            NoticeSeverity.Error,
+            "Retry",
+        ) { choose(options.copy(ratesAttempt = options.ratesAttempt + 1)) }
+        else -> feeRatesNote(detail.rates, detail.ratesFailed)?.let { ReviewNote(it, NoticeSeverity.Caution) }
+    }
+    val coins = options.coins
+    return BitcoinReviewModel(
+        amountSat = priced?.amountSat ?: context.amountSats.takeUnless { detail.sendMax } ?: detail.spendableSat,
+        speed = SpeedModel(
+            selected = (options.fee as? FeeSelection.Tier)?.tier,
+            enabled = FeeTier.entries.toSet(),
+            hint = feeSelectionHint(options.fee, detail.rates),
+            onSelect = { tier -> choose(options.copy(fee = FeeSelection.Tier(tier))) },
+            customLabel = "Custom",
+            onCustom = { state.customFeeOpen = true },
+            onRetry = { choose(options.copy(ratesAttempt = options.ratesAttempt + 1)) }.takeIf { detail.ratesFailed },
+        ),
+        networkFee = priced?.let { sats(it.feeSat) } ?: unpriced,
+        total = priced?.let { sats(it.totalSat) } ?: unpriced,
+        from = "Your Bitcoin · " + (coins?.let { if (it.size == 1) "1 coin" else "${it.size} coins" } ?: "Automatic"),
+        onFrom = { state.coinControlOpen = true },
+        note = reviewNote(context, own),
+        sendEnabled = priced != null && context.payable,
+    )
+}
+
+/** The on-chain review's sheets: Custom fee and coin control. */
 @Composable
-internal fun OnchainSendReview(
-    rail: OnchainPaymentRail,
-    address: String,
-    amountSat: Long,
-    sendMax: Boolean,
-    privacyRow: (@Composable () -> Unit)?,
-    formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
-    preferredPrimary: String,
-    showFiat: Boolean,
-    btcPrice: Double?,
-    currencyCode: String,
-    onSend: (RailSendQuote) -> Unit,
-    modifier: Modifier = Modifier,
+internal fun OnchainReviewSheets(
+    state: BitcoinReviewState,
+    detail: OnchainQuoteDetail,
+    context: RailReviewContext,
 ) {
-    var fee by remember { mutableStateOf<FeeSelection>(FeeSelection.Tier(FeeTier.Normal)) }
-    var coins by remember { mutableStateOf<List<OnchainOutpoint>?>(null) }
-    // Null until the server's estimates arrive: no rate is shown before then.
-    var rates by remember { mutableStateOf<FeeTierRates?>(null) }
-    var ratesFailed by remember { mutableStateOf(false) }
-    var ratesAttempt by remember { mutableIntStateOf(0) }
-    var quote by remember { mutableStateOf<OnchainQuoteState>(OnchainQuoteState.Loading) }
-    var customFeeOpen by remember { mutableStateOf(false) }
-    val railState by rail.state.collectAsState()
-    var coinControlOpen by remember { mutableStateOf(false) }
-    // Send is tapped once: the screen swaps to the status face, but a second
-    // tap in between must not start a second payment.
-    var submitted by remember { mutableStateOf(false) }
-
-    LaunchedEffect(ratesAttempt) {
-        ratesFailed = false
-        rates = loadFeeRates(rail, forceRefresh = ratesAttempt > 0) { ratesFailed = true }
-    }
-    LaunchedEffect(rates, fee, coins, amountSat, sendMax, address) {
-        if (rates == null) return@LaunchedEffect
-        quote = OnchainQuoteState.Loading
-        quote = try {
-            OnchainQuoteState.Ready(
-                rail.prepareSend(
-                    RailSendRequest(
-                        destination = PaymentDestination.BitcoinAddress(address),
-                        amountSat = amountSat,
-                        sendMax = sendMax,
-                        fee = fee,
-                        coins = coins,
-                    ),
-                ),
-            )
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (shortfall: OnchainWalletException.InsufficientFunds) {
-            OnchainQuoteState.Insufficient(rail.state.value.balance.spendableSat)
-        } catch (error: Throwable) {
-            OnchainQuoteState.Failed(
-                (error as? OnchainWalletException)?.message ?: OnchainWalletException.Failed().message.orEmpty(),
-            )
-        }
-    }
-
-    val ready = (quote as? OnchainQuoteState.Ready)?.quote?.takeUnless { submitted }
-    val insufficient = quote as? OnchainQuoteState.Insufficient
-    val shownAmount = ready?.amountSat ?: amountSat.takeUnless { sendMax } ?: railState.balance.spendableSat
-
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val scaffoldHeight = maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = CashuTheme.spacing.comfortable),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = CashuTheme.spacing.section),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                // Shorter than the mint review's hero: the fee picker, Total
-                // and Coins must all fit above Send on a phone-size screen at
-                // the default font scale, without scrolling.
-                Spacer(Modifier.height(scaffoldHeight * OnchainReviewTopFraction))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = OnchainReviewHeroMinHeight),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    PaymentConfirmationAmount(
-                        amount = shownAmount,
-                        unit = "sat",
-                        preferredPrimary = preferredPrimary,
-                        showFiat = showFiat,
-                        btcPrice = btcPrice,
-                        currencyCode = currencyCode,
-                        useBitcoinSymbol = useBitcoinSymbol,
-                        formatter = formatter,
-                    )
-                    // The amount row's inline error: what is short, and what there is.
-                    if (insufficient != null) {
-                        Spacer(Modifier.height(CashuTheme.spacing.snug))
-                        InlineNotice(
-                            text = "Not enough on-chain balance. " +
-                                "${formatter.formatWalletSats(insufficient.availableSat, useBitcoinSymbol)} available",
-                            severity = NoticeSeverity.Error,
-                            centered = true,
-                            modifier = Modifier.testTag(OnchainSendInsufficientTag),
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = CashuTheme.spacing.snug),
-                ) {
-                    // The recipient is the sheet's pinned "To" row above.
-                    privacyRow?.invoke()
-                    FeePicker(
-                        rates = rates,
-                        ratesNote = feeRatesNote(rates, ratesFailed),
-                        selection = fee,
-                        feeSat = ready?.feeSat,
-                        quoteLoading = quote is OnchainQuoteState.Loading,
-                        formatter = formatter,
-                        useBitcoinSymbol = useBitcoinSymbol,
-                        btcPrice = btcPrice.takeIf { showFiat },
-                        currencyCode = currencyCode,
-                        onSelect = { fee = it },
-                        onCustom = { customFeeOpen = true },
-                        onRetry = { ratesAttempt += 1 }.takeIf { ratesFailed },
-                    )
-                    InspectorRow(
-                        label = "Total",
-                        value = ready?.let { formatter.formatWalletSats(it.totalSat, useBitcoinSymbol) }.orEmpty(),
-                        valueMonospaced = true,
-                        loading = ready == null && insufficient == null && quote !is OnchainQuoteState.Failed,
-                        modifier = Modifier.semantics {
-                            if (ready == null) stateDescription = "Calculating"
-                        },
-                    )
-                    InspectorRow(
-                        label = "Coins",
-                        value = coins?.let { if (it.size == 1) "1 coin" else "${it.size} coins" } ?: "Automatic",
-                        trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        onClick = { coinControlOpen = true },
-                    )
-                }
-                DetailNotes(
-                    notes = listOfNotNull(
-                        (quote as? OnchainQuoteState.Failed)?.let { DetailNote(it.message, NoticeSeverity.Error) },
-                    ),
-                )
-            }
-            PrimaryButton(
-                text = ready?.let { "Send ${formatter.formatWalletSats(it.amountSat, useBitcoinSymbol)}" } ?: "Send",
-                onClick = {
-                    val reviewed = ready ?: return@PrimaryButton
-                    submitted = true
-                    onSend(reviewed)
-                },
-                enabled = ready != null,
-                modifier = Modifier.testTag(OnchainSendSubmitTag),
-            )
-            Spacer(Modifier.navigationBarsPadding())
-        }
-    }
-
-    if (customFeeOpen) {
+    val options = (state.pendingOptions as? OnchainQuoteOptions) ?: detail.options
+    val onchainRail = LocalPaymentRails.current?.onchain
+    if (state.customFeeOpen) {
         CustomFeeSheet(
-            initialRate = (fee as? FeeSelection.Custom)?.satPerVb ?: rates?.normal,
+            initialRate = (options.fee as? FeeSelection.Custom)?.satPerVb ?: detail.rates.normal,
             onDone = { rate ->
-                customFeeOpen = false
-                fee = FeeSelection.Custom(rate)
+                state.customFeeOpen = false
+                state.choose(options.copy(fee = FeeSelection.Custom(rate)), detail.options, context)
             },
-            onDismiss = { customFeeOpen = false },
+            onDismiss = { state.customFeeOpen = false },
         )
     }
-    if (coinControlOpen) {
+    if (state.coinControlOpen && onchainRail != null) {
         CoinControlSheet(
-            rail = rail,
-            selected = coins,
-            formatter = formatter,
-            useBitcoinSymbol = useBitcoinSymbol,
+            rail = onchainRail,
+            selected = options.coins,
+            formatter = context.formatter,
+            useBitcoinSymbol = context.useBitcoinSymbol,
             onDone = { picked ->
-                coinControlOpen = false
-                coins = picked
+                state.coinControlOpen = false
+                state.choose(options.copy(coins = picked), detail.options, context)
             },
-            onDismiss = { coinControlOpen = false },
+            onDismiss = { state.coinControlOpen = false },
         )
     }
 }
+
+/** The on-chain rail's shortfall, where the amount is (§5). */
+internal fun onchainShortfallText(available: String): String = "Not enough on-chain balance. $available available"
 
 /**
  * Loads the fee tiers. A failure falls back to [FeeTierRates.Fallback] (and

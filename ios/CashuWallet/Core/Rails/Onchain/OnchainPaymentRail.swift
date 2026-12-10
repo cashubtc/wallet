@@ -29,6 +29,10 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
     @Published private(set) var lastSyncedAt: Date?
     /// History rows in the wallet's shared shape, newest first.
     @Published private(set) var walletTransactions: [WalletTransaction] = []
+    /// The fee tiers last fetched, for the review's fee line. Never invented.
+    @Published private(set) var feeEstimates: OnchainFeeEstimates?
+    /// The last fetch of fee rates failed: only a custom rate can be priced.
+    @Published private(set) var feeEstimatesFailed = false
 
     private var activationTask: Task<Void, Never>?
     private var syncTask: Task<Void, Never>?
@@ -150,6 +154,8 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         syncTask?.cancel()
         syncTask = nil
         cachedFees = nil
+        feeEstimates = nil
+        feeEstimatesFailed = false
         isLoaded = false
         isSyncing = false
         isFullScanning = false
@@ -326,15 +332,144 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         } catch is CancellationError {
             throw CancellationError()
         } catch OnchainWalletError.noServer {
+            feeEstimatesFailed = true
             throw OnchainWalletError.noServer
         } catch {
+            feeEstimatesFailed = true
             throw OnchainWalletError.feeRatesUnavailable
         }
         guard let estimates = OnchainFeeEstimates.from(targets: table) else {
+            feeEstimatesFailed = true
             throw OnchainWalletError.feeRatesUnavailable
         }
         cachedFees = (estimates, Date())
+        feeEstimates = estimates
+        feeEstimatesFailed = false
         return estimates
+    }
+
+    // MARK: - SendingRail (routing contract, onchain-wallet.md §7)
+
+    func spendableSat(for destination: PaymentDestination, options: RailQuoteOptions) -> UInt64 {
+        balance.spendableSat
+    }
+
+    /// Prices the payment from an unsigned transaction: the fee speed (or a
+    /// custom rate) and the coins come from the review's options.
+    func quote(_ request: RailQuoteRequest) async -> RailQuoteResult {
+        let spendable = balance.spendableSat
+        let sendMax = request.sendsMax(on: id)
+        let options = request.options
+        if !sendMax, options.coins == nil, request.amountSat > spendable {
+            // Plainly over the balance: no transaction to build. The fee line
+            // still gets its rates.
+            Task { _ = try? await self.currentFeeEstimates() }
+            return .unaffordable(availableSat: spendable, neededSat: request.amountSat)
+        }
+        do {
+            do {
+                _ = try await currentFeeEstimates()
+            } catch OnchainWalletError.feeRatesUnavailable {
+                // A custom rate needs no estimate; a tier can't be priced.
+                guard case .custom = options.fee else { throw OnchainWalletError.feeRatesUnavailable }
+            }
+            let quote = try await prepareSend(Self.sendRequest(request, sendMax: sendMax))
+            return .quoted(RailQuote(
+                railID: id,
+                privacy: privacy,
+                request: request,
+                amountSat: quote.amountSat,
+                feeSat: quote.feeSat,
+                feeKind: .exact,
+                payload: .onchain(quote)
+            ))
+        } catch OnchainWalletError.insufficientFunds(let available) {
+            // Chosen coins report what they hold; otherwise the whole balance.
+            return .unaffordable(
+                availableSat: options.coins != nil ? available : spendable,
+                neededSat: request.amountSat
+            )
+        } catch {
+            return .failed(message: Self.message(for: error))
+        }
+    }
+
+    /// Send max: everything the wallet (or the chosen coins) holds, less the
+    /// fee at the current speed.
+    func maxSendable(_ request: RailQuoteRequest) async -> RailMaxResult {
+        do {
+            let quote = try await prepareSend(Self.sendRequest(request, sendMax: true))
+            return .amount(quote.amountSat, adjustedForFee: quote.amountSat < balance.spendableSat)
+        } catch OnchainWalletError.insufficientFunds(let available) {
+            let shown = request.options.coins != nil ? available : balance.spendableSat
+            return .unaffordable(message: Self.message(for: OnchainWalletError.insufficientFunds(available: shown)))
+        } catch {
+            return .failed(RailQuoteFailure(message: Self.message(for: error), severity: .caution))
+        }
+    }
+
+    /// Signs and broadcasts the reviewed transaction. An unknown broadcast
+    /// outcome is pending ("possibly sent"), never a failure.
+    func pay(_ quote: RailQuote) async throws -> RailPaymentResult {
+        guard case .onchain(let sendQuote) = quote.payload else {
+            return .failed(Self.failure(OnchainWalletError.invalidAddress))
+        }
+        do {
+            return .settled(receipt(for: try await send(sendQuote)))
+        } catch OnchainWalletError.possiblySent(let txid) {
+            return .pending(possiblySent(txid))
+        } catch {
+            return .failed(Self.failure(error))
+        }
+    }
+
+    /// Checks a possibly sent payment by its id, sending the same signed
+    /// transaction again when the network doesn't have it.
+    func recheck(_ pending: RailPendingPayment) async -> RailPaymentResult {
+        guard pending.kind == .possiblySent, let txid = pending.reference else { return .pending(pending) }
+        do {
+            return .settled(receipt(for: try await confirmBroadcast(txid: txid)))
+        } catch OnchainWalletError.possiblySent {
+            return .pending(pending)
+        } catch {
+            // A definite answer: nothing went out and the coins are free.
+            return .failed(Self.failure(error))
+        }
+    }
+
+    private func receipt(for result: RailSendResult) -> RailPaymentReceipt {
+        RailPaymentReceipt(
+            railID: id,
+            reference: result.reference,
+            amountSat: result.amountSat,
+            feeSat: result.feeSat,
+            explorerURL: network?.explorerTransactionURL(txid: result.reference),
+            payload: .onchain(result)
+        )
+    }
+
+    private func possiblySent(_ txid: String) -> RailPendingPayment {
+        RailPendingPayment(
+            kind: .possiblySent,
+            railID: id,
+            reference: txid,
+            message: Self.message(for: OnchainWalletError.possiblySent(txid: txid))
+        )
+    }
+
+    /// The fee may have moved: paying again prices it again.
+    private static func failure(_ error: Error) -> RailPaymentFailure {
+        RailPaymentFailure(error: error, message: message(for: error), requiresFreshQuote: true)
+    }
+
+    private static func sendRequest(_ request: RailQuoteRequest, sendMax: Bool) -> RailSendRequest {
+        RailSendRequest(
+            destination: .bitcoinAddress(request.destination.target ?? ""),
+            amountSat: request.amountSat,
+            sendMax: sendMax,
+            fee: request.options.fee,
+            coins: request.options.coins
+        )
     }
 
     func prepareSend(_ request: RailSendRequest) async throws -> RailSendQuote {

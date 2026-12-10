@@ -16,6 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import com.cashu.me.Core.Rails.PaymentPrivacy
+import com.cashu.me.Core.Rails.PrivacySwitchState
+import com.cashu.me.Core.Rails.RailQuoteResult
+import com.cashu.me.Core.Rails.RouteNote
+import com.cashu.me.Core.Rails.RoutePlan
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.ui.components.IconSwap
@@ -40,10 +46,61 @@ fun privatePaymentSupportingText(isPrivate: Boolean, context: PrivatePaymentCont
 }
 
 /**
+ * The plan's routing note under Review (§7), or null when it has none of its
+ * own: [RouteNote.NothingCanPay] is the selected rail's own shortfall, which
+ * that rail's review already says, and [RouteNote.OtherSideCannotPay] is said
+ * by the disabled switch ([privacySwitchReason]).
+ */
+fun routeNoteText(plan: RoutePlan, formatSats: (Long) -> String): String? = when (plan.note) {
+    RouteNote.KeepPrivateCannotPay -> when (val selected = plan.selected?.result) {
+        is RailQuoteResult.Failed -> firstSentence(selected.message) + " Turn off Private to pay on-chain."
+        is RailQuoteResult.Unaffordable ->
+            "Not enough ecash. Turn off Private to pay on-chain (${formatSats(selected.availableSat)} available)"
+        else -> "Not enough ecash. Turn off Private to pay on-chain."
+    }
+    RouteNote.FellBackToPrivate -> "Not enough on-chain balance, paying through your mint"
+    RouteNote.None, RouteNote.OtherSideCannotPay, RouteNote.NothingCanPay -> null
+}
+
+/**
+ * The failure's first sentence only, so the note keeps to its reserved two
+ * lines ("Couldn't reach the mint." without the retry advice).
+ */
+internal fun firstSentence(text: String): String {
+    val trimmed = text.trim()
+    val end = trimmed.indexOf(". ")
+    return if (end >= 0) trimmed.substring(0, end + 1) else withPeriod(trimmed)
+}
+
+/** Why the Private switch is disabled: the other side's failure or shortfall; null while it is usable. */
+fun privacySwitchReason(plan: RoutePlan, formatSats: (Long) -> String): String? {
+    if (plan.privacySwitch != PrivacySwitchState.Disabled) return null
+    val other = plan.decision.otherSide ?: return null
+    return when (val result = other.result) {
+        is RailQuoteResult.Failed -> result.message
+        is RailQuoteResult.Unaffordable -> railShortfallText(other.privacy, formatSats(result.availableSat))
+        is RailQuoteResult.Quoted -> null
+    }
+}
+
+/** A rail's shortfall in the user's words: ecash for the private side, on-chain for the standard one. */
+fun railShortfallText(privacy: PaymentPrivacy, available: String): String = when (privacy) {
+    PaymentPrivacy.Standard -> onchainShortfallText(available)
+    PaymentPrivacy.Private -> "Not enough ecash. $available available"
+}
+
+private fun withPeriod(message: String): String {
+    val trimmed = message.trim()
+    return if (trimmed.isEmpty() || trimmed.last() in ".!?") trimmed else "$trimmed."
+}
+
+/**
  * The Private switch: a Material [ListItem] whose whole row is one switch
  * control (a single TalkBack stop announcing "Private, switch, on" and the
  * consequence), with a filled shield when on and an outlined one when off.
- * Shown only when both rails can handle the payment; hosts hide it otherwise.
+ * Shown only when both privacies can handle the payment; hosts hide it
+ * otherwise, and disable it (with [supportingText] saying why) when the other
+ * side can't pay this amount.
  */
 @Composable
 fun PrivatePaymentRow(
@@ -52,6 +109,8 @@ fun PrivatePaymentRow(
     context: PrivatePaymentContext,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** Replaces the consequence line; a disabled switch says why here. */
+    supportingText: String? = null,
 ) {
     val haptics = rememberWalletHaptics()
     val contentAlpha = if (enabled) 1f else 0.38f
@@ -85,7 +144,13 @@ fun PrivatePaymentRow(
         },
         supportingContent = {
             Text(
-                text = privatePaymentSupportingText(isPrivate, context),
+                text = supportingText ?: privatePaymentSupportingText(isPrivate, context),
+                // Two lines reserved in every state, so a longer reason (a
+                // disabled switch) stays readable and flipping never changes
+                // the row's height (§8).
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
             )
         },

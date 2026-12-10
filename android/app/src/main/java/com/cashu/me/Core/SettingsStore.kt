@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.Core.Rails.PaymentPrivacy
 import com.cashu.me.Models.P2PKKeyInfo
 
 interface NostrSignerSettings {
@@ -93,10 +95,55 @@ class SettingsStore(
         get() = store.boolean(StorageKeys.settingsHideBalances, false)
         set(value) = store.putBoolean(StorageKeys.settingsHideBalances, value)
 
-    /** The Private switch's remembered value (docs/product/onchain-wallet.md §1). */
-    var privatePaymentsDefault: Boolean
-        get() = store.boolean(StorageKeys.settingsPrivatePaymentsDefault, true)
-        set(value) = store.putBoolean(StorageKeys.settingsPrivatePaymentsDefault, value)
+    /** The privacy Send starts with (docs/product/onchain-wallet.md §1); private by default. */
+    var sendPrivacyPreference: PaymentPrivacy
+        get() = PrivacyPreferences.decode(store.string(StorageKeys.settingsSendPrivacyPreference))
+        set(value) = store.putString(StorageKeys.settingsSendPrivacyPreference, PrivacyPreferences.encode(value))
+
+    /** The privacy Receive's on-chain address starts with; private by default. */
+    var receivePrivacyPreference: PaymentPrivacy
+        get() = PrivacyPreferences.decode(store.string(StorageKeys.settingsReceivePrivacyPreference))
+        set(value) = store.putString(StorageKeys.settingsReceivePrivacyPreference, PrivacyPreferences.encode(value))
+
+    /**
+     * Moves the one Boolean both directions shared into each direction's own
+     * preference (only where that one isn't set yet), then removes it.
+     */
+    fun migrateLegacyPrivacyPreference() {
+        val legacy = store.all()[StorageKeys.settingsPrivatePaymentsDefault] as? Boolean ?: return
+        val migration = PrivacyPreferences.migrate(
+            send = store.string(StorageKeys.settingsSendPrivacyPreference),
+            receive = store.string(StorageKeys.settingsReceivePrivacyPreference),
+            legacyPrivate = legacy,
+        )
+        store.putString(StorageKeys.settingsSendPrivacyPreference, migration.send)
+        store.putString(StorageKeys.settingsReceivePrivacyPreference, migration.receive)
+        store.remove(StorageKeys.settingsPrivatePaymentsDefault)
+    }
+
+    /** Network-detection probe quotes, hidden until Receive shows them. */
+    var onchainProbeQuoteIds: Set<String>
+        get() = loadList(StorageKeys.settingsOnchainProbeQuoteIds, String.serializer()).toSet()
+        set(value) {
+            if (value.isEmpty()) {
+                store.remove(StorageKeys.settingsOnchainProbeQuoteIds)
+            } else {
+                saveList(StorageKeys.settingsOnchainProbeQuoteIds, String.serializer(), value.sorted())
+            }
+        }
+
+    /** Each on-chain mint's detected network: mint key → network raw name. */
+    var onchainMintNetworks: Map<String, String>
+        get() = store.string(StorageKeys.settingsOnchainMintNetworks)?.let { raw ->
+            runCatching { json.decodeFromString(MintNetworksSerializer, raw) }.getOrNull()
+        }.orEmpty()
+        set(value) {
+            if (value.isEmpty()) {
+                store.remove(StorageKeys.settingsOnchainMintNetworks)
+            } else {
+                store.putString(StorageKeys.settingsOnchainMintNetworks, json.encodeToString(MintNetworksSerializer, value.toSortedMap()))
+            }
+        }
 
     /** Settings → Bitcoin → Server, per network raw name; absent uses the network's default. */
     fun onchainServer(networkRaw: String): String? =
@@ -352,7 +399,33 @@ class SettingsStore(
         // the rail on.
         StorageKeys.settingsOnchainRetainedNetworks,
         StorageKeys.settingsOnchainFundedNetworks,
+        StorageKeys.settingsOnchainMintNetworks,
+        StorageKeys.settingsOnchainProbeQuoteIds,
     )
+}
+
+private val MintNetworksSerializer = MapSerializer(String.serializer(), String.serializer())
+
+/**
+ * The stored form of the per-direction privacy preferences and the migration
+ * from the shared Boolean that preceded them (pure, unit tested).
+ */
+internal object PrivacyPreferences {
+    private const val Private = "private"
+    private const val Standard = "standard"
+
+    fun encode(privacy: PaymentPrivacy): String = if (privacy.isPrivate) Private else Standard
+
+    /** Anything but "standard" reads private: the default, and the safe side. */
+    fun decode(raw: String?): PaymentPrivacy = if (raw == Standard) PaymentPrivacy.Standard else PaymentPrivacy.Private
+
+    data class Migration(val send: String, val receive: String)
+
+    /** A direction already set keeps its value; an unset one takes the legacy Boolean. */
+    fun migrate(send: String?, receive: String?, legacyPrivate: Boolean): Migration {
+        val legacy = encode(PaymentPrivacy.of(legacyPrivate))
+        return Migration(send = send ?: legacy, receive = receive ?: legacy)
+    }
 }
 
 @Serializable

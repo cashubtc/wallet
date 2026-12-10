@@ -39,23 +39,47 @@ private struct BitcoinSettingsContent: View {
         .bottomSheetBackdropHost()
     }
 
+    /// One direction's remembered preference, its caption the switch's.
+    private func privacyPreferenceToggle(
+        title: String,
+        context: PrivatePaymentToggleRow.Context,
+        preference: Binding<PaymentPrivacy>,
+        identifier: String
+    ) -> some View {
+        Toggle(isOn: Binding(
+            get: { preference.wrappedValue.isPrivate },
+            set: { preference.wrappedValue = PaymentPrivacy(isPrivate: $0) }
+        )) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(PrivatePaymentToggleRow.supportingText(context: context, isPrivate: preference.wrappedValue.isPrivate))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 14)
+        .accessibilityIdentifier(identifier)
+    }
+
     @ViewBuilder
     private var availableSections: some View {
-        SettingsSectionGroup(nil) {
-            Toggle(isOn: $settings.privatePaymentsDefault) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Private by default")
-                    Text(PrivatePaymentToggleRow.supportingText(context: .send, isPrivate: settings.privatePaymentsDefault))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 14)
-            .accessibilityIdentifier("settings-bitcoin-private-default")
+        SettingsSectionGroup("Private by default") {
+            privacyPreferenceToggle(
+                title: "Sending",
+                context: .send,
+                preference: $settings.sendPrivacyPreference,
+                identifier: "settings-bitcoin-private-sending"
+            )
+            privacyPreferenceToggle(
+                title: "Receiving",
+                context: .receive,
+                preference: $settings.receivePrivacyPreference,
+                identifier: "settings-bitcoin-private-receiving"
+            )
         }
         SettingsSectionFooter {
-            Text("Payments that can go either way start with this. Private pays and receives through your mint as ecash. Off uses this wallet's own Bitcoin, visible on the blockchain.")
+            Text("Payments that can go either way start with these. Private pays and receives through your mint as ecash. Off uses this wallet's own Bitcoin, visible on the blockchain. The switch on a payment changes only that payment, and is remembered once you send it, or copy or share the address.")
         }
 
         SettingsSectionGroup("Wallet") {

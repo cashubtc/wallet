@@ -133,6 +133,10 @@ final class OnchainActivationFundsTests: XCTestCase {
         OnchainRailActivation.Input(
             isWalletReady: true,
             onchainMintURLs: mints,
+            // What each test mint's deposit address says (detected).
+            mintNetworks: Dictionary(uniqueKeysWithValues: mints.map {
+                (MintURLIdentity.normalized($0), OnchainNetwork.forMintURL($0))
+            }),
             networkOverride: override,
             retainedNetworks: retained,
             debugForcedNetwork: nil,
@@ -206,6 +210,8 @@ final class OnchainRailSettingsBoundaryTests: XCTestCase {
             OnchainRailSettings.Keys.fundedNetworks,
             OnchainRailSettings.Keys.pendingBroadcasts,
             OnchainRailSettings.Keys.frozenCoins,
+            OnchainRailSettings.Keys.mintNetworks,
+            OnchainRailSettings.Keys.networkProbeQuotes,
         ]
         for key in keys {
             XCTAssertTrue(key.hasPrefix(StorageKeys.walletDataPrefix), key)

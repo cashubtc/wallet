@@ -1,6 +1,7 @@
 package com.cashu.me.Core.Rails.Onchain
 
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.Models.MintUrlIdentity
 import com.cashu.me.Models.PaymentMethodKind
 
 /**
@@ -13,6 +14,11 @@ object OnchainRailActivation {
         /** False until the seed and wallet runtime are ready. */
         val walletReady: Boolean,
         val mints: List<MintInfo>,
+        /**
+         * Each on-chain mint's network as read from its deposit address,
+         * keyed by [mintKey]. A mint missing here doesn't activate the rail.
+         */
+        val mintNetworks: Map<String, OnchainNetwork> = emptyMap(),
         /** Settings → Bitcoin → Advanced → Network, when the user overrode it. */
         val networkOverride: OnchainNetwork? = null,
         /** Debug builds only: "Use on-chain without an on-chain mint". */
@@ -38,6 +44,9 @@ object OnchainRailActivation {
         /** Cashu-only wallet: no switch, no Bitcoin settings, no chain server traffic. */
         NoOnchainMint,
 
+        /** An on-chain mint is held, but its network isn't known yet: no guessing. */
+        DetectingNetwork,
+
         WalletNotReady,
     }
 
@@ -56,16 +65,23 @@ object OnchainRailActivation {
         mint.supportedMintMethods.orEmpty().contains(PaymentMethodKind.Onchain) ||
             mint.supportedMeltMethods.orEmpty().contains(PaymentMethodKind.Onchain)
 
+    /** How a mint URL keys [Input.mintNetworks] and the stored cache. */
+    fun mintKey(mintUrl: String): String =
+        MintUrlIdentity.comparisonKey(mintUrl) ?: MintUrlIdentity.normalized(mintUrl)
+
     fun decide(input: Input): Decision {
         if (!input.walletReady) return Decision(Reason.WalletNotReady, null, null)
         input.debugForcedNetwork?.let { forced ->
             return Decision(Reason.DebugForced, forced, serverFor(forced, input))
         }
-        val onchainMint = input.mints.firstOrNull(::isOnchainMint)
-        if (onchainMint != null) {
+        val onchainMints = input.mints.filter(::isOnchainMint)
+        if (onchainMints.isNotEmpty()) {
             // The user's explicit choice in Settings → Bitcoin → Advanced wins.
             input.networkOverride?.let { return Decision(Reason.OnchainMint, it, serverFor(it, input)) }
-            val mintNetworks = input.mints.filter(::isOnchainMint).map { OnchainNetwork.forMintUrl(it.url) }
+        }
+        // Only mints whose network was read from their own address count.
+        val mintNetworks = onchainMints.mapNotNull { input.mintNetworks[mintKey(it.url)] }
+        if (mintNetworks.isNotEmpty()) {
             // Funds are never hidden: a mint on another network does not
             // replace a network that still holds coins. A held mint on a
             // funded network is preferred; otherwise the funded network.
@@ -77,12 +93,14 @@ object OnchainRailActivation {
             val network = funded ?: mintNetworks.first()
             return Decision(Reason.OnchainMint, network, serverFor(network, input))
         }
-        // The mint is gone, but the coins are not: keep showing them, a
-        // network that holds a balance before one with only history.
+        // The mint is gone (or its network isn't known yet), but the coins
+        // are not: keep showing them, a network that holds a balance before
+        // one with only history.
         val retained = input.networkOverride?.takeIf { it in input.retainedNetworks || it in input.fundedNetworks }
             ?: input.fundedNetworks.minByOrNull { it.ordinal }
             ?: input.retainedNetworks.minByOrNull { it.ordinal }
         if (retained != null) return Decision(Reason.RetainedFunds, retained, serverFor(retained, input))
+        if (onchainMints.isNotEmpty()) return Decision(Reason.DetectingNetwork, null, null)
         return Decision(Reason.NoOnchainMint, null, null)
     }
 

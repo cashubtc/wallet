@@ -98,7 +98,11 @@ object StorageKeys {
     const val settingsAppLockEnabled = "settings.appLockEnabled"
 
     // On-chain rail (docs/product/onchain-wallet.md). The Private switch's
-    // remembered value is a device preference, like the display settings.
+    // remembered values are device preferences, like the display settings:
+    // one for Send and one for Receive ("private" | "standard").
+    const val settingsSendPrivacyPreference = "settings.sendPrivacyPreference"
+    const val settingsReceivePrivacyPreference = "settings.receivePrivacyPreference"
+    /** Before per-direction preferences: one Boolean for both; migrated into both, then removed. */
     const val settingsPrivatePaymentsDefault = "settings.privatePaymentsDefault"
     /** Per network: "esplora|url" or "electrum|url" (`OnchainChainServer.encoded`). */
     const val settingsOnchainServerPrefix = "settings.onchain.server."
@@ -108,6 +112,14 @@ object StorageKeys {
     /** Wallet-scoped: networks whose BDK wallet has held funds or history. */
     const val settingsOnchainRetainedNetworks = "settings.onchain.retainedNetworks"
     const val settingsOnchainFundedNetworks = "settings.onchain.fundedNetworks"
+    /** Wallet-scoped: each on-chain mint's network as read from its deposit address (mint key → network). */
+    const val settingsOnchainMintNetworks = "settings.onchain.mintNetworks"
+    /**
+     * Wallet-scoped: on-chain mint quotes created only to read a mint's
+     * network. Hidden from History, pending payments and deposit polling until
+     * Receive shows the address.
+     */
+    const val settingsOnchainProbeQuoteIds = "settings.onchain.probeQuoteIds"
 
     // Onboarding completion marker. Written `false` when a wallet is installed
     // during first-launch onboarding and `true` only once onboarding is fully

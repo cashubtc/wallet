@@ -1,5 +1,6 @@
 package com.cashu.me.Core
 
+import com.cashu.me.Core.Rails.PaymentPrivacy
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,8 +70,10 @@ data class SettingsState(
     val nostrMintBackupEnabled: Boolean = true,
     val p2pkKeys: List<P2PKKeyInfo> = emptyList(),
     val p2pkUnavailableKeyIds: Set<String> = emptySet(),
-    /** The Private switch's remembered value; Settings → Bitcoin "Private by default". */
-    val privatePaymentsDefault: Boolean = true,
+    /** The privacy Send starts with; Settings → Bitcoin → Private by default → Sending. */
+    val sendPrivacyPreference: PaymentPrivacy = PaymentPrivacy.Private,
+    /** The privacy Receive's on-chain address starts with; … → Receiving. */
+    val receivePrivacyPreference: PaymentPrivacy = PaymentPrivacy.Private,
     /** Network raw name → encoded custom server (Settings → Bitcoin → Server). */
     val onchainServers: Map<String, String> = emptyMap(),
     val onchainNetworkOverride: String? = null,
@@ -78,6 +81,10 @@ data class SettingsState(
     val onchainRetainedNetworks: Set<String> = emptySet(),
     /** Networks whose on-chain wallet held a balance at its last sync: never hidden. */
     val onchainFundedNetworks: Set<String> = emptySet(),
+    /** Each on-chain mint's network, read from its deposit address: mint key → network raw name. */
+    val onchainMintNetworks: Map<String, String> = emptyMap(),
+    /** Quotes created only to read a mint's network: never shown until Receive uses them. */
+    val onchainProbeQuoteIds: Set<String> = emptySet(),
 )
 
 /** Every network a custom on-chain server can be stored for. */
@@ -218,6 +225,7 @@ class SettingsManager internal constructor(
     init {
         recoverInterruptedP2PKRemovals()
         migrateLegacyStoredSecrets()
+        settingsStore.migrateLegacyPrivacyPreference()
     }
 
     private val mutableState = MutableStateFlow(loadState())
@@ -286,10 +294,42 @@ class SettingsManager internal constructor(
     }
     fun setAppLockEnabled(value: Boolean) = update { settingsStore.appLockEnabled = value }
 
-    /** Flipping the Private switch anywhere updates the value the next payment starts with. */
-    fun setPrivatePaymentsDefault(value: Boolean) {
-        if (state.value.privatePaymentsDefault == value) return
-        update { settingsStore.privatePaymentsDefault = value }
+    /**
+     * What Send starts with next time. Saved from Settings, and when a
+     * payment is submitted with the switch flipped (§1): flipping alone
+     * changes only that payment.
+     */
+    fun setSendPrivacyPreference(value: PaymentPrivacy) {
+        if (state.value.sendPrivacyPreference == value) return
+        update { settingsStore.sendPrivacyPreference = value }
+    }
+
+    /**
+     * What Receive starts with next time. Saved from Settings, and when the
+     * shown request is copied or shared or a payment to it arrives (§1).
+     */
+    fun setReceivePrivacyPreference(value: PaymentPrivacy) {
+        if (state.value.receivePrivacyPreference == value) return
+        update { settingsStore.receivePrivacyPreference = value }
+    }
+
+    /** Marks [quoteId] as a network-detection probe: hidden from History and polling (§1). */
+    fun markOnchainProbeQuote(quoteId: String) {
+        if (quoteId in state.value.onchainProbeQuoteIds) return
+        update { settingsStore.onchainProbeQuoteIds = settingsStore.onchainProbeQuoteIds + quoteId }
+    }
+
+    /** Receive showed the probe's address: from now on it is an ordinary deposit address. */
+    fun releaseOnchainProbeQuote(quoteId: String) {
+        if (quoteId !in state.value.onchainProbeQuoteIds) return
+        update { settingsStore.onchainProbeQuoteIds = settingsStore.onchainProbeQuoteIds - quoteId }
+    }
+
+    /** Caches the network read from [mintUrl]'s deposit address (§1 "Network"). */
+    fun setOnchainMintNetwork(mintUrl: String, networkRaw: String) {
+        val key = com.cashu.me.Core.Rails.Onchain.OnchainRailActivation.mintKey(mintUrl)
+        if (state.value.onchainMintNetworks[key] == networkRaw) return
+        update { settingsStore.onchainMintNetworks = settingsStore.onchainMintNetworks + (key to networkRaw) }
     }
 
     /** [encoded] null returns the network to its default server. */
@@ -591,7 +631,8 @@ class SettingsManager internal constructor(
             p2pkUnavailableKeyIds = keys
                 .filter { availableP2PKPrivateKey(it) == null }
                 .mapTo(mutableSetOf()) { it.id },
-            privatePaymentsDefault = settingsStore.privatePaymentsDefault,
+            sendPrivacyPreference = settingsStore.sendPrivacyPreference,
+            receivePrivacyPreference = settingsStore.receivePrivacyPreference,
             onchainServers = OnchainNetworkNames.mapNotNull { network ->
                 settingsStore.onchainServer(network)?.let { network to it }
             }.toMap(),
@@ -599,6 +640,8 @@ class SettingsManager internal constructor(
             onchainDebugForcedNetwork = settingsStore.onchainDebugForcedNetwork,
             onchainRetainedNetworks = settingsStore.onchainRetainedNetworks,
             onchainFundedNetworks = settingsStore.onchainFundedNetworks,
+            onchainMintNetworks = settingsStore.onchainMintNetworks,
+            onchainProbeQuoteIds = settingsStore.onchainProbeQuoteIds,
         )
     }
 

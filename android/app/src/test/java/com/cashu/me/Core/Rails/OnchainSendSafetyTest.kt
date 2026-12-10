@@ -12,6 +12,7 @@ import com.cashu.me.Core.Rails.Onchain.OnchainFeeEstimates
 import com.cashu.me.Core.Rails.Onchain.OnchainNetwork
 import com.cashu.me.Core.Rails.Onchain.OnchainOutpoint
 import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
+import com.cashu.me.Core.Rails.Onchain.OnchainRailActivation
 import com.cashu.me.Core.Rails.Onchain.OnchainRailState
 import com.cashu.me.Core.Rails.Onchain.OnchainSendDraft
 import com.cashu.me.Core.Rails.Onchain.OnchainSendGuard
@@ -46,6 +47,7 @@ import org.junit.Test
  * payment.
  */
 class OnchainSendSafetyTest {
+    private val signetMintKey = OnchainRailActivation.mintKey("https://onchain.cashudevkit.org")
     private val signetMint = MintInfo(
         url = "https://onchain.cashudevkit.org",
         supportedMintMethods = listOf(PaymentMethodKind.Onchain),
@@ -84,7 +86,8 @@ class OnchainSendSafetyTest {
             walletState = MutableStateFlow(
                 WalletState(isInitialized = true, isRuntimeReady = true, needsOnboarding = false, mints = listOf(signetMint)),
             ),
-            settings = MutableStateFlow(SettingsState()),
+            // The signet mint's deposit address was read as signet (§1 "Network").
+            settings = MutableStateFlow(SettingsState(onchainMintNetworks = mapOf(signetMintKey to "signet"))),
             retainNetwork = {},
             factory = factory,
             databaseFile = { null },

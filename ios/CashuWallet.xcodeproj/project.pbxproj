@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		650F3CE668730E44958B437C /* PaymentRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE3AB6C8493F6AAC20FB813C /* PaymentRoutingTests.swift */; };
+		895B1A6C3D469665996C989D /* RailReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CFC7E69F0078B2FA0DA40C9 /* RailReview.swift */; };
+		E3D2A04FFEA66EEAF17F50AA /* OnchainNetworkDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CC33EED92646342A3F7A891 /* OnchainNetworkDetection.swift */; };
 		158A30405F4E361452037ECB /* BdkOnchainWalletServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 965BBCEF52EC326AE878520E /* BdkOnchainWalletServiceTests.swift */; };
 		1665F48BBCFB1919FF6F6F99 /* OnchainRailTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53ABBF0F25CFD43A43CAA4E3 /* OnchainRailTests.swift */; };
 		703FA0365B0E06586AA573A2 /* OnchainReviewFixesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA6DAFDBC8CC28B9DAD75B15 /* OnchainReviewFixesTests.swift */; };
@@ -279,6 +282,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		FE3AB6C8493F6AAC20FB813C /* PaymentRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PaymentRoutingTests.swift; path = CashuWalletTests/PaymentRoutingTests.swift; sourceTree = "<group>"; };
+		2CFC7E69F0078B2FA0DA40C9 /* RailReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RailReview.swift; sourceTree = "<group>"; };
+		7CC33EED92646342A3F7A891 /* OnchainNetworkDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainNetworkDetection.swift; sourceTree = "<group>"; };
 		965BBCEF52EC326AE878520E /* BdkOnchainWalletServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BdkOnchainWalletServiceTests.swift; path = CashuWalletTests/BdkOnchainWalletServiceTests.swift; sourceTree = "<group>"; };
 		53ABBF0F25CFD43A43CAA4E3 /* OnchainRailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OnchainRailTests.swift; path = CashuWalletTests/OnchainRailTests.swift; sourceTree = "<group>"; };
 		CA6DAFDBC8CC28B9DAD75B15 /* OnchainReviewFixesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OnchainReviewFixesTests.swift; path = CashuWalletTests/OnchainReviewFixesTests.swift; sourceTree = "<group>"; };
@@ -563,6 +569,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		5A1E0C3B9D2F4E6A8B7C1D2E /* Payments */ = {
+			isa = PBXGroup;
+			children = (
+				2CFC7E69F0078B2FA0DA40C9 /* RailReview.swift */,
+			);
+			path = Payments;
+			sourceTree = "<group>";
+		};
 		0BD490311C4FE1C7E617A8D0 /* Bitcoin */ = {
 			isa = PBXGroup;
 			children = (
@@ -578,6 +592,7 @@
 		DB69938B2976CA09FB4C8E05 /* Onchain */ = {
 			isa = PBXGroup;
 			children = (
+				7CC33EED92646342A3F7A891 /* OnchainNetworkDetection.swift */,
 				E8AF8A5E2B96A8CBC7AABA40 /* OnchainNetwork.swift */,
 				8DB4E2E24DDC0EE9401FADC5 /* OnchainChainServer.swift */,
 				5F48E27C3F25B9FB3B42519F /* OnchainRailActivation.swift */,
@@ -616,6 +631,7 @@
 		172BA94269E4241413C46309 /* CashuWalletTests */ = {
 			isa = PBXGroup;
 			children = (
+				FE3AB6C8493F6AAC20FB813C /* PaymentRoutingTests.swift */,
 				C68F59F7A7AB4D16BAC0CFDB /* PendingSendRecoveryTests.swift */,
 				323A00000000000000000002 /* PriceServiceTests.swift */,
 				F1CF8C0C2E1379BCD23CF8C6 /* IntegrationTestBase.swift */,
@@ -798,6 +814,7 @@
 				4300000000000007 /* Components */,
 				4300000000000008 /* Debug */,
 				0BD490311C4FE1C7E617A8D0 /* Bitcoin */,
+				5A1E0C3B9D2F4E6A8B7C1D2E /* Payments */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -1276,6 +1293,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				650F3CE668730E44958B437C /* PaymentRoutingTests.swift in Sources */,
 				B68EE599C9A64E3A9BDCB756 /* PendingSendRecoveryTests.swift in Sources */,
 				323A00000000000000000001 /* PriceServiceTests.swift in Sources */,
 				BF36C01CE0AB810E1B462448 /* IntegrationTestBase.swift in Sources */,
@@ -1344,6 +1362,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				895B1A6C3D469665996C989D /* RailReview.swift in Sources */,
+				E3D2A04FFEA66EEAF17F50AA /* OnchainNetworkDetection.swift in Sources */,
 				7BE613C981CB48E585C01B16 /* PendingSendRecoveryView.swift in Sources */,
 				E8BB72035E264FAC92F29D6D /* WalletManager+SendRecovery.swift in Sources */,
 				0AEC8ED59550495580115680 /* PendingSendRecovery.swift in Sources */,

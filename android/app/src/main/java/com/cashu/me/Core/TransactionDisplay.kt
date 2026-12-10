@@ -161,7 +161,8 @@ object TransactionDisplay {
         showsPrivacy: Boolean = false,
         mintName: (String) -> String = ::mintHost,
     ): List<TransactionDetailField> =
-        transaction.onchainRail?.let { onchainDetailFields(transaction, it) } ?: buildList {
+        bitcoinSendDetailFields(transaction, showsPrivacy, mintName)
+            ?: transaction.onchainRail?.let { onchainDetailFields(transaction, it) } ?: buildList {
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
             if (showsPrivacy) add(TransactionDetailField(PrivacyLabel, "Yes"))
@@ -199,6 +200,72 @@ object TransactionDisplay {
         }
 
     const val PrivacyLabel = "Private"
+
+    /**
+     * A Bitcoin send's receipt reads the same whichever rail paid it
+     * (docs/product/onchain-wallet.md §8): Amount, To, Network fee, Total,
+     * From, Private, then Status and Date, then the rail's extras (the wallet's
+     * fee rate and block height; the transaction ID). Null for anything that
+     * isn't an outgoing on-chain payment.
+     */
+    private fun bitcoinSendDetailFields(
+        transaction: WalletTransaction,
+        showsPrivacy: Boolean,
+        mintName: (String) -> String,
+    ): List<TransactionDetailField>? {
+        if (transaction.type != TransactionType.Outgoing) return null
+        val rail = transaction.onchainRail
+        if (rail == null && transaction.kind != TransactionKind.Onchain) return null
+        val unit = transaction.unit
+        return buildList {
+            add(TransactionDetailField("Amount", formatNativeAmount(transaction.amount, unit)))
+            transaction.invoice?.let(PaymentRequestParser::normalizeBitcoinRequest)?.let { address ->
+                add(
+                    TransactionDetailField(
+                        label = "To",
+                        value = middleTruncated(address),
+                        copyValue = address,
+                        monospaced = true,
+                        copyMessage = "Copied Bitcoin address",
+                    ),
+                )
+            }
+            add(
+                TransactionDetailField(
+                    "Network fee",
+                    when {
+                        transaction.fee > 0 -> formatNativeAmount(transaction.fee, unit)
+                        transaction.status == TransactionStatus.Pending -> "Pending"
+                        else -> "No fee"
+                    },
+                    monospaced = true,
+                ),
+            )
+            add(TransactionDetailField("Total", formatNativeAmount(transaction.amount + transaction.fee, unit), monospaced = true))
+            val from = if (rail != null) {
+                "Your Bitcoin"
+            } else {
+                transaction.mintUrl?.let { "Ecash · ${mintName(it)}" } ?: "Ecash"
+            }
+            add(TransactionDetailField("From", from))
+            if (rail != null || showsPrivacy) add(TransactionDetailField(PrivacyLabel, if (rail != null) "No" else "Yes"))
+            add(TransactionDetailField("Status", statusText(transaction)))
+            add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
+            rail?.feeRateSatPerVb?.let { add(TransactionDetailField("Fee rate", formatFeeRate(it), monospaced = true)) }
+            rail?.blockHeight?.let { add(TransactionDetailField("Block height", it.toString(), monospaced = true)) }
+            (rail?.txid ?: transaction.preimage)?.let { txid ->
+                add(
+                    TransactionDetailField(
+                        label = "Transaction ID",
+                        value = middleTruncated(txid),
+                        copyValue = txid,
+                        monospaced = true,
+                        copyMessage = "Copied transaction ID",
+                    ),
+                )
+            }
+        }
+    }
 
     /**
      * The on-chain rail's receipt (§2): Private: No, the address, Fee (only

@@ -1,5 +1,6 @@
 package com.cashu.me.Core.Rails.Onchain
 
+import com.cashu.me.Core.BitcoinAddressChain
 import com.cashu.me.Core.BitcoinAddressValidator
 import com.cashu.me.Core.PaymentRequestParser
 import java.net.URI
@@ -72,10 +73,33 @@ enum class OnchainNetwork(val raw: String) {
         fun fromRaw(raw: String?): OnchainNetwork? = entries.firstOrNull { it.raw == raw?.lowercase() }
 
         /**
-         * The network an on-chain mint settles on, from its host (iOS
-         * `bitcoinNetwork(for:)`, Android `CdkWalletGatewayImpl.bitcoinNetworkFor`).
+         * The network an on-chain mint settles on, read from the address of
+         * one of its on-chain mint quotes (§1 "Network";
+         * `CI/fixtures/payment-routing-vectors.json` → `network`). A `bitcoin:`
+         * scheme and query are ignored, case doesn't matter, and the checksum
+         * must hold. `bc1`/`1`/`3` is bitcoin and `bcrt1` regtest; a test
+         * prefix (`tb1`/`m`/`n`/`2`) can't tell signet from testnet, so only
+         * there the mint's [host] decides: "testnet" in it is testnet,
+         * anything else signet (mutinynet). Null when the address is invalid:
+         * the rail stays off for that mint rather than guess.
          */
-        fun forMintUrl(mintUrl: String): OnchainNetwork {
+        fun detect(address: String, host: String): OnchainNetwork? {
+            val normalized = PaymentRequestParser.normalizeBitcoinRequest(address)
+            return when (BitcoinAddressValidator.chain(normalized)) {
+                BitcoinAddressChain.Main -> Bitcoin
+                BitcoinAddressChain.Regtest -> Regtest
+                BitcoinAddressChain.Test -> if ("testnet" in host.lowercase()) Testnet else Signet
+                null -> null
+            }
+        }
+
+        /**
+         * The network a mint call names (a BIP353 melt quote): the one read
+         * from the mint's deposit address, or, only before that has run, a
+         * guess from the hostname. Never used to turn the rail on.
+         */
+        fun forMintCalls(detected: OnchainNetwork?, mintUrl: String): OnchainNetwork {
+            detected?.let { return it }
             val host = runCatching { URI.create(mintUrl.trim()).host.orEmpty().lowercase() }.getOrDefault("")
             return when {
                 host == "onchain.cashudevkit.org" || "signet" in host || "mutinynet" in host -> Signet
@@ -84,5 +108,9 @@ enum class OnchainNetwork(val raw: String) {
                 else -> Bitcoin
             }
         }
+
+        /** [detect] with the host of [mintUrl]. */
+        fun detectForMint(address: String, mintUrl: String): OnchainNetwork? =
+            detect(address, host = runCatching { URI.create(mintUrl.trim()).host }.getOrNull().orEmpty())
     }
 }

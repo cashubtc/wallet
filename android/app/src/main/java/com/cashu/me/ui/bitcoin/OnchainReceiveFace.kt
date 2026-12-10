@@ -1,6 +1,10 @@
 package com.cashu.me.ui.bitcoin
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.ui.draw.alpha
+import com.cashu.me.ui.rails.BitcoinValueRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,9 +54,10 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * Receive → on-chain address with Private off (§5): this wallet's own next
- * unused address (a BIP21 URI when an amount was entered). The Private row
- * sits under the QR; Copy and Share carry whatever the QR shows. A payment to
- * the address shows here as seen and confirming, and as a pending History row.
+ * unused address (a BIP21 URI when an amount was entered), in the same face
+ * as the mint's deposit address (§8, [BitcoinAddressReceiveFace]). A payment
+ * to the address shows in the Amount row as seen and confirming, and as a
+ * pending History row.
  */
 @Composable
 internal fun OnchainOwnAddressFace(
@@ -61,11 +66,13 @@ internal fun OnchainOwnAddressFace(
     privacyRow: (@Composable () -> Unit)?,
     onRequestChanged: (RailReceiveRequest?) -> Unit,
     modifier: Modifier = Modifier,
+    /** The shown address was copied or shared, or a payment to it arrived. */
+    onRequestUsed: () -> Unit = {},
+    formatSats: (Long) -> String = { "$it sat" },
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val toast = LocalConfirmationToastController.current
-    val haptics = rememberWalletHaptics()
     val railState by rail.state.collectAsState()
     var request by remember { mutableStateOf<RailReceiveRequest?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -91,59 +98,120 @@ internal fun OnchainOwnAddressFace(
             it.direction == OnchainDirection.Incoming && it.counterpartyAddress == shown.address
         }
     }
-    Column(modifier = modifier.fillMaxWidth().testTag(UiTestTags.ReceiveOwnAddress)) {
+    LaunchedEffect(incoming != null) {
+        if (incoming != null) onRequestUsed()
+    }
+    val amountValue = when {
+        incoming != null -> {
+            val confirmations = incoming.confirmations(railState.tipHeight)
+            val status = if (confirmations == 0) {
+                "waiting for confirmation"
+            } else {
+                UnifiedWallet.confirmationsNote(confirmations) ?: "confirmed"
+            }
+            "${formatSats(incoming.amountSat)} · $status"
+        }
+        current?.amountSat != null -> formatSats(current.amountSat)
+        else -> "Any amount"
+    }
+    BitcoinAddressReceiveFace(
+        qrContent = current?.uri,
+        address = current?.address,
+        error = error,
+        onRetry = { attempt += 1 },
+        privacyRow = privacyRow,
+        amountValue = amountValue,
+        toValue = "Your Bitcoin",
+        explorerUrl = current?.address?.let { address -> railState.network?.explorerAddressUrl(address) },
+        onOpenExplorer = { url -> context.openInBrowser(url) },
+        onCopyAddress = {
+            current ?: return@BitcoinAddressReceiveFace
+            clipboard.setText(AnnotatedString(current.address))
+            toast?.show("Copied Bitcoin address")
+            onRequestUsed()
+        },
+        onCopy = {
+            current ?: return@BitcoinAddressReceiveFace
+            clipboard.setText(AnnotatedString(current.uri))
+            toast?.show("Copied Bitcoin address")
+            onRequestUsed()
+        },
+        onQrUsed = onRequestUsed,
+        modifier = modifier.testTag(UiTestTags.ReceiveOwnAddress),
+    )
+}
+
+/**
+ * Receive → Bitcoin address, both rails (§8): one sheet at one height — the
+ * QR, the Private row, Address (copy), Amount ("Any amount"), To ("Ecash ·
+ * <mint>" or "Your Bitcoin"), View in explorer, and "Copy address". Every row
+ * is one line and always present, so flipping Private only changes values;
+ * the host cross-fades the face in place.
+ */
+@Composable
+internal fun BitcoinAddressReceiveFace(
+    /** What the QR, Copy and Share carry; null while it loads. */
+    qrContent: String?,
+    address: String?,
+    privacyRow: (@Composable () -> Unit)?,
+    amountValue: String,
+    toValue: String,
+    explorerUrl: String?,
+    onOpenExplorer: (String) -> Unit,
+    onCopyAddress: () -> Unit,
+    onCopy: () -> Unit,
+    onQrUsed: () -> Unit,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    onRetry: (() -> Unit)? = null,
+    enabled: Boolean = true,
+) {
+    val haptics = rememberWalletHaptics()
+    Column(modifier = modifier.fillMaxWidth().testTag(BitcoinReceiveTags.Root)) {
         PaymentDetailContent(
             modifier = Modifier.weight(1f, fill = false),
             fitsContent = true,
             hero = { qrSize ->
                 QrCard(
-                    content = current?.uri.orEmpty(),
+                    content = qrContent.orEmpty(),
                     size = qrSize,
                     staticOnly = true,
-                    loading = current == null,
+                    loading = qrContent == null || !enabled,
                     shareSubject = "Bitcoin address",
                     confirmationMessage = "Copied Bitcoin address",
+                    onContentUsed = onQrUsed,
+                    modifier = Modifier.testTag(BitcoinReceiveTags.Qr),
                 )
             },
         ) {
-            privacyRow?.invoke()
-            error?.let {
-                InlineNotice(text = it, severity = NoticeSeverity.Error)
-                GhostButton(text = "Try again", onClick = { attempt += 1 }, context = TextButtonContext.Compact)
-            }
+            privacyRow?.let { row -> Box(Modifier.testTag(BitcoinReceiveTags.Private)) { row() } }
             Column(modifier = Modifier.fillMaxWidth()) {
-                if (current != null) {
-                    InspectorRow(
-                        label = "Address",
-                        value = TransactionDisplay.middleTruncated(current.address),
-                        valueMonospaced = true,
-                        onClick = {
+                BitcoinValueRow(
+                    label = "Address",
+                    // A failure takes the address's place; tapping it tries again.
+                    value = error ?: address?.let(TransactionDisplay::middleTruncated),
+                    tag = BitcoinReceiveTags.Address,
+                    onClick = if (error != null) {
+                        onRetry
+                    } else {
+                        {
                             haptics.perform(WalletHaptic.Success)
-                            clipboard.setText(AnnotatedString(current.address))
-                            toast?.show("Copied Bitcoin address")
-                        },
-                        trailingIcon = Icons.Outlined.ContentCopy,
-                    )
-                }
-                if (incoming != null) {
-                    val confirmations = incoming.confirmations(railState.tipHeight)
-                    InspectorRow(
-                        label = "Status",
-                        value = if (confirmations == 0) {
-                            "Payment seen, waiting for confirmation"
-                        } else {
-                            UnifiedWallet.confirmationsNote(confirmations) ?: "Confirmed"
-                        },
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-                val explorer = current?.address?.let { address -> railState.network?.explorerAddressUrl(address) }
-                if (explorer != null) {
-                    ExplorerLinkRow(
-                        label = "View address in block explorer",
-                        onClick = { context.openInBrowser(explorer) },
-                    )
-                }
+                            onCopyAddress()
+                        }
+                    },
+                    trailingIcon = if (error != null) Icons.Outlined.Refresh else Icons.Outlined.ContentCopy,
+                    enabled = enabled && (address != null || error != null),
+                )
+                BitcoinValueRow(label = "Amount", value = amountValue, tag = BitcoinReceiveTags.Amount, monospaced = false)
+                BitcoinValueRow(label = "To", value = toValue, tag = BitcoinReceiveTags.To, monospaced = false)
+                // Always present: a network without an explorer (regtest) keeps the row, inert.
+                ExplorerLinkRow(
+                    label = "View address in block explorer",
+                    onClick = { explorerUrl?.let(onOpenExplorer) },
+                    modifier = Modifier
+                        .alpha(if (explorerUrl != null) 1f else 0.38f)
+                        .testTag(BitcoinReceiveTags.Explorer),
+                )
             }
         }
         Column(
@@ -152,15 +220,24 @@ internal fun OnchainOwnAddressFace(
         ) {
             PrimaryButton(
                 text = "Copy address",
-                enabled = current != null,
-                onClick = {
-                    current ?: return@PrimaryButton
-                    clipboard.setText(AnnotatedString(current.uri))
-                    toast?.show("Copied Bitcoin address")
-                },
+                enabled = enabled && qrContent != null,
+                onClick = onCopy,
                 colors = neutralActionButtonColors(),
+                modifier = Modifier.testTag(BitcoinReceiveTags.Copy),
             )
         }
         Spacer(Modifier.navigationBarsPadding())
     }
+}
+
+/** Test tags of the shared receive face, for the layout-stability test. */
+object BitcoinReceiveTags {
+    const val Root = "cashu.receive.btc"
+    const val Qr = "cashu.receive.btc.qr"
+    const val Private = "cashu.receive.btc.private"
+    const val Address = "cashu.receive.btc.address"
+    const val Amount = "cashu.receive.btc.amount"
+    const val To = "cashu.receive.btc.to"
+    const val Explorer = "cashu.receive.btc.explorer"
+    const val Copy = "cashu.receive.btc.copy"
 }

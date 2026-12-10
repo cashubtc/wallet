@@ -149,7 +149,8 @@ class UnifiedWalletTest {
         assertEquals("2 sat/vB", fields["Fee rate"])
         assertEquals("100", fields["Block height"])
         assertTrue(fields.containsKey("To"))
-        assertTrue(fields.containsKey("Fee"))
+        assertTrue(fields.containsKey("Network fee"))
+        assertEquals("Your Bitcoin", fields["From"])
         assertEquals("out1", TransactionDisplay.detailFields(row).single { it.label == "Transaction ID" }.copyValue)
     }
 

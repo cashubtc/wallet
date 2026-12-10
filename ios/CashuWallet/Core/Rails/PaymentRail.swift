@@ -30,6 +30,9 @@ struct PaymentDestination: Equatable, Sendable {
     let target: String?
     /// The send unit. Only sat payments can choose a rail.
     var unit: String = "sat"
+    /// A BOLT11 invoice without an amount: only mints advertising NUT-05
+    /// `amountless` can pay it.
+    var isAmountless: Bool = false
 
     var isSatUnit: Bool { unit.lowercased() == "sat" }
 
@@ -37,8 +40,8 @@ struct PaymentDestination: Equatable, Sendable {
         PaymentDestination(kind: .bitcoinAddress, target: address, unit: unit)
     }
 
-    static func lightningInvoice(_ invoice: String? = nil) -> PaymentDestination {
-        PaymentDestination(kind: .lightningInvoice, target: invoice)
+    static func lightningInvoice(_ invoice: String? = nil, isAmountless: Bool = false) -> PaymentDestination {
+        PaymentDestination(kind: .lightningInvoice, target: invoice, isAmountless: isAmountless)
     }
 
     static func lightningOffer(_ offer: String? = nil) -> PaymentDestination {
@@ -76,10 +79,30 @@ protocol PaymentRail: AnyObject {
     func refresh() async
 }
 
+/// A rail that can pay. Screens never call these directly: they ask
+/// `PaymentRouter.plan(...)` for a quote, render it and hand it back to
+/// `PaymentRouter.pay(_:)` (docs/product/onchain-wallet.md §7).
 @MainActor
 protocol SendingRail: PaymentRail {
-    func prepareSend(_ request: RailSendRequest) async throws -> RailSendQuote
-    func send(_ quote: RailSendQuote) async throws -> RailSendResult
+    /// Asking this rail for a quote shows the destination to a third party
+    /// (a mint learns the address it would pay). Such a rail is judged by
+    /// its balance until it is selected (onchain-wallet.md §7 step 2).
+    var revealsDestination: Bool { get }
+    /// What this rail can spend toward `destination` before any fee: the
+    /// amount step's balance line, and a first cut at affordability.
+    func spendableSat(for destination: PaymentDestination, options: RailQuoteOptions) -> UInt64
+    /// Prices the payment. Never throws: a rail that can't pay says so in the result.
+    func quote(_ request: RailQuoteRequest) async -> RailQuoteResult
+    /// The most this rail can send to the destination, its fee included.
+    func maxSendable(_ request: RailQuoteRequest) async -> RailMaxResult
+    /// Pays exactly the quote the user reviewed.
+    func pay(_ quote: RailQuote) async throws -> RailPaymentResult
+    /// Asks again about a payment whose outcome wasn't known yet.
+    func recheck(_ pending: RailPendingPayment) async -> RailPaymentResult
+}
+
+extension SendingRail {
+    var revealsDestination: Bool { false }
 }
 
 @MainActor

@@ -3,8 +3,10 @@ import Foundation
 /// Pure policy: is the on-chain rail available, and on which network?
 ///
 /// - Available with no setup screen as soon as any added mint advertises the
-///   NUT-04 `onchain` method; the network comes from that mint (or the user's
-///   override in Settings → Bitcoin → Advanced).
+///   NUT-04 `onchain` method and its network is known: read from the address
+///   of one of its on-chain mint quotes (`OnchainMintNetworkDetector`), never
+///   guessed from its hostname. The user's override in Settings → Bitcoin →
+///   Advanced replaces it.
 /// - Once activated for a network it stays available while that wallet holds
 ///   any balance or history, even if the mint is removed: funds are never hidden.
 /// - Without either, the app is exactly the Cashu-only wallet: no switch, no
@@ -17,6 +19,9 @@ enum OnchainRailActivation {
         /// URLs of mints advertising on-chain minting, preferred first (the
         /// active mint leads when it qualifies).
         var onchainMintURLs: [String]
+        /// Each on-chain mint's network, once read from its deposit address
+        /// (keyed by normalized mint URL). A mint without one doesn't activate.
+        var mintNetworks: [String: OnchainNetwork] = [:]
         /// Settings → Bitcoin → Advanced → Network.
         var networkOverride: OnchainNetwork?
         /// Networks whose on-chain wallet holds balance or history.
@@ -45,8 +50,12 @@ enum OnchainRailActivation {
             return Decision(network: forced, reason: .debugForced)
         }
         let funded = input.fundedNetworks
-        if let mintURL = input.onchainMintURLs.first {
-            let network = input.networkOverride ?? OnchainNetwork.forMintURL(mintURL)
+        let detected = input.onchainMintURLs.lazy
+            .compactMap { input.mintNetworks[MintURLIdentity.normalized($0)] }
+            .first
+        // The override needs no detection: the user said which network.
+        let mintNetwork = input.onchainMintURLs.isEmpty ? nil : (input.networkOverride ?? detected)
+        if let network = mintNetwork {
             // A mint on another network never hides money: while the mint's
             // network holds nothing and another one does, the rail stays on
             // the funded one.

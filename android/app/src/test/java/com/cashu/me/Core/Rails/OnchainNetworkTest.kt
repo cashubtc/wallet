@@ -11,15 +11,25 @@ import org.junit.Test
 
 class OnchainNetworkTest {
     @Test
-    fun `mint hosts map to networks like iOS bitcoinNetwork(for)`() {
-        assertEquals(OnchainNetwork.Signet, OnchainNetwork.forMintUrl("https://onchain.cashudevkit.org"))
-        assertEquals(OnchainNetwork.Signet, OnchainNetwork.forMintUrl("https://mint.mutinynet.example"))
-        assertEquals(OnchainNetwork.Signet, OnchainNetwork.forMintUrl("https://signet.mint.example/"))
-        assertEquals(OnchainNetwork.Regtest, OnchainNetwork.forMintUrl("http://regtest.local:3338"))
-        assertEquals(OnchainNetwork.Testnet, OnchainNetwork.forMintUrl("https://testnet.mint.example"))
-        assertEquals(OnchainNetwork.Bitcoin, OnchainNetwork.forMintUrl("https://mint.minibits.cash/Bitcoin"))
-        // An unparsable URL is not a test network.
-        assertEquals(OnchainNetwork.Bitcoin, OnchainNetwork.forMintUrl("not a url"))
+    fun `the network comes from the mint's address, the host only splits test networks`() {
+        // The hostname alone no longer decides: a local mint can be mainnet.
+        assertEquals(
+            OnchainNetwork.Bitcoin,
+            OnchainNetwork.detectForMint("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", "http://127.0.0.1:3338"),
+        )
+        assertEquals(
+            OnchainNetwork.Testnet,
+            OnchainNetwork.detectForMint("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", "https://testnet.mint.example/"),
+        )
+        assertEquals(
+            OnchainNetwork.Signet,
+            OnchainNetwork.detectForMint("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", "https://onchain.cashudevkit.org"),
+        )
+        // An unparsable URL has no host: a test address reads as signet.
+        assertEquals(OnchainNetwork.Signet, OnchainNetwork.detectForMint("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", "not a url"))
+        // Test base58 prefixes are test networks too.
+        assertEquals(OnchainNetwork.Signet, OnchainNetwork.detect("mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn", "mint.example"))
+        assertEquals(OnchainNetwork.Testnet, OnchainNetwork.detect("2MzQwSSnBHWHqSAqtTVQ6v47XtaisrJa1Vc", "testnet.example"))
     }
 
     @Test

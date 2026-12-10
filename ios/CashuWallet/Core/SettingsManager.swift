@@ -156,20 +156,23 @@ class SettingsManager: ObservableObject {
         }
     }
 
-    /// The Private switch's remembered position, shared by Send, Receive and
-    /// Settings → Bitcoin ("Private by default"). Flipping the switch on a
-    /// payment updates it, so the next payment starts where the last one left.
-    @Published var privatePaymentsDefault: Bool {
+    /// The privacy a Send that can go either way starts with (Settings →
+    /// Bitcoin → Private by default → Sending). Flipping the switch changes
+    /// only that payment; submitting it saves the choice here.
+    @Published var sendPrivacyPreference: PaymentPrivacy {
         didSet {
-            guard privatePaymentsDefault != oldValue else { return }
-            settingsStore.privatePaymentsDefault = privatePaymentsDefault
+            guard sendPrivacyPreference != oldValue else { return }
+            settingsStore.sendPrivacyPreference = sendPrivacyPreference
         }
     }
 
-    /// `privatePaymentsDefault` as a privacy.
-    var defaultPaymentPrivacy: PaymentPrivacy {
-        get { PaymentPrivacy(isPrivate: privatePaymentsDefault) }
-        set { privatePaymentsDefault = newValue.isPrivate }
+    /// The same for Receive; saved when the shown request is copied or
+    /// shared, or a payment to it arrives.
+    @Published var receivePrivacyPreference: PaymentPrivacy {
+        didSet {
+            guard receivePrivacyPreference != oldValue else { return }
+            settingsStore.receivePrivacyPreference = receivePrivacyPreference
+        }
     }
 
     @Published var sentryEnabled: Bool {
@@ -219,7 +222,8 @@ class SettingsManager: ObservableObject {
         self.hideBalances = settingsStore.hideBalances
         self.appLockEnabled = settingsStore.appLockEnabled
         self.sentryEnabled = settingsStore.sentryEnabled
-        self.privatePaymentsDefault = settingsStore.privatePaymentsDefault
+        self.sendPrivacyPreference = settingsStore.sendPrivacyPreference
+        self.receivePrivacyPreference = settingsStore.receivePrivacyPreference
 
         if loadedP2PKKeys.encounteredLegacySecrets {
             do {

@@ -1,0 +1,58 @@
+package com.cashu.me.ui.send
+
+import com.cashu.me.Core.Rails.PaymentRailID
+import com.cashu.me.Core.Rails.RailSendResult
+import com.cashu.me.Models.MeltPaymentResult
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** A Bitcoin address's status rows read the same whichever rail paid (onchain-wallet.md §8). */
+class BitcoinSendDetailsTest {
+    private val address = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+    private val order = listOf(
+        SendPaymentDetailKey.Amount,
+        SendPaymentDetailKey.Destination,
+        SendPaymentDetailKey.NetworkFee,
+        SendPaymentDetailKey.Total,
+        SendPaymentDetailKey.From,
+        SendPaymentDetailKey.Private,
+    )
+
+    private fun mint() = bitcoinSendPaymentDetails(
+        address, 10_000,
+        SendPaymentDetailValue.Sats(900, isUpperBound = true),
+        SendPaymentDetailValue.Sats(10_900, excludesMintFees = true),
+        "Ecash · Big", isPrivate = true,
+    )
+
+    private fun onchain() = bitcoinSendPaymentDetails(
+        address, 10_000, SendPaymentDetailValue.Sats(281), SendPaymentDetailValue.Sats(10_281), "Your Bitcoin", isPrivate = false,
+    )
+
+    @Test
+    fun `both rails list the same rows in the same order`() {
+        assertEquals(order, mint().keys)
+        assertEquals(order, onchain().keys)
+        assertEquals(mint().rows.map { it.label }, onchain().rows.map { it.label })
+        assertEquals(SendPaymentDetailValue.Text("Yes"), mint().rows.last().value)
+        assertEquals(SendPaymentDetailValue.Text("No"), onchain().rows.last().value)
+    }
+
+    @Test
+    fun `the mint's result keeps the rows and the Total label`() {
+        val paid = mint().withMeltResult(MeltPaymentResult(preimage = null, amount = 10_000, feePaid = 600, mintUrl = "https://big.example"))
+        assertEquals(order, paid.keys)
+        assertEquals("Total", paid.rows.first { it.key == SendPaymentDetailKey.Total }.label)
+    }
+
+    @Test
+    fun `the broadcast adds its transaction id at the end, after the shared rows`() {
+        val sent = onchainSendPaymentDetails(
+            RailSendResult(PaymentRailID.Onchain, amountSat = 10_000, feeSat = 250, txid = "a".repeat(64), explorerUrl = null),
+            onchain(),
+        )
+        assertEquals(order + SendPaymentDetailKey.TransactionId, sent.keys)
+        assertEquals(SendPaymentDetailValue.Sats(250), sent.rows.first { it.key == SendPaymentDetailKey.NetworkFee }.value)
+        assertEquals(SendPaymentDetailValue.Sats(10_250), sent.rows.first { it.key == SendPaymentDetailKey.Total }.value)
+    }
+}

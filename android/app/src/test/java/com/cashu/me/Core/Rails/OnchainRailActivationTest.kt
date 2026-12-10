@@ -24,9 +24,17 @@ class OnchainRailActivationTest {
         supportedMeltMethods = listOf(PaymentMethodKind.Onchain),
     )
 
+    /** What each fixture mint's deposit address said (§1 "Network"). */
+    private val detected = mapOf(
+        "https://onchain.cashudevkit.org" to OnchainNetwork.Signet,
+        "https://mint.example" to OnchainNetwork.Bitcoin,
+        "http://regtest.local:3338" to OnchainNetwork.Regtest,
+    )
+
     private fun decide(
         mints: List<MintInfo>,
         ready: Boolean = true,
+        networks: Map<String, OnchainNetwork> = detected,
         override: OnchainNetwork? = null,
         forced: OnchainNetwork? = null,
         retained: Set<OnchainNetwork> = emptySet(),
@@ -36,6 +44,7 @@ class OnchainRailActivationTest {
         OnchainRailActivation.Input(
             walletReady = ready,
             mints = mints,
+            mintNetworks = networks.mapKeys { OnchainRailActivation.mintKey(it.key) },
             networkOverride = override,
             debugForcedNetwork = forced,
             retainedNetworks = retained,
@@ -163,5 +172,47 @@ class OnchainRailActivationTest {
             funded = setOf(OnchainNetwork.Signet),
         )
         assertEquals(OnchainNetwork.Signet, decision.network)
+    }
+
+    @Test
+    fun `an on-chain mint whose network isn't known yet doesn't turn the rail on`() {
+        val decision = decide(listOf(signetOnchainMint), networks = emptyMap())
+        assertFalse(decision.isAvailable)
+        assertEquals(Reason.DetectingNetwork, decision.reason)
+        assertNull(decision.network)
+        assertNull(decision.server)
+    }
+
+    @Test
+    fun `the hostname never decides the network`() {
+        // A local mint that settles on mainnet is mainnet, whatever its host.
+        val local = signetOnchainMint.copy(url = "http://127.0.0.1:3338")
+        val decision = decide(listOf(local), networks = mapOf("http://127.0.0.1:3338/" to OnchainNetwork.Bitcoin))
+        assertEquals(OnchainNetwork.Bitcoin, decision.network)
+        // And a "signet" host with a mainnet address is mainnet.
+        val signetNamed = signetOnchainMint.copy(url = "https://signet.mint.example")
+        assertEquals(
+            OnchainNetwork.Bitcoin,
+            decide(listOf(signetNamed), networks = mapOf(signetNamed.url to OnchainNetwork.Bitcoin)).network,
+        )
+    }
+
+    @Test
+    fun `only detected mints count when several are held`() {
+        val undetected = signetOnchainMint.copy(url = "https://undetected.example")
+        val decision = decide(listOf(undetected, signetOnchainMint))
+        assertEquals(OnchainNetwork.Signet, decision.network)
+        assertEquals(Reason.OnchainMint, decision.reason)
+    }
+
+    @Test
+    fun `the override and funds still apply while the network is being read`() {
+        assertEquals(
+            OnchainNetwork.Testnet,
+            decide(listOf(signetOnchainMint), networks = emptyMap(), override = OnchainNetwork.Testnet).network,
+        )
+        val funded = decide(listOf(signetOnchainMint), networks = emptyMap(), funded = setOf(OnchainNetwork.Bitcoin))
+        assertEquals(OnchainNetwork.Bitcoin, funded.network)
+        assertEquals(Reason.RetainedFunds, funded.reason)
     }
 }

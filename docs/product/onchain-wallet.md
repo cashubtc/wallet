@@ -19,9 +19,15 @@ native switch row labelled **Private**:
 - The row sits on **Send → Review** (below the destination, above the fee rows)
   and on **Receive → on-chain address** (below the QR). Fee and arrival rows
   update live when it flips; on Receive the QR and address swap.
-- **Remembered default.** Flipping the switch updates the remembered value
-  (`privatePaymentsDefault`, default `true`), which the next payment starts
-  with. Settings → Bitcoin has the same value as "Private by default".
+- **Remembered preference, per direction.** Send and Receive each remember
+  their own preference (`sendPrivacyPreference`, `receivePrivacyPreference`,
+  both default `private`; migrated from the old `privatePaymentsDefault`).
+  Flipping the switch changes only the current payment. The preference is
+  saved when the user commits to it: on Send when the payment is submitted,
+  on Receive when the shown request is copied or shared or a payment to it
+  arrives. Settings → Bitcoin → "Private by default" has two rows, Sending
+  and Receiving. See §7 for how the preference, balances and quotes pick the
+  rail.
 - **No dead control.** The row is hidden when only one rail can handle the
   payment: Lightning invoices and addresses, Cashu tokens and requests, any
   payment while the on-chain rail is unavailable, or a non-sat unit.
@@ -49,11 +55,18 @@ history, even if the mint is removed: funds are never hidden. Without an
 on-chain mint the app is exactly today's Cashu-only wallet: no switch, no
 Bitcoin settings section, no BDK sync, no network requests to a chain server.
 
-**Network.** Derived from the on-chain mint with the existing host mapping
-(`bitcoinNetwork(for:)` on iOS, the Android equivalent): `bitcoin`, `signet`
-(mutinynet when the host is the CDK on-chain mint or contains "mutinynet"),
-`testnet`, `regtest`. A user override lives in Settings → Bitcoin → Advanced.
-Each network gets its own BDK database file.
+**Network.** Read from the mint itself, not guessed from its hostname: the
+address of an on-chain mint quote (an existing unpaid one is reused, as Receive
+already does) tells the network by its prefix, `bc1`/`1`/`3` → bitcoin,
+`bcrt1` → regtest, `tb1`/`m`/`n`/`2` → a test network. A test prefix can't
+tell signet from testnet, so only there the host decides: "testnet" in the
+host → testnet, otherwise signet (mutinynet). The result is checked with BDK's
+address validation and cached per mint URL; until it is known the rail stays
+off for that mint (no guessing). A user override lives in Settings → Bitcoin →
+Advanced. A quote created only to learn the network is marked as a probe and
+never appears in History or as a pending payment until Receive shows its
+address. The detected network is also what the mint calls receive. Each network gets its own BDK database file. Vectors:
+`CI/fixtures/payment-routing-vectors.json` → `network`.
 
 **Default chain server (Esplora), per network:**
 
@@ -137,11 +150,9 @@ protocol PaymentRail: AnyObject {
     var activity: [RailActivity] { get }   // normalized history items
     func canPay(_ destination: PaymentDestination) -> Bool
     func canReceive(_ kind: ReceiveKind) -> Bool
+    func quote(_ request: RailQuoteRequest) async -> RailQuoteResult  // §7
+    func pay(_ quote: RailQuote) async throws -> RailPaymentResult
     func refresh() async
-}
-protocol SendingRail: PaymentRail {
-    func prepareSend(_ request: RailSendRequest) async throws -> RailSendQuote
-    func send(_ quote: RailSendQuote) async throws -> RailSendResult
 }
 protocol ReceivingRail: PaymentRail {
     func receiveRequest(amountSat: UInt64?) async throws -> RailReceiveRequest
@@ -155,10 +166,9 @@ Rules:
   `service` accessor.)
 - A guard test fails if any file other than the `Bdk*` adapter imports BDK
   (`import BitcoinDevKit` / `org.bitcoindevkit`).
-- The existing Cashu send/receive flows stay as they are; when Private is on
-  the existing code path runs unchanged. The `CashuPaymentRail` adapter exposes
-  balance/activity/availability so the registry can aggregate, and
-  implements `canPay` for routing.
+- `CashuPaymentRail` wraps the existing mint melt code behind `quote`/`pay`
+  without changing its behaviour; Send screens reach every rail only through
+  `PaymentRouter` (§7), and a guard test keeps rail types out of them.
 - Dependency injection: iOS through the existing environment-object setup (the rail
   registry is created next to `WalletManager`); Android through `AppContainer`
   (the BDK gateway is created like `CdkWalletGatewayImpl`). Tests inject a fake
@@ -250,6 +260,118 @@ pending rows and then confirm.
 - Manual end-to-end on mutinynet (signet): receive to the own address, send,
   speed up, coin freeze, descriptor export, Private on/off on the same bc1 address
   against a local `cdk-mintd` with `onchain_backend = "bdk"` on signet.
+
+## 7. Routing contract
+
+The router, not the screen, decides how a payment is made, and the screen only
+shows and runs a **quote**. Both platforms implement the same rules and pass the
+same vectors (`CI/fixtures/payment-routing-vectors.json` → `routing`).
+
+**Interface.** Every rail (ecash included) implements:
+
+- `canPay(destination) -> Bool`: capability only (method, unit, network).
+- `quote(request) async -> RailQuoteResult` with `request = (destination,
+  amountSat | sendMax)`: `.quoted(RailQuote)`, `.unaffordable(availableSat,
+  neededSat)` or `.failed(message)`. A `RailQuote` carries `railID`, `privacy`,
+  `amountSat`, `feeSat`, whether the fee is exact or an upper bound ("Up to"),
+  `totalSat`, and an opaque rail payload (the mint's melt quote; the on-chain
+  wallet's pinned inputs and fee rate).
+- `pay(quote) async throws -> RailPaymentResult`: settled, pending (with the
+  existing mint "processing" / on-chain "possibly sent" states) or failed.
+
+The ecash rail wraps today's mint melt code without changing its behaviour.
+(`SendingRail` from the first version is gone: every rail sends through
+`quote`/`pay`.)
+Send screens never branch on a rail type and never call a rail directly: they
+ask `PaymentRouter.plan(...)`, render the selected quote (with rail-specific
+detail rows supplied by the rail's own view, such as the on-chain fee picker or
+the mint selector), and call `router.pay(plan.selected)`. A guard test fails if a
+Send screen file references the on-chain rail or BDK types directly.
+
+**Plan.** `plan(destination, amount, preference) -> RoutePlan`:
+
+1. Candidates are the available rails whose `canPay` is true. None → the
+   destination can't be paid (today's "no mint supports this" states).
+2. All candidates are evaluated concurrently. **A rail that would reveal the
+   destination to a third party (the mint) is evaluated locally until it is
+   selected**: affordability comes from its spendable balance (amount ≤
+   spendable → treated as quoted with an unknown fee, else unaffordable), and
+   only the selected rail fetches a real quote. Flipping to it fetches its quote
+   then. The on-chain rail may always quote: its chain server never sees the
+   destination.
+3. One candidate → it is selected and the switch is hidden.
+4. Two or more → the switch is shown. Candidates are ordered by preference
+   (preferred privacy first), then by total cost. The selected quote is the
+   first affordable one, **except that privacy is never lowered
+   automatically**: when the preferred privacy is `private` and no private
+   rail can afford the payment, the private rail stays selected with Send
+   disabled and the note "Not enough ecash. Turn off Private to pay on-chain
+   (N available)". Moving toward more privacy is automatic: when `standard` is
+   preferred but can't afford it and a private rail can, the private rail is
+   selected and the switch shows on, with the note "Not enough on-chain
+   balance, paying through your mint".
+5. The switch is disabled (shown, not hidden) when the other side can't pay at
+   all for this amount, with the reason as the row's supporting text.
+6. Flipping the switch re-plans with the flipped preference for this payment
+   only; Send commits it as the saved preference (§1).
+
+The switch means "prefer private". A third rail fits without UI changes: it
+declares its privacy and joins the ordering.
+
+**Amount step.** Its balance line shows what the currently selected rail can
+spend. Continue is blocked only when no candidate rail can afford the amount.
+
+## 8. One look for both rails
+
+Flipping Private must feel like changing one value, not opening another screen.
+Both rails render the **same anatomy** at the **same height**: same components,
+same rows in the same order, same button label. Only values change, with the
+platform's numeric/text content transition. Nothing reflows, nothing slides, the
+sheet never resizes, and a re-quote shows the rows in their pending state at
+their final height instead of swapping in a spinner face.
+
+**Send review (any Bitcoin address destination):**
+
+1. "To" header with the shortened address (same as today).
+2. Hero amount: one compact size for every Bitcoin-address review.
+3. Rows, always all present, in this order:
+   - **Private** switch (§1, §7).
+   - **Speed**: Slow / Normal / Fast segmented control with the arrival hint
+     line. On-chain: the wallet's fee tiers (Custom one tap deeper, as now).
+     Mint: the mint's on-chain melt `fee_options` mapped by
+     `estimated_blocks` (≤2 Fast, ≤12 Normal, else Slow); tiers the mint doesn't
+     offer are disabled, a single option selects its tier. Choosing a tier picks
+     that fee option when quoting.
+   - **Network fee**: exact on-chain fee, or "Up to N" for the mint's reserve
+     (copy-guidance class 3).
+   - **Total**.
+   - **From**: "Ecash · <mint name>" (chevron: choose another mint, as the mint
+     selector does today) or "Your Bitcoin · Automatic / N coins" (chevron: coin
+     control). Same row component, same chevron.
+4. One note line, height always reserved, for the §7 notes and insufficient
+   funds.
+5. Button: "Send <amount>" for both rails (no "Pay" vs "Send").
+
+**Amount step:** one balance line, "N available · Max", for whichever rail §7
+selected; no rail-specific wording ("From your on-chain balance" goes; the rail
+is named on review's From row).
+
+**Status and receipt:** one title for both rails, "Bitcoin sent" (pending glyph
+and "Confirming" / the mint's "Processing" as the status line, never a different
+title), and the same rows in the same order: Amount, To, Network fee, Total,
+From, Private (Yes/No), then the rail's extras at the end (transaction ID and
+explorer for on-chain).
+
+**Receive (Bitcoin address):** the same sheet and height whichever way the
+switch is set: QR, Private row, Address (copy), Amount (if one was entered,
+otherwise the row reads "Any amount"), **To** ("Ecash · <mint name>" or "Your
+Bitcoin"), View in explorer, and the same primary button ("Copy address"). The
+mint-only "Created" and "Details" rows go behind the existing ⋯ menu for both.
+Flipping cross-fades the QR and values in place.
+
+**Verify:** a UI test per platform flips the switch on Send review and on
+Receive and asserts that the review's frame/height and each row's y-position are
+unchanged (tolerance 1 pt/dp).
 
 ## Android implementation notes (2026-12-10)
 

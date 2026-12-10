@@ -23,6 +23,11 @@ final class OnchainRailSettings {
         static let pendingBroadcasts = "wallet.onchain.pendingBroadcasts"
         /// Frozen coins, "network:txid:vout", so a rescan keeps them.
         static let frozenCoins = "wallet.onchain.frozenCoins"
+        /// Each on-chain mint's network, read from its deposit address.
+        static let mintNetworks = "wallet.onchain.mintNetworks"
+        /// Mint quotes created only to read a mint's network: unpaid, they
+        /// stay out of History until Receive shows them or money arrives.
+        static let networkProbeQuotes = "wallet.onchain.networkProbeQuotes"
 
         /// Debug launch arguments (`-onchainDebugForceNetwork signet`,
         /// `-onchainDebugEsploraURL <url>`), read from the argument domain.
@@ -158,6 +163,45 @@ final class OnchainRailSettings {
         if changed { fundedNetworks = networks }
     }
 
+    // MARK: Mint networks
+
+    /// Each on-chain mint's network, keyed by normalized mint URL.
+    var mintNetworks: [String: OnchainNetwork] {
+        let raw: [String: String] = (try? storage.get(forKey: Keys.mintNetworks)) ?? [:]
+        return raw.compactMapValues(OnchainNetwork.init(rawValue:))
+    }
+
+    func mintNetwork(for mintURL: String) -> OnchainNetwork? {
+        mintNetworks[MintURLIdentity.normalized(mintURL)]
+    }
+
+    func setMintNetwork(_ network: OnchainNetwork?, for mintURL: String) {
+        var raw = mintNetworks.mapValues(\.rawValue)
+        raw[MintURLIdentity.normalized(mintURL)] = network?.rawValue
+        if raw.isEmpty {
+            storage.removeValues(keys: [Keys.mintNetworks])
+        } else {
+            storage.saveValue(raw, forKey: Keys.mintNetworks)
+        }
+    }
+
+    /// Quotes made only to read a mint's network.
+    var networkProbeQuoteIDs: Set<String> {
+        let raw: [String] = (try? storage.get(forKey: Keys.networkProbeQuotes)) ?? []
+        return Set(raw)
+    }
+
+    func setNetworkProbeQuote(_ probe: Bool, quoteID: String) {
+        var ids = networkProbeQuoteIDs
+        let changed = probe ? ids.insert(quoteID).inserted : ids.remove(quoteID) != nil
+        guard changed else { return }
+        if ids.isEmpty {
+            storage.removeValues(keys: [Keys.networkProbeQuotes])
+        } else {
+            storage.saveValue(ids.sorted(), forKey: Keys.networkProbeQuotes)
+        }
+    }
+
     // MARK: Per-network wallet lists
 
     /// Payments sent but not yet known to have reached the network.
@@ -212,7 +256,8 @@ final class OnchainRailSettings {
     func clearWalletScopedData() {
         storage.removeValues(keys: [
             Keys.retainedNetworks, Keys.fullScanCompleted, Keys.fundedNetworks,
-            Keys.pendingBroadcasts, Keys.frozenCoins,
+            Keys.pendingBroadcasts, Keys.frozenCoins, Keys.mintNetworks,
+            Keys.networkProbeQuotes,
         ])
     }
 

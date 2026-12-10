@@ -82,7 +82,6 @@ import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.WalletMessage
 import com.cashu.me.Core.Wallet.WalletMessageSeverity
-import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.WalletManager
@@ -105,17 +104,30 @@ import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Models.MintQuoteState
 import com.cashu.me.R
-import com.cashu.me.Core.Rails.Onchain.OnchainWalletException
+import com.cashu.me.Core.Rails.Cashu.CashuMeltPayment
+import com.cashu.me.Core.Rails.Cashu.CashuPaymentRail
+import com.cashu.me.Core.Rails.Cashu.CashuQuoteOptions
+import com.cashu.me.Core.Rails.Cashu.cashuMeltOperations
 import com.cashu.me.Core.Rails.PaymentDestination
 import com.cashu.me.Core.Rails.PaymentPrivacy
+import com.cashu.me.Core.Rails.PaymentRailID
 import com.cashu.me.Core.Rails.PaymentRouter
-import com.cashu.me.Core.Rails.RailSendQuote
+import com.cashu.me.Core.Rails.PendingKind
+import com.cashu.me.Core.Rails.PrivacySwitchState
+import com.cashu.me.Core.Rails.RailPaymentDetail
+import com.cashu.me.Core.Rails.RailPaymentResult
+import com.cashu.me.Core.Rails.RailQuoteOptions
 import com.cashu.me.Core.Rails.RailSendResult
+import com.cashu.me.Core.Rails.RailStatus
+import com.cashu.me.Core.Rails.RoutePlan
 import com.cashu.me.ui.bitcoin.LocalPaymentRails
-import com.cashu.me.ui.bitcoin.OnchainSendReview
 import com.cashu.me.ui.bitcoin.PrivatePaymentContext
 import com.cashu.me.ui.bitcoin.PrivatePaymentRow
-import com.cashu.me.ui.bitcoin.collectOnchainRailState
+import com.cashu.me.ui.bitcoin.privacySwitchReason
+import com.cashu.me.ui.bitcoin.routeNoteText
+import com.cashu.me.ui.rails.RailReview
+import com.cashu.me.ui.rails.RailReviewContext
+import com.cashu.me.ui.rails.railPaymentDetails
 import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.openInBrowser
 import com.cashu.me.ui.components.AmountFlipDisplay
@@ -163,13 +175,14 @@ import com.cashu.me.ui.theme.AmountScale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 private const val TYPE_DEBOUNCE_MS = 400L
 private const val CASHU_FEE_DEBOUNCE_MS = 250L
 
-/** Stands in for a mint when the amount step's source is the on-chain balance. */
-private const val OnchainSourceId = "onchain:wallet"
+/** Stands in for a mint when the amount step's source is another rail's balance. */
+private fun railSourceId(railId: PaymentRailID) = "rail:${railId.raw}"
 
 // PaymentStatusScreen's scaffold metrics, mirrored so the confirm face's hero
 // band (amount / quote spinner / caution face) lands at the same Y as the
@@ -189,7 +202,7 @@ internal sealed interface SendStatus {
     data class Sent(
         override val details: SendPaymentDetails,
         val result: MeltPaymentResult?,
-        /** Set when the payment went on-chain from this wallet (Private off). */
+        /** Set when the payment was broadcast from this wallet (Private off). */
         val onchain: RailSendResult? = null,
     ) : SendStatus
     data class Failed(
@@ -199,17 +212,19 @@ internal sealed interface SendStatus {
     ) : SendStatus
 
     /**
-     * Private off: the broadcast failed in a way that doesn't prove the
-     * network refused it. The payment may be on its way, so this is never a
-     * failure with "Try again" (which would build a second payment): the
-     * screen checks by transaction id and resends the same transaction.
+     * The rail couldn't tell whether the payment went out (an unclear
+     * broadcast, [PendingKind.PossiblySent]). It may be on its way, so this is
+     * never a failure with "Try again" (which would build a second payment):
+     * the router rechecks it ([PaymentRouter.recheck]), which resends the same
+     * transaction.
      */
-    data class OnchainUnconfirmed(
+    data class Unconfirmed(
         override val details: SendPaymentDetails,
-        val txid: String,
-        val explorerUrl: String?,
+        val pending: RailPaymentResult.Pending,
         val checking: Boolean,
-    ) : SendStatus
+    ) : SendStatus {
+        val explorerUrl: String? get() = pending.explorerUrl
+    }
 }
 
 private data class CashuRequestTopUpContext(
@@ -292,27 +307,42 @@ fun UnifiedSendScreen(
     var cashuTargetPickerOpen by remember { mutableStateOf(false) }
     var cashuTargetMintPreviews by remember { mutableStateOf<List<MintInfo>>(emptyList()) }
     var selectedCashuTargetMintUrl by remember { mutableStateOf<String?>(null) }
-    var meltQuote by remember { mutableStateOf<MeltQuoteInfo?>(null) }
     var quoteRetryGeneration by remember { mutableIntStateOf(0) }
     var cachedMaxMeltQuote by remember { mutableStateOf<CachedMaxMeltQuote?>(null) }
     var topUpContext by remember { mutableStateOf<CashuRequestTopUpContext?>(null) }
-    var quoteError by remember { mutableStateOf<String?>(null) }
-    // Structured companion to quoteError: whether the failure was the mint
-    // refusing for balance — that state gets a real recovery CTA, never a
-    // futile Retry Quote (iOS errorShowsMintAction parity).
-    var quoteErrorInsufficient by remember { mutableStateOf(false) }
     var confirmError by remember { mutableStateOf<String?>(null) }
     var cashuRequestFeeEstimate by remember {
         mutableStateOf<CashuRequestFeeEstimate>(CashuRequestFeeEstimate.Unrequested)
     }
-    // The Private switch (docs/product/onchain-wallet.md §1): starts at the
-    // remembered value; flipping it updates that value for the next payment.
+    // Routing (docs/product/onchain-wallet.md §7): the router quotes every
+    // rail that can pay a melt destination, picks one, and runs it. This
+    // screen only shows the plan and pays its selected quote. Without the
+    // app's rails (previews) it is the ecash rail alone, as before rails.
     val rails = LocalPaymentRails.current
-    val onchainRail = rails?.onchain
-    val onchainState by collectOnchainRailState()
-    var privacy by remember { mutableStateOf(PaymentPrivacy.of(settings.privatePaymentsDefault)) }
-    // "Max" on the on-chain rail drains the wallet; typing clears it.
-    var onchainSendMax by remember { mutableStateOf(false) }
+    val router = rails?.router ?: remember(walletManager) {
+        val cashuOnly = CashuPaymentRail(walletManager.state, scope, walletManager.cashuMeltOperations()) {
+            walletManager.refreshBalance()
+        }
+        PaymentRouter { listOf(cashuOnly) }
+    }
+    val railStatuses by (rails?.statuses ?: remember { MutableStateFlow(emptyMap<PaymentRailID, RailStatus>()) })
+        .collectAsState()
+    // Rails besides the ecash one (on-chain, when on): they pay without a mint.
+    val otherRailAvailable = railStatuses.any { (id, status) -> id != PaymentRailID.Cashu && status.isAvailable }
+    val otherRailSpendable = railStatuses
+        .filter { (id, status) -> id != PaymentRailID.Cashu && status.isAvailable }
+        .values.sumOf { it.spendableSat }
+    // The Private switch (§1): starts at the remembered Send preference.
+    // Flipping it changes this payment only; Pay saves it.
+    var sendPreference by remember { mutableStateOf(settings.sendPrivacyPreference) }
+    // Rail-specific Review choices (the on-chain fee and coins), per rail.
+    var railOptions by remember { mutableStateOf<Map<PaymentRailID, RailQuoteOptions>>(emptyMap()) }
+    // "Max" on a rail that drains its balance; typing clears it.
+    var sendMaxRail by remember { mutableStateOf<PaymentRailID?>(null) }
+    var plan by remember { mutableStateOf<RoutePlan?>(null) }
+    var requoting by remember { mutableStateOf(false) }
+    var requoteJob by remember { mutableStateOf<Job?>(null) }
+    var requoteGeneration by remember { mutableIntStateOf(0) }
 
     val entryFiatPrice = priceState.btcPrice.takeIf {
         settings.showFiatBalance && it > 0
@@ -404,33 +434,100 @@ fun UnifiedSendScreen(
     // "To" pill like iOS's UnifiedSendView.
     val creqFromScan = (locked as? LockedRail.Creq)?.fromScan == true
 
-    // A bc1 address or BIP21 URI either rail may pay. The switch shows only
-    // when both can; otherwise the one that can is used, with no control.
-    val bitcoinDestination = (locked as? LockedRail.Melt)?.let { rail ->
-        PaymentDestination.from(rail.raw, rail.decoded) as? PaymentDestination.BitcoinAddress
+    // Lightning invoices, offers and addresses, and Bitcoin addresses, as
+    // routing sees them; Cashu Requests keep their own flow.
+    val meltDestination = remember(locked) {
+        (locked as? LockedRail.Melt)?.let { rail -> PaymentDestination.from(rail.raw, rail.decoded) }
     }
-    val privacyChoice = remember(bitcoinDestination, onchainState, walletState.mints, walletState.isRuntimeReady) {
-        if (bitcoinDestination == null || rails == null) emptySet() else rails.router.privacyChoice(bitcoinDestination)
+    // The rails that could pay it (§7 step 1), and the one the amount step
+    // shows: the first of the preferred privacy.
+    val candidateRails = remember(meltDestination, railStatuses, walletState.mints, walletState.isRuntimeReady) {
+        meltDestination?.let(router::candidates).orEmpty()
     }
-    val effectivePrivacy = PaymentRouter.effectivePrivacy(privacyChoice, privacy)
-    val onchainSend = bitcoinDestination != null && onchainRail != null &&
-        effectivePrivacy == PaymentPrivacy.Standard
-    val showsPrivacySwitch = privacyChoice.size > 1
-    val onchainSpendable = onchainState?.balance?.spendableSat ?: 0L
-    val privacyRow: (@Composable () -> Unit)? = if (showsPrivacySwitch) {
+    val amountRail = remember(candidateRails, sendPreference) {
+        PaymentRouter.amountStepRail(candidateRails, sendPreference)
+    }
+    fun formatSats(amount: Long) = formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
+    val currentPlan = plan
+    fun cancelRequote() {
+        requoteGeneration += 1
+        requoteJob?.cancel()
+        requoteJob = null
+        requoting = false
+    }
+
+    /** The selected rail was only evaluated locally: fetch its real quote now. */
+    fun resolveSelected() {
+        val base = plan ?: return
+        cancelRequote()
+        val generation = requoteGeneration
+        requoting = true
+        requoteJob = scope.launch {
+            try {
+                val resolved = router.resolve(base)
+                if (generation == requoteGeneration) plan = router.replan(resolved, sendPreference)
+            } finally {
+                if (generation == requoteGeneration) requoting = false
+            }
+        }
+    }
+
+    /** A rail's Review choice changed (fee, coins): that rail is priced again. */
+    fun requote(railId: PaymentRailID, options: RailQuoteOptions) {
+        railOptions = railOptions + (railId to options)
+        val base = plan ?: return
+        cancelRequote()
+        val generation = requoteGeneration
+        requoting = true
+        requoteJob = scope.launch {
+            try {
+                val updated = router.requote(base, railId, options)
+                // The switch may have flipped meanwhile.
+                if (generation == requoteGeneration) plan = router.replan(updated, sendPreference)
+            } finally {
+                if (generation == requoteGeneration) requoting = false
+            }
+        }
+    }
+
+    // A Bitcoin address keeps one review anatomy for both rails (§8): it is
+    // shown, rows pending, while the plan is priced, never a spinner face.
+    val bitcoinDestination = meltDestination is PaymentDestination.BitcoinAddress
+    val bothPrivaciesCandidates = candidateRails.mapTo(HashSet()) { it.privacy }.size > 1
+    val privacyRow: (@Composable () -> Unit)? = if (currentPlan == null && bitcoinDestination && bothPrivaciesCandidates) {
+        {
+            // Planning: the row in its place, at the preference, until quotes decide.
+            PrivatePaymentRow(
+                isPrivate = sendPreference.isPrivate,
+                onPrivateChange = {},
+                context = PrivatePaymentContext.Send,
+                enabled = false,
+            )
+        }
+    } else if (currentPlan != null && currentPlan.privacySwitch != PrivacySwitchState.Hidden) {
         {
             PrivatePaymentRow(
-                isPrivate = effectivePrivacy == PaymentPrivacy.Private,
+                isPrivate = currentPlan.isPrivate,
                 onPrivateChange = { isPrivate ->
-                    privacy = PaymentPrivacy.of(isPrivate)
-                    settingsManager.setPrivatePaymentsDefault(isPrivate)
+                    // This payment only: the same quotes, decided again. A
+                    // mint that was only evaluated locally is asked now, its
+                    // rows pending in place (§7 step 2).
+                    sendPreference = PaymentPrivacy.of(isPrivate)
+                    plan = plan?.let { router.replan(it, sendPreference) }
+                    if (plan?.needsQuote == true) resolveSelected()
                 },
                 context = PrivatePaymentContext.Send,
+                enabled = currentPlan.privacySwitch == PrivacySwitchState.Enabled,
+                supportingText = privacySwitchReason(currentPlan, ::formatSats),
             )
         }
     } else {
         null
     }
+    val routeNotes = currentPlan?.let { routeNoteText(it, ::formatSats) }
+        ?.let { listOf(DetailNote(it, NoticeSeverity.Caution)) }
+        .orEmpty()
+
 
     fun cancelMax() {
         maxGeneration += 1
@@ -446,16 +543,18 @@ fun UnifiedSendScreen(
         cachedMaxMeltQuote = null
         locked = null
         amount = ""
-        meltQuote = null
+        cancelRequote()
+        plan = null
+        railOptions = emptyMap()
+        sendPreference = settings.sendPrivacyPreference
         topUpContext = null
         cashuTargetPickerOpen = false
         cashuTargetMintPreviews = emptyList()
         selectedCashuTargetMintUrl = null
-        quoteError = null
         confirmError = null
         cashuRequestFeeEstimate = CashuRequestFeeEstimate.Unrequested
         cameFromAmount = false
-        onchainSendMax = false
+        sendMaxRail = null
         if (toInput) step = SendStep.Input
     }
 
@@ -513,8 +612,86 @@ fun UnifiedSendScreen(
         }
     }
 
+    /** A plan's payment settled, or is settling in the background: the sent face. */
+    fun sentStatus(detail: RailPaymentDetail?, details: SendPaymentDetails): SendStatus = when (detail) {
+        is CashuMeltPayment -> SendStatus.Sent(details.withMeltResult(detail.result), detail.result)
+        // What was actually broadcast, not the estimate.
+        is RailSendResult -> SendStatus.Sent(onchainSendPaymentDetails(detail, details), result = null, onchain = detail)
+        else -> SendStatus.Sent(details, null)
+    }
+
+    /**
+     * Rechecks a payment the rail couldn't confirm, a few times; the rail
+     * resends the same transaction when its server lacks it.
+     */
+    fun confirmPending(pending: SendStatus.Unconfirmed, immediately: Boolean) {
+        status = pending.copy(checking = true)
+        scope.launch {
+            val waits = if (immediately) listOf(0L, 5_000L, 15_000L) else listOf(3_000L, 10_000L, 30_000L)
+            for (wait in waits) {
+                delay(wait)
+                if ((status as? SendStatus.Unconfirmed)?.pending != pending.pending) return@launch
+                when (val result = router.recheck(pending.pending)) {
+                    is RailPaymentResult.Settled -> {
+                        status = sentStatus(result.detail, pending.details)
+                        return@launch
+                    }
+                    // Refused, and its coins are back: nothing was sent.
+                    is RailPaymentResult.Failed -> {
+                        status = SendStatus.Failed(pending.details, result.error.walletMessage)
+                        return@launch
+                    }
+                    // Still unclear: keep checking; a sync settles it too.
+                    is RailPaymentResult.Pending -> Unit
+                }
+            }
+            if ((status as? SendStatus.Unconfirmed)?.pending == pending.pending) {
+                status = pending.copy(checking = false)
+            }
+        }
+    }
+
+    /**
+     * Pays the plan's selected quote through the router (§7), and saves the
+     * privacy it ran with as Send's preference (§1).
+     */
+    fun payPlan(rail: LockedRail.Melt) {
+        val current = plan ?: return
+        val quote = current.selectedQuote ?: return
+        // One payment per tap: a second tap while this one is in flight must
+        // never pay it twice.
+        if (status != null) return
+        val details = railPaymentDetails(quote, confirmAmount, rail.decoded)
+        confirmError = null
+        cachedMaxMeltQuote = null
+        settingsManager.setSendPrivacyPreference(current.preference)
+        status = SendStatus.Sending(details)
+        scope.launch {
+            when (val result = router.pay(quote)) {
+                is RailPaymentResult.Settled -> status = sentStatus(result.detail, details)
+                is RailPaymentResult.Pending -> when (result.kind) {
+                    // The mint accepted it and settles in the background.
+                    PendingKind.Processing -> status = sentStatus(result.detail, details)
+                    PendingKind.PossiblySent -> confirmPending(
+                        SendStatus.Unconfirmed(details = details, pending = result, checking = true),
+                        immediately = false,
+                    )
+                }
+                is RailPaymentResult.Failed -> status = SendStatus.Failed(
+                    details.resolvingFailed(),
+                    result.error.walletMessage,
+                    result.error as? PendingSendRecovery,
+                )
+            }
+        }
+    }
+
     fun pay(acquireTargetOverride: String? = null) {
         val rail = locked ?: return
+        if (rail is LockedRail.Melt) {
+            payPlan(rail)
+            return
+        }
         val route = when (val current = cashuRoute) {
             is CashuPaymentRequestRoute.AcquireThenPay -> current.copy(
                 targetMintUrl = acquireTargetOverride ?: current.targetMintUrl,
@@ -533,20 +710,14 @@ fun UnifiedSendScreen(
             cashuRoute = route,
             amountSats = confirmAmount,
             mint = activeMint,
-            meltQuote = meltQuote,
+            meltQuote = null,
         )
         confirmError = null
-        if (rail is LockedRail.Melt) cachedMaxMeltQuote = null
         status = SendStatus.Sending(paymentDetails)
         scope.launch {
             try {
                 when (rail) {
-                    is LockedRail.Melt -> {
-                        val quote = meltQuote ?: error("No quote.")
-                        val result = walletManager.meltTokens(quote.id, activeMintUrl)
-                        paymentDetails = paymentDetails.withMeltResult(result)
-                        status = SendStatus.Sent(paymentDetails, result)
-                    }
+                    is LockedRail.Melt -> Unit
                     is LockedRail.Creq -> {
                         when (route) {
                             is CashuPaymentRequestRoute.PayWithEcash -> {
@@ -627,78 +798,13 @@ fun UnifiedSendScreen(
         }
     }
 
-    /**
-     * Checks a possibly sent on-chain payment by its transaction id, a few
-     * times, resending the same signed transaction when the server lacks it.
-     */
-    fun confirmOnchain(pending: SendStatus.OnchainUnconfirmed, immediately: Boolean) {
-        val rail = onchainRail ?: return
-        status = pending.copy(checking = true)
-        scope.launch {
-            val waits = if (immediately) listOf(0L, 5_000L, 15_000L) else listOf(3_000L, 10_000L, 30_000L)
-            for (wait in waits) {
-                delay(wait)
-                if ((status as? SendStatus.OnchainUnconfirmed)?.txid != pending.txid) return@launch
-                try {
-                    val result = rail.confirmBroadcast(pending.txid)
-                    status = SendStatus.Sent(onchainSendPaymentDetails(result, pending.details), result = null, onchain = result)
-                    return@launch
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (released: OnchainWalletException.BroadcastRejected) {
-                    // Refused, and its coins are back: nothing was sent.
-                    status = SendStatus.Failed(pending.details, released.walletMessage)
-                    return@launch
-                } catch (stillUnclear: Throwable) {
-                    // Keep checking; a sync settles it too.
-                }
-            }
-            if ((status as? SendStatus.OnchainUnconfirmed)?.txid == pending.txid) {
-                status = pending.copy(checking = false)
-            }
-        }
-    }
-
-    /** Private off: sign and broadcast from this wallet, through the same status screen. */
-    fun payOnchain(quote: RailSendQuote) {
-        val rail = onchainRail ?: return
-        // One payment per tap: a second tap while this one is signing or
-        // broadcasting must never send it twice.
-        if (status != null) return
-        val details = onchainSendPaymentDetails(quote)
-        confirmError = null
-        status = SendStatus.Sending(details)
-        scope.launch {
-            try {
-                val result = rail.send(quote)
-                // What was actually broadcast, not the estimate.
-                status = SendStatus.Sent(onchainSendPaymentDetails(result, details), result = null, onchain = result)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (possiblySent: OnchainWalletException.PossiblySent) {
-                confirmOnchain(
-                    SendStatus.OnchainUnconfirmed(
-                        details = details,
-                        txid = possiblySent.txid,
-                        explorerUrl = onchainState?.network?.explorerTransactionUrl(possiblySent.txid),
-                        checking = true,
-                    ),
-                    immediately = false,
-                )
-            } catch (t: Throwable) {
-                status = SendStatus.Failed(details, t.walletMessage)
-            }
-        }
-    }
-
     fun goBack() {
         when {
             status != null -> Unit
             step == SendStep.Confirm && cameFromAmount -> {
                 step = SendStep.Amount
-                meltQuote = null
-                quoteError = null
-                quoteErrorInsufficient = false
+                cancelRequote()
+                plan = null
                 confirmError = null
             }
             step != SendStep.Input -> {
@@ -751,42 +857,33 @@ fun UnifiedSendScreen(
         cancelMax()
     }
 
-    LaunchedEffect(step, locked, confirmAmount, activeMintUrl, quoteRetryGeneration, onchainSend) {
+    // Confirm plans the payment (§7): every rail that can pay it is quoted,
+    // and the review shows the selected quote. A new amount, mint or retry
+    // plans again; the preference and Review's rail choices carry over.
+    // A Bitcoin address re-prices only the mint when another mint is chosen
+    // on review (§8: rows pending in place), so its mint is no key here.
+    val planMintKey = activeMintUrl.takeUnless { bitcoinDestination && step == SendStep.Confirm }
+    LaunchedEffect(step, locked, confirmAmount, planMintKey, quoteRetryGeneration) {
         if (step != SendStep.Confirm) return@LaunchedEffect
-        // The on-chain rail prices its own payment; no mint quote is asked for.
-        if (onchainSend) return@LaunchedEffect
         val rail = locked as? LockedRail.Melt ?: return@LaunchedEffect
-        val reusableQuote = cachedMaxMeltQuote?.takeIf {
-            rail.knownAmount == null &&
-                it.matches(
-                    request = rail.raw,
-                    amount = confirmAmount,
-                    mintUrl = activeMintUrl,
-                )
-        }?.quote
-        if (reusableQuote != null) {
-            meltQuote = reusableQuote
-            quoteError = null
-            quoteErrorInsufficient = false
-            return@LaunchedEffect
-        }
-        cachedMaxMeltQuote = null
-        meltQuote = null
-        quoteError = null
-        quoteErrorInsufficient = false
-        try {
-            meltQuote = walletManager.createMeltQuote(
-                request = rail.raw,
-                // Invoices/offers carry their own amount; address rails pass the entry.
-                amountSats = if (rail.knownAmount != null) null else confirmAmount,
-                preferredMintURL = activeMintUrl,
-            )
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: Throwable) {
-            quoteError = failure.userFacingWalletMessage
-            quoteErrorInsufficient = failure.isInsufficientBalance
-        }
+        val destination = meltDestination ?: return@LaunchedEffect
+        cancelRequote()
+        plan = null
+        val cashuOptions = CashuQuoteOptions(
+            selectedMintUrl = selectedMintUrl,
+            // A quote Max already fetched for this amount is reused as is.
+            reusableQuote = cachedMaxMeltQuote.takeIf { rail.knownAmount == null },
+            // Review's Speed for the mint carries over a retry.
+            feeTier = (railOptions[PaymentRailID.Cashu] as? CashuQuoteOptions)?.feeTier,
+        )
+        plan = router.plan(
+            destination = destination,
+            // Invoices and offers carry their own amount; addresses pass the entry.
+            amountSat = if (rail.knownAmount != null) null else confirmAmount,
+            preference = sendPreference,
+            options = railOptions + (PaymentRailID.Cashu to cashuOptions),
+            sendMaxRail = sendMaxRail,
+        )
     }
 
     // Cashu Request payments use CDK's include-fee coin selection. Key the
@@ -856,8 +953,7 @@ fun UnifiedSendScreen(
 
     // Quote preparation uses the same full-screen status layout as submission.
     // Keep operation state separate so cancelling a quote remains safe.
-    val quotePending = step == SendStep.Confirm && locked is LockedRail.Melt && !onchainSend &&
-        meltQuote == null && quoteError == null
+    val quotePending = step == SendStep.Confirm && locked is LockedRail.Melt && plan == null && !bitcoinDestination
     val visibleStatus = status ?: if (quotePending) SendStatus.Sending(SendPaymentDetails(emptyList())) else null
 
     // Compact while the input face is up so Scan/Ecash/Tap sit near the thumb;
@@ -905,8 +1001,8 @@ fun UnifiedSendScreen(
         // back chevron fades in on the later steps and out while money moves,
         // and the pinned "To" row expands in once a destination is locked and
         // stays through the quote wait and the payment itself.
-        // Without a mint the on-chain rail (when on) still pays addresses.
-        val needsMint = walletState.mints.isEmpty() && onchainState?.isAvailable != true
+        // Without a mint another rail (on-chain, when on) still pays addresses.
+        val needsMint = walletState.mints.isEmpty() && !otherRailAvailable
         val showsConnectMint = status == null && step == SendStep.Input && needsMint
         if (!showsConnectMint) {
             SheetHeader(
@@ -976,12 +1072,12 @@ fun UnifiedSendScreen(
                         onOpenExplorer = { url -> context.openInBrowser(url) },
                         onClose = onClose,
                         onRetry = { status = null },
-                        onCheckOnchain = { pending -> confirmOnchain(pending, immediately = true) },
+                        onCheckPending = { pending -> confirmPending(pending, immediately = true) },
                         onViewHistory = onViewHistory,
                         modifier = Modifier.weight(1f),
                     )
                 }
-            } else if (step == SendStep.Input && walletState.mints.isEmpty() && onchainState?.isAvailable != true) {
+            } else if (step == SendStep.Input && walletState.mints.isEmpty() && !otherRailAvailable) {
                 // Same surface the wallet-home "Add mint" CTA opens. It draws its
                 // own header so it can swap the title and reveal a back chevron
                 // when its URL / discovery steps are pushed — don't add one here.
@@ -1019,7 +1115,7 @@ fun UnifiedSendScreen(
                     ) { current ->
                         when (current) {
                             SendStep.Input -> InputFace(
-                                hasBalance = walletState.hasAnyBalance || onchainSpendable > 0L,
+                                hasBalance = walletState.hasAnyBalance || otherRailSpendable > 0L,
                                 destination = destination,
                                 onDestinationChange = {
                                     destination = it
@@ -1062,20 +1158,36 @@ fun UnifiedSendScreen(
                                         onTransfer = amountlessTransfer,
                                     )
                                 } else {
-                                    // Private off: the source is this wallet's on-chain
-                                    // balance, and Max drains it (fee included).
-                                    val onchainSource = if (onchainSend) {
-                                        MintInfo(url = OnchainSourceId, name = "your on-chain balance", balance = onchainSpendable)
-                                    } else {
-                                        null
+                                    // The amount step shows the rail the payment
+                                    // starts on (§7 "Amount step"): the mint
+                                    // selector for ecash, otherwise that rail's
+                                    // balance, whose Max drains it (fee included).
+                                    val railSource = amountRail?.takeIf { it.id != PaymentRailID.Cashu }
+                                    val railSourceBalance = railSource?.let {
+                                        railStatuses[it.id]?.spendableSat ?: it.balance.value.spendableSat
+                                    } ?: 0L
+                                    val railSourceMint = railSource?.let {
+                                        MintInfo(url = railSourceId(it.id), name = it.sourceLabel, balance = railSourceBalance)
                                     }
-                                    val sourceMint = onchainSource ?: activeMint
+                                    val sourceMint = railSourceMint ?: activeMint
+                                    // Continue is blocked only when no candidate
+                                    // rail can afford the amount.
+                                    val anotherRailCanPay = PaymentRouter.anyCandidateAffords(
+                                        candidates = candidateRails.filter { it.id != amountRail?.id },
+                                        amountSat = enteredAmount,
+                                    ) { candidate ->
+                                        if (candidate.id == PaymentRailID.Cashu) {
+                                            activeMint?.balance ?: 0L
+                                        } else {
+                                            railStatuses[candidate.id]?.spendableSat ?: 0L
+                                        }
+                                    }
                                     AmountFace(
                                         amount = amount,
                                         onAmountChange = {
                                             cancelMax()
                                             cachedMaxMeltQuote = null
-                                            onchainSendMax = false
+                                            sendMaxRail = null
                                             amount = it
                                         },
                                         mint = sourceMint,
@@ -1085,16 +1197,16 @@ fun UnifiedSendScreen(
                                         // One mint means nothing to choose between, so the row
                                         // drops its chevron and stops opening a picker.
                                         onPickMint = { mintPickerOpen = true }
-                                            .takeIf { onchainSource == null && paymentMintChoices.size > 1 },
+                                            .takeIf { railSourceMint == null && paymentMintChoices.size > 1 },
                                         // Lightning and on-chain payments also spend the mint's
                                         // fee reserve, so Max asks the mint what fits instead of
                                         // filling the gross balance the confirm step would then
                                         // reject. Cashu requests pay ecash: gross (iOS parity).
                                         onUseMax = onUseMax@{
-                                            if (onchainSource != null) {
+                                            if (railSource != null) {
                                                 cancelMax()
-                                                amount = UnifiedSendAmountEntry.maxRawForBalance(onchainSpendable, entryContext)
-                                                onchainSendMax = true
+                                                amount = UnifiedSendAmountEntry.maxRawForBalance(railSourceBalance, entryContext)
+                                                sendMaxRail = railSource.id
                                                 maxFeedback = "Sends everything. The network fee comes out of it."
                                                 return@onUseMax
                                             }
@@ -1175,57 +1287,67 @@ fun UnifiedSendScreen(
                                         onContinue = onContinue@{
                                             if (findingMax) return@onContinue
                                             cancelMax()
-                                            val rail = locked as? LockedRail.Melt
-                                            val reusableQuote = rail?.takeIf { it.knownAmount == null }?.let {
-                                                cachedMaxMeltQuote?.takeIf { cached ->
-                                                    cached.matches(
-                                                        request = rail.raw,
-                                                        amount = enteredAmount,
-                                                        mintUrl = activeMintUrl,
-                                                    )
-                                                }?.quote
-                                            }
-                                            if (reusableQuote != null) {
-                                                meltQuote = reusableQuote
-                                                quoteError = null
-                                                quoteErrorInsufficient = false
-                                            } else {
-                                                cachedMaxMeltQuote = null
-                                                meltQuote = null
-                                            }
+                                            // The plan reuses a matching Max quote.
                                             cameFromAmount = true
                                             step = SendStep.Confirm
                                         },
-                                        // Private off: say what the on-chain balance
-                                        // lacks, and let review offer the mint instead.
-                                        insufficientNote = if (onchainSource != null) {
-                                            "Not enough on-chain balance. " +
-                                                "${formatter.formatWalletSats(onchainSpendable, settings.useBitcoinSymbol)} available"
-                                        } else {
-                                            "Insufficient balance"
-                                        },
-                                        anotherRailCanPay = onchainSource != null && showsPrivacySwitch,
+                                        // Say what the shown rail lacks; review
+                                        // offers the other side when it can pay.
+                                        // One wording for every rail (§8): the
+                                        // rail is named on review's From row.
+                                        insufficientNote = "Insufficient balance",
+                                        anotherRailCanPay = anotherRailCanPay,
+                                        balanceLineOnly = bitcoinDestination,
                                     )
                                 }
                             }
 
-                            SendStep.Confirm -> if (onchainSend && onchainRail != null && bitcoinDestination != null) {
-                                OnchainSendReview(
-                                    rail = onchainRail,
-                                    address = bitcoinDestination.address,
-                                    amountSat = confirmAmount,
-                                    sendMax = onchainSendMax,
-                                    privacyRow = privacyRow,
-                                    formatter = formatter,
-                                    useBitcoinSymbol = settings.useBitcoinSymbol,
-                                    preferredPrimary = settings.amountDisplayPrimary,
-                                    showFiat = settings.showFiatBalance,
-                                    btcPrice = priceState.btcPrice.takeIf { it > 0 },
-                                    currencyCode = priceState.currencyCode,
-                                    onSend = ::payOnchain,
-                                )
+                            SendStep.Confirm -> if (locked is LockedRail.Melt) {
+                                // Melt destinations: the plan's selected quote,
+                                // in its rail's own review (§7). While planning,
+                                // the status spinner stands in for this face.
+                                val shownPlan = plan
+                                val selected = shownPlan?.selected
+                                if (shownPlan != null && selected == null) {
+                                    NoRouteFace(onRetry = { quoteRetryGeneration += 1 })
+                                } else if (selected != null || bitcoinDestination) {
+                                    RailReview(
+                                        option = selected,
+                                        context = RailReviewContext(
+                                            amountSats = confirmAmount,
+                                            decoded = (locked as? LockedRail.Melt)?.decoded,
+                                            privacyRow = privacyRow,
+                                            routeNotes = routeNotes,
+                                            payable = shownPlan?.payable == true,
+                                            requoting = requoting,
+                                            confirmError = confirmError,
+                                            formatter = formatter,
+                                            useBitcoinSymbol = settings.useBitcoinSymbol,
+                                            preferredPrimary = settings.amountDisplayPrimary,
+                                            showFiat = settings.showFiatBalance,
+                                            btcPrice = priceState.btcPrice.takeIf { it > 0 },
+                                            currencyCode = priceState.currencyCode,
+                                            onPay = { pay() },
+                                            onOptionsChange = { options ->
+                                                plan?.selected?.railId?.let { requote(it, options) }
+                                            },
+                                            onRetry = {
+                                                cachedMaxMeltQuote = null
+                                                quoteRetryGeneration += 1
+                                            },
+                                            // goBack's Confirm→Amount branch is exactly the
+                                            // "change amount" reset; fixed-amount rails
+                                            // have no amount step to return to.
+                                            onChangeAmount = { goBack() }.takeIf { cameFromAmount },
+                                            onPickMint = { mintPickerOpen = true },
+                                            // One mint means nothing to choose between, so the row
+                                            // drops its chevron and stops opening a picker.
+                                            canPickMint = paymentMintChoices.size > 1,
+                                        ),
+                                    )
+                                }
                             } else ConfirmFace(
-                                privacyRow = privacyRow,
+                                privacyRow = null,
                                 rail = locked,
                                 cashuRoute = cashuRoute,
                                 amountSats = confirmAmount,
@@ -1236,16 +1358,11 @@ fun UnifiedSendScreen(
                                 canPickMint = paymentMintChoices.size > 1 &&
                                     (cashuRoute as? CashuPaymentRequestRoute.AcquireThenPay)
                                         ?.addsNewMint != true,
-                                quote = meltQuote,
+                                quote = null,
                                 cashuRequestFeeEstimate = displayedCashuRequestFeeEstimate,
-                                quoteError = quoteError,
-                                quoteErrorInsufficient = quoteErrorInsufficient,
-                                onRetryQuote = {
-                                    cachedMaxMeltQuote = null
-                                    quoteError = null
-                                    quoteErrorInsufficient = false
-                                    quoteRetryGeneration += 1
-                                },
+                                quoteError = null,
+                                quoteErrorInsufficient = false,
+                                onRetryQuote = { quoteRetryGeneration += 1 },
                                 // goBack's Confirm→Amount branch is exactly the
                                 // "change amount" reset; fixed-amount rails
                                 // have no amount step to return to.
@@ -1277,6 +1394,12 @@ fun UnifiedSendScreen(
                 cachedMaxMeltQuote = null
                 mint?.let { selectedMintUrl = it.url }
                 mintPickerOpen = false
+                // On a Bitcoin address's review only the mint is priced again,
+                // its rows pending in place (§8).
+                if (mint != null && bitcoinDestination && step == SendStep.Confirm && plan != null) {
+                    val previous = railOptions[PaymentRailID.Cashu] as? CashuQuoteOptions
+                    requote(PaymentRailID.Cashu, CashuQuoteOptions(selectedMintUrl = mint.url, feeTier = previous?.feeTier))
+                }
             },
             onDismiss = { mintPickerOpen = false },
         )
@@ -1328,18 +1451,18 @@ private fun SendStatusTerminal(
     onOpenExplorer: (String) -> Unit,
     onClose: () -> Unit,
     onRetry: () -> Unit,
-    onCheckOnchain: (SendStatus.OnchainUnconfirmed) -> Unit,
+    onCheckPending: (SendStatus.Unconfirmed) -> Unit,
     onViewHistory: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    if (status is SendStatus.OnchainUnconfirmed) {
-        OnchainUnconfirmedTerminal(
+    if (status is SendStatus.Unconfirmed) {
+        UnconfirmedTerminal(
             status = status,
             formatter = formatter,
             useBitcoinSymbol = useBitcoinSymbol,
             onOpenExplorer = onOpenExplorer,
             onClose = onClose,
-            onCheck = { onCheckOnchain(status) },
+            onCheck = { onCheckPending(status) },
             modifier = modifier,
         )
         return
@@ -1347,8 +1470,14 @@ private fun SendStatusTerminal(
     // An async-accepted (NUT-05) melt — typical for on-chain — isn't settled
     // yet: the mint took the payment and pays out in the background, so say
     // "processing", not "sent" (iOS parity).
-    val settlementPending = (status as? SendStatus.Sent)
+    val mintSettling = (status as? SendStatus.Sent)
         ?.result?.settlement == MeltSettlement.Pending
+    // A Bitcoin address reads the same whichever rail paid it (§8): "Bitcoin
+    // sent" with the pending glyph while it confirms (on-chain) or the mint
+    // settles it ("Processing"), the same rows in the same order.
+    val bitcoinSend = SendPaymentDetailKey.Private in status.details.keys
+    val broadcastConfirming = bitcoinSend && (status as? SendStatus.Sent)?.onchain != null
+    val settlementPending = mintSettling || broadcastConfirming
     // A terminal outcome (already paid) can't be retried — offer Done;
     // anything else returns to the confirm step.
     val failure = (status as? SendStatus.Failed)?.message
@@ -1367,20 +1496,23 @@ private fun SendStatusTerminal(
         phase = when (status) {
             is SendStatus.Sending -> PaymentStatusPhase.Processing
             is SendStatus.Sent -> PaymentStatusPhase.Success
-            is SendStatus.Failed, is SendStatus.OnchainUnconfirmed -> PaymentStatusPhase.Failure
+            is SendStatus.Failed, is SendStatus.Unconfirmed -> PaymentStatusPhase.Failure
         },
         title = when (status) {
             is SendStatus.Sending -> "Processing…"
             is SendStatus.Sent -> when {
+                bitcoinSend -> "Bitcoin sent"
                 status.onchain != null -> "Sent on-chain"
                 settlementPending -> "Payment processing"
                 else -> "Payment sent"
             }
             is SendStatus.Failed -> status.message.title ?: "Payment failed"
-            is SendStatus.OnchainUnconfirmed -> ""
+            is SendStatus.Unconfirmed -> ""
         },
         detail = when {
             failure != null -> failure.text
+            broadcastConfirming -> "Confirming"
+            bitcoinSend && mintSettling -> "Processing"
             settlementPending ->
                 "The mint accepted this payment and is settling it. " +
                     "Your balance will update automatically."
@@ -1399,7 +1531,7 @@ private fun SendStatusTerminal(
             is SendStatus.Failed -> viewHistory ?: {
                 if (status.message.isTerminal) onClose() else onRetry()
             }
-            is SendStatus.OnchainUnconfirmed -> onClose
+            is SendStatus.Unconfirmed -> onClose
         },
         rows = {
             SendPaymentDetailRows(status.details, formatter, useBitcoinSymbol, showAmount = successAmount == null)
@@ -1412,15 +1544,15 @@ private fun SendStatusTerminal(
 }
 
 /**
- * A possibly sent on-chain payment: the pending clock, never the failure X,
+ * A possibly sent payment (an on-chain broadcast with no answer): the pending clock, never the failure X,
  * and no "Try again" that would build a second payment. While it checks, the
  * line says so; afterwards "Check again" resends the same transaction. The
  * payment also shows as pending in History, and the rail keeps checking
  * after the sheet closes.
  */
 @Composable
-private fun OnchainUnconfirmedTerminal(
-    status: SendStatus.OnchainUnconfirmed,
+private fun UnconfirmedTerminal(
+    status: SendStatus.Unconfirmed,
     formatter: AmountFormatter,
     useBitcoinSymbol: Boolean,
     onOpenExplorer: (String) -> Unit,
@@ -1703,6 +1835,9 @@ private fun AmountFace(
     // Another rail could pay this (the Private switch is on review), so a
     // shortfall here is said but doesn't block Continue.
     anotherRailCanPay: Boolean = false,
+    // A Bitcoin address: one "N available · Max" line for whichever rail
+    // pays (§8); review's From row names it.
+    balanceLineOnly: Boolean = false,
 ) {
     val mintBalance = mint?.balance ?: 0L
     val validation = UnifiedSendAmountEntry.validation(amountSats, mintBalance)
@@ -1755,7 +1890,8 @@ private fun AmountFace(
                     direction = MintSelectorDirection.Source,
                     mint = mint,
                     balanceText = balanceText,
-                    onPickMint = onPickMint,
+                    showsMint = !balanceLineOnly,
+                    onPickMint = onPickMint.takeUnless { balanceLineOnly },
                     // Gated on a spendable balance, the way Send Ecash already does
                     // it — an empty mint offered a Max that filled in zero.
                     onUseMax = onUseMax.takeIf { mintBalance > 0L },
@@ -1777,8 +1913,8 @@ private fun AmountFace(
 }
 
 @Composable
-private fun ConfirmFace(
-    // The Private switch, when both rails can pay this address.
+internal fun ConfirmFace(
+    // The Private switch, when the plan shows it (§7).
     privacyRow: (@Composable () -> Unit)?,
     rail: LockedRail?,
     cashuRoute: CashuPaymentRequestRoute?,
@@ -1805,6 +1941,10 @@ private fun ConfirmFace(
     btcPrice: Double?,
     currencyCode: String,
     onPay: () -> Unit,
+    // The plan's routing notes (§7): why the mint pays, or why it can't.
+    routeNotes: List<DetailNote> = emptyList(),
+    // Whether the plan lets Send pay this quote.
+    payable: Boolean = true,
 ) {
     val isMelt = rail is LockedRail.Melt
     val isOnchain = (rail as? LockedRail.Melt)?.decoded is PaymentRequestDecodeResult.Onchain
@@ -1900,10 +2040,13 @@ private fun ConfirmFace(
             }
         }
         // When the mint can't take it, the Private row stays within reach so
-        // the payment can go on-chain instead.
-        if (privacyRow != null && !quoteLoading && (quoteFailed || insufficient)) {
-            Spacer(Modifier.height(CashuTheme.spacing.snug))
-            privacyRow()
+        // the payment can go on-chain instead, with the plan's note saying so.
+        if (!quoteLoading && (quoteFailed || insufficient)) {
+            if (privacyRow != null) {
+                Spacer(Modifier.height(CashuTheme.spacing.snug))
+                privacyRow()
+            }
+            DetailNotes(notes = routeNotes)
         }
         if (!quoteLoading && !quoteFailed && !insufficient) {
         Column(
@@ -2016,7 +2159,7 @@ private fun ConfirmFace(
             null -> null
         }
         DetailNotes(
-            notes = listOfNotNull(
+            notes = routeNotes + listOfNotNull(
                 routeNote,
                 confirmError?.let { DetailNote(text = it, severity = NoticeSeverity.Error) },
             ),
@@ -2071,7 +2214,7 @@ private fun ConfirmFace(
                 ),
                 onClick = onPay,
                 modifier = Modifier.testTag(UiTestTags.SendPaymentSubmit),
-                enabled = quote != null && !insufficient && quoteError == null,
+                enabled = quote != null && !insufficient && quoteError == null && payable,
             )
         }
         Spacer(Modifier.navigationBarsPadding())
@@ -2129,6 +2272,22 @@ private fun AmountlessBlockedFace(
             Spacer(Modifier.navigationBarsPadding())
         }
     }
+}
+
+/**
+ * No rail can pay this destination (§7 step 1: no candidates), in the confirm
+ * face's caution anatomy, with a retry for a mint that comes back.
+ */
+@Composable
+private fun NoRouteFace(onRetry: () -> Unit) {
+    AmountlessBlockedFace(
+        presentation = AmountlessMeltBlockPresentation(
+            headline = "Can't pay this",
+            detail = "None of your mints can pay this kind of request.",
+            actionTitle = "Retry Quote",
+        ),
+        onTransfer = onRetry,
+    )
 }
 
 /**

@@ -111,6 +111,18 @@ struct IntegrationTestConfig {
         #endif
     }
 
+    /// Debug UI tests only: the mint hands out this on-chain deposit address
+    /// without being asked, so Receive can show the mint's address next to
+    /// the wallet's own (Private switch) with no live mint.
+    static var fakeMintDepositAddress: String? {
+        #if DEBUG
+        guard isEnabled else { return nil }
+        return ProcessInfo.processInfo.environment["UITEST_FAKE_MINT_DEPOSIT_ADDRESS"]
+        #else
+        return nil
+        #endif
+    }
+
     /// Replaces the app root with the debug component catalog. Used to capture
     /// every inline-error variant for cross-platform comparison; the catalog
     /// itself is `#if DEBUG`, so this never resolves in Release.
