@@ -732,15 +732,13 @@ final class MintTransferUITests: XCTestCase {
 final class ReceivePasteUITests: UITestBase {
     override var launchMode: LaunchMode { .seededWalletWithMint }
 
-    /// The system Paste button stays in its place with an empty clipboard;
-    /// the system dims it, and a tap on it does nothing. (The accessibility
-    /// tree reports the system control as enabled either way, so the test
-    /// checks what the tap does instead.)
+    /// Paste stays in its place with an empty clipboard, and a tap on it
+    /// pastes nothing.
     func testPasteRemainsAvailableWithEmptyClipboard() {
         waitForMainTab()
         UIPasteboard.general.items = []
         tapWhenReady(app.buttons["wallet-action-receive"])
-        let paste = app.buttons["Paste"]
+        let paste = app.buttons["Paste from clipboard"]
         XCTAssertTrue(paste.waitForExistence(timeout: 5))
         XCTAssertTrue(paste.isHittable)
         paste.tap()

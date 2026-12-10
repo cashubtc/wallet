@@ -261,8 +261,7 @@ final class WalletLifecycleUITests: UITestBase {
         // The balance reads through the closing sheet; Receive is tappable only
         // once the sheet has gone, which can take longer than 5 s on CI.
         tapWhenReady(app.buttons["wallet-action-receive"], timeout: 15)
-        // The system Paste button: its tap is the consent, so no prompt.
-        tapWhenReady(app.buttons["Paste"])
+        tapWhenReady(app.buttons["Paste from clipboard"])
         let receive = app.buttons["receive-token-confirm"]
         tapWhenReady(receive)
         XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 30))

@@ -139,6 +139,10 @@ extension WalletManager {
     /// mint detail screen renders fixture metadata with no wallet or network.
     /// Nil everywhere else.
     static var catalogMintInfo: ((String) throws -> Cdk.MintInfo?)?
+    /// The catalog's balances for a mint's extra units (msat, usd), so the
+    /// mint detail screen shows its per-unit rows with no wallet. Nil
+    /// everywhere else.
+    static var catalogUnitBalances: [String: UInt64]?
     #endif
 
     /// The mint info CashuDevKit saved at its last fetch, read from the

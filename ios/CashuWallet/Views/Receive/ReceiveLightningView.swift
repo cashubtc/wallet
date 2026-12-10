@@ -441,7 +441,7 @@ struct ReceiveLightningView: View {
     /// The unit the keypad is entering in: fiat only when fiat is primary AND a
     /// price is loaded, else sats (mirrors `CurrencyAmountDisplay.effectivePrimary`).
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     /// Satoshis represented by the typed amount, interpreted per `entryUnit`.

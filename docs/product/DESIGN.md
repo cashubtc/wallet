@@ -1170,7 +1170,12 @@ The canonical list pattern. Defined in
   the mint detail Balance row and Home's fiat line stay on one line and scale
   down at the largest text sizes. Mint detail rows put the value under the
   label when it can't fit whole beside it. A long mint URL is cut in the
-  middle, since mints on one host differ at the end of their paths.)*
+  middle, since mints on one host differ at the end of their paths.
+  Amended the same day: the Mints list shows the address without its scheme
+  (host and path). At the accessibility text sizes its rows put the icon above
+  the text, mint rows and the Transfer, Add mint and Discover mints rows
+  alike, so words wrap between words and never break mid-word. Mint detail's
+  per-unit balance rows ("Balance (MSAT)") follow the main Balance row.)*
 - **Edges** *(2026-12-04)*: History's and Home's rows run on under the tab bar,
   which fades them itself (Home's top mask reaches under the bar,
   `scrollEdgeFade(underTabBar:)`; it used to stop at the bar and cut the last
@@ -1267,6 +1272,14 @@ section. Defined in `HistoryView.swift` → `cashuRequestRow(request:, staggerIn
   cancel the growth with negative padding. When the button style sets its own
   content shape (`textLinkButton()`), put the negative padding outside the
   button, or the style's shape cuts the hit area back to the text.
+- **Paste in Send and Receive** *(2026-12-10)* is the app's own text link:
+  the word "Paste" in the bold label style at the field's end, with a 44pt
+  hit area that doesn't grow the row. It reads the clipboard itself, so iOS
+  shows its "Allow Paste?" prompt when the text came from another app; the
+  system Paste button would avoid that, but its filled capsule stood out in
+  the field and its width cut the placeholder short. Receive keeps Paste in
+  place with an empty clipboard, and a tap then gives a light haptic. Send
+  shows Paste only while the clipboard holds text.
 
 ### Sheets
 
@@ -1655,13 +1668,30 @@ the keypad has no decimal key for a currency with no minor unit, and the
 smallest amount shown (the "under one cent" cut-off) is that currency's
 smallest unit. Sats and bitcoin formatting are untouched.
 
+**The Currency-Off Rule** *(2026-12-10)*. With the currency set to Off, no
+fiat shows anywhere: no fiat line under an amount, no fiat keypad, and a saved
+preference to type in fiat falls back to sats. A price cached while a currency
+was on doesn't count as a price: it loads only while a currency is on, and
+turning the currency off clears it. The keypad decides its unit through one
+rule (fiat only with a currency on and a price loaded), on every amount screen.
+
+**The Waiting-Face Rule** *(2026-12-10)*. A payment the mint hasn't confirmed
+shows Waiting for Mint until its outcome is final, and the face follows it
+there by itself: it re-checks with the mint every few seconds while it is
+open, and moves to the failure face (with Try Again on a fresh quote) or the
+success face as soon as the ledger has the answer. A payment the mint accepted
+for settlement ("Payment Processing") is followed the same way. The face never
+waits for the person to open History.
+
 **The Error-Under-The-Button Rule** *(2026-12-10)*. An error that answers a
 button tap appears where it doesn't move that button: under it, or in space
 held for it. A notice above a button pushed the button down just as the
 finger came back for a second try. This covers the add-mint sheet, mint
 detail (the Set as Default and remove errors and the "Couldn't refresh"
 block with its Retry), Contactless, Lightning address setup, Import Nostr
-key and Recover deposit. A notice that sits under a field and explains why
+key and Recover deposit. In a sheet that fits its content (Add mint), the
+error's two lines are held from the first frame, so the sheet keeps its height
+and nothing in it moves when the error appears. A notice that sits under a field and explains why
 the button can't be used yet stays under the field. Mint error text in a
 notice can be selected and copied with a long press, so it can go into a
 support message.

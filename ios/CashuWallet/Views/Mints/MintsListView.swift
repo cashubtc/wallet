@@ -95,15 +95,38 @@ struct MintsListView: View {
         .errorBanner($actionError)
     }
 
+    /// The icon beside the title, and above it at the accessibility text
+    /// sizes, where beside it the title gets so little width that a word
+    /// breaks mid-word ("Discov-er"). Above, the title has the row's width
+    /// and wraps between words.
+    @ViewBuilder
     private func actionRow(title: String, systemImage: String) -> some View {
-        HStack {
-            Label(title, systemImage: systemImage)
-                .foregroundStyle(.primary)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: systemImage)
+                    .accessibilityHidden(true)
+                HStack {
+                    Text(title)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    actionChevron
+                }
+            }
+            .foregroundStyle(.primary)
+        } else {
+            HStack {
+                Label(title, systemImage: systemImage)
+                    .foregroundStyle(.primary)
+                Spacer()
+                actionChevron
+            }
         }
+    }
+
+    private var actionChevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
     }
 
     /// One sheet item for both ways in: the list's Transfer row, or a mint's
@@ -121,7 +144,12 @@ struct MintsListView: View {
 
     private func mintRow(mint: MintInfo) -> some View {
         NavigationLink(destination: MintDetailView(mint: mint)) {
-            HStack(spacing: 12) {
+            // At the accessibility sizes the icon sits above the name, so the
+            // name, address and balance get the row's whole width.
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 mintIcon(for: mint)
                     .overlay(alignment: .bottomTrailing) {
                         if isActive(mint) {
@@ -139,10 +167,11 @@ struct MintsListView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(mint.name)
                             .font(.body)
-                        // Mints served under one host differ at the end of
-                        // their URLs (LNbits puts each under its own path),
-                        // so cut the middle and keep both ends.
-                        Text(mint.url)
+                        // The host and path without the scheme. Mints served
+                        // under one host differ at the end of their URLs
+                        // (LNbits puts each under its own path), so cut the
+                        // middle and keep both ends.
+                        Text(mint.listAddress)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

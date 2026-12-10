@@ -331,7 +331,7 @@ struct SendView: View {
     /// The unit the keypad is entering in: fiat only when fiat is primary AND a
     /// price is loaded, else sats (mirrors `CurrencyAmountDisplay.effectivePrimary`).
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     /// Satoshis represented by the typed amount, interpreted per `entryUnit`.
@@ -1222,6 +1222,10 @@ struct UnifiedSendView: View {
     @State private var errorIsTerminal = false
     /// The payment left the wallet but the mint hasn't confirmed it yet.
     @State private var errorAwaitsMint = false
+    /// The melt quote whose outcome the status screen is still waiting on:
+    /// the Waiting for Mint face, or a payment the mint is settling. The face
+    /// follows it until it is final, then shows success or failure.
+    @State private var awaitedMeltQuoteID: String?
     @State private var meltRetryNeedsFreshQuote = false
     /// Persisted across confirmation → processing/success/failure so a
     /// rail-changing or recovery route cannot disappear as wallet state updates.
@@ -1247,6 +1251,7 @@ struct UnifiedSendView: View {
         errorShowsMintAction = false
         errorIsTerminal = false
         errorAwaitsMint = false
+        awaitedMeltQuoteID = nil
     }
 
     private func presentError(from error: Error) {
@@ -1257,6 +1262,42 @@ struct UnifiedSendView: View {
         errorShowsMintAction = error.isInsufficientBalanceError
         errorIsTerminal = walletMessage.recoverability == .terminal
         errorAwaitsMint = walletMessage.awaitsMintConfirmation
+        awaitedMeltQuoteID = walletMessage.awaitsMintConfirmation
+            ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
+            : nil
+    }
+
+    /// A payment the status screen waited on is now final. A failure takes the
+    /// same face as one that fails at once, with Try Again on a fresh quote,
+    /// since CDK has returned the held funds; a success takes the success face.
+    private func applyMeltFinalOutcome(_ outcome: MeltFinalOutcome, quoteID: String) {
+        guard awaitedMeltQuoteID == quoteID, step == .failed || step == .sent else { return }
+        withAnimation(CashuMotion.reflow) {
+            awaitedMeltQuoteID = nil
+            switch outcome {
+            case .paid(let amount, let fee):
+                errorMessage = nil
+                errorAwaitsMint = false
+                meltResult = MeltPaymentResult(
+                    preimage: meltResult?.preimage,
+                    amount: amount > 0 ? amount : meltResult?.amount ?? meltQuote?.amount ?? 0,
+                    feePaid: fee,
+                    mintUrl: meltResult?.mintUrl ?? meltQuote?.mintUrl ?? "",
+                    settlement: .settled
+                )
+                step = .sent
+            case .failed:
+                let message = MeltPaymentRecoveryError.compensated(operationID: quoteID).walletMessage
+                errorMessage = message.text
+                errorSeverity = message.severity
+                errorShowsMintAction = false
+                errorIsTerminal = false
+                errorAwaitsMint = false
+                meltRetryNeedsFreshQuote = true
+                meltResult = nil
+                step = .failed
+            }
+        }
     }
 
     /// Secondary line under an insufficient-balance notice: what's actually here.
@@ -1509,6 +1550,12 @@ struct UnifiedSendView: View {
                 .environmentObject(walletManager)
                 .flatBottomSheetSurface()
             }
+            .task(id: awaitedMeltQuoteID) {
+                guard let quoteID = awaitedMeltQuoteID,
+                      let outcome = await walletManager.awaitMeltFinalOutcome(quoteID: quoteID)
+                else { return }
+                applyMeltFinalOutcome(outcome, quoteID: quoteID)
+            }
             .onChange(of: destination) { handleDestinationChange() }
             .onChange(of: currentAmountMint?.id) { _, _ in
                 cancelMax()
@@ -1673,11 +1720,10 @@ struct UnifiedSendView: View {
 
             if destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if UIPasteboard.general.hasStrings {
-                    // The system Paste button: a tap on it is the consent, so
-                    // iOS never asks "Allow Paste?". Paste and Clear trade
-                    // places in one spot, so each waits out the swap before it
-                    // takes a tap.
-                    SystemPasteButton(onPaste: pasteFromClipboard)
+                    // Shown only while the clipboard holds text. Paste and
+                    // Clear trade places in one spot, so each waits out the
+                    // swap before it takes a tap.
+                    PasteTextLink(onPaste: pasteFromClipboard)
                         .settlesBeforeTaps()
                 }
             } else {
@@ -2586,6 +2632,8 @@ struct UnifiedSendView: View {
             do {
                 let result = try await walletManager.meltTokens(quoteId: quote.id, mintUrl: quote.mintUrl)
                 meltResult = result
+                // A payment the mint is still settling is followed to its end.
+                awaitedMeltQuoteID = result.settlement == .pending ? quote.id : nil
                 withAnimation(CashuMotion.reflow) { step = .sent }
             } catch {
                 // Keep errorMessage set so the confirm screen's notice + switch-mint
@@ -2679,7 +2727,7 @@ struct UnifiedSendView: View {
     // MARK: Shared amount-entry helpers
 
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     private var amountSats: UInt64 { AmountFormatter.entrySats(raw: amountString, unit: entryUnit) }

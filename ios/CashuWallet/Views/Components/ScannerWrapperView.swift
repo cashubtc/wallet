@@ -631,6 +631,8 @@ struct CashuPaymentRequestPayView: View {
     @State private var paymentPhase: PaymentStatusView.Phase?
     /// The failed payment left the wallet but the mint hasn't confirmed it yet.
     @State private var paymentAwaitsMint = false
+    /// The melt quote the Waiting for Mint face follows until it is final.
+    @State private var awaitedMeltQuoteID: String?
     @State private var sendRecovery: PendingSendRecovery?
     @State private var activeRouteExplanation: CashuRequestRouteExplanation?
     @State private var showingMintPicker = false
@@ -808,6 +810,29 @@ struct CashuPaymentRequestPayView: View {
             }
             .onDisappear {
                 feeTask?.cancel()
+            }
+            .task(id: awaitedMeltQuoteID) {
+                guard let quoteID = awaitedMeltQuoteID,
+                      let outcome = await walletManager.awaitMeltFinalOutcome(quoteID: quoteID),
+                      awaitedMeltQuoteID == quoteID,
+                      paymentAwaitsMint
+                else { return }
+                // The payment the face waited on is final: a failure takes the
+                // same face as one that fails at once, a success the success face.
+                withAnimation(CashuMotion.reflow) {
+                    awaitedMeltQuoteID = nil
+                    paymentAwaitsMint = false
+                    switch outcome {
+                    case .paid:
+                        errorMessage = nil
+                        paymentPhase = .success
+                    case .failed:
+                        let message = MeltPaymentRecoveryError.compensated(operationID: quoteID).walletMessage
+                        errorMessage = message.text
+                        errorSeverity = message.severity
+                        paymentPhase = .failure(message: message.text, isCaution: false, isTerminal: false)
+                    }
+                }
             }
         }
         // Preserve native swipe-to-dismiss everywhere except the brief interval
@@ -1216,7 +1241,7 @@ struct CashuPaymentRequestPayView: View {
     /// The unit the keypad is entering in: fiat only when fiat is primary AND a
     /// price is loaded, else sats (mirrors `CurrencyAmountDisplay.effectivePrimary`).
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     /// Satoshis represented by the typed custom amount, interpreted per `entryUnit`.
@@ -1321,6 +1346,9 @@ struct CashuPaymentRequestPayView: View {
                 errorMessage = walletMessage.text
                 errorSeverity = walletMessage.severity
                 paymentAwaitsMint = walletMessage.awaitsMintConfirmation
+                awaitedMeltQuoteID = walletMessage.awaitsMintConfirmation
+                    ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
+                    : nil
                 withAnimation(CashuMotion.reflow) {
                     paymentPhase = .failure(
                         message: walletMessage.text,
@@ -1399,6 +1427,7 @@ struct CashuPaymentRequestPayView: View {
                 errorMessage = text
                 errorSeverity = .caution
                 paymentAwaitsMint = false
+                awaitedMeltQuoteID = nil
                 withAnimation(CashuMotion.reflow) { paymentPhase = .failure(message: text, isCaution: true) }
             } catch {
                 sendRecovery = error as? PendingSendRecovery
@@ -1406,6 +1435,9 @@ struct CashuPaymentRequestPayView: View {
                 errorMessage = walletMessage.text
                 errorSeverity = walletMessage.severity
                 paymentAwaitsMint = walletMessage.awaitsMintConfirmation
+                awaitedMeltQuoteID = walletMessage.awaitsMintConfirmation
+                    ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
+                    : nil
                 withAnimation(CashuMotion.reflow) {
                     paymentPhase = .failure(
                         message: walletMessage.text,

@@ -120,6 +120,46 @@ final class PriceServiceTests: XCTestCase {
         XCTAssertNil(settings.cachedPriceDate(currency: "GBP"))
     }
 
+    /// With the currency Off, a price cached while one was on must not bring
+    /// fiat back: no fiat line, and the keypad can't be in fiat.
+    func testCachedPriceStaysHiddenWhileCurrencyIsOff() {
+        let settings = makeSettings(currency: "USD")
+        settings.setCachedPrice(100_000, currency: "USD")
+        settings.priceEnabled = false
+        let service = PriceService(settingsStore: settings, enableAutoRefresh: false)
+
+        XCTAssertEqual(service.btcPriceUSD, 0, accuracy: 0)
+        XCTAssertNil(service.formatSatsAsFiat(100_000))
+        XCTAssertEqual(service.entryUnit(preferred: .fiat), .sats)
+
+        service.isEnabled = true
+        XCTAssertEqual(service.btcPriceUSD, 100_000, accuracy: 0)
+        XCTAssertEqual(service.entryUnit(preferred: .fiat), .fiat)
+        XCTAssertEqual(service.entryUnit(preferred: .sats), .sats)
+
+        service.isEnabled = false
+        XCTAssertEqual(service.btcPriceUSD, 0, accuracy: 0)
+        XCTAssertNil(service.lastUpdated)
+        XCTAssertEqual(service.entryUnit(preferred: .fiat), .sats)
+    }
+
+    /// A saved fiat keypad preference falls back to sats while no price is
+    /// loaded, even with a currency on.
+    func testFiatEntryFallsBackToSatsWithoutAPrice() {
+        let settings = makeSettings(currency: "IDR")
+        let service = PriceService(settingsStore: settings, enableAutoRefresh: false)
+        XCTAssertTrue(service.isEnabled)
+        XCTAssertEqual(service.entryUnit(preferred: .fiat), .sats)
+    }
+
+    /// Rupiah is offered: the price source answers for it.
+    func testCurrencyListIncludesRupiahInItsOrder() {
+        let codes = SettingsManager.supportedFiatCurrencies
+        XCTAssertEqual(Array(codes.prefix(2)), ["USD", "EUR"])
+        XCTAssertTrue(codes.contains("IDR"))
+        XCTAssertEqual(Set(codes).count, codes.count)
+    }
+
     private func makeSettings(currency: String) -> SettingsStore {
         let settings = SettingsStore(storage: InMemoryStorage())
         settings.priceEnabled = true

@@ -172,7 +172,7 @@ struct MintTransferView: View {
     /// The unit the keypad enters: fiat only when fiat is primary and a price
     /// is loaded (mirrors `CurrencyAmountDisplay.effectivePrimary`).
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     /// A Max amount is the quote's, exactly. Fiat entry is too coarse to carry

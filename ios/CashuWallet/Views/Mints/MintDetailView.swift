@@ -253,15 +253,32 @@ struct MintDetailView: View {
         }
     }
 
+    /// One extra unit's balance, laid out like the main Balance row: beside
+    /// its label while both fit whole, under it otherwise, so neither the
+    /// label nor the amount is ever broken mid-word.
     private func unitBalanceRow(_ unit: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Label("Balance (\(unit.uppercased()))", systemImage: "banknote")
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(unitBalances[unit].map {
-                CurrencyAmount(value: $0, currency: CurrencyRegistry.currency(forMintUnit: unit)).formatted()
-            } ?? "…")
-                .monospacedDigit()
+        let label = "Balance (\(unit.uppercased()))"
+        let amount = unitBalances[unit].map {
+            CurrencyAmount(value: $0, currency: CurrencyRegistry.currency(forMintUnit: unit)).formatted()
+        } ?? "…"
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                Label(label, systemImage: "banknote")
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                Spacer(minLength: 12)
+                Text(amount)
+                    .monospacedDigit()
+                    .modifier(WholeAmountLine(fitted: false))
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Label(label, systemImage: "banknote")
+                    .foregroundStyle(.secondary)
+                Text(amount)
+                    .monospacedDigit()
+                    .modifier(WholeAmountLine(fitted: true))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.body)
         .padding(.horizontal, 4)

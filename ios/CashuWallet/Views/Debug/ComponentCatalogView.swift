@@ -987,8 +987,11 @@ private struct MintDetailCatalog: View {
             mint.supportedMeltMethods = [.bolt11, .bolt12, .onchain]
             return mint
         default:
-            return MintInfo(url: "https://testnut.cashu.space", name: "Testnut",
-                            description: "A test mint", isActive: true, balance: 21_000)
+            // Two extra units, as Testnut has, so the per-unit balance rows show.
+            var mint = MintInfo(url: "https://testnut.cashu.space", name: "Testnut mint",
+                                description: "A test mint", isActive: true, balance: 21_000)
+            mint.units = ["sat", "msat", "usd"]
+            return mint
         }
     }
 
@@ -1010,6 +1013,7 @@ private struct MintDetailCatalog: View {
             PriceService.shared.btcPriceUSD = 68_859.23
             let worst = data == .worst
             WalletManager.catalogMintInfo = { _ in Self.info(worst: worst) }
+            WalletManager.catalogUnitBalances = ["msat": 0, "usd": 0]
             staged = true
         }
     }

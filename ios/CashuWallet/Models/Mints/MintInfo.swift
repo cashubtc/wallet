@@ -131,6 +131,20 @@ extension MintInfo {
         return path.isEmpty ? host : host + path
     }
 
+    /// The mint's address without its scheme: the host, plus the path when
+    /// there is one, since mints served under one host differ at the end of
+    /// their paths. The scheme says nothing a person needs and would use up
+    /// the start of a middle-cut line.
+    var listAddress: String {
+        guard let url = URL(string: url), let host = url.host, !host.isEmpty else {
+            return MintURLIdentity.normalized(self.url)
+        }
+        let port = url.port.map { ":\($0)" } ?? ""
+        var path = url.path
+        while path.hasSuffix("/") { path.removeLast() }
+        return host + port + path
+    }
+
     /// True when the mint advertises more than one unit, so a unit chooser is
     /// worth surfacing. Single-unit mints hide the selector entirely.
     var supportsMultipleUnits: Bool { units.count > 1 }

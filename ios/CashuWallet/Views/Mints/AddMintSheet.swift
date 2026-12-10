@@ -113,11 +113,20 @@ struct AddMintFormView: View {
             .padding(.top, 24)
 
             // Under the buttons: a failed add answers the tap on Add mint, and
-            // arriving here it moves neither button.
-            if let errorMessage {
-                InlineNotice(message: errorMessage, severity: .error)
-                    .padding(.top, 12)
+            // arriving here it moves neither button. Two lines are held for it
+            // from the first frame, enough for this form's messages at the
+            // usual text sizes, so the content-fit sheet keeps its height and
+            // nothing above the notice moves when it appears.
+            ZStack(alignment: .topLeading) {
+                Text(verbatim: "Reserved\nReserved")
+                    .font(.subheadline)
+                    .hidden()
+                    .accessibilityHidden(true)
+                if let errorMessage {
+                    InlineNotice(message: errorMessage, severity: .error)
+                }
             }
+            .padding(.top, 12)
 
         }
         .padding(.horizontal, 20)

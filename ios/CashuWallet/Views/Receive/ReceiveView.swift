@@ -130,12 +130,11 @@ struct UnifiedReceiveView: View {
                 .returnClosesKeyboard($tokenInput)
 
             if tokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                // The system Paste button: a tap on it is the consent, so iOS
-                // never asks "Allow Paste?". It stays in place with an empty
-                // clipboard, as the old button did, and the system dims it
-                // then. Paste and Clear trade places in one spot, so each
-                // waits out the swap before it takes a tap.
-                SystemPasteButton(onPaste: paste)
+                // Paste stays in place with an empty clipboard, and a tap then
+                // gives a light tick so it doesn't feel dead. Paste and Clear
+                // trade places in one spot, so each waits out the swap before
+                // it takes a tap.
+                PasteTextLink(onPaste: paste, onEmptyClipboard: { HapticFeedback.impact(.light) })
                     .settlesBeforeTaps()
             } else {
                 Button {
