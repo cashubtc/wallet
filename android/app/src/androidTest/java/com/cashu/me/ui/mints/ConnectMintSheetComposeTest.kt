@@ -78,7 +78,7 @@ class ConnectMintSheetComposeTest {
     fun topRatedListShowsEveryMintTheWalletDoesNotHave() {
         setFace(ConnectMintContext.AddMint)
 
-        compose.onNodeWithText("Top rated").assertIsDisplayed()
+        compose.onNodeWithText("TOP RATED").assertIsDisplayed()
         listed.forEach { mint ->
             compose.onNodeWithText(mint.info.name).assertIsDisplayed()
         }
@@ -112,7 +112,7 @@ class ConnectMintSheetComposeTest {
     fun loadingKeepsTheListShapeWithoutTappableRows() {
         setFace(ConnectMintContext.AddMint, mints = null)
 
-        compose.onNodeWithText("Top rated").assertIsDisplayed()
+        compose.onNodeWithText("TOP RATED").assertIsDisplayed()
         compose.onNode(hasContentDescription("Add ", substring = true)).assertDoesNotExist()
     }
 
@@ -120,8 +120,8 @@ class ConnectMintSheetComposeTest {
     fun unratedFallbackIsNotCalledTopRated() {
         setFace(ConnectMintContext.AddMint, mints = MintDirectory.FallbackRecommendations)
 
-        compose.onNodeWithText("Known mints").assertIsDisplayed()
-        compose.onNodeWithText("Top rated").assertDoesNotExist()
+        compose.onNodeWithText("KNOWN MINTS").assertIsDisplayed()
+        compose.onNodeWithText("TOP RATED").assertDoesNotExist()
     }
 
     @Test
