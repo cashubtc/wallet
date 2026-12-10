@@ -1054,6 +1054,17 @@ right tool for the job.
   the white primary. Send's "Pay {amount} sat", the Cashu request's Pay and
   Transfer's "Transfer {amount}" use the quiet `.flatSheetSecondaryButton()`,
   as Android's neutral `PrimaryButton` fill already did.)*
+- **Second action — `.flatSheetSecondaryButton()`** (= `FlatSheetSecondaryButtonStyle`):
+  the quiet filled capsule, same size and type as `glassButton()`, a 11%
+  primary fill with primary ink. It is for the second choice beside or under
+  the main action (Change Amount, Retry Quote, New Request, Paste, Cancel), for
+  Done on a finished screen, and for helper actions on something already made:
+  a full-width Copy (a token, an invoice, a request, an address) and Check
+  Status are always this style, including when they are the only button. An
+  inline Copy beside other content stays a text link. A payment's commit also uses it (the 2026-10-18 note above).
+  *(2026-12-10: the Top up sheet's Copy Invoice and the History receipt's
+  Check Status moved here from `glassButton()`, matching Receive's invoice and
+  Send's token screen.)*
 - **Text link — `.textLinkButton()`** (= `TextLinkButtonStyle`): the canonical
   borderless, text-only tertiary action. `.subheadline.weight(.medium)`,
   `.secondary`, press-dim to 0.6, disabled 0.4 — the same feedback family as
@@ -1062,7 +1073,14 @@ right tool for the job.
   custom mint URL") stays at the call site, since text links range from inline
   ("Copy") to full-width ("Skip", "Add custom mint URL"). Used for "Skip" /
   "Skip for now", "Copy", and "Add custom mint URL". Defined
-  in `ios/CashuWallet/Views/Components/LiquidGlassModifiers.swift`.
+  in `ios/CashuWallet/Views/Components/LiquidGlassModifiers.swift`. Every
+  inline Retry is a text link too (restore rows, Lightning Address, mint
+  detail), so it dims while its retry runs.
+- **Text link under a CTA — `.ctaStackTextLinkButton()`**
+  (= `CtaStackTextLinkButtonStyle`): the text link that sits directly under a
+  full-width capsule ("Receive Later", the onboarding chassis' skip slot). It
+  takes the capsule's `.body.weight(.semibold)` and 18pt padding, in secondary
+  ink with no fill, so the pair differs by fill and ink, never by type size.
 - **Utility — `.buttonStyle(.plain)`** with a bare SF Symbol (no text label),
   often wrapped in `.liquidGlass(in: Capsule(), interactive: true)` when the
   symbol earns a glass surface. Reserved for **icon-only** actions: the

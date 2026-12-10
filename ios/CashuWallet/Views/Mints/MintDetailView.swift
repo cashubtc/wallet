@@ -376,11 +376,12 @@ struct MintDetailView: View {
                 connectionRetryLabel(checking: false).hidden()
                 connectionRetryLabel(checking: isLoading)
             }
-            .font(.subheadline.weight(.medium))
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        // A text link like every other retry, so it also dims while the
+        // check runs.
+        .textLinkButton()
         .disabled(isLoading)
         .accessibilityLabel(isLoading ? "Checking mint connection" : "Retry mint connection")
     }

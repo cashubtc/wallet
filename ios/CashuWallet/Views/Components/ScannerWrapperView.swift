@@ -1995,8 +1995,10 @@ struct CashuTopUpInvoiceSheet: View {
                     .frame(maxWidth: .infinity)
                 }
 
+                // Copying an invoice is a helper action, quiet like Copy under
+                // every Receive invoice; solid ink is kept for a commit.
                 Button("Copy Invoice", action: copyInvoice)
-                .glassButton()
+                .flatSheetSecondaryButton()
                 .disabled(phase != .awaitingPayment)
                 .padding(.horizontal)
                 .padding(.bottom, 16)

@@ -330,8 +330,11 @@ struct TransactionDetailView: View {
 
                 if transaction.kind == .ecash, transaction.type == .outgoing,
                    transaction.status == .pending, transaction.sagaId != nil, transaction.mintUrl != nil {
+                    // A way into the recovery screen, not this receipt's commit:
+                    // the quiet button, as Android draws it and as Copy and
+                    // Check Status sit beside it.
                     Button("Manage pending ecash") { showSendRecovery = true }
-                        .glassButton()
+                        .flatSheetSecondaryButton()
                         .accessibilityIdentifier("cashu.history.manage-pending-send")
                 }
                 if offersManualClaimCheck {
@@ -340,7 +343,9 @@ struct TransactionDetailView: View {
                         // so the buttons above don't move.
                         LoadingButtonLabel(title: "Check Status", isLoading: isCheckingClaim)
                     }
-                    .glassButton()
+                    // A helper on a token already sent, quiet as on Send's
+                    // own token screen.
+                    .flatSheetSecondaryButton()
                     .disabled(isCheckingClaim)
                     .accessibilityIdentifier("cashu.history.check-token-status")
                     .accessibilityLabel(isCheckingClaim ? "Checking claim status" : "Check Status")
