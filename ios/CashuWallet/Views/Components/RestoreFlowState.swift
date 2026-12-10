@@ -63,7 +63,9 @@ struct RestoreFlowState {
             url = String(url.dropLast())
         }
 
-        guard let parsed = URL(string: url), parsed.host != nil else { return nil }
+        guard let parsed = URL(string: url),
+              let host = parsed.host,
+              !MintURLIdentity.isMistypedSchemeHost(host) else { return nil }
         return url
     }
 

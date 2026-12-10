@@ -132,8 +132,8 @@ class UITestBase: XCTestCase {
 
     /// CI has returned from typeText with only a URL prefix and no keyboard,
     /// without XCTest reporting an input error. Verify the value, and allow
-    /// one refocus to complete a verified prefix; never submit partial input
-    /// or append to unexpected text. This does not retry the test or payment.
+    /// one refocus that clears the field and types the URL again; never submit
+    /// partial input or append to unexpected text. This does not retry the test or payment.
     func enterMintURL(
         _ url: String,
         into field: XCUIElement,
@@ -155,12 +155,21 @@ class UITestBase: XCTestCase {
 
             XCTContext.runActivity(named: "Enter complete mint URL (attempt \(attempt))") { _ in
                 focusTextField(field, file: file, line: line)
-                field.typeText(String(url.dropFirst(prefix.count)))
+                if attempt == 1 {
+                    field.typeText(String(url.dropFirst(prefix.count)))
+                } else {
+                    // The value read can lag what the field holds: CI read "h"
+                    // after the whole URL was typed, and appending the rest
+                    // doubled it. Clear from the end and type the URL whole.
+                    field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+                    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: url.count * 2))
+                    field.typeText(url)
+                }
             }
             let complete = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "value == %@", url), object: field
             )
-            if XCTWaiter.wait(for: [complete], timeout: 3) == .completed { return }
+            if XCTWaiter.wait(for: [complete], timeout: 5) == .completed { return }
         }
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.lifetime = .keepAlways

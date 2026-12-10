@@ -355,4 +355,14 @@ final class SeedPhraseEntryTests: XCTestCase {
         XCTAssertEqual(RestoreFlowState.normalizedMintURL(from: "HTTPS://mint.example/"), "HTTPS://mint.example")
         XCTAssertEqual(RestoreFlowState.normalizedMintURL(from: "mint.example:3338"), "https://mint.example:3338")
     }
+
+    func testRestoreMintInputRejectsAMistypedSchemeInsteadOfReadingItAsAHost() {
+        // Without "://" these got https:// put in front, and the host read as "https".
+        for typo in ["https:/mint.example", "https//mint.example", "HTTP:/mint.example", "https:mint.example"] {
+            XCTAssertNil(RestoreFlowState.normalizedMintURL(from: typo), typo)
+        }
+        XCTAssertTrue(MintURLIdentity.isMistypedSchemeHost("HTTPS"))
+        XCTAssertFalse(MintURLIdentity.isMistypedSchemeHost("mint.example"))
+        XCTAssertFalse(MintURLIdentity.isMistypedSchemeHost(nil))
+    }
 }
