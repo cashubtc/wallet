@@ -105,7 +105,9 @@ import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.NumberPadFooter
+import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.ToolbarIcon
@@ -389,13 +391,13 @@ fun SendEcashScreen(
                         onClick = { onScanP2pk(currentDraft()) },
                     )
                     if (activeMint?.supportsMultipleUnits == true) {
-                        androidx.compose.material3.TextButton(onClick = { unitPickerOpen = true }) {
-                            Text(
-                                text = effectiveUnit.uppercase(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        // A toolbar action: the shared compact text action.
+                        GhostButton(
+                            text = effectiveUnit.uppercase(),
+                            onClick = { unitPickerOpen = true },
+                            context = TextButtonContext.Compact,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             },

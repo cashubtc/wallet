@@ -244,8 +244,9 @@ internal fun LightningAddressReceiveContent(
                                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                             }
                             if (onRetry != null) {
-                                // The shared text action, so it dims under the finger like every other.
-                                GhostButton("Try again", onClick = onRetry, context = TextButtonContext.Compact,
+                                // The shared text action, so it dims under the finger like every other;
+                                // a standalone action on the page, so the screen size.
+                                GhostButton("Try again", onClick = onRetry, context = TextButtonContext.Screen,
                                     enabled = !retrying)
                             }
                         }

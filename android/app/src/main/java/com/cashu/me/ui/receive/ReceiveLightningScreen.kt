@@ -852,13 +852,13 @@ fun ReceiveLightningScreen(
                         }
                     }
                     if (showsUnitSelector) {
-                        androidx.compose.material3.TextButton(onClick = { unitPickerOpen = true }) {
-                            Text(
-                                text = effectiveUnit.uppercase(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        // A toolbar action: the shared compact text action.
+                        GhostButton(
+                            text = effectiveUnit.uppercase(),
+                            onClick = { unitPickerOpen = true },
+                            context = TextButtonContext.Compact,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             },

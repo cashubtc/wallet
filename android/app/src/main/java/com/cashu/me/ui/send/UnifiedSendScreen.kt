@@ -1850,18 +1850,20 @@ private fun ConfirmFace(
             // re-enter an amount that leaves room for the fee, or — when the
             // invoice fixes the amount — a mint that can cover it (picking
             // re-fetches the quote). Neither state offers a futile retry.
-            shortfall && onChangeAmount != null -> PrimaryButton(
+            // A recovery is a second choice, not the payment, so it is the
+            // quiet filled button, as on Transfer's review and iOS.
+            shortfall && onChangeAmount != null -> SecondaryButton(
                 text = "Change Amount",
                 onClick = onChangeAmount,
                 modifier = Modifier.settlesBeforePresses(),
             )
-            shortfall && canPickMint -> PrimaryButton(
+            shortfall && canPickMint -> SecondaryButton(
                 text = "Choose Another Mint",
                 onClick = onPickMint,
                 modifier = Modifier.settlesBeforePresses(),
             )
             // Retry only where it can work (network, mint down).
-            quoteFailed && !quoteErrorInsufficient -> PrimaryButton(
+            quoteFailed && !quoteErrorInsufficient -> SecondaryButton(
                 text = "Retry Quote",
                 onClick = onRetryQuote,
                 modifier = Modifier.settlesBeforePresses(),
@@ -1935,7 +1937,7 @@ private fun AmountlessBlockedFace(
             val actionTitle = presentation.actionTitle
             if (actionTitle != null && onTransfer != null) {
                 // The confirm face's shortfall recovery button.
-                PrimaryButton(text = actionTitle, onClick = onTransfer)
+                SecondaryButton(text = actionTitle, onClick = onTransfer)
             }
             Spacer(Modifier.navigationBarsPadding())
         }

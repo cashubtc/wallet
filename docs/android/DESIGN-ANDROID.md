@@ -317,6 +317,12 @@ like a port, make the Android-native choice instead.
   helpers, row actions, and dialogs (Material `labelLarge`). Screen code must
   not override button text styles. Destructive actions use the same component
   and sizing rules with error-colored text and an accessible warning.
+  *(2026-12-10, button sweep: a text action in the top bar (the unit
+  selector on Send Ecash and Receive Lightning) and the animated QR's Speed
+  and Size toggles are `GhostButton` `.Compact`, not a raw `TextButton`. A
+  recovery in a payment's button slot (Send's Change Amount, Choose Another
+  Mint, Retry Quote, and the amountless invoice's Transfer) is the
+  `SecondaryButton`, as on Transfer's review and on iOS.)*
 - Bottom sheets (`ModalBottomSheet`) for choosers/pickers/inspectors; pushed
   destinations for flows. `NavigationBar` for tabs. Simple confirmations use
   `ActionConfirmationSheet`; destructive actions use a red primary button
