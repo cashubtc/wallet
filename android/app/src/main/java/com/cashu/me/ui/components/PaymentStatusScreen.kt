@@ -540,13 +540,17 @@ fun PaymentStatusScreen(
                         shrinkVertically(shrinkTowards = Alignment.Top),
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        // As Receive's Receive Later: 12dp under the main button.
+                        // A second choice under the main button is the quiet
+                        // filled button (Change Amount, Retry Quote, Copy), as
+                        // iOS's flatSheetSecondaryButton; 12dp apart, as the
+                        // success action and Done stack.
                         Spacer(Modifier.height(CashuTheme.spacing.default))
-                        GhostButton(
+                        SecondaryButton(
                             text = failureAlternativeLabel.orEmpty(),
                             onClick = { onFailureAlternative?.invoke() },
-                            context = TextButtonContext.Screen,
-                            modifier = Modifier.graphicsLayer { alpha = terminalAlpha },
+                            modifier = Modifier
+                                .padding(horizontal = CashuTheme.spacing.comfortable)
+                                .graphicsLayer { alpha = terminalAlpha },
                         )
                     }
                 }

@@ -448,7 +448,9 @@ like a port, make the Android-native choice instead.
   didn't go through, and your funds are back in your wallet." Try Again is
   the main button and asks the mint for a new quote on the review, since
   the old one is spent and is never sent again (`retryNeedsFreshQuote`);
-  Done sits under it as a text button and closes the flow. Android keeps
+  Done sits under it as the quiet filled `SecondaryButton`, the same
+  second-choice button as Change Amount and Retry Quote (and iOS's
+  `flatSheetSecondaryButton`), and closes the flow. Android keeps
   the title in sentence case. The "Waiting for mint" face and every other
   failure keep their own words.
 - **Same-name mints show their address in pickers** (2026-12-10, both apps).
