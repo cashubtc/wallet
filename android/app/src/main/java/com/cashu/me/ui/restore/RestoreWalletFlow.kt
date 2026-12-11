@@ -1336,5 +1336,7 @@ fun normalizeMintUrl(raw: String): String? {
         .removePrefix("HTTPS://")
         .removePrefix("HTTP://")
     if (withoutScheme.isBlank() || !withoutScheme.contains('.')) return null
+    val host = runCatching { java.net.URL(trimmed).host }.getOrNull()
+    if (host.isNullOrBlank() || com.cashu.me.Models.MintUrlIdentity.isMistypedSchemeHost(host)) return null
     return trimmed.trimEnd('/')
 }

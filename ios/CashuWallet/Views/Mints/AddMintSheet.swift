@@ -174,13 +174,17 @@ struct AddMintFormView: View {
         let candidates = raw.components(separatedBy: separators).filter { !$0.isEmpty }
         for rawCandidate in candidates {
             var candidate = rawCandidate.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-            if !candidate.hasPrefix("http://") && !candidate.hasPrefix("https://") {
+            if let scheme = RestoreFlowState.explicitScheme(in: candidate) {
+                guard scheme == "http" || scheme == "https" else { continue }
+            } else {
                 candidate = "https://" + candidate
             }
             if candidate.hasSuffix("/") {
                 candidate = String(candidate.dropLast())
             }
-            if let url = URL(string: candidate), url.host != nil {
+            if let url = URL(string: candidate),
+               let host = url.host,
+               !MintURLIdentity.isMistypedSchemeHost(host) {
                 return candidate
             }
         }

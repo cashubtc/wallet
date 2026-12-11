@@ -870,7 +870,7 @@ struct ReceiveLightningView: View {
     // MARK: - Amount Input View
 
     private var amountInputView: some View {
-        VStack(spacing: 0) {
+        AmountEntryColumn {
             if npcService.isEnabled && npcService.isInitialized && !npcService.lightningAddress.isEmpty {
                 Button {
                     HapticFeedback.selection()

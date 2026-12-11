@@ -157,6 +157,41 @@ cd android
 References live in `app/src/screenshotTestDebug/reference`. CI validates them
 but never updates or commits them.
 
+## Property-based explorer (opt-in)
+
+`src/androidTest/.../ui/explorer/` holds a seeded random walk of the real app
+over the fake gateway, plus a deterministic screen sweep and a set of
+layout-shift checks. Each step reads every Compose root's semantics on the
+main thread (no idling, so the onboarding field and spinners do not starve
+it), checks a fixed set of properties (blank screens, placeholder text,
+amounts cut short or split, side clipping, overlapping or unlabelled
+controls, stuck loading, Back, lifecycle survival, frame budget, copy
+rules), and appends one JSON line to `explorer/<run>/trace.jsonl` under the
+app's external files directory, with a screenshot per new screen and per
+violation.
+
+Every test there is skipped unless the instrumentation argument `explorer`
+is `1`, so connected runs and CI never start it. The debug application takes
+one fixture per process, so run one test method per `am instrument` call and
+clear the debug app's data first:
+
+```sh
+adb shell pm clear com.cashu.me.debug
+adb shell am instrument -w \
+  -e class com.cashu.me.ui.explorer.ExplorerTest#exploreWallet \
+  -e explorer 1 -e explorerSeed 11 -e explorerSteps 80 -e explorerFixture funded \
+  com.cashu.me.debug.test/com.cashu.me.test.CashuUiTestRunner
+adb pull /sdcard/Android/data/com.cashu.me.debug/files/explorer ./explorer-out
+```
+
+Fixtures: `funded`, `worst` (ten-digit balance, 40 varied rows), `seeded`,
+`seededmint`, `multiunit`, `methods`, `empty` (onboarding). The other entry
+points are `#sweepScreens` (every route in `SweepRoutes`, one run per text
+size and theme) and `#layoutShiftMoments`. The walk stays inside the app:
+outgoing activity starts are blocked and recorded, and controls that copy,
+paste, share, delete, discover mints over public relays, or use NFC are
+denied.
+
 ## Authoring rules
 
 - Launch production screens through `AppTestFixture`; do not substitute fake

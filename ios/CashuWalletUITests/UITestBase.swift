@@ -132,8 +132,8 @@ class UITestBase: XCTestCase {
 
     /// CI has returned from typeText with only a URL prefix and no keyboard,
     /// without XCTest reporting an input error. Verify the value, and allow
-    /// one refocus to complete a verified prefix; never submit partial input
-    /// or append to unexpected text. This does not retry the test or payment.
+    /// one refocus that clears the field and types the URL again; never submit
+    /// partial input or append to unexpected text. This does not retry the test or payment.
     func enterMintURL(
         _ url: String,
         into field: XCUIElement,
@@ -155,12 +155,21 @@ class UITestBase: XCTestCase {
 
             XCTContext.runActivity(named: "Enter complete mint URL (attempt \(attempt))") { _ in
                 focusTextField(field, file: file, line: line)
-                field.typeText(String(url.dropFirst(prefix.count)))
+                if attempt == 1 {
+                    field.typeText(String(url.dropFirst(prefix.count)))
+                } else {
+                    // The value read can lag what the field holds: CI read "h"
+                    // after the whole URL was typed, and appending the rest
+                    // doubled it. Clear from the end and type the URL whole.
+                    field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+                    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: url.count * 2))
+                    field.typeText(url)
+                }
             }
             let complete = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "value == %@", url), object: field
             )
-            if XCTWaiter.wait(for: [complete], timeout: 3) == .completed { return }
+            if XCTWaiter.wait(for: [complete], timeout: 5) == .completed { return }
         }
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.lifetime = .keepAlways
@@ -284,6 +293,31 @@ class UITestBase: XCTestCase {
             app.keyboards.element.waitForExistence(timeout: 10),
             "Tapping the text field should raise the keyboard", file: file, line: line
         )
+    }
+
+    /// CI has dropped a tap on a form's submit button made right after typing:
+    /// the form stayed exactly as typed, nothing was sent and no error showed.
+    /// Tap once more only when the form shows no reaction at all (it is still
+    /// there, the button reads the same and no new text appeared), so a form
+    /// that did react is never submitted twice.
+    func submitForm(
+        _ submit: XCUIElement,
+        field: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let idleLabel = submit.label
+        let textsBefore = app.staticTexts.allElementsBoundByIndex.map(\.label)
+        tapWhenReady(submit, file: file, line: line)
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if !field.exists || !submit.exists || submit.label != idleLabel { return }
+            if app.staticTexts.allElementsBoundByIndex.map(\.label) != textsBefore { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTContext.runActivity(named: "Submit again: the first tap left the form unchanged") { _ in
+            tapWhenReady(submit, file: file, line: line)
+        }
     }
 
     func tapWhenReady(

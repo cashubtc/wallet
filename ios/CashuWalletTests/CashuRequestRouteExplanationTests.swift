@@ -81,7 +81,7 @@ final class CashuRequestNostrReadinessTests: XCTestCase {
             ),
             .blocked(
                 recoveryMessage:
-                    "Your Nostr key isn't ready. Check Settings → Nostr → Nostr key, then try again.",
+                    "Your Nostr key isn't ready. Check it under Nostr in Settings, then try again.",
                 requestConfiguration: nil
             )
         )
@@ -92,7 +92,7 @@ final class CashuRequestNostrReadinessTests: XCTestCase {
             evaluate(relays: ["", "https://relay.example", "wss://"]),
             .blocked(
                 recoveryMessage:
-                    "No usable Nostr relay is configured. Add a ws:// or wss:// relay in Settings → Nostr → Relays, then try again.",
+                    "No usable Nostr relay is configured. Add a ws:// or wss:// relay under Nostr in Settings, then try again.",
                 requestConfiguration: nil
             )
         )
@@ -103,7 +103,7 @@ final class CashuRequestNostrReadinessTests: XCTestCase {
             evaluate(listenerEnabled: false),
             .blocked(
                 recoveryMessage:
-                    "Cashu Request listening is off. Turn on Settings → Privacy → Listen for payment requests, then try again.",
+                    "Cashu Request listening is off. Turn on Listen for payment requests under Privacy in Settings, then try again.",
                 requestConfiguration: .init(
                     publicKeyHex: publicKeyHex,
                     relays: ["wss://relay.example"]
@@ -117,7 +117,7 @@ final class CashuRequestNostrReadinessTests: XCTestCase {
             evaluate(listenerEnabled: false).deliveryNotice,
             .init(
                 title: "Payment requests are off",
-                message: "You can share this request, but this wallet won't receive payments until you turn on Settings → Privacy → Listen for payment requests."
+                message: "You can share this request, but this wallet won't receive payments until you turn on Listen for payment requests under Privacy in Settings."
             )
         )
     }

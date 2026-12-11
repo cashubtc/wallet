@@ -83,6 +83,38 @@ final class ReceiveUITests: UITestBase {
             "Lightning receive view should open"
         )
     }
+
+    /// At the largest text size on a small phone the amount column was taller
+    /// than the sheet, and the squeezed stack drew the amount over the title
+    /// and the mint row over the amount. It scrolls instead now.
+    func testLargestTextKeepsTheAmountClearOfTitleAndMint() throws {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        waitForMainTab()
+        openReceiveSheet()
+        if !receiveBitcoinOption.isHittable { app.swipeUp() }
+        tapWhenReady(receiveBitcoinOption, timeout: 10)
+
+        let amount = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Request amount")).firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 10), "The request amount should show")
+        let title = app.navigationBars["Receive"]
+        let firstKey = app.buttons["1"]
+        XCTAssertTrue(title.exists, "The sheet title should show")
+        XCTAssertTrue(firstKey.exists, "The number pad should show")
+        XCTAssertGreaterThanOrEqual(amount.frame.minY, title.frame.maxY - 1, "The amount must not sit under the title")
+        XCTAssertLessThanOrEqual(amount.frame.maxY, firstKey.frame.minY + 1, "The amount must not sit over the pad")
+        // The mint row, when shown, sits between the amount and the pad.
+        let mint = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "To ")).firstMatch
+        if mint.exists {
+            XCTAssertGreaterThanOrEqual(mint.frame.minY, amount.frame.maxY - 1, "The mint row must not sit over the amount")
+        }
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "receive-amount-largest-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 }
 
 /// Explicitly enabled live-mint UI coverage. Creates no payments and uses a fresh wallet.

@@ -259,6 +259,14 @@ class NativeWalletLocalMintInstrumentedTest {
             assertFalse(payer.gateway.checkTokenSpendable(cdkPlain.token, cdkMintUrl))
             assertEquals(2L, receiver.gateway.receiveEcashToken(cdkPlain.token))
 
+            // The sender keeps a send pending until it sees the token claimed,
+            // and a pending send blocks the next send on the same mint and unit.
+            // Settle it the way the app's pending-token sweep does.
+            step = "CDK plain token claim settlement"
+            val cdkPlainOperation = payer.gateway.listPendingSendOperationIds(cdkMintUrl).single()
+            assertTrue(payer.gateway.checkPendingSendClaimed(cdkMintUrl, cdkPlainOperation))
+            assertTrue(payer.gateway.listPendingSendOperationIds(cdkMintUrl).isEmpty())
+
             step = "CDK P2PK receive"
             val cdkP2pk = randomP2PKKey()
             val cdkLocked = payer.gateway.sendEcashToken(

@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -589,6 +590,14 @@ private fun AuthenticatedShell(container: AppContainer) {
             homeArrival = homeArrival,
             onReceiptSheetChanged = { receiptSheetOpen = it },
             navController = navController,
+            // A full-screen overlay (the scanner, the Receive claim page)
+            // covers the tabs completely; keep what it hides out of reach of
+            // TalkBack and other accessibility services.
+            modifier = if (shellOverlayCovers(
+                    scannerVisible = activeScannerTarget != null,
+                    receiveDetailVisible = walletState.isRuntimeReady && receiveTokenDetail != null,
+                )
+            ) Modifier.clearAndSetSemantics {} else Modifier,
         )
         // Polite spoken confirmation for receipts no visible surface confirms
         // (iOS posts a low-priority VoiceOver announcement).
@@ -604,7 +613,9 @@ private fun AuthenticatedShell(container: AppContainer) {
         )
         AnimatedVisibility(
             visible = activeScannerTarget != null,
-            modifier = Modifier.testTag(UiTestTags.ScannerRoot),
+            // The scanner's chrome leaves most of the screen empty; claim
+            // every touch so a tap there never lands on the tabs beneath.
+            modifier = Modifier.testTag(UiTestTags.ScannerRoot).pointerInput(Unit) {},
             enter = overlayEnter,
             exit = overlayExit,
         ) {
@@ -931,6 +942,10 @@ private fun LoadingScreen() {
 }
 
 internal enum class ScannerTarget { Auto, P2pkLock }
+
+/** Whether a full-screen shell overlay hides the tabs entirely. */
+internal fun shellOverlayCovers(scannerVisible: Boolean, receiveDetailVisible: Boolean): Boolean =
+    scannerVisible || receiveDetailVisible
 
 internal fun shouldProvideP2pkQuickActions(target: ScannerTarget): Boolean =
     target == ScannerTarget.P2pkLock

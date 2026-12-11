@@ -124,7 +124,7 @@ class LivePaymentUITestBase: UITestBase {
         let invoice = try fixtureCall("/sessions/" + fixtureSession + "/invoice", method: "POST", body: ["amount": 21])["invoice"] as! String
         tapWhenReady(app.buttons["wallet-action-send"])
         let field = app.descendants(matching: .any).matching(identifier: "Address, invoice, or Cashu Request").firstMatch
-        tapWhenReady(field)
+        focusTextField(field)
         field.typeText(invoice)
         let pay = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pay 21")).firstMatch
         if backend == "nutshell" {
@@ -235,7 +235,7 @@ final class LiveCdkPaymentUITests: LivePaymentUITestBase {
         }
         tapWhenReady(app.buttons["wallet-action-send"])
         let field = app.descendants(matching: .any).matching(identifier: "Address, invoice, or Cashu Request").firstMatch
-        tapWhenReady(field)
+        focusTextField(field)
         field.typeText(invoice)
         let processing = app.staticTexts["Processing…"]
         XCTAssertTrue(processing.waitForExistence(timeout: 10))
@@ -301,7 +301,7 @@ final class LiveCashuRequestRecoveryUITests: LivePaymentUITestBase {
         ])["request"] as! String
         tapWhenReady(app.buttons["wallet-action-send"])
         let field = app.descendants(matching: .any).matching(identifier: "Address, invoice, or Cashu Request").firstMatch
-        tapWhenReady(field)
+        focusTextField(field)
         field.typeText(encoded)
         tapWhenReady(app.buttons["Pay"], timeout: 20)
         let returned = app.descendants(matching: .any).matching(NSPredicate(
@@ -348,9 +348,9 @@ final class LiveMintTransferUITests: LivePaymentUITestBase {
         XCTAssertFalse(app.buttons["mints-transfer-button"].exists, "A transfer needs two mints")
         tapWhenReady(app.buttons["mints-add-button"])
         let field = app.textFields["mints-add-url-field"]
-        tapWhenReady(field)
+        focusTextField(field)
         field.typeText(destinationURL)
-        tapWhenReady(app.buttons["mints-add-submit-button"])
+        submitForm(app.buttons["mints-add-submit-button"], field: field)
         let destination = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", destinationURL)).firstMatch
         XCTAssertTrue(destination.waitForExistence(timeout: 30))
 

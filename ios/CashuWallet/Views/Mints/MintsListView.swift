@@ -3,6 +3,7 @@ import SwiftUI
 struct MintsListView: View {
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var mintToRemove: MintInfo?
     @State private var showAddMintSheet = false
@@ -118,6 +119,12 @@ struct MintsListView: View {
         { mint in walletManager.activeMint?.url == mint.url }
     }
 
+    private func balanceText(_ mint: MintInfo) -> some View {
+        Text(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol))
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+    }
+
     private func mintRow(mint: MintInfo) -> some View {
         NavigationLink(destination: MintDetailView(mint: mint)) {
             HStack(spacing: 12) {
@@ -134,6 +141,10 @@ struct MintsListView: View {
                         }
                     }
 
+                // The balance is never split across lines. At the accessibility
+                // sizes it moves under the address and the name takes the whole
+                // width, as History's rows do; beside the name, the name gives
+                // way first.
                 VStack(alignment: .leading, spacing: 4) {
                     Text(mint.name)
                         .font(.body)
@@ -141,11 +152,16 @@ struct MintsListView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    if typeSize.isAccessibilitySize {
+                        balanceText(mint)
+                    }
                 }
-                Spacer()
-                Text(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                if !typeSize.isAccessibilitySize {
+                    Spacer()
+                    balanceText(mint)
+                        .fixedSize()
+                        .layoutPriority(1)
+                }
             }
             // The green dot marks the default mint by colour alone; surface the
             // same state to VoiceOver so it isn't encoded by colour only
