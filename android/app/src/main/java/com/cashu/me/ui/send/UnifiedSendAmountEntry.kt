@@ -59,8 +59,8 @@ internal object UnifiedSendAmountEntry {
 
     /**
      * Whether the amount step may go on to review. A shortfall blocks it only
-     * when no other rail could pay: with Private off and the Private switch
-     * on review, the user can still reach it and pay through the mint
+     * when no other source could pay: starting from Savings with the route
+     * row on review, the user can still reach it and pay from Spending
      * (docs/product/onchain-wallet.md §5; iOS parity).
      */
     fun canContinue(validation: UnifiedSendAmountValidation, anotherRailCanPay: Boolean): Boolean =

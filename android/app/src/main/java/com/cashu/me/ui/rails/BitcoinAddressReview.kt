@@ -32,7 +32,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -62,10 +64,8 @@ internal class BitcoinReviewModel(
     val speed: SpeedModel,
     val networkFee: String?,
     val total: String?,
-    /** "Ecash · <mint>" or "Your Bitcoin · Automatic / N coins". */
-    val from: String?,
-    /** The From chevron: choose another mint, or coin control. */
-    val onFrom: (() -> Unit)?,
+    /** The last row: Coins (Savings) or Mint (Spending), same height either way. */
+    val source: SourceDetail,
     val note: ReviewNote?,
     val sendEnabled: Boolean,
 )
@@ -85,6 +85,17 @@ internal class SpeedModel(
     val onRetry: (() -> Unit)? = null,
 )
 
+/**
+ * The review's last row (§8): "Coins" with "Automatic" / "N coins" and a
+ * chevron to coin control (Savings), or "Mint" with the mint's name and no
+ * chevron (Spending; the mint is chosen in the source list).
+ */
+internal class SourceDetail(
+    val label: String,
+    val value: String?,
+    val onClick: (() -> Unit)? = null,
+)
+
 /** The one reserved note line (§8): a routing note, a shortfall, or a failure. */
 internal class ReviewNote(
     val text: String,
@@ -94,12 +105,12 @@ internal class ReviewNote(
 )
 
 /**
- * Send → Review for a Bitcoin address, both rails (§8): one anatomy at one
- * height. The hero amount, then Private, Speed, Network fee, Total and From,
- * one reserved note line and "Send <amount>". Every row is one line at a
- * fixed size and always present, so flipping Private (or a re-quote) changes
- * only values, which cross-fade in place: nothing reflows and the sheet
- * never resizes.
+ * Send → Review for a Bitcoin address, both sources (§8): one anatomy at one
+ * height. The hero amount, then the From route row, Speed, Network fee,
+ * Total and Coins / Mint, one reserved note line and "Send <amount>". Every
+ * row is one line at a fixed size and always present, so picking another
+ * source (or a re-quote) changes only values, which cross-fade in place:
+ * nothing reflows and the sheet never resizes.
  */
 @Composable
 internal fun BitcoinAddressReview(model: BitcoinReviewModel, context: RailReviewContext) {
@@ -152,18 +163,18 @@ internal fun BitcoinAddressReview(model: BitcoinReviewModel, context: RailReview
                         .fillMaxWidth()
                         .padding(top = CashuTheme.spacing.snug),
                 ) {
-                    context.privacyRow?.let { row ->
-                        Box(Modifier.testTag(BitcoinReviewTags.Private)) { row() }
+                    context.routeRow?.let { row ->
+                        Box(Modifier.testTag(BitcoinReviewTags.Route)) { row() }
                     }
                     SpeedBlock(model.speed)
                     BitcoinValueRow(label = "Network fee", value = model.networkFee, tag = BitcoinReviewTags.NetworkFee)
                     BitcoinValueRow(label = "Total", value = model.total, tag = BitcoinReviewTags.Total)
                     BitcoinValueRow(
-                        label = "From",
-                        value = model.from,
-                        tag = BitcoinReviewTags.From,
-                        onClick = model.onFrom,
-                        trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        label = model.source.label,
+                        value = model.source.value,
+                        tag = BitcoinReviewTags.Source,
+                        onClick = model.source.onClick,
+                        trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight.takeIf { model.source.onClick != null },
                         monospaced = false,
                     )
                     NoteLine(model.note)
@@ -256,14 +267,28 @@ internal fun BitcoinValueRow(
     trailingIcon: ImageVector? = null,
     monospaced: Boolean = true,
     enabled: Boolean = true,
+    /** Replaces what TalkBack reads for the row (the route row's "Pay from, Savings"). */
+    contentDescription: String? = null,
+    /** What TalkBack says a double tap does. */
+    onClickLabel: String? = null,
+    role: Role? = null,
 ) {
     Row(
         modifier = Modifier
             .paymentDetailWidth()
             .heightIn(min = BitcoinReviewRowHeight)
-            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(enabled = enabled, onClickLabel = onClickLabel, role = role, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = CashuTheme.spacing.comfortable)
-            .semantics(mergeDescendants = true) { if (value == null) stateDescription = "Calculating" }
+            .semantics(mergeDescendants = true) {
+                if (value == null) stateDescription = "Calculating"
+                contentDescription?.let { this.contentDescription = it }
+            }
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
@@ -347,12 +372,12 @@ private fun NoteLine(note: ReviewNote?) {
 object BitcoinReviewTags {
     const val Root = "cashu.send.btc-review"
     const val Hero = "cashu.send.btc-review.hero"
-    const val Private = "cashu.send.btc-review.private"
+    const val Route = "cashu.send.btc-review.route"
     const val Speed = "cashu.send.btc-review.speed"
     const val SpeedTiers = "cashu.send.btc-review.speed.tiers"
     const val NetworkFee = "cashu.send.btc-review.fee"
     const val Total = "cashu.send.btc-review.total"
-    const val From = "cashu.send.btc-review.from"
+    const val Source = "cashu.send.btc-review.source"
     const val Note = "cashu.send.btc-review.note"
 }
 

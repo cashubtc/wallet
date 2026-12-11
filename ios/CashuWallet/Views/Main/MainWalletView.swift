@@ -99,6 +99,16 @@ struct MainWalletView: View {
         rails.unifiedSatBalance(walletManager.balance)
     }
 
+    /// The sat balance's spoken split while Savings exists: "Spending N
+    /// sats, Savings M sats".
+    private var savingsSplit: String? {
+        guard rails.isOnchainAvailable else { return nil }
+        return HomeBalance.spokenSplit(
+            spendingSat: walletManager.balance,
+            savingsSat: rails.onchain.balance.spendableSat
+        )
+    }
+
     /// Ecash and on-chain rail rows, newest first.
     private var allTransactions: [WalletTransaction] {
         rails.mergedTransactions(walletManager.transactions)
@@ -329,6 +339,7 @@ struct MainWalletView: View {
                     parts: display.primaryParts,
                     value: primaryValue,
                     label: "Balance: \(display.primaryParts.spoken)",
+                    spokenSplit: savingsSplit,
                     next: next,
                     phrase: HomeBalanceCycle.actionPhrase(
                         for: next,
@@ -379,6 +390,7 @@ struct MainWalletView: View {
         parts: AmountParts,
         value: Double,
         label: String,
+        spokenSplit: String? = nil,
         next: HomeBalanceStep,
         phrase: String
     ) -> some View {
@@ -407,6 +419,9 @@ struct MainWalletView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(hidden ? HomeBalanceCycle.hiddenLabel : label)
+        // Once Savings exists the one balance says what it's made of; no
+        // second visible balance (onchain-wallet.md §2).
+        .accessibilityValue(hidden ? "" : spokenSplit ?? "")
         .accessibilityHint("Double tap to \(phrase)")
         .accessibilityAction(named: Text(phrase.prefix(1).uppercased() + phrase.dropFirst())) {
             cycleHomeBalance(to: next)

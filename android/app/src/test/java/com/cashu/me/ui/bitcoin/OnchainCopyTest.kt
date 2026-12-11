@@ -14,22 +14,22 @@ import org.junit.Test
 
 class OnchainCopyTest {
     @Test
-    fun `the Private row explains the consequence of each state`() {
-        assertEquals("Paid through your mint as ecash", privatePaymentSupportingText(true, PrivatePaymentContext.Send))
+    fun `Settings names the sources Spending and Savings, with the per-payment footer`() {
+        assertEquals("Spending", sourceName(PaymentPrivacy.Private))
+        assertEquals("Savings", sourceName(PaymentPrivacy.Standard))
+        assertEquals("Savings", SavingsSettingsTitle)
+        assertEquals("Your own Bitcoin: server, coins, backup", SavingsSettingsSubtitle)
         assertEquals(
-            "Sent on-chain. Visible on the blockchain",
-            privatePaymentSupportingText(false, PrivatePaymentContext.Send),
+            "Spending pays through your mint. Savings uses your own Bitcoin; its payments are public on the " +
+                "Bitcoin network. You can change it on each payment.",
+            SourceDefaultsFooter,
         )
-        assertEquals("Received as ecash at your mint", privatePaymentSupportingText(true, PrivatePaymentContext.Receive))
-        assertEquals(
-            "Your own address. Visible on the blockchain",
-            privatePaymentSupportingText(false, PrivatePaymentContext.Receive),
-        )
+        assertEquals(listOf("Pay from", "Receive to"), RouteDefault.entries.map { it.title })
     }
 
     @Test
-    fun `payments start private by default, in each direction`() {
-        // The remembered values default to Private (the mint), as on iOS.
+    fun `payments start from Spending by default, in each direction`() {
+        // The remembered values default to Spending (the mint), as on iOS.
         assertEquals(PaymentPrivacy.Private, SettingsState().sendPrivacyPreference)
         assertEquals(PaymentPrivacy.Private, SettingsState().receivePrivacyPreference)
         assertTrue(SettingsState().sendPrivacyPreference.isPrivate)

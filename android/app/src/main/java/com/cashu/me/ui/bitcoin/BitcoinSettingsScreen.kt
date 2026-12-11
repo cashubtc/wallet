@@ -20,11 +20,14 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Savings
-import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -43,7 +46,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.SettingsState
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -95,10 +107,26 @@ const val BitcoinServerPrivacyFooter =
 /** Footer under the descriptor export (§5). */
 const val DescriptorExportFooter = "Lets apps watch this wallet. It can't spend."
 
+/** The Defaults footer (§5): what each source means, and that it is per payment. */
+const val SourceDefaultsFooter =
+    "Spending pays through your mint. Savings uses your own Bitcoin; its payments are public on the " +
+        "Bitcoin network. You can change it on each payment."
+
+/** Settings → Payments' row into this screen (§5). */
+const val SavingsSettingsTitle = "Savings"
+const val SavingsSettingsSubtitle = "Your own Bitcoin: server, coins, backup"
+
+/** A source as Settings names it: Spending (ecash at your mints) or Savings (your own Bitcoin). */
+internal fun sourceName(privacy: PaymentPrivacy): String = when (privacy) {
+    PaymentPrivacy.Private -> "Spending"
+    PaymentPrivacy.Standard -> "Savings"
+}
+
 /**
- * Settings → Bitcoin (§5), shown while the on-chain rail is available (and in
- * debug builds, so the rail can be forced on for testing): Private by
- * default, Server, Coins, the watch-only export and Advanced.
+ * Settings → Savings (§5), shown while Savings is available (and in debug
+ * builds, so it can be forced on for testing): the Savings balance, Defaults
+ * ("Pay from" and "Receive to"), Server, Coins, the watch-only export and
+ * Advanced.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,6 +146,9 @@ fun BitcoinSettingsScreen(
     var networkOpen by remember { mutableStateOf(false) }
     var debugNetworkOpen by remember { mutableStateOf(false) }
     var confirmRescan by remember { mutableStateOf(false) }
+    var defaultDialog by remember { mutableStateOf<RouteDefault?>(null) }
+    val savingsBalance by rail.balance.collectAsState()
+    val formatter = remember { AmountFormatter() }
     val network = state.network
     val overridden = OnchainNetwork.fromRaw(settings.onchainNetworkOverride)
     val debugForced = OnchainNetwork.fromRaw(settings.onchainDebugForcedNetwork).takeIf { isDebugBuild }
@@ -127,7 +158,7 @@ fun BitcoinSettingsScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("Bitcoin", style = MaterialTheme.typography.titleMedium) },
+                title = { Text(SavingsSettingsTitle, style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         ToolbarIcon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -147,29 +178,38 @@ fun BitcoinSettingsScreen(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
+            if (state.isAvailable) {
+                item("savings-balance") {
+                    ListItem(
+                        modifier = Modifier.testTag(SavingsBalanceRowTag),
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("Savings balance") },
+                        trailingContent = {
+                            Text(
+                                text = formatter.formatWalletSats(savingsBalance.spendableSat, settings.useBitcoinSymbol),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    )
+                }
+            }
             // What Send and Receive start with (§1). Each also saves itself
-            // when a payment is submitted or a request is used with the
-            // switch flipped.
-            item("private-default-header") { SectionHeader("Private by default") }
-            item("private-default-send") {
-                ToggleRow(
-                    title = "Sending",
-                    subtitle = "Pay through your mint as ecash. Off, payments to Bitcoin addresses " +
-                        "start on-chain from this wallet.",
-                    leadingIcon = Icons.Outlined.Shield,
-                    checked = settings.sendPrivacyPreference.isPrivate,
-                    onCheckedChange = { settingsManager.setSendPrivacyPreference(PaymentPrivacy.of(it)) },
-                )
+            // when a payment is submitted or a request is used from another
+            // source.
+            item("defaults-header") { SectionHeader("Defaults") }
+            RouteDefault.entries.forEach { default ->
+                item("default-${default.name}") {
+                    NavRow(
+                        title = default.title,
+                        subtitle = sourceName(default.current(settings)),
+                        showChevron = false,
+                        onClick = { defaultDialog = default },
+                        modifier = Modifier.testTag(default.testTag),
+                    )
+                }
             }
-            item("private-default-receive") {
-                ToggleRow(
-                    title = "Receiving",
-                    subtitle = "Show your mint's Bitcoin address. Off, show this wallet's own address.",
-                    leadingIcon = Icons.Outlined.Shield,
-                    checked = settings.receivePrivacyPreference.isPrivate,
-                    onCheckedChange = { settingsManager.setReceivePrivacyPreference(PaymentPrivacy.of(it)) },
-                )
-            }
+            item("defaults-footer") { SettingsFooterText(SourceDefaultsFooter) }
             if (state.isAvailable) {
                 item("server-header") { SectionHeader("Server") }
                 item("server") {
@@ -186,7 +226,7 @@ fun BitcoinSettingsScreen(
                 item("coins") {
                     NavRow(
                         title = "Coins",
-                        leadingIcon = Icons.Outlined.Savings,
+                        leadingIcon = Icons.Outlined.Toll,
                         subtitle = "Freeze coins so payments never spend them",
                         onClick = onOpenCoins,
                     )
@@ -253,6 +293,18 @@ fun BitcoinSettingsScreen(
                 }
             }
         }
+    }
+
+    defaultDialog?.let { default ->
+        SourceDefaultDialog(
+            title = default.title,
+            selected = default.current(settings),
+            onSelect = { choice ->
+                defaultDialog = null
+                default.set(settingsManager, choice)
+            },
+            onDismiss = { defaultDialog = null },
+        )
     }
 
     if (serverOpen && network != null) {
@@ -325,12 +377,12 @@ fun BitcoinSettingsScreen(
     }
 }
 
-/** One line on the rail's state for the top of Settings → Bitcoin. */
+/** One line on the rail's state for the top of Settings → Savings. */
 internal fun bitcoinStatusLine(state: OnchainRailState): String {
     val network = state.network ?: return when (state.decision.reason) {
         OnchainRailActivation.Reason.WalletNotReady -> "Preparing the wallet…"
         OnchainRailActivation.Reason.DetectingNetwork -> "Asking your mint which Bitcoin network it uses…"
-        else -> "On-chain payments turn on when you add a mint that supports them."
+        else -> "Savings turns on when you add a mint that supports on-chain payments."
     }
     return when {
         state.phase == OnchainRailState.Phase.Opening -> "Opening the ${network.displayName} wallet…"
@@ -560,3 +612,63 @@ private fun NetworkSheet(
         }
     }
 }
+
+/** The two remembered sources (§1), each a row under Defaults. */
+internal enum class RouteDefault(val title: String, val testTag: String) {
+    PayFrom("Pay from", "cashu.settings.savings.pay-from"),
+    ReceiveTo("Receive to", "cashu.settings.savings.receive-to");
+
+    fun current(settings: SettingsState): PaymentPrivacy = when (this) {
+        PayFrom -> settings.sendPrivacyPreference
+        ReceiveTo -> settings.receivePrivacyPreference
+    }
+
+    fun set(settingsManager: SettingsManager, privacy: PaymentPrivacy) = when (this) {
+        PayFrom -> settingsManager.setSendPrivacyPreference(privacy)
+        ReceiveTo -> settingsManager.setReceivePrivacyPreference(privacy)
+    }
+}
+
+/**
+ * Material's single-choice dialog: Spending and Savings as radio rows. A tap
+ * picks and closes; Cancel leaves the default as it was.
+ */
+@Composable
+private fun SourceDefaultDialog(
+    title: String,
+    selected: PaymentPrivacy,
+    onSelect: (PaymentPrivacy) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                listOf(PaymentPrivacy.Private, PaymentPrivacy.Standard).forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .selectable(
+                                selected = option == selected,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(option) },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = option == selected, onClick = null)
+                        Spacer(Modifier.width(CashuTheme.spacing.default))
+                        Text(sourceName(option), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            GhostButton(text = "Cancel", onClick = onDismiss, context = TextButtonContext.Compact)
+        },
+    )
+}
+
+internal const val SavingsBalanceRowTag = "cashu.settings.savings.balance"

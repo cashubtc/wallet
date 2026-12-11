@@ -113,7 +113,6 @@ import com.cashu.me.Core.Rails.PaymentPrivacy
 import com.cashu.me.Core.Rails.PaymentRailID
 import com.cashu.me.Core.Rails.PaymentRouter
 import com.cashu.me.Core.Rails.PendingKind
-import com.cashu.me.Core.Rails.PrivacySwitchState
 import com.cashu.me.Core.Rails.RailPaymentDetail
 import com.cashu.me.Core.Rails.RailPaymentResult
 import com.cashu.me.Core.Rails.RailQuoteOptions
@@ -121,12 +120,17 @@ import com.cashu.me.Core.Rails.RailSendResult
 import com.cashu.me.Core.Rails.RailStatus
 import com.cashu.me.Core.Rails.RoutePlan
 import com.cashu.me.ui.bitcoin.LocalPaymentRails
-import com.cashu.me.ui.bitcoin.PrivatePaymentContext
-import com.cashu.me.ui.bitcoin.PrivatePaymentRow
-import com.cashu.me.ui.bitcoin.privacySwitchReason
-import com.cashu.me.ui.bitcoin.routeNoteText
 import com.cashu.me.ui.rails.RailReview
 import com.cashu.me.ui.rails.RailReviewContext
+import com.cashu.me.ui.rails.RouteDirection
+import com.cashu.me.ui.rails.RouteRow
+import com.cashu.me.ui.rails.RouteSource
+import com.cashu.me.ui.rails.SourceListSheet
+import com.cashu.me.ui.rails.mintUrl
+import com.cashu.me.ui.rails.routeNoteText
+import com.cashu.me.ui.rails.routeValue
+import com.cashu.me.ui.rails.sendRouteSources
+import com.cashu.me.ui.rails.spendingMintsForSend
 import com.cashu.me.ui.rails.railPaymentDetails
 import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.openInBrowser
@@ -332,8 +336,8 @@ fun UnifiedSendScreen(
     val otherRailSpendable = railStatuses
         .filter { (id, status) -> id != PaymentRailID.Cashu && status.isAvailable }
         .values.sumOf { it.spendableSat }
-    // The Private switch (§1): starts at the remembered Send preference.
-    // Flipping it changes this payment only; Pay saves it.
+    // Where the payment comes from (§1): starts at the remembered Send
+    // preference. Picking another source changes this payment only; Pay saves it.
     var sendPreference by remember { mutableStateOf(settings.sendPrivacyPreference) }
     // Rail-specific Review choices (the on-chain fee and coins), per rail.
     var railOptions by remember { mutableStateOf<Map<PaymentRailID, RailQuoteOptions>>(emptyMap()) }
@@ -482,7 +486,7 @@ fun UnifiedSendScreen(
         requoteJob = scope.launch {
             try {
                 val updated = router.requote(base, railId, options)
-                // The switch may have flipped meanwhile.
+                // Another source may have been picked meanwhile.
                 if (generation == requoteGeneration) plan = router.replan(updated, sendPreference)
             } finally {
                 if (generation == requoteGeneration) requoting = false
@@ -490,41 +494,66 @@ fun UnifiedSendScreen(
         }
     }
 
-    // A Bitcoin address keeps one review anatomy for both rails (§8): it is
-    // shown, rows pending, while the plan is priced, never a spinner face.
+    // A Bitcoin address keeps one review anatomy for both sources (§8): it
+    // is shown, rows pending, while the plan is priced, never a spinner face.
     val bitcoinDestination = meltDestination is PaymentDestination.BitcoinAddress
-    val bothPrivaciesCandidates = candidateRails.mapTo(HashSet()) { it.privacy }.size > 1
-    val privacyRow: (@Composable () -> Unit)? = if (currentPlan == null && bitcoinDestination && bothPrivaciesCandidates) {
+    // The route row (§1) shows only while Savings can pay this address; a
+    // Lightning payment, or one while Savings is unavailable, has no choice.
+    val savingsCandidate = candidateRails.any { it.privacy == PaymentPrivacy.Standard }
+    val showsRouteRow = bitcoinDestination && savingsCandidate
+    var sourceListOpen by remember { mutableStateOf(false) }
+    val routeSources: List<RouteSource> = if (showsRouteRow && currentPlan != null) {
+        sendRouteSources(
+            plan = currentPlan,
+            spendingMints = spendingMintsForSend(walletState.mints),
+            available = { id -> railStatuses[id]?.spendableSat ?: 0L },
+            formatSats = ::formatSats,
+        )
+    } else {
+        emptyList()
+    }
+    val routeRow: (@Composable () -> Unit)? = if (showsRouteRow) {
         {
-            // Planning: the row in its place, at the preference, until quotes decide.
-            PrivatePaymentRow(
-                isPrivate = sendPreference.isPrivate,
-                onPrivateChange = {},
-                context = PrivatePaymentContext.Send,
-                enabled = false,
-            )
-        }
-    } else if (currentPlan != null && currentPlan.privacySwitch != PrivacySwitchState.Hidden) {
-        {
-            PrivatePaymentRow(
-                isPrivate = currentPlan.isPrivate,
-                onPrivateChange = { isPrivate ->
-                    // This payment only: the same quotes, decided again. A
-                    // mint that was only evaluated locally is asked now, its
-                    // rows pending in place (§7 step 2).
-                    sendPreference = PaymentPrivacy.of(isPrivate)
-                    plan = plan?.let { router.replan(it, sendPreference) }
-                    if (plan?.needsQuote == true) resolveSelected()
-                },
-                context = PrivatePaymentContext.Send,
-                enabled = currentPlan.privacySwitch == PrivacySwitchState.Enabled,
-                supportingText = privacySwitchReason(currentPlan, ::formatSats),
+            RouteRow(
+                direction = RouteDirection.Send,
+                // Planning: the row in its place, its value pending.
+                value = currentPlan?.let { routeValue(it.selected) },
+                // One source only: named, no chevron, nothing to open.
+                onClick = { sourceListOpen = true }.takeIf { routeSources.size > 1 },
             )
         }
     } else {
         null
     }
-    val routeNotes = currentPlan?.let { routeNoteText(it, ::formatSats) }
+
+    /**
+     * A source picked in the list (§1): this payment only, the same quotes
+     * decided again. A Spending mint other than the priced one is asked for
+     * its quote; a mint only evaluated locally is asked now (§7 step 2), its
+     * rows pending in place.
+     */
+    fun pickSource(source: RouteSource) {
+        val current = plan ?: return
+        if (source.selected) return
+        val key = source.key
+        if (key.railId == PaymentRailID.Cashu) {
+            sendPreference = PaymentPrivacy.Private
+            plan = router.replan(current, sendPreference)
+            val mintUrl = key.mintUrl
+            val priced = current.candidates.firstOrNull { it.railId == PaymentRailID.Cashu }?.mintUrl
+            if (mintUrl != null && mintUrl != priced) {
+                selectedMintUrl = mintUrl
+                val previous = railOptions[PaymentRailID.Cashu] as? CashuQuoteOptions
+                requote(PaymentRailID.Cashu, CashuQuoteOptions(selectedMintUrl = mintUrl, feeTier = previous?.feeTier))
+                return
+            }
+        } else {
+            sendPreference = current.candidates.firstOrNull { it.railId == key.railId }?.privacy ?: PaymentPrivacy.Standard
+            plan = router.replan(current, sendPreference)
+        }
+        if (plan?.needsQuote == true) resolveSelected()
+    }
+    val routeNotes = currentPlan?.let { routeNoteText(it, otherRailSpendable, ::formatSats) }
         ?.let { listOf(DetailNote(it, NoticeSeverity.Caution)) }
         .orEmpty()
 
@@ -545,6 +574,7 @@ fun UnifiedSendScreen(
         amount = ""
         cancelRequote()
         plan = null
+        sourceListOpen = false
         railOptions = emptyMap()
         sendPreference = settings.sendPrivacyPreference
         topUpContext = null
@@ -1316,7 +1346,7 @@ fun UnifiedSendScreen(
                                         context = RailReviewContext(
                                             amountSats = confirmAmount,
                                             decoded = (locked as? LockedRail.Melt)?.decoded,
-                                            privacyRow = privacyRow,
+                                            routeRow = routeRow,
                                             routeNotes = routeNotes,
                                             payable = shownPlan?.payable == true,
                                             requoting = requoting,
@@ -1343,11 +1373,12 @@ fun UnifiedSendScreen(
                                             // One mint means nothing to choose between, so the row
                                             // drops its chevron and stops opening a picker.
                                             canPickMint = paymentMintChoices.size > 1,
+                                            planningPrivacy = sendPreference,
                                         ),
                                     )
                                 }
                             } else ConfirmFace(
-                                privacyRow = null,
+                                routeRow = null,
                                 rail = locked,
                                 cashuRoute = cashuRoute,
                                 amountSats = confirmAmount,
@@ -1382,6 +1413,18 @@ fun UnifiedSendScreen(
                 }
             }
         }
+    }
+
+    if (sourceListOpen && routeSources.isNotEmpty()) {
+        SourceListSheet(
+            direction = RouteDirection.Send,
+            sources = routeSources,
+            onSelect = { source ->
+                sourceListOpen = false
+                pickSource(source)
+            },
+            onDismiss = { sourceListOpen = false },
+        )
     }
 
     if (mintPickerOpen) {
@@ -1475,7 +1518,7 @@ private fun SendStatusTerminal(
     // A Bitcoin address reads the same whichever rail paid it (§8): "Bitcoin
     // sent" with the pending glyph while it confirms (on-chain) or the mint
     // settles it ("Processing"), the same rows in the same order.
-    val bitcoinSend = SendPaymentDetailKey.Private in status.details.keys
+    val bitcoinSend = SendPaymentDetailKey.From in status.details.keys
     val broadcastConfirming = bitcoinSend && (status as? SendStatus.Sent)?.onchain != null
     val settlementPending = mintSettling || broadcastConfirming
     // A terminal outcome (already paid) can't be retried — offer Done;
@@ -1832,7 +1875,7 @@ private fun AmountFace(
     onContinue: () -> Unit,
     // The words for a shortfall against [mint]'s balance.
     insufficientNote: String = "Insufficient balance",
-    // Another rail could pay this (the Private switch is on review), so a
+    // Another rail could pay this (the route row is on review), so a
     // shortfall here is said but doesn't block Continue.
     anotherRailCanPay: Boolean = false,
     // A Bitcoin address: one "N available · Max" line for whichever rail
@@ -1914,8 +1957,8 @@ private fun AmountFace(
 
 @Composable
 internal fun ConfirmFace(
-    // The Private switch, when the plan shows it (§7).
-    privacyRow: (@Composable () -> Unit)?,
+    // The route row, when the plan shows it (§1).
+    routeRow: (@Composable () -> Unit)?,
     rail: LockedRail?,
     cashuRoute: CashuPaymentRequestRoute?,
     amountSats: Long,
@@ -2039,12 +2082,12 @@ internal fun ConfirmFace(
                 )
             }
         }
-        // When the mint can't take it, the Private row stays within reach so
-        // the payment can go on-chain instead, with the plan's note saying so.
+        // When the mint can't take it, the route row stays within reach so
+        // the payment can come from another source, with the plan's note saying so.
         if (!quoteLoading && (quoteFailed || insufficient)) {
-            if (privacyRow != null) {
+            if (routeRow != null) {
                 Spacer(Modifier.height(CashuTheme.spacing.snug))
-                privacyRow()
+                routeRow()
             }
             DetailNotes(notes = routeNotes)
         }
@@ -2065,7 +2108,7 @@ internal fun ConfirmFace(
                         valueMonospaced = true,
                     )
                     // Below the destination, above the fee rows (§1).
-                    privacyRow?.invoke()
+                    routeRow?.invoke()
                 }
                 quote?.let {
                     val summary = MeltPaymentSummary(it)

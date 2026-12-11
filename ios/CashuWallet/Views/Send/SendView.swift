@@ -1196,9 +1196,11 @@ struct UnifiedSendView: View {
     /// The routed payment under review: its plan, quotes and the review's
     /// choices (docs/product/onchain-wallet.md §7).
     @StateObject private var route = RoutedPaymentSession()
-    /// The privacy this payment prefers after a flip; nil starts at the
-    /// remembered Send preference. Saved when the payment is submitted.
+    /// The source this payment prefers after a pick in the source list; nil
+    /// starts at the remembered Send preference. Saved when it's submitted.
     @State private var paymentPreference: PaymentPrivacy?
+    /// The "Pay from" source list is open.
+    @State private var showingSourceList = false
     /// The amount step's Max was filled from this rail.
     @State private var sendMaxRailID: PaymentRailID?
     @State private var didPrefillBIP21Amount = false
@@ -1468,36 +1470,72 @@ struct UnifiedSendView: View {
         route.start(router: rails.router, request: request, preference: currentPreference)
     }
 
-    private var showsPrivacySwitch: Bool { route.plan?.showsSwitch ?? false }
+    /// Savings exists, so a Bitcoin-address review names its source in the
+    /// route row (onchain-wallet.md §1). Without it the review is the
+    /// Cashu-only one: no route row, and the Mint row chooses the mint.
+    private var showsRouteRow: Bool {
+        isBitcoinDestination && rails.isOnchainAvailable
+    }
 
-    private var privacyRow: some View {
-        PrivatePaymentToggleRow(
-            context: .send,
-            isPrivate: Binding(
-                get: { route.plan?.isPrivate ?? currentPreference.isPrivate },
-                set: { isPrivate in
-                    guard isPrivate != (route.plan?.isPrivate ?? currentPreference.isPrivate) else { return }
-                    flipPrivacy(to: PaymentPrivacy(isPrivate: isPrivate))
-                }
-            ),
-            disabledReason: route.plan.flatMap(RouteCopy.switchReason(for:))
+    /// The mint whose answer the plan's Spending candidate carries.
+    private var evaluatedSpendingMintURL: String? {
+        let result = route.plan?.candidates.first { $0.privacy == .private }?.result
+        if case .ecashMelt(let melt)? = result?.quote?.payload ?? result?.shortfall?.detail?.payload {
+            return melt.mintUrl
+        }
+        return route.options.mintURL ?? activeMeltMint?.url
+    }
+
+    /// "Pay from": each mint that can pay this address, then Savings.
+    private var sendSourceOptions: [PaymentSourceOption] {
+        guard let destination = paymentDestination else { return [] }
+        let request = quoteRequest
+        return PaymentSourceList.send(
+            plan: route.plan,
+            amountSat: knownMeltAmount ?? amountSats,
+            spendingMints: meltCompatibleMints,
+            evaluatedMintURL: evaluatedSpendingMintURL,
+            savingsCanPay: rails.router.canPay(destination, privacy: .standard),
+            savingsSpendableSat: request.map { rails.router.spendableSat(privacy: .standard, $0) } ?? 0,
+            pendingSelection: amountRoute?.selectedRailID == .onchain ? .standard : currentPreference
         )
     }
 
-    /// The switch flipped: this payment prefers the other privacy and is
+    /// The route row: the selected source, a chevron when there is another.
+    private var routeRow: some View {
+        let options = sendSourceOptions
+        let fallback = amountRoute?.selectedRailID == .onchain
+            ? PaymentSourceCopy.savings
+            : PaymentSourceCopy.spendingTitle(activeMeltMint?.name)
+        return PaymentRouteRow(
+            direction: .send,
+            value: PaymentSourceList.selectedTitle(in: options) ?? fallback,
+            onOpen: options.count > 1 ? { showingSourceList = true } : nil
+        )
+    }
+
+    /// A source was picked in the list: this payment prefers it and is
     /// planned again. The remembered preference changes only when it's paid.
-    private func flipPrivacy(to preference: PaymentPrivacy) {
+    private func pickSource(_ option: PaymentSourceOption) {
         cancelMax()
         maxFeedback = nil
         errorMessage = nil
-        paymentPreference = preference
+        paymentPreference = option.privacy
+        if let url = option.mintURL, let mint = meltCompatibleMints.first(where: { $0.url == url }) {
+            selectedMint = mint
+        }
         guard step == .confirm else { return }
         if route.plan == nil {
-            // Flipped before the first plan landed: plan with the new preference.
+            // Picked before the first plan landed: plan with the new source.
             startRoutePlan()
         } else {
-            route.flip(router: rails.router, to: preference)
+            route.choose(router: rails.router, preference: option.privacy, mintURL: option.mintURL)
         }
+    }
+
+    /// What Savings can spend, for the note that points there.
+    private var savingsAvailableSat: UInt64 {
+        quoteRequest.map { rails.router.spendableSat(privacy: .standard, $0) } ?? 0
     }
 
     /// The selected rail's own review changed an option (fee speed, coins).
@@ -1521,16 +1559,9 @@ struct UnifiedSendView: View {
             canChangeMint: canChangeMint,
             onChooseMint: { showingMintPicker = true },
             updateOptions: { updateRouteOptions($0) },
-            railKind: kind
+            railKind: kind,
+            mintChosenInSourceList: showsRouteRow
         )
-    }
-
-    /// The switch shows before the first plan lands when both privacies can
-    /// take the payment, so nothing appears or moves once it does.
-    private var showsPrivacyRow: Bool {
-        if let plan = route.plan { return plan.showsSwitch }
-        guard let destination = paymentDestination else { return false }
-        return rails.router.privacyChoice(for: destination).showsSwitch
     }
 
     var body: some View {
@@ -1633,6 +1664,9 @@ struct UnifiedSendView: View {
                     .canvasSheetBackground()
             }
             .sheet(isPresented: $showingMintPicker) { mintPickerSheet }
+            .sheet(isPresented: $showingSourceList) {
+                PaymentSourceSheet(direction: .send, options: sendSourceOptions, onPick: pickSource)
+            }
             .sheet(item: $topUpContext) { context in
                 CashuTopUpInvoiceSheet(context: context, onComplete: {
                     topUpContext = nil
@@ -2327,7 +2361,7 @@ struct UnifiedSendView: View {
         let useSymbol = settings.useBitcoinSymbol
         let planning = plan == nil || route.isPlanning
         let noCandidates = plan?.hasNoCandidates == true
-        let note: (text: String, severity: ErrorSeverity)? = plan.flatMap(RouteCopy.note(for:))
+        let note: (text: String, severity: ErrorSeverity)? = plan.flatMap { RouteCopy.note(for: $0, savingsAvailableSat: savingsAvailableSat) }
             ?? (noCandidates ? ("No mint supports \(meltPaymentMethod.displayName) payments.", .caution) : nil)
             ?? rows.problem.map { ($0, .caution) }
             ?? errorMessage.map { ($0, errorSeverity == .error ? .caution : errorSeverity) }
@@ -2354,7 +2388,7 @@ struct UnifiedSendView: View {
             context: context
         ) {
             AnyView(Group {
-                if showsPrivacyRow { privacyRow }
+                if showsRouteRow { routeRow }
             })
         }
     }
@@ -2393,11 +2427,9 @@ struct UnifiedSendView: View {
         // VoiceOver reads the unit as a word, never a bare ₿.
         let paySpoken = "\(traits.payVerb) \(AmountFormatter.satsParts(displayAmount, useBitcoinSymbol: useSymbol).spoken)"
         let showsRows = quote != nil || traits.keepsRowsWithoutQuote
-        let note = RouteCopy.note(for: plan)
+        let note = RouteCopy.note(for: plan, savingsAvailableSat: savingsAvailableSat)
         return VStack(spacing: 0) {
-            // With the Private switch the review uses the compact hero, so
-            // flipping it moves no amount.
-            PayFlowScaffold(heroBand: plan.showsSwitch || traits.compactHero ? .compact : .standard) {
+            PayFlowScaffold(heroBand: traits.compactHero ? .compact : .standard) {
                 VStack(spacing: 8) {
                     if let candidate {
                         RailReviewPart(part: .hero, candidate: candidate, context: context)
@@ -2412,9 +2444,6 @@ struct UnifiedSendView: View {
                 VStack(spacing: 0) {
                     if showsRows, case let .melt(request, .onchain, _) = locked {
                         PaymentDetailTextRow(label: "To", value: request)
-                    }
-                    if plan.showsSwitch {
-                        privacyRow
                     }
                     if showsRows, let explanation = activeRouteExplanation {
                         CashuRequestRouteExplanationRow(explanation: explanation)
@@ -2528,7 +2557,8 @@ struct UnifiedSendView: View {
     // MARK: Pay
 
     /// Pays the reviewed quote through the router. The rail is fixed here;
-    /// a shown switch's position becomes the remembered Send preference.
+    /// with a choice of sources, the one paying becomes the remembered Send
+    /// preference.
     private func payRoute() {
         guard step == .confirm, !isWorking, !route.isPlanning,
               let plan = route.plan, let quote = plan.selectedQuote else { return }
@@ -2708,7 +2738,9 @@ struct UnifiedSendView: View {
         var rows: [PaymentStatusView.DetailRow] = []
         let committedTraits = committedQuote.map { RailReviewTraits.of(RailReviewKind($0)) }
         switch locked {
-        case .melt(let request, _, _) where isBitcoinDestination:
+        case .melt(let request, _, _) where isBitcoinDestination && rails.isOnchainAvailable:
+            // With Savings, the same rows for both sources; a Cashu-only
+            // wallet keeps the mint's rows below.
             if let quote = committedQuote {
                 rows = RailStatusRows.bitcoinRows(
                     for: quote,

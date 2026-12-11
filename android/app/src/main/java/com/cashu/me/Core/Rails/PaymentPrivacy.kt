@@ -1,11 +1,13 @@
 package com.cashu.me.Core.Rails
 
 /**
- * The one choice the user makes between rails (docs/product/onchain-wallet.md §1).
+ * Which kind of source a rail is (docs/product/onchain-wallet.md §1). An
+ * internal name only: users see the sources as Spending and Savings, never
+ * "private".
  *
- * [Private] pays or receives through the mint as ecash (the Cashu rail).
- * [Standard] pays or receives on-chain from this wallet and is visible on the
- * blockchain (the on-chain rail).
+ * [Private] is Spending: ecash at one of the user's mints (the Cashu rail).
+ * [Standard] is Savings: the user's own on-chain Bitcoin, whose payments are
+ * public on the Bitcoin network (the on-chain rail).
  */
 enum class PaymentPrivacy {
     Private,

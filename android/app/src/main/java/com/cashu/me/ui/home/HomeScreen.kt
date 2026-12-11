@@ -69,6 +69,7 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.Core.HomeBalance
+import com.cashu.me.Core.Rails.PaymentRailID
 import com.cashu.me.Core.HomeBalanceCycle
 import com.cashu.me.Core.HomeBalanceStep
 import com.cashu.me.Core.Protocols.CurrencyAmount
@@ -174,6 +175,17 @@ fun HomeScreen(
             useBitcoinSymbol = settings.useBitcoinSymbol,
         )
     }
+    // Once Savings exists, the balance's spoken value adds the split
+    // between the two sources (onchain-wallet.md §2); nothing visible changes.
+    val railStatuses = rails?.statuses?.collectAsState()?.value
+    val savingsStatus = railStatuses?.get(PaymentRailID.Onchain)?.takeIf { it.isAvailable }
+    val sourceSplit = savingsStatus?.let { savings ->
+        HomeBalance.sourceSplitSpoken(
+            spendingSat = railStatuses[PaymentRailID.Cashu]?.spendableSat ?: 0L,
+            savingsSat = savings.spendableSat,
+            formatter = formatter,
+        )
+    }
     // Every step of the tap cycle (bitcoin → fiat → private) gets the same
     // selection tick, fired here rather than from a state change so a price
     // that drops out never buzzes.
@@ -251,6 +263,7 @@ fun HomeScreen(
                         statusMessage = PREPARING_WALLET_LABEL.takeIf {
                             paymentActions.isPreparingWallet
                         },
+                        satAccessibilityDetail = sourceSplit,
                     )
                 },
                 triptych = {
@@ -489,6 +502,8 @@ private fun HomeBalanceHero(
     formatter: AmountFormatter,
     statusMessage: String?,
     useBitcoinSymbol: Boolean = false,
+    /** Spoken after the sat balance: the Spending / Savings split, once Savings exists. */
+    satAccessibilityDetail: String? = null,
 ) {
     val units = HomeBalance.homeBalanceUnits(balancesByUnit)
     val resolvedUnit = HomeBalance.resolvedUnit(persistedUnit, units)
@@ -547,6 +562,7 @@ private fun HomeBalanceHero(
                         useBitcoinSymbol = useBitcoinSymbol,
                         statusMessage = statusMessage,
                         onCycle = onCycle,
+                        accessibilityDetail = satAccessibilityDetail.takeIf { isSat },
                     )
                 }
             } else {
@@ -559,6 +575,7 @@ private fun HomeBalanceHero(
                     useBitcoinSymbol = useBitcoinSymbol,
                     statusMessage = statusMessage,
                     onCycle = onCycle,
+                    accessibilityDetail = satAccessibilityDetail,
                 )
             }
         }
@@ -613,6 +630,7 @@ private fun UnitBalancePage(
     statusMessage: String?,
     onCycle: (HomeBalanceStep) -> Unit,
     useBitcoinSymbol: Boolean = false,
+    accessibilityDetail: String? = null,
 ) {
     val isSat = unit.equals("sat", ignoreCase = true)
     val current = HomeBalanceCycle.current(
@@ -638,6 +656,7 @@ private fun UnitBalancePage(
         primaryClickLabel = phrase.replaceFirstChar { it.uppercase() },
         hidden = hidden,
         primaryMaxWidth = homeBalanceMaxWidth(),
+        accessibilityDetail = accessibilityDetail,
         modifier = Modifier.fillMaxWidth(),
     )
 }

@@ -116,4 +116,14 @@ class HomeBalanceTest {
         assertEquals("show balance in USD", HomeBalanceCycle.actionPhrase(HomeBalanceStep.Unit, fiatText = null, unitName = HomeBalanceCycle.unitName("usd")))
         assertEquals("show balance in FOO", HomeBalanceCycle.actionPhrase(HomeBalanceStep.Unit, fiatText = null, unitName = HomeBalanceCycle.unitName("foo")))
     }
+
+    @Test
+    fun `once Savings exists the spoken balance adds the split between the two sources`() {
+        val formatter = AmountFormatter(java.util.Locale.US)
+        assertEquals(
+            "Spending 849,719 sats, Savings 79,438 sats",
+            HomeBalance.sourceSplitSpoken(spendingSat = 849_719, savingsSat = 79_438, formatter = formatter),
+        )
+        assertEquals("Spending 1 sat, Savings 0 sats", HomeBalance.sourceSplitSpoken(1, 0, formatter))
+    }
 }

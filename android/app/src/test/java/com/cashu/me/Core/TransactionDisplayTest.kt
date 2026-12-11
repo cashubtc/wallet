@@ -176,13 +176,19 @@ class TransactionDisplayTest {
         val walletSend = mintSend.copy(
             onchainRail = com.cashu.me.Models.OnchainRailDetails(txid = "txid", network = "bitcoin", confirmations = 0, feeRateSatPerVb = 2.0),
         )
-        val shared = listOf("Amount", "To", "Network fee", "Total", "From", "Private", "Status", "Date")
+        // The source shows only in From (onchain-wallet.md §2); no "Private" row.
+        val shared = listOf("Amount", "To", "Network fee", "Total", "From", "Status", "Date")
         val mintLabels = TransactionDisplay.detailFields(mintSend, showsPrivacy = true).map { it.label }
         val walletLabels = TransactionDisplay.detailFields(walletSend, showsPrivacy = true).map { it.label }
         assertEquals(shared + "Transaction ID", mintLabels)
         assertEquals(shared + listOf("Fee rate", "Transaction ID"), walletLabels)
-        assertEquals("Ecash · mint.example", TransactionDisplay.detailFields(mintSend).single { it.label == "From" }.value)
-        assertEquals("Your Bitcoin", TransactionDisplay.detailFields(walletSend).single { it.label == "From" }.value)
+        assertEquals(
+            "Spending · mint.example",
+            TransactionDisplay.detailFields(mintSend, showsPrivacy = true).single { it.label == "From" }.value,
+        )
+        assertEquals("Savings", TransactionDisplay.detailFields(walletSend).single { it.label == "From" }.value)
+        // A Cashu-only wallet has one source: its receipt names the mint.
+        assertEquals("mint.example", TransactionDisplay.detailFields(mintSend).single { it.label == "From" }.value)
         assertEquals(TransactionDisplay.title(mintSend), TransactionDisplay.title(walletSend))
     }
 

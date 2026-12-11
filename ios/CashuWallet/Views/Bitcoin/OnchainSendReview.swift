@@ -3,12 +3,14 @@ import SwiftUI
 // MARK: - Copy
 
 enum OnchainSendCopy {
+    /// The amount row's words when Savings can't cover the payment (§5).
     @MainActor
     static func notEnough(available: UInt64) -> String {
-        "Not enough on-chain balance. \(AmountFormatter.sats(available, useBitcoinSymbol: SettingsManager.shared.useBitcoinSymbol)) available"
+        PaymentSourceCopy.notEnoughIn(.standard, availableSat: available)
     }
 
-    static let successTitle = "Sent on-chain"
+    /// Every Bitcoin-address send is titled the same, whichever source paid (§8).
+    static let successTitle = RailStatusRows.bitcoinSentTitle
     static let explorerAction = "View in Explorer"
     /// The status face while a payment's broadcast outcome is unknown.
     static let checkingTitle = "Checking Payment"
@@ -56,9 +58,10 @@ enum OnchainBitcoinReview {
             ),
             networkFee: quote.map { feeText($0.feeSat, settings: settings) },
             total: quote.map { AmountFormatter.sats($0.totalSat, useBitcoinSymbol: useSymbol) },
-            from: "Your Bitcoin · \(coins)",
-            fromHint: "Chooses which coins pay for this",
-            fromAction: .chooseCoins,
+            detailLabel: "Coins",
+            detailValue: coins,
+            detailHint: "Chooses which coins pay for this",
+            detailAction: .chooseCoins,
             problem: problem
         )
     }

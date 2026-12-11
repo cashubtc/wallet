@@ -15,18 +15,17 @@ class BitcoinSendDetailsTest {
         SendPaymentDetailKey.NetworkFee,
         SendPaymentDetailKey.Total,
         SendPaymentDetailKey.From,
-        SendPaymentDetailKey.Private,
     )
 
     private fun mint() = bitcoinSendPaymentDetails(
         address, 10_000,
         SendPaymentDetailValue.Sats(900, isUpperBound = true),
         SendPaymentDetailValue.Sats(10_900, excludesMintFees = true),
-        "Ecash · Big", isPrivate = true,
+        "Spending · Big",
     )
 
     private fun onchain() = bitcoinSendPaymentDetails(
-        address, 10_000, SendPaymentDetailValue.Sats(281), SendPaymentDetailValue.Sats(10_281), "Your Bitcoin", isPrivate = false,
+        address, 10_000, SendPaymentDetailValue.Sats(281), SendPaymentDetailValue.Sats(10_281), "Savings",
     )
 
     @Test
@@ -34,8 +33,10 @@ class BitcoinSendDetailsTest {
         assertEquals(order, mint().keys)
         assertEquals(order, onchain().keys)
         assertEquals(mint().rows.map { it.label }, onchain().rows.map { it.label })
-        assertEquals(SendPaymentDetailValue.Text("Yes"), mint().rows.last().value)
-        assertEquals(SendPaymentDetailValue.Text("No"), onchain().rows.last().value)
+        // The source is named in From; there is no "Private" row.
+        assertEquals(SendPaymentDetailValue.Text("Spending · Big"), mint().rows.last().value)
+        assertEquals(SendPaymentDetailValue.Text("Savings"), onchain().rows.last().value)
+        assertEquals(order, onchainSendPaymentDetails(address, 10_000, 281).keys)
     }
 
     @Test

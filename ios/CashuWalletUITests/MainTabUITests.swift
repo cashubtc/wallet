@@ -443,13 +443,12 @@ final class ActivityDetailUITests: XCTestCase {
                 XCTAssertTrue(app.images["Completed"].exists)
             }
             if id.hasSuffix("-bitcoin") {
-                // A Bitcoin receipt names the mint in its To row, the same
-                // rows as the wallet's own on-chain receipt (§8).
-                XCTAssertTrue(app.staticTexts["To"].exists)
-                let mintSide = app.descendants(matching: .any).matching(
-                    NSPredicate(format: "value BEGINSWITH %@ OR label BEGINSWITH %@", "Ecash", "Ecash")
-                ).firstMatch
-                XCTAssertTrue(mintSide.exists, "The To row names the mint")
+                // A Cashu-only wallet (no Savings) keeps its Bitcoin receipt
+                // rows: the mint and the address, and never a Private row.
+                XCTAssertTrue(app.staticTexts["Mint"].exists)
+                XCTAssertTrue(app.descendants(matching: .any)
+                    .matching(NSPredicate(format: "label BEGINSWITH %@", "Address")).firstMatch.exists)
+                XCTAssertFalse(app.staticTexts["Private"].exists, "Receipts never say Private")
             } else {
                 XCTAssertTrue(app.staticTexts["Mint"].exists)
             }

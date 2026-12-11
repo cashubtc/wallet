@@ -17,7 +17,7 @@
 		49661FD82FAA37B5E48F70BD /* OnchainTransactionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B8F4353D67890CC1CFDFF15 /* OnchainTransactionDetailView.swift */; };
 		E762CA7504B3B3FBF0AB8D7B /* OnchainReceiveAddressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACF089E8B43E8E615EAAC37F /* OnchainReceiveAddressView.swift */; };
 		FC4132FF80F9328E7CB7B3F7 /* OnchainSendReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C83B4210CDDF126ECB87EA /* OnchainSendReview.swift */; };
-		0A24BD765D6B78E1CB3D5F5A /* PrivatePaymentToggleRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77D8730FAF26F91607DE17D8 /* PrivatePaymentToggleRow.swift */; };
+		0A24BD765D6B78E1CB3D5F5A /* PaymentSourceRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77D8730FAF26F91607DE17D8 /* PaymentSourceRoute.swift */; };
 		56EE8B6FCDCF666ABA02BAF0 /* OnchainPaymentRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38A3F8CA63E40CFCD7D537D8 /* OnchainPaymentRail.swift */; };
 		4FBEEB3366AB728862452E8A /* FakeOnchainWalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41CCDF2A2EA18632A25CBC50 /* FakeOnchainWalletService.swift */; };
 		87E301D5BE5F4624333DD359 /* BdkOnchainWalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 769F42C3926A9E9E31CCC880 /* BdkOnchainWalletService.swift */; };
@@ -292,7 +292,7 @@
 		6B8F4353D67890CC1CFDFF15 /* OnchainTransactionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainTransactionDetailView.swift; sourceTree = "<group>"; };
 		ACF089E8B43E8E615EAAC37F /* OnchainReceiveAddressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainReceiveAddressView.swift; sourceTree = "<group>"; };
 		04C83B4210CDDF126ECB87EA /* OnchainSendReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainSendReview.swift; sourceTree = "<group>"; };
-		77D8730FAF26F91607DE17D8 /* PrivatePaymentToggleRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivatePaymentToggleRow.swift; sourceTree = "<group>"; };
+		77D8730FAF26F91607DE17D8 /* PaymentSourceRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentSourceRoute.swift; sourceTree = "<group>"; };
 		38A3F8CA63E40CFCD7D537D8 /* OnchainPaymentRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainPaymentRail.swift; sourceTree = "<group>"; };
 		41CCDF2A2EA18632A25CBC50 /* FakeOnchainWalletService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeOnchainWalletService.swift; sourceTree = "<group>"; };
 		769F42C3926A9E9E31CCC880 /* BdkOnchainWalletService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BdkOnchainWalletService.swift; sourceTree = "<group>"; };
@@ -580,7 +580,7 @@
 		0BD490311C4FE1C7E617A8D0 /* Bitcoin */ = {
 			isa = PBXGroup;
 			children = (
-				77D8730FAF26F91607DE17D8 /* PrivatePaymentToggleRow.swift */,
+				77D8730FAF26F91607DE17D8 /* PaymentSourceRoute.swift */,
 				04C83B4210CDDF126ECB87EA /* OnchainSendReview.swift */,
 				ACF089E8B43E8E615EAAC37F /* OnchainReceiveAddressView.swift */,
 				6B8F4353D67890CC1CFDFF15 /* OnchainTransactionDetailView.swift */,
@@ -1534,7 +1534,7 @@
 				87E301D5BE5F4624333DD359 /* BdkOnchainWalletService.swift in Sources */,
 				4FBEEB3366AB728862452E8A /* FakeOnchainWalletService.swift in Sources */,
 				56EE8B6FCDCF666ABA02BAF0 /* OnchainPaymentRail.swift in Sources */,
-				0A24BD765D6B78E1CB3D5F5A /* PrivatePaymentToggleRow.swift in Sources */,
+				0A24BD765D6B78E1CB3D5F5A /* PaymentSourceRoute.swift in Sources */,
 				FC4132FF80F9328E7CB7B3F7 /* OnchainSendReview.swift in Sources */,
 				E762CA7504B3B3FBF0AB8D7B /* OnchainReceiveAddressView.swift in Sources */,
 				49661FD82FAA37B5E48F70BD /* OnchainTransactionDetailView.swift in Sources */,

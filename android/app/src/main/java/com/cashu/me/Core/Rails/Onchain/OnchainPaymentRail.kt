@@ -142,7 +142,7 @@ class OnchainPaymentRail(
 
     override val id: PaymentRailID = PaymentRailID.Onchain
     override val privacy: PaymentPrivacy = PaymentPrivacy.Standard
-    override val sourceLabel: String = "your on-chain balance"
+    override val sourceLabel: String = "Savings"
 
     private val mutableState = MutableStateFlow(OnchainRailState())
     val state: StateFlow<OnchainRailState> = mutableState.asStateFlow()

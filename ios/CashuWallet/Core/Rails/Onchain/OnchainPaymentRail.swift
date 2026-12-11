@@ -663,7 +663,7 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
 
     static func message(for error: Error) -> String {
         if let error = error as? OnchainWalletError, let text = error.errorDescription { return text }
-        return "Something went wrong with the on-chain wallet. Try again."
+        return "Something went wrong with Savings. Try again."
     }
 }
 

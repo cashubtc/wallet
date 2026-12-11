@@ -145,9 +145,7 @@ struct OnchainTransactionDetailView: View {
             fee: isOutgoing ? transaction.fee : nil,
             counterpartyAddress: details?.counterpartyAddress,
             ownAddress: details?.ownAddress,
-            railName: BitcoinReceiptRows.walletName,
-            isPrivate: false,
-            showsPrivate: true,
+            sourceName: BitcoinReceiptRows.savingsName,
             status: statusText,
             date: transaction.date,
             // Only a send's own fee rate is this wallet's to show.

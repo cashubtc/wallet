@@ -685,11 +685,22 @@ final class PrivacyDefaultPersistenceTests: XCTestCase {
         XCTAssertEqual(SettingsStore(storage: storage).receivePrivacyPreference, .standard)
     }
 
-    func testSwitchCopy() {
-        XCTAssertEqual(PrivatePaymentToggleRow.supportingText(context: .send, isPrivate: true), "Paid through your mint as ecash")
-        XCTAssertEqual(PrivatePaymentToggleRow.supportingText(context: .send, isPrivate: false), "Sent on-chain. Visible on the blockchain")
-        XCTAssertEqual(PrivatePaymentToggleRow.supportingText(context: .receive, isPrivate: true), "Received as ecash at your mint")
-        XCTAssertEqual(PrivatePaymentToggleRow.supportingText(context: .receive, isPrivate: false), "Your own address. Visible on the blockchain")
+    func testSourceCopy() {
+        XCTAssertEqual(PaymentSourceCopy.spendingTitle("Testnut"), "Spending · Testnut")
+        XCTAssertEqual(PaymentSourceCopy.spendingTitle(nil), "Spending")
+        XCTAssertEqual(PaymentSourceCopy.name(.standard), "Savings")
+        XCTAssertEqual(PaymentSourceCopy.rowLabel(.send), "From")
+        XCTAssertEqual(PaymentSourceCopy.rowLabel(.receive), "To")
+        XCTAssertEqual(PaymentSourceCopy.listTitle(.send), "Pay from")
+        XCTAssertEqual(PaymentSourceCopy.listTitle(.receive), "Receive to")
+        XCTAssertEqual(PaymentSourceCopy.accessibilityLabel(.send, value: "Spending · Testnut"), "Pay from, Spending, Testnut")
+        XCTAssertEqual(PaymentSourceCopy.accessibilityLabel(.receive, value: "Savings"), "Receive to, Savings")
+        XCTAssertEqual(PaymentSourceCopy.accessibilityHint(.send), "Shows where this payment can come from")
+        XCTAssertEqual(PaymentSourceCopy.accessibilityHint(.receive), "Shows where this payment can go")
+        XCTAssertEqual(PaymentSourceCopy.receiveSpending, "Arrives at your mint")
+        XCTAssertEqual(PaymentSourceCopy.receiveSavings, "Your own address, public on the Bitcoin network")
+        XCTAssertEqual(PaymentSourceCopy.firstSentence("Couldn't reach the mint. Try again later."), "Couldn't reach the mint.")
+        XCTAssertEqual(PaymentSourceCopy.firstSentence("The mint didn't answer"), "The mint didn't answer.")
     }
 }
 
@@ -820,7 +831,7 @@ final class OnchainPaymentRailTests: XCTestCase {
         } catch let error as OnchainWalletError {
             XCTAssertEqual(error, .insufficientFunds(available: 100_000))
             let message = try XCTUnwrap(error.errorDescription)
-            XCTAssertTrue(message.hasPrefix("Not enough on-chain balance. "), message)
+            XCTAssertTrue(message.hasPrefix("Not enough in Savings. "), message)
             XCTAssertTrue(message.hasSuffix(" available"), message)
         }
     }

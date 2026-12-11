@@ -47,7 +47,7 @@ internal fun CashuMeltReview(
         context.decoded ?: PaymentRequestDecoder.decode(detail.request)
     }
     ConfirmFace(
-        privacyRow = context.privacyRow,
+        routeRow = context.routeRow,
         rail = LockedRail.Melt(detail.request, decoded, knownAmount = null),
         cashuRoute = null,
         amountSats = context.amountSats,
@@ -90,7 +90,7 @@ internal fun cashuMeltPaymentDetails(
 
 /**
  * A rail without rows of its own (§7: "a third rail fits without UI
- * changes"): the amount, its fee and total, the Private row and the notes.
+ * changes"): the amount, its fee and total, the route row and the notes.
  */
 @Composable
 internal fun GenericRailReview(option: RouteOption, context: RailReviewContext) {
@@ -140,7 +140,7 @@ internal fun GenericRailReview(option: RouteOption, context: RailReviewContext) 
                     }
                 }
                 Column(modifier = Modifier.fillMaxWidth().padding(top = CashuTheme.spacing.snug)) {
-                    context.privacyRow?.invoke()
+                    context.routeRow?.invoke()
                     if (quote != null) {
                         InspectorRow(
                             label = "Network fee",

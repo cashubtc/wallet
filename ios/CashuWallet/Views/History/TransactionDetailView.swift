@@ -4,7 +4,8 @@ struct TransactionDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject var walletManager: WalletManager
-    /// Whether the on-chain rail exists, which makes "Private" worth saying.
+    /// Whether Savings exists: only then does a Bitcoin receipt name its
+    /// source (Spending · <mint>); a Cashu-only wallet keeps its rows.
     @EnvironmentObject private var rails: PaymentRailRegistry
     /// Snapshot at open; [transaction] prefers the live wallet row so a
     /// successful open-check can flip Pending → Completed without dismissing.
@@ -438,10 +439,6 @@ struct TransactionDetailView: View {
             rows.append(("Status", statusFieldValue, nil))
         }
         rows.append(("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil))
-        // Only once payments can go either way: ecash through a mint is private.
-        if rails.isOnchainAvailable {
-            rows.append(("Private", transaction.isPrivatePayment ? "Yes" : "No", nil))
-        }
         if transaction.fee > 0 {
             rows.append(("Fee", formattedNativeFee, nil))
         }
@@ -452,7 +449,7 @@ struct TransactionDetailView: View {
             rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletManager.mints), nil))
             return rows
         }
-        if transaction.kind == .onchain, isSatUnit {
+        if transaction.kind == .onchain, isSatUnit, rails.isOnchainAvailable {
             // The same rows, in the same order, as the wallet's own on-chain
             // receipt (§8); a seen deposit's stage sits under its amount.
             let isOutgoing = transaction.type == .outgoing
@@ -463,9 +460,7 @@ struct TransactionDetailView: View {
                 fee: isOutgoing ? transaction.fee : nil,
                 counterpartyAddress: isOutgoing ? transaction.invoice : nil,
                 ownAddress: isOutgoing ? nil : transaction.invoice,
-                railName: BitcoinReceiptRows.mintName(mintName),
-                isPrivate: transaction.isPrivatePayment,
-                showsPrivate: rails.isOnchainAvailable,
+                sourceName: BitcoinReceiptRows.spendingName(mintName),
                 status: pendingDeposit == nil ? statusFieldValue : nil,
                 date: transaction.date,
                 txid: transaction.preimage

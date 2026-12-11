@@ -25,18 +25,23 @@ private struct ReceiveRequestFailure {
 struct ReceiveLightningView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
-    /// The payment rails. With Private off, an on-chain receive shows the
+    /// The payment rails. Received to Savings, an on-chain receive shows the
     /// wallet's own address instead of the mint's deposit address.
     @EnvironmentObject private var rails: PaymentRailRegistry
     @State private var ownAddress: RailReceiveRequest?
     @State private var ownAddressError: String?
     @State private var ownAddressTask: Task<Void, Never>?
-    /// This screen's privacy once set by the switch or a reopened quote;
-    /// nil follows the remembered default.
+    /// This screen's source (Spending or Savings) once picked in the
+    /// "Receive to" list or set by a reopened quote; nil follows the
+    /// remembered default.
     @State private var receivePrivacy: PaymentPrivacy?
-    /// The user flipped the switch on this receive: copying, sharing or a
+    /// The user picked a source on this receive: copying, sharing or a
     /// payment arriving saves that choice as the Receive preference.
     @State private var receivePrivacyFlipped = false
+    /// The Spending mint picked in the "Receive to" list for this receive.
+    @State private var receiveMintURL: String?
+    /// The "Receive to" source list is open.
+    @State private var showingReceiveSources = false
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var npcService = NPCService.shared
@@ -125,12 +130,28 @@ struct ReceiveLightningView: View {
         return mintQuote != nil && !isPaid && requestFailure == nil
     }
 
-    // MARK: Private switch (payment rails)
+    // MARK: Source (onchain-wallet.md §1)
 
-    /// Which privacies an on-chain receive can take: the mint's deposit
-    /// address (private), the wallet's own address (standard), or both.
+    /// Mints that hand out on-chain deposit addresses: the Spending sources.
+    private var receiveSpendingMints: [MintInfo] {
+        let mints = walletManager.mints.isEmpty
+            ? (walletManager.activeMint.map { [$0] } ?? [])
+            : walletManager.mints
+        return mints.filter { $0.supportedMintMethods.contains(.onchain) }
+    }
+
+    /// Savings can take this receive (its own address).
+    private var savingsCanReceive: Bool {
+        rails.onchain.isAvailable && rails.onchain.canReceive(.onchainAddress)
+    }
+
+    /// Which sources an on-chain receive can go to: a mint's deposit address
+    /// (Spending), the wallet's own address (Savings), or both.
     private var receivePrivacyChoice: PrivacyChoice {
-        rails.router.receivePrivacyChoice(for: .onchainAddress)
+        var privacies = Set<PaymentPrivacy>()
+        if !receiveSpendingMints.isEmpty { privacies.insert(.private) }
+        if savingsCanReceive { privacies.insert(.standard) }
+        return PaymentRouter.choice(from: privacies)
     }
 
     /// On-chain receive into the wallet's own address.
@@ -139,41 +160,87 @@ struct ReceiveLightningView: View {
             && receivePrivacyChoice.resolved(default: currentReceivePrivacy) == .standard
     }
 
-    /// This receive's privacy: the flipped one, else the remembered preference.
+    /// This receive's source: the picked one, else the remembered preference.
     private var currentReceivePrivacy: PaymentPrivacy {
         receivePrivacy ?? settings.receivePrivacyPreference
     }
 
-    private var receivePrivacyRow: some View {
-        PrivatePaymentToggleRow(context: .receive, isPrivate: Binding(
-            get: { currentReceivePrivacy.isPrivate },
-            set: { isPrivate in
-                let privacy = PaymentPrivacy(isPrivate: isPrivate)
-                guard privacy != currentReceivePrivacy else { return }
-                // Only this receive changes; the preference is saved when the
-                // user commits to the shown request.
-                receivePrivacy = privacy
-                receivePrivacyFlipped = true
-                receivePrivacyChanged()
+    /// The mint a Spending deposit address comes from: the picked one, the
+    /// shown address's, the active mint when it takes deposits, else the
+    /// first that does.
+    private var receiveSpendingMintURL: String? {
+        if let receiveMintURL { return receiveMintURL }
+        if let mintQuote, mintQuote.paymentMethod == .onchain, let url = mintQuote.mintURL { return url }
+        if let active = walletManager.activeMint, active.supportedMintMethods.contains(.onchain) { return active.url }
+        return receiveSpendingMints.first?.url
+    }
+
+    /// Savings exists, so the address names where it goes in a route row.
+    private var showsReceiveRouteRow: Bool { rails.isOnchainAvailable }
+
+    /// "Receive to": each mint that takes deposits, then Savings.
+    private var receiveSourceOptions: [PaymentSourceOption] {
+        PaymentSourceList.receive(
+            spendingMints: receiveSpendingMints,
+            selectedMintURL: receiveSpendingMintURL,
+            savingsAvailable: savingsCanReceive,
+            selected: receivePrivacyChoice.resolved(default: currentReceivePrivacy) ?? .private
+        )
+    }
+
+    /// The To route row under the QR; without Savings, the mint the address
+    /// comes from, as before.
+    @ViewBuilder
+    private func receiveRouteRow(mintName: String?) -> some View {
+        if showsReceiveRouteRow {
+            let options = receiveSourceOptions
+            let fallback = showsOwnAddress ? PaymentSourceCopy.savings : PaymentSourceCopy.spendingTitle(mintName)
+            PaymentRouteRow(
+                direction: .receive,
+                value: PaymentSourceList.selectedTitle(in: options) ?? fallback,
+                onOpen: options.count > 1 ? { showingReceiveSources = true } : nil
+            )
+        } else {
+            PaymentSourceDetailRow(label: "Mint", value: mintName ?? "—", action: nil)
+        }
+    }
+
+    /// A source was picked under the QR: show its address, making it the
+    /// first time it's needed. Only this receive changes; the preference is
+    /// saved when the user commits to the shown address.
+    private func pickReceiveSource(_ option: PaymentSourceOption) {
+        let privacy = option.privacy
+        if privacy != currentReceivePrivacy {
+            receivePrivacy = privacy
+            receivePrivacyFlipped = true
+        }
+        if let url = option.mintURL, url != receiveSpendingMintURL || onchainMintQuote == nil {
+            receiveMintURL = url
+            if mintQuote?.paymentMethod == .onchain, mintQuote?.mintURL != url {
+                // A payment may already be on its way to the old address.
+                trackAbandonedOnchainQuote()
+                createRequest(method: .onchain, amountless: false, mintURL: url)
+                return
             }
-        ))
+        }
+        receivePrivacyChanged()
     }
 
     /// The shown on-chain request was copied or shared, or a payment to it
-    /// arrived: a flipped switch becomes the remembered Receive preference.
+    /// arrived: a picked source becomes the remembered Receive preference.
     private func commitReceivePrivacy() {
         guard receivePrivacyFlipped, selectedMethod == .onchain, receivePrivacyChoice.showsSwitch else { return }
         settings.receivePrivacyPreference = currentReceivePrivacy
     }
 
-    /// The switch flipped under the QR: swap to the other address, making it
+    /// The source changed under the QR: swap to the other address, making it
     /// the first time it's needed.
     private func receivePrivacyChanged() {
         guard selectedMethod == .onchain else { return }
         if showsOwnAddress {
             if ownAddress == nil { createOwnAddress() }
-        } else if mintQuote == nil, !isCreatingRequest {
-            createRequest(method: .onchain, amountless: false)
+        } else if onchainMintQuote == nil, !isCreatingRequest {
+            createRequest(method: .onchain, amountless: false, mintURL: receiveSpendingMintURL)
         }
     }
 
@@ -202,8 +269,8 @@ struct ReceiveLightningView: View {
     }
 
     /// Every on-chain receive state (the mint's address or the wallet's own,
-    /// being made or shown) wears one card, so flipping Private changes values
-    /// in place and the sheet keeps its height.
+    /// being made or shown) wears one card, so picking another source changes
+    /// values in place and the sheet keeps its height.
     private var showsOnchainCard: Bool {
         guard selectedMethod == .onchain, requestFailure == nil, !isPaid else { return false }
         if showsOwnAddress { return ownAddressError == nil }
@@ -264,20 +331,16 @@ struct ReceiveLightningView: View {
             address: own ? ownAddress?.address : quote?.request,
             amountText: (own ? ownAddress?.amountSat : nil)
                 .map { AmountFormatter.sats($0, useBitcoinSymbol: useSymbol) } ?? "Any amount",
-            toText: own ? "Your Bitcoin" : mintName.map { "Ecash · \($0)" } ?? "Ecash",
             deposit: deposit.map { .init(status: $0.status, requiredConfirmations: $0.requiredConfirmations) },
             explorer: explorer.map { .init(label: $0.label, url: $0.url) },
             addressStatus: quote.flatMap { quote in
                 if case .expired = depositStatus(for: quote) { return .expired }
                 return nil
             },
-            privateValue: receivePrivacyChoice.showsSwitch ? nil : (own ? "No" : nil),
             primaryTitle: deposit == nil ? "Copy Address" : (needsAttention ? "Retry Now" : "Done"),
             primaryHint: deposit == nil ? "Copies the Bitcoin address" : "Closes this screen",
             isBusy: isCreatingRequest && !own,
-            privacyRow: {
-                if receivePrivacyChoice.showsSwitch { receivePrivacyRow }
-            },
+            routeRow: { receiveRouteRow(mintName: mintName) },
             onCopy: copyShownOnchainAddress,
             onShare: shareShownOnchainAddress,
             onPrimary: {
@@ -295,6 +358,9 @@ struct ReceiveLightningView: View {
         )
         .sheet(isPresented: $showShareSheet) {
             ShareSheet(items: [qrShareText])
+        }
+        .sheet(isPresented: $showingReceiveSources) {
+            PaymentSourceSheet(direction: .receive, options: receiveSourceOptions, onPick: pickReceiveSource)
         }
         .sheet(isPresented: $showTechnicalDetails) {
             if let quote {
@@ -370,7 +436,7 @@ struct ReceiveLightningView: View {
                     requestFailureView(failure)
                         .transition(.opacity)
                 } else if showsOnchainCard {
-                    // One card for both rails: a flip changes values only.
+                    // One card for both sources: a pick changes values only.
                     onchainCard
                         .transition(.opacity)
                 } else if showsOwnAddress {
@@ -989,8 +1055,8 @@ struct ReceiveLightningView: View {
                     }
 
                     VStack(spacing: 0) {
-                        if quote.paymentMethod == .onchain, receivePrivacyChoice.showsSwitch {
-                            receivePrivacyRow
+                        if quote.paymentMethod == .onchain, showsReceiveRouteRow {
+                            receiveRouteRow(mintName: mintDisplayValue(for: quote))
                         }
                         if quote.paymentMethod == .onchain {
                             // An address that expired with nothing paid has no
@@ -1681,9 +1747,18 @@ struct ReceiveLightningView: View {
         )
     }
 
-    private func createRequest(method requestMethod: PaymentMethodKind, amountless: Bool, forceNew: Bool = false) {
+    private func createRequest(
+        method requestMethod: PaymentMethodKind,
+        amountless: Bool,
+        forceNew: Bool = false,
+        mintURL: String? = nil
+    ) {
         let requestedUnit = effectiveUnit
-        let requestedMintURL = mintQuote?.mintURL ?? walletManager.activeMint?.url
+        // An on-chain address comes from the Spending source picked for it.
+        let requestedMintURL = mintURL
+            ?? (requestMethod == .onchain ? receiveSpendingMintURL : nil)
+            ?? mintQuote?.mintURL
+            ?? walletManager.activeMint?.url
         // Onchain is always amountless (sender decides). Lightning/BOLT12 require a value.
         // Amount is in the active unit's base units (sats, or eur/usd cents, …).
         let requestAmount: UInt64? = (amountless || requestMethod == .onchain) ? nil : (amountBaseUnits > 0 ? amountBaseUnits : nil)

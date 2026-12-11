@@ -291,7 +291,7 @@ data class OnchainPublicDescriptors(
  */
 sealed class OnchainWalletException(message: String) : Exception(message) {
     class InsufficientFunds(val neededSat: Long, val availableSat: Long) :
-        OnchainWalletException("Not enough on-chain balance. $availableSat sat available")
+        OnchainWalletException("Not enough in Savings. $availableSat sat available")
 
     class InvalidAddress : OnchainWalletException("This address isn't for this Bitcoin network.")
 

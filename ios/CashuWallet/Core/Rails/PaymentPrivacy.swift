@@ -1,8 +1,9 @@
 import Foundation
 
-/// The one payment choice the user ever sees: whether a payment stays private
-/// (ecash through a mint) or goes the standard way (on-chain from this wallet,
-/// visible on the blockchain). See docs/product/onchain-wallet.md §1.
+/// Which kind of source a payment uses: `.private` is Spending (ecash through
+/// a mint), `.standard` is Savings (on-chain from this wallet, public on the
+/// Bitcoin network). Users only ever see "Spending" and "Savings"; see
+/// docs/product/onchain-wallet.md §1.
 enum PaymentPrivacy: String, Codable, Hashable, Sendable, CaseIterable {
     /// Paid or received through a mint as ecash.
     case `private`
@@ -17,7 +18,7 @@ enum PaymentPrivacy: String, Codable, Hashable, Sendable, CaseIterable {
     }
 }
 
-/// Which privacies a payment can take. Drives whether the Private switch is
+/// Which sources a payment can take. Drives whether the route row offers a
 /// shown: only `.choosable` shows it ("no dead control").
 enum PrivacyChoice: Equatable, Sendable {
     /// No rail can handle this payment.

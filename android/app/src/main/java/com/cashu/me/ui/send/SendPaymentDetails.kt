@@ -39,8 +39,8 @@ internal enum class SendPaymentDetailKey {
     Mint,
     Memo,
     Route,
+    /** Where a Bitcoin-address payment came from: "Spending · <mint>" or "Savings" (§8). */
     From,
-    Private,
     TransactionId,
 }
 
@@ -97,7 +97,7 @@ internal data class SendPaymentDetails(
                 SendPaymentDetailKey.NetworkFee -> row.copy(value = summary.fee.detailValue(summary.isUpperBound))
                 SendPaymentDetailKey.Total -> row.copy(
                     // A Bitcoin-address payment keeps "Total" (§8).
-                    label = if (rows.any { it.key == SendPaymentDetailKey.Private }) row.label else summary.totalLabel,
+                    label = if (rows.any { it.key == SendPaymentDetailKey.From }) row.label else summary.totalLabel,
                     value = summary.total.detailValue(summary.isUpperBound),
                 )
                 else -> row
@@ -159,8 +159,8 @@ internal fun buildSendPaymentDetails(
 }
 
 /**
- * The on-chain rail's terminal rows (Private off): Method, To, Amount,
- * Network fee and Total. While sending they show the reviewed quote; the
+ * Savings' terminal rows: the shared Bitcoin rows (Amount, To, Network fee,
+ * Total, From "Savings"). While sending they show the reviewed quote; the
  * sent face replaces them with what was actually broadcast
  * ([onchainSendPaymentDetails] with a result). The rail refuses to sign a
  * payment whose fee grew or whose amount changed since review, so the two
@@ -170,9 +170,10 @@ internal fun onchainSendPaymentDetails(quote: com.cashu.me.Core.Rails.RailSendQu
     onchainSendPaymentDetails(quote.request.destination.address, quote.amountSat, quote.feeSat)
 
 /**
- * A Bitcoin-address payment's rows, whichever rail pays it
- * (docs/product/onchain-wallet.md §8): Amount, To, Network fee, Total, From,
- * Private; the rail's extras (the transaction ID) follow once sent.
+ * A Bitcoin-address payment's rows, whichever source pays it
+ * (docs/product/onchain-wallet.md §8): Amount, To, Network fee, Total, From
+ * ("Spending · <mint>" or "Savings"); the source's extras (the transaction
+ * ID) follow once sent.
  */
 internal fun bitcoinSendPaymentDetails(
     address: String,
@@ -180,7 +181,6 @@ internal fun bitcoinSendPaymentDetails(
     networkFee: SendPaymentDetailValue,
     total: SendPaymentDetailValue,
     from: String,
-    isPrivate: Boolean,
 ): SendPaymentDetails = SendPaymentDetails(
     listOf(
         satsRow(SendPaymentDetailKey.Amount, "Amount", amount),
@@ -188,7 +188,6 @@ internal fun bitcoinSendPaymentDetails(
         SendPaymentDetailRow(SendPaymentDetailKey.NetworkFee, "Network fee", networkFee, valueMonospaced = true),
         SendPaymentDetailRow(SendPaymentDetailKey.Total, "Total", total, valueMonospaced = true),
         textRow(SendPaymentDetailKey.From, "From", from),
-        textRow(SendPaymentDetailKey.Private, "Private", if (isPrivate) "Yes" else "No"),
     ),
 )
 
@@ -197,7 +196,7 @@ internal fun onchainSendPaymentDetails(
     result: com.cashu.me.Core.Rails.RailSendResult,
     sending: SendPaymentDetails,
 ): SendPaymentDetails {
-    if (sending.rows.any { it.key == SendPaymentDetailKey.Private }) {
+    if (sending.rows.any { it.key == SendPaymentDetailKey.From }) {
         // The shared Bitcoin rows (§8): what was broadcast, then its id.
         val amount = result.amountSat.takeIf { it > 0 }
         val rows = sending.rows.map { row ->
@@ -228,29 +227,12 @@ internal fun onchainSendPaymentDetails(
 }
 
 internal fun onchainSendPaymentDetails(address: String, amountSat: Long, feeSat: Long): SendPaymentDetails =
-    SendPaymentDetails(
-        listOf(
-            textRow(SendPaymentDetailKey.Method, "Method", "On-chain, from this wallet"),
-            textRow(
-                SendPaymentDetailKey.Destination,
-                "To",
-                address,
-                valueMonospaced = true,
-            ),
-            satsRow(SendPaymentDetailKey.Amount, "Amount", amountSat),
-            SendPaymentDetailRow(
-                key = SendPaymentDetailKey.NetworkFee,
-                label = "Network fee",
-                value = SendPaymentDetailValue.Sats(feeSat),
-                valueMonospaced = true,
-            ),
-            SendPaymentDetailRow(
-                key = SendPaymentDetailKey.Total,
-                label = "Total",
-                value = SendPaymentDetailValue.Sats(amountSat + feeSat),
-                valueMonospaced = true,
-            ),
-        ),
+    bitcoinSendPaymentDetails(
+        address = address,
+        amount = amountSat,
+        networkFee = SendPaymentDetailValue.Sats(feeSat),
+        total = SendPaymentDetailValue.Sats(amountSat + feeSat),
+        from = "Savings",
     )
 
 private fun buildMeltDetails(

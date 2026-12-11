@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Settings → Bitcoin. Shown only while the on-chain rail is available (debug
-/// builds also show it without, for the debug switch). Private by default,
-/// the chain server, coins, the watch-only descriptor, and Advanced.
+/// Settings → Savings: the wallet's own on-chain Bitcoin. Shown only while
+/// Savings is available (debug builds also show it without, for the debug
+/// switch). Balance, the Pay from / Receive to defaults, the chain server,
+/// coins, the watch-only descriptor, and Advanced (onchain-wallet.md §5).
 struct BitcoinSettingsView: View {
     @EnvironmentObject private var rails: PaymentRailRegistry
     @ObservedObject private var settings = SettingsManager.shared
@@ -33,58 +34,36 @@ private struct BitcoinSettingsContent: View {
             .frame(maxWidth: .infinity)
         }
         .refreshable { await rails.refreshOnchain() }
-        .navigationTitle("Bitcoin")
+        .navigationTitle(PaymentSourceCopy.savings)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .accessibilityIdentifier("settings-bitcoin-screen")
+        .accessibilityIdentifier("settings-savings-screen")
         .bottomSheetBackdropHost()
     }
 
-    /// One direction's remembered preference, its caption the switch's.
-    private func privacyPreferenceToggle(
+    /// One direction's remembered source, as a native menu picker.
+    private func sourcePreferencePicker(
         title: String,
-        context: PrivatePaymentToggleRow.Context,
         preference: Binding<PaymentPrivacy>,
         identifier: String
     ) -> some View {
-        Toggle(isOn: Binding(
-            get: { preference.wrappedValue.isPrivate },
-            set: { preference.wrappedValue = PaymentPrivacy(isPrivate: $0) }
-        )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(PrivatePaymentToggleRow.supportingText(context: context, isPrivate: preference.wrappedValue.isPrivate))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        Picker(selection: preference) {
+            Text(PaymentSourceCopy.spending).tag(PaymentPrivacy.private)
+            Text(PaymentSourceCopy.savings).tag(PaymentPrivacy.standard)
+        } label: {
+            Text(title)
         }
+        .pickerStyle(.menu)
         .padding(.horizontal, 4)
-        .padding(.vertical, 14)
+        .padding(.vertical, 8)
+        .frame(minHeight: 44)
         .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder
     private var availableSections: some View {
-        SettingsSectionGroup("Private by default") {
-            privacyPreferenceToggle(
-                title: "Sending",
-                context: .send,
-                preference: $settings.sendPrivacyPreference,
-                identifier: "settings-bitcoin-private-sending"
-            )
-            privacyPreferenceToggle(
-                title: "Receiving",
-                context: .receive,
-                preference: $settings.receivePrivacyPreference,
-                identifier: "settings-bitcoin-private-receiving"
-            )
-        }
-        SettingsSectionFooter {
-            Text("Payments that can go either way start with these. Private pays and receives through your mint as ecash. Off uses this wallet's own Bitcoin, visible on the blockchain. The switch on a payment changes only that payment, and is remembered once you send it, or copy or share the address.")
-        }
-
-        SettingsSectionGroup("Wallet") {
+        SettingsSectionGroup(PaymentSourceCopy.savings) {
             BitcoinValueRow(
-                title: "On-chain balance",
+                title: "Savings balance",
                 icon: "bitcoinsign.circle",
                 value: AmountFormatter.sats(rail.balance.spendableSat, useBitcoinSymbol: settings.useBitcoinSymbol)
             )
@@ -96,6 +75,22 @@ private struct BitcoinSettingsContent: View {
                 )
             }
             BitcoinValueRow(title: "Status", icon: "arrow.triangle.2.circlepath", value: syncStatus)
+        }
+
+        SettingsSectionGroup("Defaults") {
+            sourcePreferencePicker(
+                title: PaymentSourceCopy.listTitle(.send),
+                preference: $settings.sendPrivacyPreference,
+                identifier: "settings-savings-pay-from"
+            )
+            sourcePreferencePicker(
+                title: PaymentSourceCopy.listTitle(.receive),
+                preference: $settings.receivePrivacyPreference,
+                identifier: "settings-savings-receive-to"
+            )
+        }
+        SettingsSectionFooter {
+            Text(BitcoinSettingsCopy.defaultsFooter)
         }
 
         SettingsSectionGroup("Server") {
@@ -136,6 +131,9 @@ private struct BitcoinSettingsContent: View {
 }
 
 enum BitcoinSettingsCopy {
+    /// The Settings row's supporting text.
+    static let rowSupportingText = "Your own Bitcoin: server, coins, backup"
+    static let defaultsFooter = "Spending pays through your mint. Savings uses your own Bitcoin; its payments are public on the Bitcoin network. You can change it on each payment."
     static let serverPrivacyFooter = "Your Bitcoin addresses and balance are visible to this server. Use your own for full privacy."
     static let descriptorFooter = "Lets apps watch this wallet. It can't spend."
 }
@@ -392,7 +390,7 @@ struct BitcoinCoinsView: View {
             } else if let errorMessage, coins.isEmpty {
                 Text(errorMessage).foregroundStyle(.secondary)
             } else if coins.isEmpty {
-                Text("No coins yet. Bitcoin you receive on-chain shows up here.")
+                Text("No coins yet. Bitcoin you receive to Savings shows up here.")
                     .foregroundStyle(.secondary)
             } else {
                 Section {

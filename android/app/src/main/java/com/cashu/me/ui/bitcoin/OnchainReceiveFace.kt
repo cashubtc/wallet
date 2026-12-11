@@ -53,9 +53,9 @@ import com.cashu.me.ui.theme.CashuTheme
 import kotlinx.coroutines.CancellationException
 
 /**
- * Receive → on-chain address with Private off (§5): this wallet's own next
- * unused address (a BIP21 URI when an amount was entered), in the same face
- * as the mint's deposit address (§8, [BitcoinAddressReceiveFace]). A payment
+ * Receive → Bitcoin address to Savings (§5): this wallet's own next unused
+ * address (a BIP21 URI when an amount was entered), in the same face as the
+ * mint's deposit address (§8, [BitcoinAddressReceiveFace]). A payment
  * to the address shows in the Amount row as seen and confirming, and as a
  * pending History row.
  */
@@ -63,7 +63,7 @@ import kotlinx.coroutines.CancellationException
 internal fun OnchainOwnAddressFace(
     rail: OnchainPaymentRail,
     amountSat: Long?,
-    privacyRow: (@Composable () -> Unit)?,
+    routeRow: (@Composable () -> Unit)?,
     onRequestChanged: (RailReceiveRequest?) -> Unit,
     modifier: Modifier = Modifier,
     /** The shown address was copied or shared, or a payment to it arrived. */
@@ -119,9 +119,8 @@ internal fun OnchainOwnAddressFace(
         address = current?.address,
         error = error,
         onRetry = { attempt += 1 },
-        privacyRow = privacyRow,
+        routeRow = routeRow,
         amountValue = amountValue,
-        toValue = "Your Bitcoin",
         explorerUrl = current?.address?.let { address -> railState.network?.explorerAddressUrl(address) },
         onOpenExplorer = { url -> context.openInBrowser(url) },
         onCopyAddress = {
@@ -142,20 +141,20 @@ internal fun OnchainOwnAddressFace(
 }
 
 /**
- * Receive → Bitcoin address, both rails (§8): one sheet at one height — the
- * QR, the Private row, Address (copy), Amount ("Any amount"), To ("Ecash ·
- * <mint>" or "Your Bitcoin"), View in explorer, and "Copy address". Every row
- * is one line and always present, so flipping Private only changes values;
- * the host cross-fades the face in place.
+ * Receive → Bitcoin address, both sources (§8): one sheet at one height — the
+ * QR, the To route row ("Spending · <mint>" or "Savings"), Address (copy),
+ * Amount ("Any amount"), View in explorer, and "Copy address". Every row is
+ * one line and always present, so picking another source only changes
+ * values; the host cross-fades the face in place.
  */
 @Composable
 internal fun BitcoinAddressReceiveFace(
     /** What the QR, Copy and Share carry; null while it loads. */
     qrContent: String?,
     address: String?,
-    privacyRow: (@Composable () -> Unit)?,
+    /** The To route row; the host always gives one (inert when there is one source). */
+    routeRow: (@Composable () -> Unit)?,
     amountValue: String,
-    toValue: String,
     explorerUrl: String?,
     onOpenExplorer: (String) -> Unit,
     onCopyAddress: () -> Unit,
@@ -184,7 +183,7 @@ internal fun BitcoinAddressReceiveFace(
                 )
             },
         ) {
-            privacyRow?.let { row -> Box(Modifier.testTag(BitcoinReceiveTags.Private)) { row() } }
+            routeRow?.let { row -> Box(Modifier.testTag(BitcoinReceiveTags.Route)) { row() } }
             Column(modifier = Modifier.fillMaxWidth()) {
                 BitcoinValueRow(
                     label = "Address",
@@ -203,7 +202,6 @@ internal fun BitcoinAddressReceiveFace(
                     enabled = enabled && (address != null || error != null),
                 )
                 BitcoinValueRow(label = "Amount", value = amountValue, tag = BitcoinReceiveTags.Amount, monospaced = false)
-                BitcoinValueRow(label = "To", value = toValue, tag = BitcoinReceiveTags.To, monospaced = false)
                 // Always present: a network without an explorer (regtest) keeps the row, inert.
                 ExplorerLinkRow(
                     label = "View address in block explorer",
@@ -234,10 +232,9 @@ internal fun BitcoinAddressReceiveFace(
 object BitcoinReceiveTags {
     const val Root = "cashu.receive.btc"
     const val Qr = "cashu.receive.btc.qr"
-    const val Private = "cashu.receive.btc.private"
+    const val Route = "cashu.receive.btc.route"
     const val Address = "cashu.receive.btc.address"
     const val Amount = "cashu.receive.btc.amount"
-    const val To = "cashu.receive.btc.to"
     const val Explorer = "cashu.receive.btc.explorer"
     const val Copy = "cashu.receive.btc.copy"
 }

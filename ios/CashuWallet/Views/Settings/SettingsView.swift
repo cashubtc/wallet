@@ -3,7 +3,7 @@ import LocalAuthentication
 
 struct SettingsView: View {
     @EnvironmentObject var walletManager: WalletManager
-    /// Settings → Bitcoin exists only while the on-chain rail is available.
+    /// Settings → Savings exists only while the on-chain rail is available.
     @EnvironmentObject private var rails: PaymentRailRegistry
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject var npcService = NPCService.shared
@@ -49,10 +49,7 @@ struct SettingsView: View {
                         lightningDetailView
                     }
                     if showsBitcoinSettings {
-                        navRow("Bitcoin", icon: "bitcoinsign.circle") {
-                            BitcoinSettingsView()
-                        }
-                        .accessibilityIdentifier("settings-bitcoin-row")
+                        savingsRow
                     }
                     navRow("Locked Ecash", icon: "lock.fill") {
                         p2pkDetailView
@@ -176,6 +173,36 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
+    }
+
+    /// Settings → Savings, with its supporting line (onchain-wallet.md §5).
+    private var savingsRow: some View {
+        NavigationLink {
+            BitcoinSettingsView()
+        } label: {
+            HStack(spacing: 14) {
+                SettingsRowIcon(systemName: "bitcoinsign.circle")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(PaymentSourceCopy.savings)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                    Text(BitcoinSettingsCopy.rowSupportingText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings-savings-row")
     }
 
     /// A `navRow` variant with a trailing status value ("On" / "Off"), matching

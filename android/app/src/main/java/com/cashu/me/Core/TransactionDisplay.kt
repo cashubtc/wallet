@@ -27,9 +27,9 @@ object TransactionDisplay {
     // read identically. [mints] names a transfer's destination; a mint the
     // wallet no longer holds is named by its host (iOS `displayTitle(mints:)`).
     fun title(transaction: WalletTransaction, mints: List<MintInfo> = emptyList()): String = when {
-        // The wallet's own on-chain rail reads like the mint's on-chain
-        // deposits and withdrawals: one wallet, one vocabulary. Which rail
-        // moved it shows only as "Private: Yes/No" on the detail.
+        // Savings reads like the mint's on-chain deposits and withdrawals:
+        // one wallet, one vocabulary. Which source moved it shows only in the
+        // detail's From / To row ("Spending · <mint>" or "Savings").
         transaction.onchainRail != null ->
             if (transaction.type == TransactionType.Incoming) "Bitcoin received" else "Bitcoin sent"
         // Neither received nor sent: both ends are the user's own mints, so
@@ -156,8 +156,8 @@ object TransactionDisplay {
     // name the wallet knows it by; the host is the fallback.
     fun detailFields(
         transaction: WalletTransaction,
-        // Shown once the wallet has a second rail, so the choice it records
-        // means something; a Cashu-only wallet's receipts stay as they were.
+        // Once the wallet has Savings, a Bitcoin payment's source is named
+        // ("Spending · <mint>"); a Cashu-only wallet's receipts stay as they were.
         showsPrivacy: Boolean = false,
         mintName: (String) -> String = ::mintHost,
     ): List<TransactionDetailField> =
@@ -165,7 +165,6 @@ object TransactionDisplay {
             ?: transaction.onchainRail?.let { onchainDetailFields(transaction, it) } ?: buildList {
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
-            if (showsPrivacy) add(TransactionDetailField(PrivacyLabel, "Yes"))
             if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit)))
             transaction.transfer?.let { transfer ->
                 // Both ends are the user's own mints; the Lightning payment
@@ -174,7 +173,16 @@ object TransactionDisplay {
                 add(TransactionDetailField("To", mintName(transfer.destinationMintUrl)))
                 return@buildList
             }
-            transaction.mintUrl?.let { add(TransactionDetailField("Mint", mintName(it))) }
+            val spendingDeposit = showsPrivacy && transaction.kind == TransactionKind.Onchain &&
+                transaction.type == TransactionType.Incoming
+            transaction.mintUrl?.let { url ->
+                // A deposit to a mint's Bitcoin address names where it went (§2).
+                if (spendingDeposit) {
+                    add(TransactionDetailField("To", spendingSource(mintName(url))))
+                } else {
+                    add(TransactionDetailField("Mint", mintName(url)))
+                }
+            }
             val descriptionHash = transaction.descriptionHash
             if (descriptionHash != null) {
                 add(TransactionDetailField("Hash", middleTruncated(descriptionHash), copyValue = descriptionHash))
@@ -199,12 +207,15 @@ object TransactionDisplay {
             }
         }
 
-    const val PrivacyLabel = "Private"
+    const val SavingsSource = "Savings"
+
+    /** "Spending · <mint>": ecash at one of the user's mints (onchain-wallet.md §1). */
+    fun spendingSource(mintName: String): String = "Spending · $mintName"
 
     /**
-     * A Bitcoin send's receipt reads the same whichever rail paid it
+     * A Bitcoin send's receipt reads the same whichever source paid it
      * (docs/product/onchain-wallet.md §8): Amount, To, Network fee, Total,
-     * From, Private, then Status and Date, then the rail's extras (the wallet's
+     * From ("Spending · <mint>" or "Savings"), then Status and Date, then the rail's extras (the wallet's
      * fee rate and block height; the transaction ID). Null for anything that
      * isn't an outgoing on-chain payment.
      */
@@ -242,13 +253,13 @@ object TransactionDisplay {
                 ),
             )
             add(TransactionDetailField("Total", formatNativeAmount(transaction.amount + transaction.fee, unit), monospaced = true))
-            val from = if (rail != null) {
-                "Your Bitcoin"
-            } else {
-                transaction.mintUrl?.let { "Ecash · ${mintName(it)}" } ?: "Ecash"
+            val from = when {
+                rail != null -> SavingsSource
+                // Without Savings there is one source, named by its mint.
+                !showsPrivacy -> transaction.mintUrl?.let(mintName)
+                else -> spendingSource(transaction.mintUrl?.let(mintName) ?: "your mint")
             }
-            add(TransactionDetailField("From", from))
-            if (rail != null || showsPrivacy) add(TransactionDetailField(PrivacyLabel, if (rail != null) "No" else "Yes"))
+            from?.let { add(TransactionDetailField("From", it)) }
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
             rail?.feeRateSatPerVb?.let { add(TransactionDetailField("Fee rate", formatFeeRate(it), monospaced = true)) }
@@ -268,19 +279,22 @@ object TransactionDisplay {
     }
 
     /**
-     * The on-chain rail's receipt (§2): Private: No, the address, Fee (only
-     * when paid), Fee rate, Status with confirmations, Date, Block height and
-     * the Transaction ID. The amount is the sheet's hero.
+     * Savings' receipt (§2): To "Savings" for a payment received (From
+     * "Savings" for one sent), the address, Fee (only when paid), Fee rate,
+     * Status with confirmations, Date, Block height and the Transaction ID.
+     * The amount is the sheet's hero.
      */
     private fun onchainDetailFields(
         transaction: WalletTransaction,
         details: com.cashu.me.Models.OnchainRailDetails,
     ): List<TransactionDetailField> = buildList {
-        add(TransactionDetailField(PrivacyLabel, "No"))
+        val incoming = transaction.type == TransactionType.Incoming
+        add(TransactionDetailField(if (incoming) "To" else "From", SavingsSource))
         transaction.invoice?.let { address ->
             add(
                 TransactionDetailField(
-                    label = if (transaction.type == TransactionType.Incoming) "From" else "To",
+                    // A payment received names the wallet's own address it arrived at.
+                    label = if (incoming) "Address" else "To",
                     value = middleTruncated(address),
                     copyValue = address,
                     monospaced = true,

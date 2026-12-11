@@ -106,7 +106,7 @@ class CashuPaymentRail(
 ) : PaymentRail {
     override val id: PaymentRailID = PaymentRailID.Cashu
     override val privacy: PaymentPrivacy = PaymentPrivacy.Private
-    override val sourceLabel: String = "your mint"
+    override val sourceLabel: String = "Spending"
 
     override val isAvailable: StateFlow<Boolean> = walletState
         .map { it.isRuntimeReady }
@@ -230,8 +230,31 @@ class CashuPaymentRail(
         if (meltQuote == null || operations == null) {
             return RailPaymentResult.Failed(id, IllegalStateException("No quote."))
         }
+        // Mints keep melt quotes briefly (often a minute). A quote that ran out
+        // while the user read the review is priced again at the same mint and
+        // speed, and paid only if it costs no more than what was reviewed.
+        val payable = if (needsFreshMeltQuote(meltQuote)) {
+            val fresh = try {
+                operations.createMeltQuote(
+                    request = detail.request,
+                    amountSats = meltQuote.amount,
+                    preferredMintURL = detail.mintUrl,
+                    onchainFeeTier = detail.selectedTier.takeIf { meltQuote.paymentMethod == PaymentMethodKind.Onchain },
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                null
+            }
+            if (fresh == null || fresh.amount != meltQuote.amount || fresh.feeReserve > meltQuote.feeReserve) {
+                return RailPaymentResult.Failed(id, MeltPriceChanged())
+            }
+            fresh
+        } else {
+            meltQuote
+        }
         return try {
-            val result = operations.meltTokens(meltQuote.id, detail.mintUrl)
+            val result = operations.meltTokens(payable.id, detail.mintUrl)
             if (result.settlement == MeltSettlement.Pending) {
                 RailPaymentResult.Pending(
                     railId = id,
@@ -348,4 +371,20 @@ fun WalletManager.cashuMeltOperations(): CashuMeltOperations {
         override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltPaymentResult =
             wallet.meltTokens(quoteId, mintUrl)
     }
+}
+
+/** Shown when a reviewed melt quote ran out and the mint's new price is higher (or unavailable). */
+const val MELT_PRICE_CHANGED_MESSAGE = "The mint's fee changed. Check it and send again."
+
+/** A reviewed melt quote expired and couldn't be replaced at the same price; nothing was paid. */
+class MeltPriceChanged : Exception(MELT_PRICE_CHANGED_MESSAGE)
+
+/**
+ * A melt quote that has expired, or will within a few seconds (the time a melt
+ * request takes to reach the mint).
+ */
+fun needsFreshMeltQuote(quote: MeltQuoteInfo, nowEpochSeconds: Long = System.currentTimeMillis() / 1000): Boolean {
+    val expiry = quote.expiryEpochSeconds ?: return false
+    if (expiry <= 0L) return false
+    return nowEpochSeconds + 5 >= expiry
 }

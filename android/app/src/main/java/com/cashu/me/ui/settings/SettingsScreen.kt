@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Contactless
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
+import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Lock
@@ -181,9 +182,9 @@ fun SettingsScreen(
             if (showsBitcoin) {
                 item("bitcoin") {
                     NavRow(
-                        title = "Bitcoin",
-                        leadingIcon = Icons.Outlined.CurrencyBitcoin,
-                        subtitle = "On-chain payments, server and coins",
+                        title = com.cashu.me.ui.bitcoin.SavingsSettingsTitle,
+                        leadingIcon = Icons.Outlined.Savings,
+                        subtitle = com.cashu.me.ui.bitcoin.SavingsSettingsSubtitle,
                         onClick = onOpenBitcoin,
                         modifier = Modifier.testTag(UiTestTags.SettingsBitcoin),
                     )

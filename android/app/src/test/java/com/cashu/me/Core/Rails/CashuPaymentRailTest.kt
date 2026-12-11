@@ -235,3 +235,28 @@ class CashuPaymentRailTest {
     }
 }
 
+
+class ExpiredMeltQuoteTest {
+    private fun melt(expiry: Long?) = com.cashu.me.Models.MeltQuoteInfo(
+        id = "q", mintUrl = "https://mint.example.com", amount = 5_000, feeReserve = 1_379,
+        paymentMethod = com.cashu.me.Models.PaymentMethodKind.Onchain,
+        state = com.cashu.me.Models.MeltQuoteState.Unpaid, expiryEpochSeconds = expiry,
+    )
+
+    @org.junit.Test
+    fun aQuoteThatExpiredOrIsAboutToNeedsAFreshOne() {
+        org.junit.Assert.assertTrue(com.cashu.me.Core.Rails.Cashu.needsFreshMeltQuote(melt(999), 1_000))
+        org.junit.Assert.assertTrue(com.cashu.me.Core.Rails.Cashu.needsFreshMeltQuote(melt(1_004), 1_000))
+        org.junit.Assert.assertFalse(com.cashu.me.Core.Rails.Cashu.needsFreshMeltQuote(melt(1_060), 1_000))
+        org.junit.Assert.assertFalse(com.cashu.me.Core.Rails.Cashu.needsFreshMeltQuote(melt(null), 1_000))
+        org.junit.Assert.assertFalse(com.cashu.me.Core.Rails.Cashu.needsFreshMeltQuote(melt(0), 1_000))
+    }
+
+    @org.junit.Test
+    fun aPriceChangeReadsAsItsOwnMessage() {
+        org.junit.Assert.assertEquals(
+            "The mint's fee changed. Check it and send again.",
+            com.cashu.me.Core.Wallet.WalletErrorMessages.classify(com.cashu.me.Core.Rails.Cashu.MeltPriceChanged()).text,
+        )
+    }
+}

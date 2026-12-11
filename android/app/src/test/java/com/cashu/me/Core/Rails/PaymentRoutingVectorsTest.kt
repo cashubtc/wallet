@@ -92,8 +92,8 @@ class PaymentRoutingVectorsTest {
     }
 
     @Test
-    fun `flipping the switch re-decides the same quotes for the flipped preference`() = runBlocking {
-        val both = routingVectors().first { it.getValue("name").jsonPrimitive.content == "Both can pay, private preferred" }
+    fun `picking the other source re-decides the same quotes for that preference`() = runBlocking {
+        val both = routingVectors().first { it.getValue("name").jsonPrimitive.content == "Both can pay, Spending preferred" }
         val rails = both.getValue("rails").jsonArray.map { VectorRail(it.jsonObject) }
         val router = PaymentRouter { rails }
         val plan = router.plan(PaymentDestination.BitcoinAddress("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"), AmountSat, PaymentPrivacy.Private)

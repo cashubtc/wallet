@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Receive → Bitcoin address, the same sheet and height whichever way the
-/// Private switch is set (onchain-wallet.md §8): QR, Private, Address (copy),
-/// Amount ("Any amount" without one), To ("Ecash · <mint>" or "Your
-/// Bitcoin"), the explorer once a payment is seen, and "Copy address".
-/// Flipping the switch cross-fades the QR and the values in place. Once a
-/// payment is seen its amount takes the QR's square, with its progress.
-struct OnchainReceiveCard<PrivacyRow: View>: View {
+/// Receive → Bitcoin address, the same sheet and height whichever source it
+/// goes to (onchain-wallet.md §8): QR, the To route row ("Spending · <mint>"
+/// or "Savings"), Address (copy), Amount ("Any amount" without one), the
+/// explorer, and "Copy Address". Picking another source cross-fades the QR
+/// and the values in place. Once a payment is seen its amount takes the QR's
+/// square, with its progress.
+struct OnchainReceiveCard<RouteRow: View>: View {
     struct Deposit: Equatable {
         let status: OnchainDepositStatus
         let requiredConfirmations: Int?
@@ -22,18 +22,16 @@ struct OnchainReceiveCard<PrivacyRow: View>: View {
     let paymentURI: String?
     let address: String?
     let amountText: String
-    let toText: String
     /// A seen payment, shown in the QR's square.
     let deposit: Deposit?
     let explorer: Explorer?
     /// A status the address itself has (expired with nothing paid).
     let addressStatus: OnchainDepositStatus?
-    /// "Private: No" when the switch isn't there to say it.
-    let privateValue: String?
     let primaryTitle: String
     let primaryHint: String
     let isBusy: Bool
-    @ViewBuilder let privacyRow: () -> PrivacyRow
+    /// The To route row, or the Mint row when there is no Savings.
+    @ViewBuilder let routeRow: () -> RouteRow
     let onCopy: () -> Void
     let onShare: () -> Void
     let onPrimary: () -> Void
@@ -73,7 +71,8 @@ struct OnchainReceiveCard<PrivacyRow: View>: View {
                 .animation(reduceMotion ? nil : CashuMotion.crossFade, value: showsDeposit)
             } details: {
                 VStack(spacing: 0) {
-                    privacyRow()
+                    routeRow()
+                        .disabled(isBusy)
                     if let addressStatus {
                         OnchainDepositStatusRow(status: addressStatus, useBitcoinSymbol: settings.useBitcoinSymbol)
                     }
@@ -86,17 +85,12 @@ struct OnchainReceiveCard<PrivacyRow: View>: View {
                     )
                     .disabled(isBusy)
                     PaymentMetadataRow(label: "Amount", value: amountText)
-                    PaymentMetadataRow(label: "To", value: toText)
-                        .accessibilityIdentifier("cashu.receive.onchain.to")
-                    if let privateValue {
-                        PaymentMetadataRow(label: "Private", value: privateValue)
-                    }
                     if let explorer {
                         PaymentExplorerLink(label: explorer.label, url: explorer.url)
                     }
                 }
                 .contentTransition(.opacity)
-                .animation(reduceMotion ? nil : CashuMotion.crossFade, value: toText)
+                .animation(reduceMotion ? nil : CashuMotion.crossFade, value: paymentURI)
                 .animation(reduceMotion ? nil : CashuMotion.crossFade, value: address)
                 .padding(.horizontal, 4)
             }

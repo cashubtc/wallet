@@ -691,34 +691,42 @@ final class RouteCopyTests: XCTestCase {
         ])
     }
 
-    func testKeepingPrivateSaysHowToPayOnchain() throws {
+    private func sats(_ value: UInt64) -> String {
+        AmountFormatter.sats(value, useBitcoinSymbol: SettingsManager.shared.useBitcoinSymbol)
+    }
+
+    func testSpendingShortPointsToSavingsWithSavingsBalance() throws {
         let short = plan(.private, cashu: .unaffordable(availableSat: 12_000, neededSat: 20_000), onchain: quoted(.onchain, .standard))
-        let note = try XCTUnwrap(RouteCopy.note(for: short))
-        XCTAssertTrue(note.text.hasPrefix("Not enough ecash. Turn off Private to pay on-chain ("), note.text)
-        XCTAssertTrue(note.text.filter(\.isNumber).contains("12000"), note.text)
-        XCTAssertTrue(note.text.hasSuffix(" available)"), note.text)
+        let note = try XCTUnwrap(RouteCopy.note(for: short, savingsAvailableSat: 79_438))
+        XCTAssertEqual(note.text, "Not enough in Spending. Pay from Savings instead (\(sats(79_438)) available).")
         XCTAssertEqual(note.severity, .caution, "a caution, never red")
 
-        let down = plan(.private, cashu: .failed(message: "The mint didn't answer"), onchain: quoted(.onchain, .standard))
-        XCTAssertEqual(RouteCopy.note(for: down)?.text, "The mint didn't answer. Turn off Private to pay on-chain.")
+        let down = plan(.private, cashu: .failed(message: "Couldn't reach the mint. Try again later."), onchain: quoted(.onchain, .standard))
+        XCTAssertEqual(RouteCopy.note(for: down, savingsAvailableSat: 0)?.text, "Couldn't reach the mint. Pay from Savings instead.")
     }
 
-    func testFallingBackToTheMintSaysSo() {
+    func testFallingBackToSpendingSaysSo() {
         let fellBack = plan(.standard, cashu: quoted(.cashu, .private), onchain: .unaffordable(availableSat: 4_000, neededSat: 10_000))
-        XCTAssertEqual(RouteCopy.note(for: fellBack)?.text, "Not enough on-chain balance, paying through your mint")
+        XCTAssertEqual(RouteCopy.note(for: fellBack, savingsAvailableSat: 4_000)?.text, "Not enough in Savings, paying from Spending.")
+        XCTAssertEqual(RouteCopy.note(for: fellBack, savingsAvailableSat: 4_000)?.severity, .info)
         XCTAssertEqual(fellBack.switchState, .disabled)
-        let reason = RouteCopy.switchReason(for: fellBack) ?? ""
-        XCTAssertTrue(reason.hasPrefix("Not enough on-chain balance. "), reason)
     }
 
-    func testADisabledSwitchSaysWhy() {
+    func testOtherSideCannotPayHasNoNote() {
         let serverDown = plan(.private, cashu: quoted(.cashu, .private), onchain: .failed(message: "The Bitcoin server didn't answer."))
         XCTAssertEqual(serverDown.note, .otherSideCannotPay)
-        XCTAssertNil(RouteCopy.note(for: serverDown), "the row's own text says it")
-        XCTAssertEqual(RouteCopy.switchReason(for: serverDown), "The Bitcoin server didn't answer.")
+        XCTAssertNil(RouteCopy.note(for: serverDown, savingsAvailableSat: 0), "the source list says why")
+    }
 
-        let both = plan(.private, cashu: quoted(.cashu, .private), onchain: quoted(.onchain, .standard))
-        XCTAssertNil(RouteCopy.switchReason(for: both), "an enabled switch keeps its usual caption")
+    func testNothingCanPayUsesTheSelectedSourcesOwnWords() {
+        let spending = plan(.private, cashu: .unaffordable(availableSat: 12_000, neededSat: 20_000),
+                            onchain: .unaffordable(availableSat: 4_000, neededSat: 20_000))
+        XCTAssertEqual(spending.note, .nothingCanPay)
+        XCTAssertEqual(RouteCopy.note(for: spending, savingsAvailableSat: 4_000)?.text, "Not enough in Spending. \(sats(12_000)) available")
+
+        let savings = plan(.standard, cashu: .unaffordable(availableSat: 12_000, neededSat: 20_000),
+                           onchain: .unaffordable(availableSat: 4_000, neededSat: 20_000))
+        XCTAssertEqual(RouteCopy.note(for: savings, savingsAvailableSat: 4_000)?.text, "Not enough in Savings. \(sats(4_000)) available")
     }
 
     func testTheReviewPicksTheRailsViewFromItsPayload() {
@@ -812,8 +820,13 @@ final class BitcoinReviewLookTests: XCTestCase {
         XCTAssertEqual(rows.speed.selected, .normal, "the quote's own target")
         XCTAssertFalse(rows.speed.offersCustom)
         XCTAssertTrue(rows.networkFee?.hasPrefix("Up to") == true, rows.networkFee ?? "")
-        XCTAssertEqual(rows.from, "Ecash · Coinmint")
-        XCTAssertEqual(rows.fromAction, .chooseMint)
+        XCTAssertEqual(rows.detailLabel, "Mint")
+        XCTAssertEqual(rows.detailValue, "Coinmint")
+        XCTAssertEqual(rows.detailAction, .chooseMint, "without a route row the Mint row chooses the mint")
+        var listed = context(mint: mint)
+        listed.mintChosenInSourceList = true
+        XCTAssertNil(EcashBitcoinReview.rows(candidate: candidate, context: listed).detailAction,
+                     "with the route row the source list chooses the mint")
 
         var picked = RailQuoteOptions()
         picked.mintFeeTier = .fast
@@ -837,13 +850,13 @@ final class BitcoinReviewLookTests: XCTestCase {
         }
         let viaMint = rows(ecash, nil)
         let onchain = rows(own, sent)
-        let order = ["Amount", "To", "Network fee", "Total", "From", "Private"]
+        let order = ["Amount", "To", "Network fee", "Total", "From"]
         XCTAssertEqual(viaMint.map(\.label), order)
         XCTAssertEqual(Array(onchain.map(\.label).prefix(order.count)), order, "the rail's extras come last")
         XCTAssertEqual(onchain.last?.label, "Transaction ID")
-        XCTAssertEqual(viaMint.first { $0.label == "Private" }?.value, "Yes")
-        XCTAssertEqual(onchain.first { $0.label == "Private" }?.value, "No")
-        XCTAssertEqual(onchain.first { $0.label == "From" }?.value, "Your Bitcoin")
+        XCTAssertFalse((viaMint + onchain).contains { $0.label == "Private" })
+        XCTAssertEqual(viaMint.first { $0.label == "From" }?.value, "Spending")
+        XCTAssertEqual(onchain.first { $0.label == "From" }?.value, "Savings")
         XCTAssertEqual(RailStatusRows.bitcoinSentTitle, "Bitcoin sent")
     }
 }
@@ -1000,12 +1013,12 @@ final class MintNetworkUseTests: XCTestCase {
 // MARK: - History receipts converge (§8)
 
 final class BitcoinReceiptRowTests: XCTestCase {
-    private func facts(outgoing: Bool, rail: String, isPrivate: Bool, extras: Bool) -> BitcoinReceiptRows.Facts {
+    private func facts(outgoing: Bool, rail: String, extras: Bool) -> BitcoinReceiptRows.Facts {
         BitcoinReceiptRows.Facts(
             isOutgoing: outgoing, amount: 10_000, fee: outgoing ? 281 : nil,
             counterpartyAddress: outgoing ? "tb1qdestination0000000000" : nil,
             ownAddress: outgoing ? nil : "tb1qreceiving00000000000",
-            railName: rail, isPrivate: isPrivate, showsPrivate: true,
+            sourceName: rail,
             status: "Confirmed", date: Date(timeIntervalSince1970: 1_700_000_000),
             feeRate: extras && outgoing ? "2 sat/vB" : nil,
             blockHeight: extras ? 840_000 : nil,
@@ -1014,26 +1027,295 @@ final class BitcoinReceiptRowTests: XCTestCase {
     }
 
     func testSentReceiptsHaveTheSameRowsInTheSameOrder() {
-        let viaMint = BitcoinReceiptRows.rows(facts(outgoing: true, rail: BitcoinReceiptRows.mintName("Coinmint"), isPrivate: true, extras: false))
-        let own = BitcoinReceiptRows.rows(facts(outgoing: true, rail: BitcoinReceiptRows.walletName, isPrivate: false, extras: true))
-        let lead = ["Amount", "To", "Network fee", "Total", "From", "Private", "Status", "Date"]
+        let viaMint = BitcoinReceiptRows.rows(facts(outgoing: true, rail: BitcoinReceiptRows.spendingName("Coinmint"), extras: false))
+        let own = BitcoinReceiptRows.rows(facts(outgoing: true, rail: BitcoinReceiptRows.savingsName, extras: true))
+        let lead = ["Amount", "To", "Network fee", "Total", "From", "Status", "Date"]
         XCTAssertEqual(Array(viaMint.map(\.label).prefix(lead.count)), lead)
         XCTAssertEqual(Array(own.map(\.label).prefix(lead.count)), lead)
         XCTAssertEqual(viaMint.map(\.label).last, "Transaction ID")
         XCTAssertEqual(Array(own.map(\.label).dropFirst(lead.count)), ["Fee rate", "Block height", "Transaction ID"], "extras last")
-        XCTAssertEqual(viaMint.first { $0.label == "From" }?.value, "Ecash · Coinmint")
-        XCTAssertEqual(own.first { $0.label == "From" }?.value, "Your Bitcoin")
-        XCTAssertEqual(own.first { $0.label == "Private" }?.value, "No")
+        XCTAssertEqual(viaMint.first { $0.label == "From" }?.value, "Spending · Coinmint")
+        XCTAssertEqual(own.first { $0.label == "From" }?.value, "Savings")
+        XCTAssertFalse((viaMint + own).contains { $0.label == "Private" }, "receipts drop Private")
         XCTAssertEqual(viaMint.first { $0.label == "To" }?.copyValue, "tb1qdestination0000000000")
     }
 
     func testReceivedReceiptsHaveTheSameRowsInTheSameOrder() {
-        let deposit = BitcoinReceiptRows.rows(facts(outgoing: false, rail: BitcoinReceiptRows.mintName("Coinmint"), isPrivate: true, extras: false))
-        let own = BitcoinReceiptRows.rows(facts(outgoing: false, rail: BitcoinReceiptRows.walletName, isPrivate: false, extras: true))
-        let lead = ["Amount", "Address", "To", "Private", "Status", "Date"]
+        let deposit = BitcoinReceiptRows.rows(facts(outgoing: false, rail: BitcoinReceiptRows.spendingName("Coinmint"), extras: false))
+        let own = BitcoinReceiptRows.rows(facts(outgoing: false, rail: BitcoinReceiptRows.savingsName, extras: true))
+        let lead = ["Amount", "Address", "To", "Status", "Date"]
         XCTAssertEqual(Array(deposit.map(\.label).prefix(lead.count)), lead)
         XCTAssertEqual(Array(own.map(\.label).prefix(lead.count)), lead)
         XCTAssertFalse(own.contains { $0.label == "Fee rate" }, "a receive's fee is the sender's")
-        XCTAssertEqual(deposit.first { $0.label == "To" }?.value, "Ecash · Coinmint")
+        XCTAssertEqual(deposit.first { $0.label == "To" }?.value, "Spending · Coinmint")
+        XCTAssertEqual(own.first { $0.label == "To" }?.value, "Savings")
+    }
+}
+
+// MARK: - Route row and source list (§1)
+
+@MainActor
+final class PaymentSourceListTests: XCTestCase {
+    private let request = RailQuoteRequest(destination: .bitcoinAddress("tb1qdest"), amountSat: 40_000)
+
+    private func sats(_ value: UInt64) -> String {
+        AmountFormatter.sats(value, useBitcoinSymbol: SettingsManager.shared.useBitcoinSymbol)
+    }
+
+    private func mint(_ name: String, balance: UInt64) -> MintInfo {
+        var mint = MintInfo(url: "https://\(name.lowercased()).example", name: name, isActive: true, balance: balance)
+        mint.supportedMeltMethods = [.onchain]
+        mint.supportedMintMethods = [.onchain]
+        return mint
+    }
+
+    private func meltQuote(at mint: MintInfo, fee: UInt64) -> RailQuoteResult {
+        let melt = MeltQuoteInfo(id: "m", mintUrl: mint.url, amount: 40_000, feeReserve: fee,
+                                 paymentMethod: .onchain, state: .unpaid, expiry: nil)
+        return .quoted(RailQuote(railID: .cashu, privacy: .private, request: request, amountSat: 40_000,
+                                 feeSat: fee, feeKind: .upTo, payload: .ecashMelt(melt)))
+    }
+
+    private func onchainQuote(fee: UInt64, kind: RailFeeKind = .exact) -> RailQuoteResult {
+        .quoted(RailQuote(railID: .onchain, privacy: .standard, request: request, amountSat: 40_000,
+                          feeSat: fee, feeKind: kind, payload: .balanceEstimate))
+    }
+
+    private func plan(_ preference: PaymentPrivacy, cashu: RailQuoteResult, onchain: RailQuoteResult) -> RoutePlan {
+        RoutePlan.decide(request: request, preference: preference, candidates: [
+            RouteCandidate(railID: .cashu, privacy: .private, result: cashu),
+            RouteCandidate(railID: .onchain, privacy: .standard, result: onchain),
+        ])
+    }
+
+    func testBothCanPayListsEachMintThenSavingsWithRealFees() {
+        let testnut = mint("Testnut", balance: 849_719)
+        let other = mint("Coinmint", balance: 12_000)
+        let options = PaymentSourceList.send(
+            plan: plan(.private, cashu: meltQuote(at: testnut, fee: 1_022), onchain: onchainQuote(fee: 281)),
+            amountSat: 40_000, spendingMints: [testnut, other], evaluatedMintURL: testnut.url,
+            savingsCanPay: true, savingsSpendableSat: 79_438, pendingSelection: .private
+        )
+        XCTAssertEqual(options.map(\.title), ["Spending · Testnut", "Spending · Coinmint", "Savings"], "mints first, then Savings")
+        XCTAssertEqual(options[0].supportingText, "Through your mint · \(sats(849_719)) available")
+        XCTAssertEqual(options[0].fee, "Up to \(sats(1_022))")
+        XCTAssertTrue(options[0].isSelected)
+        XCTAssertTrue(options[0].isEnabled)
+        XCTAssertEqual(options[1].disabledReason, "Not enough · \(sats(12_000)) available", "a mint short of the amount is listed, disabled")
+        XCTAssertEqual(options[1].supportingText, options[1].disabledReason, "its reason replaces the supporting text")
+        XCTAssertNil(options[1].fee)
+        XCTAssertEqual(options[2].supportingText, "Public on the Bitcoin network · \(sats(79_438)) available")
+        XCTAssertEqual(options[2].fee, sats(281))
+        XCTAssertFalse(options[2].isSelected)
+        XCTAssertEqual(PaymentSourceList.selectedTitle(in: options), "Spending · Testnut")
+    }
+
+    func testABalanceEstimateShowsNoFee() {
+        let testnut = mint("Testnut", balance: 849_719)
+        let estimate = RailQuoteResult.quoted(RailQuote(railID: .cashu, privacy: .private, request: request, amountSat: 40_000,
+                                                        feeSat: 0, feeKind: .unknown, payload: .balanceEstimate))
+        let options = PaymentSourceList.send(
+            plan: plan(.standard, cashu: estimate, onchain: onchainQuote(fee: 281)),
+            amountSat: 40_000, spendingMints: [testnut], evaluatedMintURL: testnut.url,
+            savingsCanPay: true, savingsSpendableSat: 79_438, pendingSelection: .standard
+        )
+        XCTAssertNil(options[0].fee, "never an invented number")
+        XCTAssertTrue(options[0].isEnabled)
+        XCTAssertEqual(PaymentSourceList.selectedTitle(in: options), "Savings")
+    }
+
+    func testUnaffordableAndFailedSourcesStayListedWithTheirReason() {
+        let testnut = mint("Testnut", balance: 12_000)
+        let short = PaymentSourceList.send(
+            plan: plan(.private, cashu: .unaffordable(availableSat: 12_000, neededSat: 40_000), onchain: onchainQuote(fee: 281)),
+            amountSat: 40_000, spendingMints: [testnut], evaluatedMintURL: testnut.url,
+            savingsCanPay: true, savingsSpendableSat: 79_438, pendingSelection: .private
+        )
+        XCTAssertEqual(short.count, 2)
+        XCTAssertEqual(short[0].disabledReason, "Not enough · \(sats(12_000)) available")
+        XCTAssertTrue(short[0].isSelected, "Spending stays selected; it is never switched to Savings automatically")
+        XCTAssertTrue(short[1].isEnabled)
+
+        let down = PaymentSourceList.send(
+            plan: plan(.private, cashu: meltQuote(at: testnut, fee: 10), onchain: .failed(message: "Couldn't reach the Bitcoin server. Check your connection.")),
+            amountSat: 1_000, spendingMints: [testnut], evaluatedMintURL: testnut.url,
+            savingsCanPay: true, savingsSpendableSat: 79_438, pendingSelection: .private
+        )
+        XCTAssertEqual(down[1].disabledReason, "Couldn't reach the Bitcoin server.", "the failure's first sentence")
+        XCTAssertNil(down[1].fee)
+    }
+
+    func testOneSourceOnlyGivesOneRow() {
+        let only = RoutePlan.decide(request: request, preference: .private, candidates: [
+            RouteCandidate(railID: .onchain, privacy: .standard, result: onchainQuote(fee: 281)),
+        ])
+        let options = PaymentSourceList.send(
+            plan: only, amountSat: 40_000, spendingMints: [], evaluatedMintURL: nil,
+            savingsCanPay: true, savingsSpendableSat: 79_438, pendingSelection: .private
+        )
+        XCTAssertEqual(options.map(\.title), ["Savings"], "the row names it without a chevron")
+        XCTAssertTrue(options[0].isSelected)
+    }
+
+    func testReceiveListsMintsThenSavingsWithoutFees() {
+        let testnut = mint("Testnut", balance: 0)
+        let options = PaymentSourceList.receive(
+            spendingMints: [testnut], selectedMintURL: testnut.url, savingsAvailable: true, selected: .standard
+        )
+        XCTAssertEqual(options.map(\.title), ["Spending · Testnut", "Savings"])
+        XCTAssertEqual(options.map(\.supportingText), ["Arrives at your mint", "Your own address, public on the Bitcoin network"])
+        XCTAssertTrue(options.allSatisfy { $0.fee == nil && $0.isEnabled })
+        XCTAssertEqual(PaymentSourceList.selectedTitle(in: options), "Savings")
+    }
+
+    func testPickingASpendingMintReplansWithThatMint() async {
+        let mintRail = MintRecordingRail()
+        let own = VectorRail(id: .onchain, privacy: .standard) { request in
+            .quoted(RailQuote(railID: .onchain, privacy: .standard, request: request, amountSat: request.amountSat,
+                              feeSat: 281, feeKind: .exact, payload: .balanceEstimate))
+        }
+        let router = PaymentRouter(rails: [mintRail, own])
+        let session = RoutedPaymentSession()
+        session.start(router: router, request: request, preference: .standard)
+        await settle(session)
+        XCTAssertEqual(session.plan?.selected?.railID, .onchain)
+        XCTAssertTrue(mintRail.askedMints.isEmpty, "the mint isn't asked while Savings is preferred")
+
+        session.choose(router: router, preference: .private, mintURL: "https://coinmint.example")
+        XCTAssertEqual(session.plan?.selected?.railID, .cashu, "the pick shows at once")
+        await settle(session)
+        XCTAssertEqual(session.options.mintURL, "https://coinmint.example")
+        XCTAssertEqual(mintRail.askedMints, ["https://coinmint.example"], "asked once, at the picked mint")
+        XCTAssertEqual(session.plan?.payable, true)
+    }
+
+    private func settle(_ session: RoutedPaymentSession) async {
+        for _ in 0..<200 where session.isPlanning || session.plan == nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+/// A mint rail that records which mint each quote was asked at.
+@MainActor
+private final class MintRecordingRail: SendingRail {
+    let id = PaymentRailID.cashu
+    let privacy = PaymentPrivacy.private
+    let revealsDestination = true
+    let isAvailable = true
+    let activity: [RailActivity] = []
+    private(set) var askedMints: [String?] = []
+
+    var balance: RailBalance { RailBalance(spendableSat: 100_000, pendingIncomingSat: 0, pendingOutgoingSat: 0) }
+    func canPay(_ destination: PaymentDestination) -> Bool { true }
+    func canReceive(_ kind: ReceiveKind) -> Bool { false }
+    func refresh() async {}
+    func spendableSat(for destination: PaymentDestination, options: RailQuoteOptions) -> UInt64 { 100_000 }
+
+    func quote(_ request: RailQuoteRequest) async -> RailQuoteResult {
+        askedMints.append(request.options.mintURL)
+        return .quoted(RailQuote(railID: id, privacy: privacy, request: request, amountSat: request.amountSat,
+                                 feeSat: 100, feeKind: .upTo, payload: .balanceEstimate))
+    }
+
+    func maxSendable(_ request: RailQuoteRequest) async -> RailMaxResult { .unavailable }
+    func pay(_ quote: RailQuote) async throws -> RailPaymentResult { .pending(RailPendingPayment(kind: .processing, railID: id, reference: nil)) }
+    func recheck(_ pending: RailPendingPayment) async -> RailPaymentResult { .pending(pending) }
+}
+
+// MARK: - Home balance split (§2)
+
+final class HomeBalanceSplitTests: XCTestCase {
+    func testTheSpokenBalanceNamesBothSources() {
+        let locale = Locale(identifier: "en_US")
+        XCTAssertEqual(
+            HomeBalance.spokenSplit(spendingSat: 849_719, savingsSat: 79_438, locale: locale),
+            "Spending 849,719 sats, Savings 79,438 sats"
+        )
+    }
+}
+
+// MARK: - No "Private" in what users read (§1)
+
+final class SourceWordingGuardTests: XCTestCase {
+    /// User-facing text never says "Private" or "non-private" (onchain-wallet.md
+    /// §1). Scans every string literal in the views, skipping comments and
+    /// accessibility identifiers. Allowed: the cryptographic term "private
+    /// key", and the onboarding tagline (a brand line about ecash, see the
+    /// allow-list) until product decides on it.
+    func testViewsNeverSayPrivate() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()   // CashuWalletTests
+            .deletingLastPathComponent()   // ios
+            .appendingPathComponent("CashuWallet/Views")
+            .resolvingSymlinksInPath()
+        try XCTSkipUnless(
+            FileManager.default.fileExists(atPath: root.path),
+            "Source tree not readable from the test host — source-scanning guards skipped"
+        )
+        let allowed = [
+            #"Private [Kk]ey"#,                 // nsec / P2PK keys
+            #"^Private cash\.\\nIn your pocket\.$"#, // onboarding tagline, pending a product call
+        ]
+        let literal = try NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)""#)
+        let forbidden = try NSRegularExpression(pattern: #"\bPrivate\b|\b[Nn]on-private\b"#)
+        let walker = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        var scanned = 0
+        var offenders: [String] = []
+        for case let url as URL in walker where url.pathExtension == "swift" {
+            scanned += 1
+            let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: .newlines)
+            for (index, rawLine) in lines.enumerated() {
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
+                if line.hasPrefix("//") || line.hasPrefix("*") || line.hasPrefix("/*") { continue }
+                if line.contains("accessibilityIdentifier(") || line.contains("#Preview") { continue }
+                let range = NSRange(line.startIndex..., in: line)
+                for match in literal.matches(in: line, range: range) {
+                    guard let textRange = Range(match.range(at: 1), in: line) else { continue }
+                    var text = String(line[textRange])
+                    for pattern in allowed {
+                        text = text.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+                    }
+                    let textNSRange = NSRange(text.startIndex..., in: text)
+                    if forbidden.firstMatch(in: text, range: textNSRange) != nil {
+                        offenders.append("\(url.lastPathComponent):\(index + 1): \(line[textRange])")
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(scanned, 0, "the views were scanned")
+        XCTAssertTrue(offenders.isEmpty, "User-facing text must say Spending/Savings, never Private: \(offenders)")
+    }
+
+    /// The guard itself catches the words it is for.
+    func testTheGuardPatternCatchesPrivate() throws {
+        let forbidden = try NSRegularExpression(pattern: #"\bPrivate\b|\b[Nn]on-private\b"#)
+        for text in ["Private", "Private: Yes", "Turn off Private to pay", "non-private"] {
+            XCTAssertNotNil(forbidden.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), text)
+        }
+        for text in ["Keep it private", "Spending · Testnut", "privacy"] {
+            XCTAssertNil(forbidden.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), text)
+        }
+    }
+}
+
+final class ExpiredMeltQuoteTests: XCTestCase {
+    private func melt(expiry: UInt64?) -> MeltQuoteInfo {
+        MeltQuoteInfo(id: "q", mintUrl: "https://mint.example.com", amount: 5_000, feeReserve: 1_379,
+                      paymentMethod: .onchain, state: .unpaid, expiry: expiry)
+    }
+
+    func testAQuoteThatExpiredOrIsAboutToNeedsAFreshOne() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        XCTAssertTrue(CashuPaymentRail.needsFreshQuote(melt(expiry: 999), now: now))
+        XCTAssertTrue(CashuPaymentRail.needsFreshQuote(melt(expiry: 1_004), now: now))
+        XCTAssertFalse(CashuPaymentRail.needsFreshQuote(melt(expiry: 1_060), now: now))
+        XCTAssertFalse(CashuPaymentRail.needsFreshQuote(melt(expiry: nil), now: now))
+        XCTAssertFalse(CashuPaymentRail.needsFreshQuote(melt(expiry: 0), now: now))
+    }
+
+    func testARefreshedQuoteStaysAtTheReviewedMint() {
+        let request = RailQuoteRequest(destination: .bitcoinAddress("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"), amountSat: 5_000)
+        XCTAssertEqual(request.pinningMint("https://mint.example.com").options.mintURL, "https://mint.example.com")
     }
 }

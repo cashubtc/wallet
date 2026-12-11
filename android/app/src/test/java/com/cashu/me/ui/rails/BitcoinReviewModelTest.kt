@@ -44,10 +44,13 @@ class BitcoinReviewModelTest {
         routeNotes: List<DetailNote> = emptyList(),
         confirmError: String? = null,
         payable: Boolean = true,
+        // A wallet with Savings: the review has its From route row.
+        routeRow: (@androidx.compose.runtime.Composable () -> Unit)? = {},
+        planningPrivacy: PaymentPrivacy = PaymentPrivacy.Private,
     ) = RailReviewContext(
         amountSats = 10_000,
         decoded = PaymentRequestDecodeResult.Onchain(address),
-        privacyRow = null,
+        routeRow = routeRow,
         routeNotes = routeNotes,
         payable = payable,
         requoting = requoting,
@@ -64,6 +67,7 @@ class BitcoinReviewModelTest {
         onChangeAmount = null,
         onPickMint = {},
         canPickMint = true,
+        planningPrivacy = planningPrivacy,
     )
 
     private val meltQuote = MeltQuoteInfo(
@@ -95,15 +99,20 @@ class BitcoinReviewModelTest {
             assertEquals(10_000L, model.amountSat)
             assertNotNull(model.networkFee)
             assertNotNull(model.total)
-            assertNotNull(model.from)
-            assertNotNull(model.onFrom)
+            assertNotNull(model.source.value)
             assertNull(model.note)
             assertTrue(model.sendEnabled)
         }
         assertTrue(cashu.networkFee!!.startsWith("Up to "))
         assertFalse(onchain.networkFee!!.startsWith("Up to "))
-        assertEquals("Ecash · Big", cashu.from)
-        assertEquals("Your Bitcoin · Automatic", onchain.from)
+        // The last row: the mint's name (chosen in the source list, so no
+        // chevron while there is a route row), or Savings' coins.
+        assertEquals("Mint", cashu.source.label)
+        assertEquals("Big", cashu.source.value)
+        assertNull(cashu.source.onClick)
+        assertEquals("Coins", onchain.source.label)
+        assertEquals("Automatic", onchain.source.value)
+        assertNotNull(onchain.source.onClick)
         // Speed: the mint's offered tiers, the wallet's three.
         assertEquals(FeeTier.Normal, cashu.speed.selected)
         assertEquals(setOf(FeeTier.Normal, FeeTier.Slow), cashu.speed.enabled)
@@ -147,10 +156,10 @@ class BitcoinReviewModelTest {
         val routed = cashuBitcoinReviewModel(
             failed,
             cashuDetail.copy(meltQuote = null),
-            context(routeNotes = listOf(DetailNote("The mint is offline. Turn off Private to pay on-chain.", NoticeSeverity.Caution))),
+            context(routeNotes = listOf(DetailNote("The mint is offline. Pay from Savings instead.", NoticeSeverity.Caution))),
             BitcoinReviewState(),
         )
-        assertEquals("The mint is offline. Turn off Private to pay on-chain.", routed.note?.text)
+        assertEquals("The mint is offline. Pay from Savings instead.", routed.note?.text)
         assertEquals("Retry", routed.note?.actionLabel)
 
         val returned = onchainBitcoinReviewModel(onchainQuoted, onchainDetail, context(confirmError = "Refused"), BitcoinReviewState())
@@ -163,7 +172,7 @@ class BitcoinReviewModelTest {
             BitcoinReviewState(),
         )
         assertEquals(NoticeSeverity.Caution, short.note?.severity)
-        assertTrue(short.note!!.text.startsWith("Not enough on-chain balance."))
+        assertTrue(short.note!!.text.startsWith("Not enough in Savings. "))
     }
 
     @Test
@@ -172,7 +181,17 @@ class BitcoinReviewModelTest {
         assertEquals(10_000L, pending.amountSat)
         assertNull(pending.networkFee)
         assertNull(pending.total)
-        assertNull(pending.from)
+        assertNull(pending.source.value)
+        assertEquals("Mint", pending.source.label)
         assertFalse(pending.sendEnabled)
+        assertEquals("Coins", pendingBitcoinReviewModel(context(planningPrivacy = PaymentPrivacy.Standard)).source.label)
+    }
+
+    @Test
+    fun `the mint is chosen in the source list, or on the Mint row while there is no Savings`() {
+        val withRoute = cashuBitcoinReviewModel(cashuQuoted, cashuDetail, context(), BitcoinReviewState())
+        assertNull(withRoute.source.onClick)
+        val noSavings = cashuBitcoinReviewModel(cashuQuoted, cashuDetail, context(routeRow = null), BitcoinReviewState())
+        assertNotNull(noSavings.source.onClick)
     }
 }

@@ -10,7 +10,7 @@ struct RouteCandidate: Equatable {
 }
 
 /// How a payment will be made: every candidate rail's quote, the one
-/// selected, and what the Private switch shows. Built by `PaymentRouter.plan`;
+/// selected, and what the route row's source list offers. Built by `PaymentRouter.plan`;
 /// the decision itself is `RoutePlan.decide`, pure so the shared vectors
 /// (CI/fixtures/payment-routing-vectors.json) drive it directly.
 /// See docs/product/onchain-wallet.md §7.
@@ -367,6 +367,21 @@ struct PaymentRouter {
         )
     }
 
+    /// Whether a rail of this privacy can take the destination now (the
+    /// source list's rows before the first plan lands).
+    func canPay(_ destination: PaymentDestination, privacy: PaymentPrivacy) -> Bool {
+        capableRails(for: destination).contains { $0.privacy == privacy }
+    }
+
+    /// What the rails of one privacy can spend on this payment: the source
+    /// list's "N available" and the note that points to the other source.
+    func spendableSat(privacy: PaymentPrivacy, _ request: RailQuoteRequest) -> UInt64 {
+        candidates(for: request.destination)
+            .filter { $0.privacy == privacy }
+            .map { $0.spendableSat(for: request.destination, options: request.options) }
+            .max() ?? 0
+    }
+
     /// The amount step's Max on one rail.
     func maxSendable(on railID: PaymentRailID, _ request: RailQuoteRequest) async -> RailMaxResult {
         guard let rail = sendingRail(railID) else { return .unavailable }
@@ -439,12 +454,23 @@ final class RoutedPaymentSession: ObservableObject {
         run { await router.plan(request, preference: preference) }
     }
 
-    /// The switch flipped: the other privacy is preferred for this payment.
+    /// Another privacy is preferred for this payment.
     /// The old quotes show at once; fresh ones follow.
     func flip(router: PaymentRouter, to preference: PaymentPrivacy) {
+        choose(router: router, preference: preference)
+    }
+
+    /// A source was picked in the source list: its privacy is preferred for
+    /// this payment and, for a Spending source, its mint pays. The plan is
+    /// made again; the old quotes show at once (pending) while fresh ones
+    /// come. The remembered preference is the screen's to save on commit.
+    func choose(router: PaymentRouter, preference: PaymentPrivacy, mintURL: String? = nil) {
         guard let current = plan else { return }
+        var next = options
+        if let mintURL { next.mintURL = mintURL }
+        options = next
         var request = current.request
-        request.options = options
+        request.options = next
         plan = current.withPreference(preference)
         run { await router.plan(request, preference: preference) }
     }

@@ -253,9 +253,36 @@ final class CashuPaymentRail: SendingRail {
 
     func pay(_ quote: RailQuote) async throws -> RailPaymentResult {
         cachedMaxQuote = nil
-        guard case .ecashMelt(let melt) = quote.payload, let walletManager else {
+        guard case .ecashMelt(var melt) = quote.payload, let walletManager else {
             let error = WalletError.networkError("This payment can't be made through a mint.")
             return .failed(RailPaymentFailure(error: error, message: error.walletMessage.text))
+        }
+        // Mints keep melt quotes briefly (often a minute). A quote that ran
+        // out while the user read the review is priced again at the same
+        // mint and speed; it is paid only if it costs no more than what was
+        // reviewed, otherwise the review shows the new price.
+        if Self.needsFreshQuote(melt) {
+            switch await self.quote(quote.request.pinningMint(melt.mintUrl)) {
+            case .quoted(let fresh):
+                guard case .ecashMelt(let freshMelt) = fresh.payload,
+                      freshMelt.amount == melt.amount,
+                      freshMelt.feeReserve <= melt.feeReserve else {
+                    return .failed(RailPaymentFailure(
+                        error: WalletError.networkError(Self.priceChangedMessage),
+                        message: Self.priceChangedMessage,
+                        severity: .caution,
+                        requiresFreshQuote: true
+                    ))
+                }
+                melt = freshMelt
+            case .unaffordable, .failed:
+                return .failed(RailPaymentFailure(
+                    error: WalletError.networkError(Self.priceChangedMessage),
+                    message: Self.priceChangedMessage,
+                    severity: .caution,
+                    requiresFreshQuote: true
+                ))
+            }
         }
         do {
             let result = try await walletManager.meltTokens(quoteId: melt.id, mintUrl: melt.mintUrl)
@@ -329,5 +356,29 @@ final class CashuPaymentRail: SendingRail {
             if destination.kind == .lightningAddress { return PaymentMethodKind.bolt11.displayName }
             return method.displayName
         } ?? "this"
+    }
+}
+
+// MARK: - Expired melt quotes
+
+extension CashuPaymentRail {
+    /// What the review shows when a quote ran out and the mint's new price is
+    /// higher than the one reviewed (or the mint couldn't price it again).
+    nonisolated static let priceChangedMessage = "The mint's fee changed. Check it and send again."
+
+    /// A melt quote that has expired, or will within a few seconds (the time a
+    /// melt request takes to reach the mint).
+    nonisolated static func needsFreshQuote(_ melt: MeltQuoteInfo, now: Date = Date()) -> Bool {
+        guard let expiry = melt.expiry, expiry > 0 else { return false }
+        return now.timeIntervalSince1970 + 5 >= Double(expiry)
+    }
+}
+
+extension RailQuoteRequest {
+    /// The same request, priced at `mintURL` (the mint the reviewed quote came from).
+    func pinningMint(_ mintURL: String) -> RailQuoteRequest {
+        var copy = self
+        copy.options.mintURL = mintURL
+        return copy
     }
 }

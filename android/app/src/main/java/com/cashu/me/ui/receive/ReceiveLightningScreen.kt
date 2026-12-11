@@ -172,8 +172,13 @@ import com.cashu.me.ui.bitcoin.LocalPaymentRails
 import com.cashu.me.ui.bitcoin.BitcoinAddressReceiveFace
 import com.cashu.me.ui.bitcoin.OnchainOwnAddressFace
 import androidx.compose.material.icons.outlined.Info
-import com.cashu.me.ui.bitcoin.PrivatePaymentContext
-import com.cashu.me.ui.bitcoin.PrivatePaymentRow
+import com.cashu.me.ui.rails.RouteDirection
+import com.cashu.me.ui.rails.RouteRow
+import com.cashu.me.ui.rails.RouteSource
+import com.cashu.me.ui.rails.RouteSourceKey
+import com.cashu.me.ui.rails.SourceListSheet
+import com.cashu.me.ui.rails.receiveRouteSources
+import com.cashu.me.ui.rails.spendingMintsForReceive
 import com.cashu.me.ui.bitcoin.collectOnchainRailState
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.rememberWalletHaptics
@@ -228,7 +233,7 @@ private sealed interface ReceiveLnFace {
     data object Input : ReceiveLnFace
     data class Display(val quote: MintQuoteInfo) : ReceiveLnFace
 
-    /** Private off: this wallet's own on-chain address, no mint involved. */
+    /** Savings: this wallet's own on-chain address, no mint involved. */
     data object OwnAddress : ReceiveLnFace
     data class Failure(
         val title: String,
@@ -363,14 +368,29 @@ fun ReceiveLightningScreen(
     } else walletState.activeMint
     val mintMethods = activeMint?.supportedMintMethods?.ifEmpty { listOf(PaymentMethodKind.Bolt11) }
         ?: listOf(PaymentMethodKind.Bolt11)
-    // The on-chain rail (docs/product/onchain-wallet.md §5): "On-chain address"
-    // is offered whenever the rail is available, mint or not. The Private row
-    // under the QR picks the mint's deposit address or the wallet's own.
+    // Savings (docs/product/onchain-wallet.md §5): "On-chain address" is
+    // offered whenever Savings is available, mint or not. The To route row
+    // under the QR opens "Receive to": a mint's deposit address (Spending) or
+    // the wallet's own (Savings).
     val rails = LocalPaymentRails.current
     val onchainRail = rails?.onchain
     val onchainState by collectOnchainRailState()
     val ownOnchainAvailable = onchainRail != null && onchainState?.isAvailable == true
-    val mintOnchainAvailable = activeMint != null && PaymentMethodKind.Onchain in mintMethods
+    // The mints that can hand out an on-chain deposit address: Spending's rows.
+    val receiveSpendingMints = spendingMintsForReceive(walletState.mints)
+    // The mint a Spending address comes from: the shown quote's, the one
+    // picked in the list, the active one, else the first that can.
+    var receiveMintOverride by remember { mutableStateOf<String?>(null) }
+    val onchainTargetMint = run {
+        fun find(url: String?) = url?.let { wanted ->
+            receiveSpendingMints.firstOrNull { MintUrlIdentity.normalized(it.url) == MintUrlIdentity.normalized(wanted) }
+        }
+        find(displayedQuote?.mintUrl?.takeIf { displayedQuote.paymentMethod == PaymentMethodKind.Onchain })
+            ?: find(receiveMintOverride)
+            ?: find(activeMint?.url)
+            ?: receiveSpendingMints.firstOrNull()
+    }
+    val mintOnchainAvailable = activeMint != null && onchainTargetMint != null
     val supportedMethods = when {
         // No mint: the wallet's own address is the one way in.
         ownOnchainAvailable && activeMint == null -> listOf(PaymentMethodKind.Onchain)
@@ -378,7 +398,7 @@ fun ReceiveLightningScreen(
             (mintMethods + PaymentMethodKind.Onchain).sortedBy { it.sortOrder }
         else -> mintMethods
     }
-    // Starts at the remembered Receive preference; flipping changes only the
+    // Starts at the remembered Receive preference; picking a source changes only the
     // request on screen until it is used (§1).
     var receivePrivacy by remember { mutableStateOf(settings.receivePrivacyPreference) }
     val onchainPrivacyChoice = buildSet {
@@ -453,6 +473,8 @@ fun ReceiveLightningScreen(
         amountless: Boolean,
         forceNew: Boolean = false,
         amountOverride: Long? = null,
+        /** The mint to ask; an on-chain address defaults to Spending's mint. */
+        targetMint: MintInfo? = null,
     ) {
         val explicit = amountOverride?.takeIf { it > 0L }
             ?: ReceiveAmountEntry.quoteAmount(
@@ -484,7 +506,11 @@ fun ReceiveLightningScreen(
                 requestMethod == PaymentMethodKind.Bolt12 &&
                     mintSupportsBolt12Description
             }
-        val targetMintUrl = activeMint.url
+        val targetMintUrl = (
+            targetMint
+                ?: onchainTargetMint.takeIf { requestMethod == PaymentMethodKind.Onchain }
+                ?: activeMint
+            ).url
         createRunner.launch(
             block = {
                 if (requestMethod == PaymentMethodKind.Onchain && !forceNew) {
@@ -644,15 +670,51 @@ fun ReceiveLightningScreen(
         if (onchainPrivacyChoice.size > 1) settingsManager.setReceivePrivacyPreference(onchainPrivacy)
     }
 
-    /** The Private row under an on-chain QR: swaps the mint's address and the wallet's own. */
-    fun setOnchainPrivacy(isPrivate: Boolean) {
-        receivePrivacy = PaymentPrivacy.of(isPrivate)
+    // "Receive to" (§1): Spending's mints, then Savings while it is available.
+    val onchainRouteKey = if (onchainPrivacy == PaymentPrivacy.Standard && ownOnchainAvailable) {
+        RouteSourceKey.Savings
+    } else {
+        onchainTargetMint?.let { RouteSourceKey.spending(it.url) }
+    }
+    val receiveRouteSources = receiveRouteSources(
+        spendingMints = if (mintOnchainAvailable) receiveSpendingMints else emptyList(),
+        savingsAvailable = ownOnchainAvailable,
+        selected = onchainRouteKey,
+    )
+    var receiveSourceListOpen by remember { mutableStateOf(false) }
+
+    /** A source picked in "Receive to": swaps the mint's address and the wallet's own, in place. */
+    fun pickReceiveSource(source: RouteSource) {
+        if (source.selected) return
         errorText = null
-        if (isPrivate) {
-            createMintRequest(PaymentMethodKind.Onchain, amountless = true)
-        } else {
+        val mintUrl = source.key.mintUrl
+        if (mintUrl == null) {
+            receivePrivacy = PaymentPrivacy.Standard
             face = ReceiveLnFace.OwnAddress
+        } else {
+            receivePrivacy = PaymentPrivacy.Private
+            receiveMintOverride = mintUrl
+            createMintRequest(
+                PaymentMethodKind.Onchain,
+                amountless = true,
+                targetMint = receiveSpendingMints.firstOrNull { it.url == mintUrl },
+            )
         }
+    }
+
+    /**
+     * The To route row under a Bitcoin address's QR (§1). Without Savings
+     * there is nothing to choose: the row only names the mint.
+     */
+    @Composable
+    fun ReceiveRouteRow(enabled: Boolean) {
+        val selected = receiveRouteSources.firstOrNull { it.selected }
+        RouteRow(
+            direction = RouteDirection.Receive,
+            value = if (ownOnchainAvailable) selected?.title else onchainTargetMint?.name,
+            onClick = { receiveSourceListOpen = true }
+                .takeIf { ownOnchainAvailable && receiveRouteSources.size > 1 && enabled },
+        )
     }
 
     /**
@@ -984,7 +1046,7 @@ fun ReceiveLightningScreen(
                     target is ReceiveLnFace.OwnAddress
             },
             label = "receive-lightning-face",
-            // A Bitcoin address either way is one anatomy (§8): the flip
+            // A Bitcoin address either way is one anatomy (§8): picking a source
             // cross-fades in place.
             crossFade = { initial, target -> initial.isBitcoinAddressFace && target.isBitcoinAddressFace },
         ) { current ->
@@ -1358,27 +1420,14 @@ fun ReceiveLightningScreen(
                     SideEffect { onchainCreatedAt = createdAt.takeIf { isOnchain } }
                     if (isOnchain && depositStatus?.isSeen != true) {
                         // The mint's deposit address in the same face as the
-                        // wallet's own (§8): flipping only changes values.
+                        // wallet's own (§8): picking a source only changes values.
                         BitcoinAddressReceiveFace(
                             qrContent = liveQuote.request.takeUnless { creating },
                             address = liveQuote.request,
-                            privacyRow = if (onchainPrivacyChoice.size > 1) {
-                                {
-                                    PrivatePaymentRow(
-                                        isPrivate = true,
-                                        onPrivateChange = ::setOnchainPrivacy,
-                                        context = PrivatePaymentContext.Receive,
-                                        enabled = !creating,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
+                            routeRow = { ReceiveRouteRow(enabled = !creating) },
                             amountValue = liveQuote.amount?.takeIf { it > 0 }
                                 ?.let { formatter.formatWalletSats(it, settings.useBitcoinSymbol) }
                                 ?: "Any amount",
-                            toValue = walletState.mints.firstOrNull { it.url == liveQuote.mintUrl }?.name
-                                ?.let { "Ecash · $it" } ?: "Ecash",
                             explorerUrl = OnchainExplorer.addressWebUrl(
                                 address = liveQuote.request,
                                 mintUrl = liveQuote.mintUrl ?: activeMint?.url,
@@ -1398,15 +1447,8 @@ fun ReceiveLightningScreen(
                             enabled = !creating,
                         )
                     } else DisplayFace(
-                        privacyRow = if (isOnchain && onchainPrivacyChoice.size > 1 && !onchainShowsPayment) {
-                            {
-                                PrivatePaymentRow(
-                                    isPrivate = true,
-                                    onPrivateChange = ::setOnchainPrivacy,
-                                    context = PrivatePaymentContext.Receive,
-                                    enabled = !creating,
-                                )
-                            }
+                        routeRow = if (isOnchain && onchainPrivacyChoice.size > 1 && !onchainShowsPayment) {
+                            { ReceiveRouteRow(enabled = !creating) }
                         } else {
                             null
                         },
@@ -1480,18 +1522,7 @@ fun ReceiveLightningScreen(
                     OnchainOwnAddressFace(
                         rail = onchainRail,
                         amountSat = null,
-                        privacyRow = if (onchainPrivacyChoice.size > 1) {
-                            {
-                                PrivatePaymentRow(
-                                    isPrivate = false,
-                                    onPrivateChange = ::setOnchainPrivacy,
-                                    context = PrivatePaymentContext.Receive,
-                                    enabled = !creating,
-                                )
-                            }
-                        } else {
-                            null
-                        },
+                        routeRow = { ReceiveRouteRow(enabled = !creating) },
                         onRequestChanged = { ownAddressRequest = it },
                         formatSats = { formatter.formatWalletSats(it, settings.useBitcoinSymbol) },
                         // Copied, shared, or paid: the own address was committed to (§1).
@@ -1524,6 +1555,18 @@ fun ReceiveLightningScreen(
     if (lightningAddressOpen) {
         LightningAddressReceiveModal(npcService, settingsManager, onDismiss = { lightningAddressOpen = false })
     }
+    if (receiveSourceListOpen) {
+        SourceListSheet(
+            direction = RouteDirection.Receive,
+            sources = receiveRouteSources,
+            onSelect = { source ->
+                receiveSourceListOpen = false
+                pickReceiveSource(source)
+            },
+            onDismiss = { receiveSourceListOpen = false },
+        )
+    }
+
     if (mintPickerOpen) {
         MintPickerSheet(
             mints = walletState.mints,
@@ -1772,8 +1815,8 @@ private val PaymentMethodKind.copyActionTitle: String
 
 @Composable
 private fun DisplayFace(
-    // Under the QR of an on-chain address, when both rails can receive.
-    privacyRow: (@Composable () -> Unit)?,
+    // Under the QR of an on-chain address, when both sources can receive.
+    routeRow: (@Composable () -> Unit)?,
     quote: MintQuoteInfo,
     creating: Boolean,
     amountLabel: String?,
@@ -1870,7 +1913,7 @@ private fun DisplayFace(
                 }
             },
         ) {
-            privacyRow?.invoke()
+            routeRow?.invoke()
             if (amountLabel != null) {
                 GeneratedInvoiceAmount(
                     amount = quote.amount ?: 0L,

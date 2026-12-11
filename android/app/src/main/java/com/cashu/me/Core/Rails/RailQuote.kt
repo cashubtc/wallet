@@ -115,7 +115,7 @@ data class RouteOption(
     val canPay: Boolean get() = quote != null
 }
 
-/** The Private row on Review (§7 step 3–5). */
+/** The route row's source list on Review (§7 steps 3–5; vectors: `expected.switch`). */
 enum class PrivacySwitchState {
     /** Fewer than two privacies can pay: no dead control. */
     Hidden,
@@ -219,7 +219,7 @@ data class RouteDecision(
 
 /**
  * The router's answer for one payment (§7): every candidate's quote, the one
- * Review shows, and the Private row's state. Send runs [selectedQuote] with
+ * Review shows, and the source list's state. Send runs [selectedQuote] with
  * [PaymentRouter.pay].
  */
 data class RoutePlan(
@@ -241,7 +241,7 @@ data class RoutePlan(
     /** What Send pays; null while Send is disabled. */
     val selectedQuote: RailQuote? get() = selected?.quote?.takeIf { payable }
 
-    /** Whether the Private switch reads on. */
+    /** Whether Spending (ecash at a mint) is the selected source. */
     val isPrivate: Boolean get() = selected?.privacy == PaymentPrivacy.Private
 
     /** The preference the switch flips to. */

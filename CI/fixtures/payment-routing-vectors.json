@@ -1,162 +1,537 @@
 {
-  "description": "Shared contract vectors for payment routing and on-chain network detection (docs/product/onchain-wallet.md §1 Network, §7 Routing contract). iOS and Android unit tests must load this file and pass every vector unchanged.",
+  "description": "Shared contract vectors for payment routing between Spending (ecash at your mints, privacy=private) and Savings (your own on-chain Bitcoin, privacy=standard), and for on-chain network detection (docs/product/onchain-wallet.md §1 Network, §7 Routing contract). iOS and Android unit tests must load this file and pass every vector unchanged.",
   "version": 1,
   "routing": {
     "schema": {
-      "rails": "Registered rails in registration order. privacy: private | standard. quote.result: quoted (feeSat) | unaffordable (availableSat) | failed. A rail with canPay=false or available=false is not a candidate and is never quoted.",
-      "preference": "The preference the payment starts with: private | standard.",
+      "rails": "Registered rails in registration order. privacy: private (Spending: ecash at a mint) | standard (Savings: on-chain). quote.result: quoted (feeSat) | unaffordable (availableSat) | failed. A rail with canPay=false or available=false is not a candidate and is never quoted.",
+      "preference": "The source the payment starts with: private (Spending) | standard (Savings).",
       "expected.selected": "railID of the selected quote, or null when the destination can't be paid at all.",
       "expected.payable": "Whether Send is enabled with the selected quote.",
-      "expected.switch": "hidden (fewer than two candidates) | enabled | disabled (the selected rail can pay and the other privacy has no rail that can).",
-      "expected.note": "none | keepPrivateCannotPay (private preferred, no private rail can pay; privacy is never lowered automatically) | fellBackToPrivate (standard preferred but can't pay, a private rail can) | otherSideCannotPay (switch disabled because the other privacy can't pay) | nothingCanPay (candidates exist, none can pay)."
+      "expected.switch": "State of the route row's source list: hidden (fewer than two candidate sources; the row names the only one) | enabled (another source can be picked) | disabled (the selected source can pay and no source of the other kind can, so it is listed but disabled with its reason).",
+      "expected.note": "none | keepPrivateCannotPay (Spending preferred, no Spending source can pay; Spending is never switched to Savings automatically) | fellBackToPrivate (Savings preferred but can't pay, Spending can) | otherSideCannotPay (the other source is listed but disabled) | nothingCanPay (candidates exist, none can pay)."
     },
     "vectors": [
       {
-        "name": "Lightning invoice: only the ecash rail can pay, no switch",
+        "name": "Lightning invoice: only Spending can pay, no source list",
         "preference": "standard",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 3 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": false }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 3
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": false
+          }
         ],
-        "expected": { "selected": "cashu", "payable": true, "switch": "hidden", "note": "none" }
+        "expected": {
+          "selected": "cashu",
+          "payable": true,
+          "switch": "hidden",
+          "note": "none"
+        }
       },
       {
-        "name": "Bitcoin address, on-chain rail unavailable: mint only, no switch",
+        "name": "Bitcoin address, Savings unavailable: Spending only, no source list",
         "preference": "standard",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 900 } },
-          { "id": "onchain", "privacy": "standard", "available": false, "canPay": true }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 900
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": false,
+            "canPay": true
+          }
         ],
-        "expected": { "selected": "cashu", "payable": true, "switch": "hidden", "note": "none" }
+        "expected": {
+          "selected": "cashu",
+          "payable": true,
+          "switch": "hidden",
+          "note": "none"
+        }
       },
       {
-        "name": "Bitcoin address, no mint pays on-chain: own coins only, no switch",
+        "name": "Bitcoin address, no mint pays on-chain: Savings only, no source list",
         "preference": "private",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": false },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 281 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": false
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 281
+            }
+          }
         ],
-        "expected": { "selected": "onchain", "payable": true, "switch": "hidden", "note": "none" }
+        "expected": {
+          "selected": "onchain",
+          "payable": true,
+          "switch": "hidden",
+          "note": "none"
+        }
       },
       {
-        "name": "Both can pay, private preferred",
+        "name": "Both can pay, Spending preferred",
         "preference": "private",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 1022 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 281 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 1022
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 281
+            }
+          }
         ],
-        "expected": { "selected": "cashu", "payable": true, "switch": "enabled", "note": "none" }
+        "expected": {
+          "selected": "cashu",
+          "payable": true,
+          "switch": "enabled",
+          "note": "none"
+        }
       },
       {
-        "name": "Both can pay, standard preferred",
+        "name": "Both can pay, Savings preferred",
         "preference": "standard",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 1022 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 281 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 1022
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 281
+            }
+          }
         ],
-        "expected": { "selected": "onchain", "payable": true, "switch": "enabled", "note": "none" }
+        "expected": {
+          "selected": "onchain",
+          "payable": true,
+          "switch": "enabled",
+          "note": "none"
+        }
       },
       {
-        "name": "Private preferred but ecash short: privacy is never lowered automatically",
+        "name": "Spending preferred but short: never switched to Savings automatically",
         "preference": "private",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "unaffordable", "availableSat": 12000 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 281 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "unaffordable",
+              "availableSat": 12000
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 281
+            }
+          }
         ],
-        "expected": { "selected": "cashu", "payable": false, "switch": "enabled", "note": "keepPrivateCannotPay" }
+        "expected": {
+          "selected": "cashu",
+          "payable": false,
+          "switch": "enabled",
+          "note": "keepPrivateCannotPay"
+        }
       },
       {
-        "name": "Private preferred, mint can't quote: stay private, Send disabled",
+        "name": "Spending preferred, mint can't quote: stays on Spending, Send disabled",
         "preference": "private",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "failed" } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 281 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "failed"
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 281
+            }
+          }
         ],
-        "expected": { "selected": "cashu", "payable": false, "switch": "enabled", "note": "keepPrivateCannotPay" }
+        "expected": {
+          "selected": "cashu",
+          "payable": false,
+          "switch": "enabled",
+          "note": "keepPrivateCannotPay"
+        }
       },
       {
-        "name": "Standard preferred but on-chain short: moves to the mint automatically",
+        "name": "Savings preferred but short: moves to Spending automatically",
         "preference": "standard",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 1022 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "unaffordable", "availableSat": 4000 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 1022
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "unaffordable",
+              "availableSat": 4000
+            }
+          }
         ],
-        "expected": { "selected": "cashu", "payable": true, "switch": "disabled", "note": "fellBackToPrivate" }
+        "expected": {
+          "selected": "cashu",
+          "payable": true,
+          "switch": "disabled",
+          "note": "fellBackToPrivate"
+        }
       },
       {
-        "name": "Private preferred, on-chain server down: switch disabled with the reason",
+        "name": "Spending preferred, chain server down: Savings listed but disabled with the reason",
         "preference": "private",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 1022 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "failed" } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 1022
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "failed"
+            }
+          }
         ],
-        "expected": { "selected": "cashu", "payable": true, "switch": "disabled", "note": "otherSideCannotPay" }
+        "expected": {
+          "selected": "cashu",
+          "payable": true,
+          "switch": "disabled",
+          "note": "otherSideCannotPay"
+        }
       },
       {
-        "name": "Neither side can pay: preferred side shown, Send disabled, switch usable",
+        "name": "Neither can pay: preferred source shown, Send disabled, list usable",
         "preference": "standard",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "unaffordable", "availableSat": 5000 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "unaffordable", "availableSat": 4000 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "unaffordable",
+              "availableSat": 5000
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "unaffordable",
+              "availableSat": 4000
+            }
+          }
         ],
-        "expected": { "selected": "onchain", "payable": false, "switch": "enabled", "note": "nothingCanPay" }
+        "expected": {
+          "selected": "onchain",
+          "payable": false,
+          "switch": "enabled",
+          "note": "nothingCanPay"
+        }
       },
       {
-        "name": "Three rails, standard preferred: cheapest standard rail wins",
+        "name": "Three rails, Savings-kind preferred: cheapest of that kind wins",
         "preference": "standard",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 1022 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 281 } },
-          { "id": "lightning", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 12 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 1022
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 281
+            }
+          },
+          {
+            "id": "lightning",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 12
+            }
+          }
         ],
-        "expected": { "selected": "lightning", "payable": true, "switch": "enabled", "note": "none" }
+        "expected": {
+          "selected": "lightning",
+          "payable": true,
+          "switch": "enabled",
+          "note": "none"
+        }
       },
       {
-        "name": "Three rails, private preferred: the private rail wins over cheaper standard ones",
+        "name": "Three rails, Spending preferred: Spending wins over cheaper public sources",
         "preference": "private",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 1022 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 281 } },
-          { "id": "lightning", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 12 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 1022
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 281
+            }
+          },
+          {
+            "id": "lightning",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 12
+            }
+          }
         ],
-        "expected": { "selected": "cashu", "payable": true, "switch": "enabled", "note": "none" }
+        "expected": {
+          "selected": "cashu",
+          "payable": true,
+          "switch": "enabled",
+          "note": "none"
+        }
       },
       {
-        "name": "Three rails, cheapest standard short: next standard rail by cost",
+        "name": "Three rails, cheapest public source short: next one by cost",
         "preference": "standard",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 1022 } },
-          { "id": "onchain", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "quoted", "feeSat": 281 } },
-          { "id": "lightning", "privacy": "standard", "available": true, "canPay": true, "quote": { "result": "unaffordable", "availableSat": 100 } }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 1022
+            }
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "quoted",
+              "feeSat": 281
+            }
+          },
+          {
+            "id": "lightning",
+            "privacy": "standard",
+            "available": true,
+            "canPay": true,
+            "quote": {
+              "result": "unaffordable",
+              "availableSat": 100
+            }
+          }
         ],
-        "expected": { "selected": "onchain", "payable": true, "switch": "enabled", "note": "none" }
+        "expected": {
+          "selected": "onchain",
+          "payable": true,
+          "switch": "enabled",
+          "note": "none"
+        }
       },
       {
         "name": "No candidates: can't be paid",
         "preference": "private",
         "rails": [
-          { "id": "cashu", "privacy": "private", "available": true, "canPay": false },
-          { "id": "onchain", "privacy": "standard", "available": false, "canPay": false }
+          {
+            "id": "cashu",
+            "privacy": "private",
+            "available": true,
+            "canPay": false
+          },
+          {
+            "id": "onchain",
+            "privacy": "standard",
+            "available": false,
+            "canPay": false
+          }
         ],
-        "expected": { "selected": null, "payable": false, "switch": "hidden", "note": "none" }
+        "expected": {
+          "selected": null,
+          "payable": false,
+          "switch": "hidden",
+          "note": "none"
+        }
       }
     ]
   },
   "network": {
     "schema": "Network of an on-chain mint, from the address of its on-chain mint quote plus the mint URL host (the host only disambiguates test prefixes). expected: bitcoin | testnet | signet | regtest | null (unknown: the rail stays off for that mint).",
     "vectors": [
-      { "address": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "host": "mint.example.com", "expected": "bitcoin" },
-      { "address": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", "host": "127.0.0.1", "expected": "bitcoin" },
-      { "address": "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy", "host": "mint.example.com", "expected": "bitcoin" },
-      { "address": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2", "host": "mint.example.com", "expected": "bitcoin" },
-      { "address": "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", "host": "127.0.0.1", "expected": "signet" },
-      { "address": "tb1qkyzz3792u7a8daa6lrfaggthpmyezxdwglfscy", "host": "mint.mutinynet.example", "expected": "signet" },
-      { "address": "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", "host": "testnet.mint.example", "expected": "testnet" },
-      { "address": "bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080", "host": "localhost", "expected": "regtest" },
-      { "address": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4", "host": "mint.example.com", "expected": "bitcoin" },
-      { "address": "bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=0.001", "host": "127.0.0.1", "expected": "signet" },
-      { "address": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5", "host": "mint.example.com", "expected": null },
-      { "address": "not-an-address", "host": "mint.example.com", "expected": null }
+      {
+        "address": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+        "host": "mint.example.com",
+        "expected": "bitcoin"
+      },
+      {
+        "address": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+        "host": "127.0.0.1",
+        "expected": "bitcoin"
+      },
+      {
+        "address": "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+        "host": "mint.example.com",
+        "expected": "bitcoin"
+      },
+      {
+        "address": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+        "host": "mint.example.com",
+        "expected": "bitcoin"
+      },
+      {
+        "address": "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx",
+        "host": "127.0.0.1",
+        "expected": "signet"
+      },
+      {
+        "address": "tb1qkyzz3792u7a8daa6lrfaggthpmyezxdwglfscy",
+        "host": "mint.mutinynet.example",
+        "expected": "signet"
+      },
+      {
+        "address": "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx",
+        "host": "testnet.mint.example",
+        "expected": "testnet"
+      },
+      {
+        "address": "bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080",
+        "host": "localhost",
+        "expected": "regtest"
+      },
+      {
+        "address": "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "host": "mint.example.com",
+        "expected": "bitcoin"
+      },
+      {
+        "address": "bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=0.001",
+        "host": "127.0.0.1",
+        "expected": "signet"
+      },
+      {
+        "address": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5",
+        "host": "mint.example.com",
+        "expected": null
+      },
+      {
+        "address": "not-an-address",
+        "host": "mint.example.com",
+        "expected": null
+      }
     ]
   }
 }

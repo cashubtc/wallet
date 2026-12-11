@@ -859,7 +859,7 @@ extension WalletManager {
 
         let mint = MintInfo(
             url: normalizedURL,
-            name: "Cashu mint",
+            name: ProcessInfo.processInfo.environment["UITEST_SEED_MINT_NAME"] ?? "Cashu mint",
             description: "Seeded for UI tests",
             isActive: true,
             balance: 0,

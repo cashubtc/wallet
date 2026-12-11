@@ -32,6 +32,10 @@ struct RailReviewContext {
     let updateOptions: ((inout RailQuoteOptions) -> Void) -> Void
     /// The rail whose rows are on screen (the selected one).
     var railKind: RailReviewKind = .ecash
+    /// The route row's source list chooses the mint, so the review's Mint
+    /// row only names it (§8). Without the route row (no Savings) the Mint
+    /// row keeps today's chevron to another mint.
+    var mintChosenInSourceList = false
 
     func sendsMax(_ railID: PaymentRailID) -> Bool { sendMaxRailID == railID }
 
@@ -376,7 +380,7 @@ enum RailStatusRows {
             rows.append(.init(label: "Amount", isAmount: true, value: sats(amounts.amount)))
             rows.append(.init(label: "Network fee", value: sats(amounts.fee)))
             rows.append(.init(label: "Total", value: sats(amounts.total)))
-            rows.append(.init(label: "Private", value: "No"))
+            rows.append(.init(label: "From", value: PaymentSourceCopy.savings))
             return rows
         case .balanceEstimate:
             return []
@@ -389,8 +393,8 @@ extension RailStatusRows {
     static let bitcoinSentTitle = "Bitcoin sent"
 
     /// A Bitcoin address's status facts, the same rows in the same order for
-    /// both rails (§8): Amount, To, Network fee, Total, From, Private, then
-    /// the rail's extras (the transaction ID on-chain).
+    /// both sources (§8): Amount, To, Network fee, Total, From ("Spending ·
+    /// <mint>" or "Savings"), then the extras (the transaction ID for Savings).
     static func bitcoinRows(
         for quote: RailQuote,
         receipt: RailPaymentReceipt?,
@@ -403,7 +407,7 @@ extension RailStatusRows {
         var amount = sats(quote.amountSat)
         var fee = sats(quote.feeSat)
         var total = sats(quote.totalSat)
-        var from = "Your Bitcoin"
+        var from = PaymentSourceCopy.savings
         var extras: [PaymentStatusView.DetailRow] = []
         switch quote.payload {
         case .ecashMelt(let melt):
@@ -413,7 +417,7 @@ extension RailStatusRows {
             amount = sats(summary.amount)
             fee = summary.feeText(format: sats)
             total = summary.totalText(format: sats)
-            from = (mintForURL(melt.mintUrl) ?? fallbackMint).map { "Ecash · \($0.name)" } ?? "Ecash"
+            from = PaymentSourceCopy.spendingTitle((mintForURL(melt.mintUrl) ?? fallbackMint)?.name)
         case .onchain:
             if case .onchain(let sent)? = receipt?.payload {
                 amount = sats(sent.amountSat)
@@ -430,66 +434,40 @@ extension RailStatusRows {
             .init(label: "Network fee", value: fee),
             .init(label: "Total", value: total),
             .init(label: "From", value: from),
-            .init(label: "Private", value: quote.privacy == .private ? "Yes" : "No"),
         ] + extras
     }
 }
 
 // MARK: - Route copy
 
-/// The words for what the plan decided (onchain-wallet.md §7).
+/// The words for what the plan decided (onchain-wallet.md §7). Spending is
+/// the private side (ecash at a mint), Savings the standard one (on-chain).
 enum RouteCopy {
     /// The note under the review's rows, if the plan has one to say.
+    /// `savingsAvailableSat`: what Savings can spend, for the note that
+    /// points there.
     @MainActor
-    static func note(for plan: RoutePlan) -> (text: String, severity: ErrorSeverity)? {
+    static func note(for plan: RoutePlan, savingsAvailableSat: UInt64) -> (text: String, severity: ErrorSeverity)? {
         switch plan.note {
         case .keepPrivateCannotPay:
             guard let selected = plan.selected else { return nil }
             if let failure = selected.result.failure {
-                return ("\(firstSentence(failure.message)) Turn off Private to pay on-chain.", .caution)
+                return ("\(PaymentSourceCopy.firstSentence(failure.message)) Pay from Savings instead.", .caution)
             }
-            let available = selected.result.shortfall?.availableSat ?? 0
-            return ("Not enough ecash. Turn off Private to pay on-chain (\(sats(available)) available)", .caution)
+            return ("Not enough in Spending. Pay from Savings instead (\(PaymentSourceCopy.sats(savingsAvailableSat)) available).", .caution)
         case .fellBackToPrivate:
-            return ("Not enough on-chain balance, paying through your mint", .info)
-        case .none, .otherSideCannotPay, .nothingCanPay:
-            // A disabled switch says why on its own row; nothing payable is
-            // said by the selected rail's own review.
+            return ("Not enough in Savings, paying from Spending.", .info)
+        case .nothingCanPay:
+            // The selected source's own words.
+            guard let selected = plan.selected else { return nil }
+            if let shortfall = selected.result.shortfall {
+                return (PaymentSourceCopy.notEnoughIn(selected.privacy, availableSat: shortfall.availableSat), .caution)
+            }
+            return selected.result.failure.map { ($0.message, .caution) }
+        case .none, .otherSideCannotPay:
+            // The source list says why the other source can't pay.
             return nil
         }
-    }
-
-    /// Why the switch can't go the other way, for its supporting text.
-    @MainActor
-    static func switchReason(for plan: RoutePlan) -> String? {
-        guard plan.switchState == .disabled, let other = plan.otherSide else { return nil }
-        if let failure = other.result.failure { return failure.message }
-        guard let shortfall = other.result.shortfall else { return nil }
-        return other.privacy == .private
-            ? "Not enough ecash. \(sats(shortfall.availableSat)) available"
-            : OnchainSendCopy.notEnough(available: shortfall.availableSat)
-    }
-
-    @MainActor
-    private static func sats(_ value: UInt64) -> String {
-        AmountFormatter.sats(value, useBitcoinSymbol: SettingsManager.shared.useBitcoinSymbol)
-    }
-
-    /// The failure's first sentence only, so the note keeps to its reserved
-    /// two lines ("Couldn't reach the mint." without the retry advice, which
-    /// the Try Again button already gives).
-    private static func firstSentence(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let end = trimmed.range(of: ". ") {
-            return String(trimmed[..<end.lowerBound]) + "."
-        }
-        return sentence(trimmed)
-    }
-
-    private static func sentence(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let last = trimmed.last, !".!?…".contains(last) else { return trimmed }
-        return trimmed + "."
     }
 }
 
@@ -527,9 +505,13 @@ struct BitcoinReviewRows: Equatable {
     /// nil while priced again or not known.
     var networkFee: String?
     var total: String?
-    var from: String
-    var fromHint: String
-    var fromAction: RailReviewAction?
+    /// The review's last row: "Coins" (Savings) or "Mint" (Spending).
+    var detailLabel: String
+    var detailValue: String
+    var detailHint: String
+    /// Coin control for Savings; for Spending only while no route row
+    /// chooses the mint.
+    var detailAction: RailReviewAction?
     /// The rail's own words when it can't pay (short, or not priced).
     var problem: String?
 
@@ -574,14 +556,8 @@ enum EcashBitcoinReview {
 
         var problem: String?
         switch result {
-        case .unaffordable(_, _, let detail)?:
-            if let melt, let holder = context.mintForURL(melt.mintUrl) {
-                problem = "Not enough ecash. This mint holds \(sats(holder.balance)); the payment reserves up to \(sats(melt.totalAmount))."
-            } else {
-                problem = [detail?.message ?? "Not enough ecash.",
-                           context.fallbackMint.map { "You have \(sats($0.balance)) in \($0.name)." }]
-                    .compactMap { $0 }.joined(separator: " ")
-            }
+        case .unaffordable(let available, _, _)?:
+            problem = PaymentSourceCopy.notEnoughIn(.private, availableSat: available)
         case .failed(let failure)?:
             problem = failure.message
         default:
@@ -592,19 +568,21 @@ enum EcashBitcoinReview {
             speed: .init(selected: selected, enabled: offered, hint: hint.0, spokenHint: hint.1),
             networkFee: summary?.feeText(format: sats),
             total: summary?.totalText(format: sats),
-            from: mint.map { "Ecash · \($0.name)" } ?? "Ecash",
-            fromHint: "Chooses the mint that pays",
-            fromAction: context.canChangeMint ? .chooseMint : nil,
+            detailLabel: "Mint",
+            detailValue: mint?.name ?? "—",
+            detailHint: "Chooses the mint that pays",
+            detailAction: context.canChangeMint && !context.mintChosenInSourceList ? .chooseMint : nil,
             problem: problem
         )
     }
 }
 
-/// Send → Review for a Bitcoin address, the same anatomy whichever rail
-/// pays: compact hero, then Private, Speed, Network fee, Total and From,
-/// one reserved note line, and "Send ₿N". Only values change between rails
-/// (content transitions); a re-quote shows pending values at final height.
-struct BitcoinAddressReviewBody<PrivacyRow: View>: View {
+/// Send → Review for a Bitcoin address, the same anatomy whichever source
+/// pays: compact hero, then the From route row, Speed, Network fee, Total and
+/// Coins or Mint, one reserved note line, and "Send ₿N". Only values change
+/// between sources (content transitions); a re-quote shows pending values at
+/// final height.
+struct BitcoinAddressReviewBody<RouteRow: View>: View {
     struct Commit {
         let title: String
         let spokenTitle: String
@@ -621,7 +599,7 @@ struct BitcoinAddressReviewBody<PrivacyRow: View>: View {
     let note: (text: String, severity: ErrorSeverity)?
     let commit: Commit
     let context: RailReviewContext
-    @ViewBuilder let privacyRow: () -> PrivacyRow
+    @ViewBuilder let routeRow: () -> RouteRow
 
     @ObservedObject private var settings = SettingsManager.shared
     @State private var sheet: RailReviewAction?
@@ -638,7 +616,8 @@ struct BitcoinAddressReviewBody<PrivacyRow: View>: View {
                 .animation(CashuMotion.crossFade, value: amountIsDimmed)
             } details: {
                 VStack(spacing: 0) {
-                    privacyRow()
+                    routeRow()
+                        .disabled(isWorking)
                     speedRow
                     PaymentDetailTextRow(
                         label: "Network fee",
@@ -650,15 +629,15 @@ struct BitcoinAddressReviewBody<PrivacyRow: View>: View {
                         value: rows.total ?? "—",
                         isPending: isPending || rows.total == nil && rows.problem == nil
                     )
-                    PaymentMetadataRow(
-                        label: "From",
-                        value: rows.from,
-                        symbol: "chevron.right",
-                        hint: rows.fromHint,
-                        action: rows.fromAction.map { action in { open(action) } }
+                    // Coins and Mint hold the same height, chevron or not.
+                    PaymentSourceDetailRow(
+                        label: rows.detailLabel,
+                        value: rows.detailValue,
+                        accessibilityHint: rows.detailHint,
+                        action: rows.detailAction.map { action in { open(action) } }
                     )
                     .disabled(isWorking)
-                    .accessibilityIdentifier("cashu.send.review.from")
+                    .accessibilityIdentifier("cashu.send.review.detail")
                     noteLine
                 }
                 .contentTransition(.opacity)
@@ -689,7 +668,6 @@ struct BitcoinAddressReviewBody<PrivacyRow: View>: View {
     }
 
     private func open(_ action: RailReviewAction) {
-        HapticFeedback.selection()
         if action == .chooseMint {
             context.onChooseMint()
         } else {
@@ -821,10 +799,11 @@ private struct RailReviewSheet: View {
 
 // MARK: - History receipts (§8)
 
-/// The rows of a Bitcoin receipt in History, the same for both rails in the
-/// same order (onchain-wallet.md §8). Sent: Amount, To, Network fee, Total,
-/// From, Private, then Status, Date and the rail's extras. Received: Amount,
-/// Address, To, Private, then Status, Date and the extras.
+/// The rows of a Bitcoin receipt in History, the same for both sources in
+/// the same order (onchain-wallet.md §8). Sent: Amount, To, Network fee,
+/// Total, From, then Status, Date and the extras. Received: Amount, Address,
+/// To, then Status, Date and the extras. From/To name the source: "Spending ·
+/// <mint>" or "Savings".
 enum BitcoinReceiptRows {
     struct Row: Equatable {
         let label: String
@@ -841,10 +820,8 @@ enum BitcoinReceiptRows {
         let counterpartyAddress: String?
         /// The address a receive arrived at.
         let ownAddress: String?
-        /// "Ecash · <mint>" or "Your Bitcoin": where the money came from or went.
-        let railName: String
-        let isPrivate: Bool
-        let showsPrivate: Bool
+        /// "Spending · <mint>" or "Savings": where the money came from or went.
+        let sourceName: String
         /// nil while a seen deposit's stage sits under its amount instead.
         let status: String?
         let date: Date
@@ -853,10 +830,10 @@ enum BitcoinReceiptRows {
         var txid: String? = nil
     }
 
-    static let walletName = "Your Bitcoin"
+    static let savingsName = PaymentSourceCopy.savings
 
-    static func mintName(_ name: String?) -> String {
-        name.map { "Ecash · \($0)" } ?? "Ecash"
+    static func spendingName(_ mintName: String?) -> String {
+        PaymentSourceCopy.spendingTitle(mintName)
     }
 
     static func rows(_ facts: Facts, useBitcoinSymbol: Bool = false) -> [Row] {
@@ -867,13 +844,10 @@ enum BitcoinReceiptRows {
             let fee = facts.fee.flatMap { $0 > 0 ? $0 : nil }
             rows.append(Row(label: "Network fee", value: fee.map(sats) ?? "—"))
             rows.append(Row(label: "Total", value: sats(facts.amount.saturatingAdd(fee ?? 0))))
-            rows.append(Row(label: "From", value: facts.railName))
+            rows.append(Row(label: "From", value: facts.sourceName))
         } else {
             rows.append(address("Address", facts.ownAddress))
-            rows.append(Row(label: "To", value: facts.railName))
-        }
-        if facts.showsPrivate {
-            rows.append(Row(label: "Private", value: facts.isPrivate ? "Yes" : "No"))
+            rows.append(Row(label: "To", value: facts.sourceName))
         }
         if let status = facts.status {
             rows.append(Row(label: "Status", value: status))

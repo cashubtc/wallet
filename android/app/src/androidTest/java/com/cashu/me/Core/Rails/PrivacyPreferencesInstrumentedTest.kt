@@ -17,8 +17,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The Private switch's remembered values (§1) persist in DataStore, one per
- * direction, survive a relaunch, and take over the old shared value. The
+ * The remembered sources (§1, Settings → Savings → Defaults "Pay from" and
+ * "Receive to") persist in DataStore, one per direction, survive a relaunch,
+ * and take over the old shared value. The
  * networks that keep the rail on, and each mint's detected network, follow
  * the wallet, not the device.
  */

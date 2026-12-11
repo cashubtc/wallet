@@ -55,6 +55,9 @@ import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.paymentDetailWidth
 import com.cashu.me.ui.rails.BitcoinReviewModel
 import com.cashu.me.ui.rails.BitcoinReviewState
+import com.cashu.me.ui.rails.CoinsRowLabel
+import com.cashu.me.ui.rails.SourceDetail
+import com.cashu.me.ui.rails.railShortfallText
 import com.cashu.me.ui.rails.RailReviewContext
 import com.cashu.me.ui.rails.ReviewNote
 import com.cashu.me.ui.rails.SpeedModel
@@ -64,9 +67,9 @@ import com.cashu.me.ui.theme.CashuTheme
 import kotlinx.coroutines.CancellationException
 
 /**
- * The on-chain rail's values for the shared Bitcoin-address review (§5, §8):
- * the wallet's fee tiers (all three, Custom one tap deeper, "Try again" when
- * estimates failed), the exact fee, and "Your Bitcoin · Automatic / N coins"
+ * Savings' values for the shared Bitcoin-address review (§5, §8): the
+ * wallet's fee tiers (all three, Custom one tap deeper, "Try again" when
+ * estimates failed), the exact fee, and Coins ("Automatic" / "N coins")
  * whose chevron opens coin control. A choice shows at once; its quote, which
  * pins the inputs Send then signs, follows.
  */
@@ -110,8 +113,11 @@ internal fun onchainBitcoinReviewModel(
         ),
         networkFee = priced?.let { sats(it.feeSat) } ?: unpriced,
         total = priced?.let { sats(it.totalSat) } ?: unpriced,
-        from = "Your Bitcoin · " + (coins?.let { if (it.size == 1) "1 coin" else "${it.size} coins" } ?: "Automatic"),
-        onFrom = { state.coinControlOpen = true },
+        source = SourceDetail(
+            label = CoinsRowLabel,
+            value = coins?.let { if (it.size == 1) "1 coin" else "${it.size} coins" } ?: "Automatic",
+            onClick = { state.coinControlOpen = true },
+        ),
         note = reviewNote(context, own),
         sendEnabled = priced != null && context.payable,
     )
@@ -151,8 +157,9 @@ internal fun OnchainReviewSheets(
     }
 }
 
-/** The on-chain rail's shortfall, where the amount is (§5). */
-internal fun onchainShortfallText(available: String): String = "Not enough on-chain balance. $available available"
+/** Savings' shortfall (§5, §7 `nothingCanPay`): "Not enough in Savings. N sat available". */
+internal fun onchainShortfallText(available: String): String =
+    railShortfallText(com.cashu.me.Core.Rails.PaymentPrivacy.Standard, available)
 
 /**
  * Loads the fee tiers. A failure falls back to [FeeTierRates.Fallback] (and

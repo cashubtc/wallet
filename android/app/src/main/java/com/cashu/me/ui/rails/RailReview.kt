@@ -19,7 +19,6 @@ import com.cashu.me.Core.Rails.RailQuoteOptions
 import com.cashu.me.Core.Rails.RouteOption
 import com.cashu.me.ui.bitcoin.OnchainReviewSheets
 import com.cashu.me.ui.bitcoin.onchainBitcoinReviewModel
-import com.cashu.me.ui.bitcoin.railShortfallText
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.send.CashuMeltReview
@@ -33,7 +32,7 @@ import com.cashu.me.ui.send.onchainSendPaymentDetails
 
 /**
  * Everything a rail's review needs from Send that isn't the rail's own
- * (docs/product/onchain-wallet.md §7): the amount, the Private row, the
+ * (docs/product/onchain-wallet.md §7): the amount, the route row, the
  * plan's notes, and what Send does on Pay, on an option change and on retry.
  */
 internal class RailReviewContext(
@@ -41,8 +40,11 @@ internal class RailReviewContext(
     val amountSats: Long,
     /** The destination as Send decoded it, for its "To" row and method. */
     val decoded: PaymentRequestDecodeResult?,
-    /** The Private switch, when the plan shows it. */
-    val privacyRow: (@Composable () -> Unit)?,
+    /**
+     * The From route row (§1), naming the source and opening the source list;
+     * null where Savings isn't available, so there is nothing to choose from.
+     */
+    val routeRow: (@Composable () -> Unit)?,
     /** The plan's routing notes (§7), under the rail's own. */
     val routeNotes: List<DetailNote>,
     /** Whether Send may pay the shown quote (the plan's `payable`). */
@@ -64,9 +66,15 @@ internal class RailReviewContext(
     val onRetry: () -> Unit,
     /** Back to the keypad; null when the destination fixes the amount. */
     val onChangeAmount: (() -> Unit)?,
-    /** Opens the mint picker (the ecash rail's source). */
+    /**
+     * Opens the mint picker: a Lightning review's mint row, and a Bitcoin
+     * review's Mint row only while there is no route row (no Savings), since
+     * the source list is where a mint is chosen otherwise.
+     */
     val onPickMint: () -> Unit,
     val canPickMint: Boolean,
+    /** The source a plan still being made starts from: which last row its pending rows show. */
+    val planningPrivacy: PaymentPrivacy = PaymentPrivacy.Private,
 )
 
 /**
@@ -94,7 +102,7 @@ internal fun RailReview(option: RouteOption?, context: RailReviewContext) {
             is OnchainQuoteDetail -> onchainBitcoinReviewModel(checkNotNull(option).result, detail, context, state)
             else -> pendingBitcoinReviewModel(context)
         }
-        // One call site for every rail and the pending state, so a flip or a
+        // One call site for every rail and the pending state, so a source pick or a
         // re-quote only changes values, which cross-fade in place.
         BitcoinAddressReview(model, context)
         if (detail is OnchainQuoteDetail) OnchainReviewSheets(state, detail, context)
@@ -126,16 +134,19 @@ internal fun pendingBitcoinReviewModel(context: RailReviewContext) = BitcoinRevi
     speed = SpeedModel(selected = null, enabled = emptySet(), hint = "", onSelect = {}),
     networkFee = null,
     total = null,
-    from = null,
-    onFrom = null,
+    source = SourceDetail(
+        label = if (context.planningPrivacy == PaymentPrivacy.Private) MintRowLabel else CoinsRowLabel,
+        value = null,
+    ),
     note = reviewNote(context, own = null),
     sendEnabled = false,
 )
 
 /**
- * The ecash rail's values (§8): Speed from the mint's on-chain fee options
- * (tiers it doesn't offer disabled), the fee reserve as "Up to", and
- * "Ecash · <mint>" whose chevron chooses another mint.
+ * Spending's values (§8): Speed from the mint's on-chain fee options (tiers
+ * it doesn't offer disabled), the fee reserve as "Up to", and the Mint row
+ * with the mint's name. The mint is chosen in the source list; only without
+ * a route row (no Savings) does the Mint row open the mint picker.
  */
 internal fun cashuBitcoinReviewModel(
     result: RailQuoteResult,
@@ -168,8 +179,11 @@ internal fun cashuBitcoinReviewModel(
         ),
         networkFee = meltQuote?.let { "Up to ${sats(it.feeReserve)}" } ?: unpriced,
         total = meltQuote?.let { "${sats(it.totalAmount)} + mint fees" } ?: unpriced,
-        from = detail.mint?.name?.let { "Ecash · $it" } ?: "Ecash",
-        onFrom = context.onPickMint.takeIf { context.canPickMint },
+        source = SourceDetail(
+            label = MintRowLabel,
+            value = detail.mint?.name ?: detail.mintUrl?.let(::mintHost) ?: "Unavailable",
+            onClick = context.onPickMint.takeIf { context.routeRow == null && context.canPickMint },
+        ),
         note = reviewNote(context, own),
         sendEnabled = result is RailQuoteResult.Quoted && context.payable && !waiting,
     )
@@ -192,8 +206,8 @@ internal fun railPaymentDetails(
     amountSats: Long,
     decoded: PaymentRequestDecodeResult?,
 ): SendPaymentDetails {
-    // A Bitcoin address reads the same whichever rail pays it (§8): Amount,
-    // To, Network fee, Total, From, Private.
+    // A Bitcoin address reads the same whichever source pays it (§8):
+    // Amount, To, Network fee, Total, From ("Spending · <mint>" / "Savings").
     val address = (decoded as? PaymentRequestDecodeResult.Onchain)?.address
         ?.let(PaymentRequestParser::normalizeBitcoinRequest)
     val detail = quote.detail
@@ -203,8 +217,7 @@ internal fun railPaymentDetails(
             amount = quote.amountSat,
             networkFee = SendPaymentDetailValue.Sats(quote.feeSat, isUpperBound = true),
             total = SendPaymentDetailValue.Sats(quote.totalSat, excludesMintFees = true),
-            from = detail.mint?.name?.let { "Ecash · $it" } ?: "Ecash",
-            isPrivate = true,
+            from = RouteSourceCopy.spending(detail.mint?.name),
         )
     }
     if (address != null && detail is OnchainQuoteDetail) {
@@ -213,8 +226,7 @@ internal fun railPaymentDetails(
             amount = quote.amountSat,
             networkFee = SendPaymentDetailValue.Sats(quote.feeSat),
             total = SendPaymentDetailValue.Sats(quote.totalSat),
-            from = "Your Bitcoin",
-            isPrivate = false,
+            from = RouteSourceCopy.Savings,
         )
     }
     return railOwnPaymentDetails(quote, amountSats, decoded)
@@ -230,3 +242,9 @@ private fun railOwnPaymentDetails(
         ?: onchainSendPaymentDetails(detail.address, quote.amountSat, quote.feeSat)
     else -> genericRailPaymentDetails(quote)
 }
+
+internal const val MintRowLabel = "Mint"
+internal const val CoinsRowLabel = "Coins"
+
+private fun mintHost(url: String): String =
+    runCatching { java.net.URI.create(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: url

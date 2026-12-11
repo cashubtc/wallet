@@ -95,8 +95,8 @@ struct WalletTransaction: Identifiable {
     /// from a mint. Such a payment is not private: it is on the blockchain.
     var onchainRail: OnchainRailDetails? = nil
 
-    /// Whether the payment went through a mint as ecash (Private: Yes) or
-    /// on-chain from this wallet (Private: No).
+    /// Whether the payment went through a mint as ecash (Spending) or
+    /// on-chain from this wallet (Savings).
     var isPrivatePayment: Bool { onchainRail == nil }
 
     /// The on-chain rail's row note: "N of 3 confirmations" until the third,
@@ -175,8 +175,8 @@ struct WalletTransaction: Identifiable {
     /// transaction detail nav title.
     var displayTitle: String {
         // One wallet, one vocabulary: the wallet's own on-chain payments read
-        // like the mint's on-chain ones. Only the receipt's "Private: No"
-        // tells the rails apart.
+        // like the mint's on-chain ones. Only the receipt's From/To row
+        // ("Spending · <mint>" / "Savings") tells the sources apart.
         if onchainRail != nil { return type == .incoming ? "Bitcoin received" : "Bitcoin sent" }
         if transfer != nil { return "Transfer" }
         if isPendingReceiveToken { return "Ecash to claim" }

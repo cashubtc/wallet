@@ -312,22 +312,43 @@ like a port, make the Android-native choice instead.
   `InspectorRow` values draw through `withHostBreaks`, which adds a zero-width
   space before each dot and after each hyphen inside a host, and keep their
   plain text for TalkBack and tests with `plainTextSemantics`.
-- **The Private switch** (2026-12-10, on-chain wallet): `ui/bitcoin/PrivatePaymentRow`
-  is one Material `ListItem` whose whole row is the control (`toggleable`,
-  `Role.Switch`, trailing `Switch(onCheckedChange = null)`), with
-  `Icons.Filled.Shield` on and `Icons.Outlined.Shield` off swapped by
-  `IconSwap`, and the consequence of the current state as its supporting line.
-  It sits under "To" on Send → Review and under the QR on Receive → on-chain,
-  and is not composed at all when the plan hides it (fewer than two privacies
-  can pay). When the plan disables it (the other side can't pay this amount)
-  it stays in place, disabled (`enabled = false`, content at 38%), with the
-  reason as its supporting line instead of the consequence
-  (`privacySwitchReason`). The on-chain Review's fee tiers are a
+- **Route row and source list** (2026-12-11, on-chain wallet; replaces the
+  Private switch): money sits in **Spending** (ecash at your mints) or
+  **Savings** (your own on-chain Bitcoin), and the wallet picks which one a
+  Bitcoin-address payment uses (onchain-wallet.md §1, §7). Send → Review shows
+  the pick as the first row under the hero, "From" with "Spending · <mint>" or
+  "Savings"; Receive (Bitcoin address) shows "To" under the QR.
+  `ui/rails/RouteRow` is the shared `BitcoinValueRow` (same height as every
+  other detail row) with a trailing chevron, one TalkBack stop read as "Pay
+  from, Spending, Testnut" / "Receive to, Savings", and the action "show where
+  this payment can come from" / "can go" (TalkBack says it after "Double tap
+  to", so §1's hint is worded as an action). Tapping it opens
+  `SourceListSheet`: a `CashuModalBottomSheet` (Material `ModalBottomSheet`)
+  titled "Pay from" / "Receive to" with one `ListItem` per source, each of
+  your mints that can pay (or receive) on-chain as "Spending · <mint>", then
+  "Savings". Rows are `selectable` with `Role.RadioButton` in a
+  `selectableGroup`; supporting text is the tradeoff and balance ("Through
+  your mint · N sat available", "Public on the Bitcoin network · N sat
+  available"; Receive: "Arrives at your mint", "Your own address, public on
+  the Bitcoin network"); the trailing fee shows only from a real quote ("Up to
+  N sat" for a mint, "N sat" for Savings) next to a check slot reserved on
+  every row. A source the router marked unaffordable or failed stays listed,
+  disabled (content at 38%), its reason replacing the supporting text ("Not
+  enough · N sat available", or the failure's first sentence); a mint the
+  router hasn't asked is judged by its balance and shows no fee. Picking a
+  row hides the sheet, then re-plans for this payment only (a Spending mint
+  re-prices the ecash rail at that mint, rows pending in place; Savings
+  re-decides the same quotes). With one source the row still names it, with
+  no chevron and no action. The row isn't composed for Lightning, ecash or
+  while Savings is unavailable: there the Bitcoin review's last row "Mint"
+  keeps its chevron to the mint picker (more than one mint), and Receive's
+  "To" row names the mint, inert. The on-chain Review's fee tiers are a
   `SingleChoiceSegmentedButtonRow`; Custom fee, Coins and Speed up are
   `CashuModalBottomSheet`s.
-  Why: the one choice between rails should read as an ordinary Android
-  setting, one TalkBack stop that says what it does, not as a mode of the
-  screen; segmented buttons are Material's control for a few exclusive choices.
+  Why: the wallet decides and says so in one quiet row; a list of sources
+  with their balance and fee is Android's native picker for this, holds a
+  third rail without new UI, and never asks the user a yes/no question about
+  "privacy".
 - **On-chain Review layout** (2026-12-10): the recipient is the sheet's pinned
   "To" row only (no second "To" row in the body), the hero sits at
   `OnchainReviewTopFraction` with `OnchainReviewHeroMinHeight` (shorter than the
@@ -365,92 +386,120 @@ like a port, make the Android-native choice instead.
   review with pending rows), renders the selected quote through
   `ui/rails/RailReview`, which picks the rail's values by the quote's detail
   type (Lightning: `CashuMeltReview`, today's mint confirm face; a Bitcoin
-  address: the shared anatomy below), and pays with `router.pay`. Flipping the switch
-  re-decides the same quotes (`router.replan`), so the face swaps at once; a
+  address: the shared anatomy below), and pays with `router.pay`. Picking
+  another source re-decides the same quotes (`router.replan`), so the face
+  swaps at once (another Spending mint is re-priced, `router.requote`); a
   fee tier, Custom rate or coin choice re-prices only the on-chain rail
   (`router.requote`), the picker showing the choice at once and the fee and
   Total waiting for the new quote. Routing notes are caution `DetailNote`s
-  under the rows (`routeNoteText`): "Not enough ecash. Turn off Private to pay
-  on-chain (N available)", the mint's failure followed by "Turn off Private to
-  pay on-chain.", and "Not enough on-chain balance, paying through your mint".
-  When no rail at all can pay, the review shows the selected rail's own
-  shortfall (the mint's caution face, the on-chain inline error).
+  under the rows (`ui/rails/routeNoteText`): "Not enough in Spending. Pay from
+  Savings instead (N sat available).", the mint's failure's first sentence
+  followed by "Pay from Savings instead.", and "Not enough in Savings, paying
+  from Spending." A source that can't pay at all has no note; the source list
+  says why. When no source can pay, the note is the selected source's own
+  shortfall, "Not enough in Spending. N sat available" / "Not enough in
+  Savings. N sat available".
   `SendRailGuardTest` fails if `ui/send/**` names `OnchainPaymentRail`,
   `rails.onchain`, `BdkOnchain` or `org.bitcoindevkit`.
   Why: the router, not the screen, decides how money moves; a third rail
   joins the ordering and the generic review without screen changes.
-- **One look for both rails** (2026-12-10, onchain-wallet.md §8): a Bitcoin
-  address reviews in one anatomy, `ui/rails/BitcoinAddressReview`, whichever
-  rail pays: the compact hero (`BitcoinReviewTopFraction`,
-  `BitcoinReviewHeroHeight`), then Private, Speed (Slow / Normal / Fast
-  `SingleChoiceSegmentedButtonRow`, the arrival hint, Custom and Try again at
-  the end of the "Speed" line), Network fee, Total, From, one note line and
-  "Send <amount>". Each rail only supplies values (`cashuBitcoinReviewModel`,
+- **One look for both sources** (2026-12-10, updated 2026-12-11,
+  onchain-wallet.md §8): a Bitcoin address reviews in one anatomy,
+  `ui/rails/BitcoinAddressReview`, whichever source pays: the compact hero
+  (`BitcoinReviewTopFraction`, `BitcoinReviewHeroHeight`), then the From route
+  row, Speed (Slow / Normal / Fast `SingleChoiceSegmentedButtonRow`, the
+  arrival hint, Custom and Try again at the end of the "Speed" line), Network
+  fee, Total, Coins / Mint, one note line and "Send <amount>". Each rail only supplies values (`cashuBitcoinReviewModel`,
   `onchainBitcoinReviewModel`), rendered from one call site: the mint's Speed
   tiers are its on-chain `fee_options` by `estimated_blocks` (≤ 2 Fast, ≤ 12
   Normal, else Slow; tiers it doesn't offer disabled; Custom laid out but
-  invisible), its fee "Up to N", From "Ecash · <mint>" (chevron: mint picker);
-  the wallet's tiers, exact fee, From "Your Bitcoin · Automatic / N coins"
-  (chevron: coin control). Every row is one line at a fixed height
-  (`BitcoinValueRow`; the Private row's supporting line reserves two lines in
-  every state, so a disabled switch's reason stays readable; the note line is
-  always two lines tall), values cross-fade
+  invisible), its fee "Up to N", "Mint" with the mint's name (no chevron: the
+  mint is chosen in the source list); the wallet's tiers, exact fee, "Coins"
+  with "Automatic" / "N coins" (chevron: coin control). Every row is one line
+  at a fixed height (`BitcoinValueRow`; the note line is always two lines
+  tall), values cross-fade
   (`AnimatedContent` + `quietFade`), and a pending value is a `SkeletonValue`
   in its row: planning, a flip, a Speed, mint or coin choice never show a
   spinner face, never reflow, never resize the sheet. The note line holds the
-  §7 notes, the rail's shortfall (caution) or failure (error, with Retry).
-  While the mint isn't the selected rail it is only evaluated from its
-  balance, never asked (the destination stays private, §7 step 2); flipping
-  to it fetches its quote then, its rows pending in place
+  §7 notes, the source's shortfall (caution) or failure (error, with Retry).
+  While the mint isn't the selected source it is only evaluated from its
+  balance, never asked (it never learns the destination, §7 step 2); picking
+  it fetches its quote then, its rows pending in place
   (`PaymentRouter.resolve`).
   The status face reads "Bitcoin sent" for both, with the pending glyph and
   "Confirming" (on-chain) or "Processing" (mint settling), and the same rows
-  in order: Amount, To, Network fee, Total, From, Private, then the
-  transaction ID and "View in explorer" for on-chain. Receive uses
-  `BitcoinAddressReceiveFace` both ways (QR, Private, Address, Amount or "Any
-  amount", To, View in explorer, "Copy address"), with the mint's Created and
+  in order: Amount, To, Network fee, Total, From ("Spending · <mint>" /
+  "Savings"), then the transaction ID and "View in explorer" for Savings.
+  Receive uses `BitcoinAddressReceiveFace` both ways (QR, the To route row,
+  Address, Amount or "Any amount", View in explorer, "Copy address"), with the
+  mint's Created and
   Details behind the ⋯ menu, and `TwoFaceScreen(crossFade = …)` swaps the two
   faces with a cross-fade in place instead of the shared-axis slide.
   History's receipt for a mint's on-chain withdrawal and a wallet send has
   the same title and rows too (`TransactionDisplay.detailFields`): Amount,
-  To, Network fee, Total, From, Private, Status, Date, then the rail's extras
-  (fee rate and block height; the transaction ID).
-  `BitcoinAddressLayoutStabilityTest` (instrumented) flips both and checks the
-  height and every row's position stay within 1 dp.
-  Why: Private is one value of the payment, not another screen.
-- **Send amount step** (2026-12-10): the balance line shows the rail the
-  payment starts on (the preferred privacy's first candidate). For a Bitcoin
+  To, Network fee, Total, From, Status, Date, then the source's extras (fee
+  rate and block height; the transaction ID). There is no "Private" row.
+  `BitcoinAddressLayoutStabilityTest` (instrumented) picks the other source
+  through the source list on Send review and on Receive and checks the height
+  and every row's position stay within 1 dp, opens the list in both states
+  and checks it has the same rows at the same height, and checks a source
+  that can't pay is listed disabled with its reason.
+  Why: the source is one value of the payment, not another screen.
+- **Send amount step** (2026-12-10): the balance line shows the source the
+  payment starts on (the preferred source's first candidate). For a Bitcoin
   address it is one "N available · Max" line (`AmountEntryMintSelector(showsMint
   = false)`) whichever rail, the rail named on review's From row, and the
   shortfall note is "Insufficient balance" for both; the on-chain rail's Max
   drains it. Lightning destinations keep the mint selector. Continue is
-  blocked only when no candidate rail can afford the amount, so the user can
-  reach review and the switch. A BIP21 URI's "To" row shows the shortened
+  blocked only when no candidate source can afford the amount, so the user
+  can reach review and the source list. A BIP21 URI's "To" row shows the shortened
   address, never the `bitcoin:` URI.
-- **History titles** (2026-12-10): the on-chain rail's rows use the mint's
-  on-chain titles, "Bitcoin received" / "Bitcoin sent" (`TransactionDisplay.title`).
-  The rail shows only as "Private: Yes/No" on the detail.
-  Why: one wallet, one vocabulary; users shouldn't notice which rail moved it.
+- **History titles** (2026-12-10, updated 2026-12-11): Savings' rows use the
+  mint's on-chain titles, "Bitcoin received" / "Bitcoin sent"
+  (`TransactionDisplay.title`). The source shows only in the detail's From
+  (sent) / To (received) row: "Spending · <mint>" or "Savings" (a Cashu-only
+  wallet's receipt names just the mint). A payment received to Savings lists
+  the wallet's own address as "Address".
+  Why: one wallet, one vocabulary; users shouldn't notice which source moved it.
 - **Coin control** (2026-12-10): unconfirmed coins received from others are
   listed but disabled, subtitled "Spendable once confirmed"; our own
   unconfirmed change stays selectable.
-- **Remembered privacy, per direction** (2026-12-10): Send and Receive each
+- **Remembered source, per direction** (2026-12-10): Send and Receive each
   start from their own preference (`sendPrivacyPreference`,
-  `receivePrivacyPreference`, private by default; the old shared
-  `privatePaymentsDefault` is migrated into both on launch). Flipping the
-  switch changes only the payment on screen; Send saves it when Pay is tapped,
+  `receivePrivacyPreference`, Spending by default; the old shared
+  `privatePaymentsDefault` is migrated into both on launch). A pick in the
+  source list changes only the payment on screen; Send saves it when Pay is tapped,
   Receive when the shown on-chain address is copied (button, Address row, QR
   menu) or shared, or a payment to it arrives.
   Why: a one-off on-chain payment shouldn't silently change every later one.
-- **Settings → Bitcoin** (2026-12-10): a pushed screen of `ListItem` rows
-  ("Private by default" with Sending and Receiving switches, Server, Coins,
-  Export public descriptor, Advanced),
-  listed under Payments only while the on-chain rail is available; debug
+- **Settings → Savings** (2026-12-10, renamed 2026-12-11): listed under
+  Payments as "Savings", supporting text "Your own Bitcoin: server, coins,
+  backup". A pushed screen of `ListItem` rows: "Savings balance" (Savings'
+  spendable balance), Defaults ("Pay from" and "Receive to", each a
+  `ListItem` whose supporting text is the current source and which opens a
+  single-choice `AlertDialog` of `RadioButton` rows, Spending and Savings; a
+  tap picks and closes, Cancel is a compact `GhostButton`) with the footer
+  "Spending pays through your mint. Savings uses your own Bitcoin; its
+  payments are public on the Bitcoin network. You can change it on each
+  payment.", Server, Coins, Export public descriptor, Advanced; listed only
+  while Savings is available; debug
   builds always list it so "Use on-chain without an on-chain mint" can be
   reached. Coins are `ListItem`s with a trailing Frozen `Switch`. While an
   on-chain mint's network is still being read off its deposit address, the
   status line says "Asking your mint which Bitcoin network it uses…".
   Why: a Cashu-only wallet shows no settings for a feature it doesn't have.
+- **Home balance, spoken** (2026-12-11, onchain-wallet.md §2): once Savings
+  is available, the balance hero's TalkBack label adds the split after the
+  amount, "Spending 849,719 sats, Savings 79,438 sats"
+  (`HomeBalance.sourceSplitSpoken`, `BalanceDisplay(accessibilityDetail)`);
+  nothing visible changes, and the hidden balance still reads "Balance
+  hidden".
+- **No "Private" in the UI** (2026-12-11): `NoPrivateCopyGuardTest` fails on
+  any string literal under `ui/` that contains "Private" (comments,
+  identifiers and template expressions are ignored). Allowed: the key names
+  "Copy Private Key", "Reveal Private Key", "Nostr Private Key", and the
+  onboarding headline "Private cash. In your pocket.", none of which is about
+  where a payment comes from.
 - Text inputs go through `CashuTextField`. **One carve-out (2026-08-08):** the
   seed-entry card in `SeedWordEntry.kt` uses a bare `BasicTextField`, because
   `CashuTextField`'s job is to supply the container and here the *card is* the

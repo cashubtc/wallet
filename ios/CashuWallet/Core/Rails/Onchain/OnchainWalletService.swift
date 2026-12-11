@@ -180,17 +180,17 @@ enum OnchainWalletError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .notLoaded:
-            return "The on-chain wallet isn't ready yet. Try again in a moment."
+            return "Savings isn't ready yet. Try again in a moment."
         case .noServer:
-            return "Set a server in Settings → Bitcoin to use on-chain payments on this network."
+            return "Set a server in Settings → Savings to use Savings on this network."
         case .invalidAddress:
             return "That isn't a valid Bitcoin address."
         case .wrongNetwork:
             return "This address is for a different Bitcoin network."
         case .insufficientFunds(let available):
-            return "Not enough on-chain balance. \(AmountFormatter.sats(available, useBitcoinSymbol: false)) available"
+            return "Not enough in Savings. \(AmountFormatter.sats(available, useBitcoinSymbol: false)) available"
         case .amountTooSmall:
-            return "The amount is too small to send on-chain."
+            return "This amount is too small to send on the Bitcoin network."
         case .feeChanged:
             return "The fee was updated. Check it and send again."
         case .feeTooLow:
@@ -208,7 +208,7 @@ enum OnchainWalletError: LocalizedError, Equatable {
         case .signingFailed:
             return "Couldn't sign this transaction. Nothing was sent."
         case .storageFailed:
-            return "Couldn't save the on-chain wallet. Try again."
+            return "Couldn't save Savings on this device. Try again."
         }
     }
 }

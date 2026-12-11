@@ -67,7 +67,7 @@ interface PaymentRail {
     /** Normalized history, newest first. */
     val activity: StateFlow<List<RailActivity>>
 
-    /** How the amount step names this rail's balance ("your on-chain balance"). */
+    /** How the amount step names this rail's balance: "Spending" or "Savings" (§1). */
     val sourceLabel: String
 
     /** Capability only: method, unit and network. Balances are for [quote]. */
