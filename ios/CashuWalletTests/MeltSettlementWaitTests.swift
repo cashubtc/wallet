@@ -323,3 +323,46 @@ final class MeltPaymentSummaryTests: XCTestCase {
         XCTAssertEqual(details.totalText(format: sats), "Unavailable")
     }
 }
+
+/// A status screen waiting on the mint follows the payment's row in the
+/// ledger, so it moves on when that row is final and not before.
+final class MeltFinalOutcomeTests: XCTestCase {
+    private func row(_ id: String, quote: String?, type: WalletTransaction.TransactionType = .outgoing,
+                     status: WalletTransaction.TransactionStatus, amount: UInt64 = 50, fee: UInt64 = 1) -> WalletTransaction {
+        var transaction = WalletTransaction(id: id, amount: amount, type: type, kind: .lightning,
+                                            date: Date(), status: status, fee: fee)
+        transaction.quoteId = quote
+        return transaction
+    }
+
+    func testPendingRowKeepsWaiting() {
+        let rows = [row("a", quote: "q1", status: .pending)]
+        XCTAssertNil(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows))
+    }
+
+    func testMissingRowKeepsWaiting() {
+        XCTAssertNil(WalletManager.meltFinalOutcome(quoteID: "q1", in: []))
+        let other = [row("a", quote: "q2", status: .failed)]
+        XCTAssertNil(WalletManager.meltFinalOutcome(quoteID: "q1", in: other))
+    }
+
+    func testFailedRowEndsInFailure() {
+        let rows = [row("a", quote: "q1", status: .failed)]
+        XCTAssertEqual(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows), .failed)
+    }
+
+    func testCompletedRowEndsInSuccessWithItsAmountAndFee() {
+        let rows = [row("a", quote: "q1", status: .completed, amount: 50, fee: 1)]
+        XCTAssertEqual(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows), .paid(amount: 50, fee: 1))
+    }
+
+    func testIncomingRowOnTheSameQuoteIsIgnored() {
+        let rows = [row("a", quote: "q1", type: .incoming, status: .completed)]
+        XCTAssertNil(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows))
+    }
+
+    func testNewestRowWins() {
+        let rows = [row("new", quote: "q1", status: .completed), row("old", quote: "q1", status: .failed)]
+        XCTAssertEqual(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows), .paid(amount: 50, fee: 1))
+    }
+}

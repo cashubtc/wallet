@@ -158,7 +158,7 @@ class ActivityDetailJourneyTest {
             kind = TransactionKind.Lightning, dateEpochMillis = System.currentTimeMillis(),
             status = TransactionStatus.Failed, mintUrl = FakeWalletGateway.TestMintUrl))
         runBlocking { fixture.container.walletManager.loadTransactions() }
-        robot.tapText("History").tapText("Lightning paid").awaitTag(UiTestTags.TransactionReceiptSheet)
+        robot.tapText("History").tapText("Payment failed").awaitTag(UiTestTags.TransactionReceiptSheet)
         compose.onNodeWithContentDescription("Failed").assertIsDisplayed()
         // History also displays Failed behind the sheet; assert the receipt's status.
         compose.onNode(hasText("Failed") and hasAnyAncestor(hasTestTag(UiTestTags.TransactionReceiptSheet)))

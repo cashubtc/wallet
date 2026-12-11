@@ -38,13 +38,10 @@ import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.QrCode
 import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.NPCService
-import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,11 +56,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -71,7 +66,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -135,6 +129,7 @@ import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.TwoFaceScreen
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.UnitPickerSheet
 import com.cashu.me.ui.components.neutralActionButtonColors
 import com.cashu.me.ui.components.openInBrowser
@@ -166,10 +161,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Core.rememberWalletHaptics
-import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.ui.components.paymentDetailWidth
+import com.cashu.me.ui.components.rememberCopyAction
+import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.TextButtonContext
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Serializes superseding async request creations (e.g. editing a BOLT12
@@ -276,7 +274,7 @@ fun ReceiveLightningScreen(
     val formatter = remember { AmountFormatter() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val copyAction = rememberCopyAction()
 
     var face: ReceiveLnFace by remember { mutableStateOf(initialQuote?.let { ReceiveLnFace.Display(it) } ?: ReceiveLnFace.Input) }
     var amount by remember { mutableStateOf("") }
@@ -356,11 +354,15 @@ fun ReceiveLightningScreen(
     }
     val currency = CurrencyRegistry.currencyForMintUnit(effectiveUnit)
     val isSatUnit = effectiveUnit.equals("sat", ignoreCase = true)
+    // Fiat only while the Currency setting is on, like Send: with it off the
+    // keypad stays in sats and no fiat line shows, whatever price is cached.
+    val entryFiatPrice = priceState.btcPrice.takeIf { settings.showFiatBalance && it > 0 }
     val amountEntryContext = ReceiveAmountEntry.context(
         quoteUnit = effectiveUnit,
         mintUnitDecimals = currency.decimals,
         preferredPrimary = settings.amountDisplayPrimary,
-        btcPrice = priceState.btcPrice,
+        btcPrice = entryFiatPrice ?: 0.0,
+        fiatCurrencyCode = priceState.currencyCode,
     )
     var previousAmountEntryContext by remember { mutableStateOf(amountEntryContext) }
     val amountValidation = ReceiveAmountEntry.validation(amount, amountEntryContext)
@@ -552,7 +554,8 @@ fun ReceiveLightningScreen(
                 quoteUnit = quoteUnit,
                 mintUnitDecimals = decimals,
                 preferredPrimary = settings.amountDisplayPrimary,
-                btcPrice = priceState.btcPrice,
+                btcPrice = entryFiatPrice ?: 0.0,
+                fiatCurrencyCode = priceState.currencyCode,
             )
             amount = ReceiveAmountEntry.rawForBaseUnits(nextAmount, nextContext)
             createMintRequest(
@@ -686,11 +689,13 @@ fun ReceiveLightningScreen(
         contentKey = { it != null },
         label = "receive-ln-terminal",
     ) { terminal ->
+      // Whichever side is leaving keeps no live controls while it fades.
       if (terminal != null) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .testTag(UiTestTags.ReceiveLightningScreen),
+                .testTag(UiTestTags.ReceiveLightningScreen)
+                .then(inertWhileLeaving()),
         ) {
             SheetHeader(
                 title = receiveRequestHeaderTitle(terminal.method),
@@ -714,7 +719,8 @@ fun ReceiveLightningScreen(
         Column(
             modifier = Modifier
                 .then(if (compactRequest) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
-                .testTag(UiTestTags.ReceiveLightningScreen),
+                .testTag(UiTestTags.ReceiveLightningScreen)
+                .then(inertWhileLeaving()),
         ) {
         SheetHeader(
             title = when (val current = face) {
@@ -845,13 +851,13 @@ fun ReceiveLightningScreen(
                         }
                     }
                     if (showsUnitSelector) {
-                        androidx.compose.material3.TextButton(onClick = { unitPickerOpen = true }) {
-                            Text(
-                                text = effectiveUnit.uppercase(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        // A toolbar action: the shared compact text action.
+                        GhostButton(
+                            text = effectiveUnit.uppercase(),
+                            onClick = { unitPickerOpen = true },
+                            context = TextButtonContext.Compact,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             },
@@ -898,7 +904,7 @@ fun ReceiveLightningScreen(
                             onFlipEntryPrimary = { next ->
                                 settingsManager.setAmountDisplayPrimary(next.rawValue)
                             },
-                            btcPrice = priceState.btcPrice.takeIf { it > 0 },
+                            btcPrice = entryFiatPrice,
                             fiatCurrencyCode = priceState.currencyCode,
                             useBitcoinSymbol = settings.useBitcoinSymbol,
                             formatter = formatter,
@@ -1268,7 +1274,7 @@ fun ReceiveLightningScreen(
                         } else {
                             "View transaction in block explorer"
                         },
-                        onCopy = { clipboard.setText(AnnotatedString(liveQuote.request)) },
+                        onCopy = { copyAction.copy(liveQuote.request, toastMessage = null, label = "Payment request") },
                         onRetryPendingMint = { reconcileDisplayedQuote(force = true) },
                         onEditReusableAmount = if (
                             liveQuote.paymentMethod == PaymentMethodKind.Bolt12
@@ -1321,11 +1327,11 @@ fun ReceiveLightningScreen(
         MintPickerSheet(
             mints = walletState.mints,
             activeMintUrl = activeMint?.url,
+            // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
                 mint?.let { scope.launch { walletManager.setActiveMint(it) } }
                 amount = ""
                 errorText = null
-                mintPickerOpen = false
             },
             onDismiss = { mintPickerOpen = false },
         )
@@ -1339,7 +1345,6 @@ fun ReceiveLightningScreen(
                 selectedReceiveUnit = it
                 amount = ""
                 errorText = null
-                unitPickerOpen = false
             },
             onDismiss = { unitPickerOpen = false },
         )
@@ -1366,7 +1371,8 @@ fun ReceiveLightningScreen(
             quoteUnit = quoteUnit,
             mintUnitDecimals = quoteCurrency.decimals,
             preferredPrimary = settings.amountDisplayPrimary,
-            btcPrice = priceState.btcPrice,
+            btcPrice = entryFiatPrice ?: 0.0,
+            fiatCurrencyCode = priceState.currencyCode,
         )
         ReusableAmountEditSheet(
             initialAmount = displayQuote.amount.takeUnless { displayQuote.isAmountless },
@@ -1374,7 +1380,7 @@ fun ReceiveLightningScreen(
             unit = quoteUnit,
             entryContext = editEntryContext,
             fiatCurrencyCode = priceState.currencyCode,
-            btcPrice = priceState.btcPrice.takeIf { it > 0 },
+            btcPrice = entryFiatPrice,
             useBitcoinSymbol = settings.useBitcoinSymbol,
             formatter = formatter,
             onFlipEntryPrimary = { next ->
@@ -1467,14 +1473,15 @@ internal fun InputFace(
     ) {
         Spacer(Modifier.height(CashuTheme.spacing.default))
         if (onShowLightningAddress != null) {
-            androidx.compose.material3.TextButton(
+            // The app's standard text action, not a hand-styled one (iOS
+            // uses its standard text link here too).
+            GhostButton(
+                context = TextButtonContext.Screen,
+                text = "Lightning Address",
                 onClick = onShowLightningAddress,
+                leadingIcon = Icons.Outlined.QrCode,
                 modifier = Modifier.testTag("receive-lightning-address"),
-            ) {
-                Icon(Icons.Outlined.QrCode, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.size(8.dp))
-                Text("Lightning Address", style = MaterialTheme.typography.bodyLarge)
-            }
+            )
         }
         Spacer(Modifier.weight(1f))
         if (selectedMethod == PaymentMethodKind.Onchain) {
@@ -1592,7 +1599,6 @@ private fun DisplayFace(
     onDetails: (() -> Unit)?,
 ) {
     val confirmationToastController = LocalConfirmationToastController.current
-    val haptics = rememberWalletHaptics()
     val isReusable = quote.paymentMethod == PaymentMethodKind.Bolt12
     val displayExpiry = mintQuoteDisplayExpiry(quote.expiryEpochSeconds)
     var nowSeconds by remember(quote.id, displayExpiry) {
@@ -1726,7 +1732,6 @@ private fun DisplayFace(
                         valueMonospaced = true,
                         enabled = !creating,
                         onClick = {
-                            haptics.perform(WalletHaptic.Success)
                             onCopy()
                             confirmationToastController?.show("Copied Bitcoin address")
                         },
@@ -1871,15 +1876,24 @@ private fun MintQuoteSettlementStatus(
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         targetState = state,
         transitionSpec = {
-            (
-                fadeIn(tween(CashuMotion.StatusFadeInMs)) + scaleIn(
-                    animationSpec = spring(
-                        dampingRatio = 0.7f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    initialScale = 0.9f,
-                )
-                ) togetherWith fadeOut(tween(CashuMotion.StatusFadeOutMs))
+            // Only "Ready for another payment" scales in: it is the one line
+            // that says the money is in. "Adding to wallet…" is work still
+            // under way, so it fades in plainly, as the retry and failure
+            // lines do (iOS "Payment detected" is quiet the same way).
+            val arrives = targetState == MintQuoteSettlementState.Ready
+            if (arrives) {
+                (
+                    fadeIn(tween(CashuMotion.StatusFadeInMs)) + scaleIn(
+                        animationSpec = spring(
+                            dampingRatio = 0.7f,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                        initialScale = 0.9f,
+                    )
+                    ) togetherWith fadeOut(tween(CashuMotion.StatusFadeOutMs))
+            } else {
+                statusSwap()
+            }
         },
         label = "mint-quote-settlement-status",
     ) { current ->
@@ -1907,21 +1921,30 @@ private fun MintQuoteSettlementStatus(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             // Repeated failures: the status line itself retries, with the same
-            // trailing glyph the on-chain Status row uses (iOS parity). Compose
-            // widens a small target's touch area to 48dp without moving layout.
-            MintQuoteSettlementState.NeedsAttention -> Text(
-                text = withRetryGlyph("Payment received, not added yet", retry = true),
-                inlineContent = retryGlyphInline(),
-                modifier = Modifier.clearAndSetSemantics {
-                    contentDescription =
-                        "Payment received, not added to your wallet yet. It's safe and we'll keep trying."
-                    role = Role.Button
-                    onClick(label = "Retry now") { onRetry(); true }
-                }.clickable(onClick = onRetry),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            // trailing glyph the on-chain Status row uses (iOS parity). The tap
+            // area is a full 48dp tall, not just the line of text.
+            // Leaving under "Adding to wallet…", it takes no second tap: the
+            // retry it would start again is the one already running.
+            MintQuoteSettlementState.NeedsAttention -> Box(
+                modifier = inertWhileLeaving()
+                    .heightIn(min = 48.dp)
+                    .clearAndSetSemantics {
+                        contentDescription =
+                            "Payment received, not added to your wallet yet. It's safe and we'll keep trying."
+                        role = Role.Button
+                        onClick(label = "Retry now") { onRetry(); true }
+                    }
+                    .clickable(onClick = onRetry),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = withRetryGlyph("Payment received, not added yet", retry = true),
+                    inlineContent = retryGlyphInline(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
             MintQuoteSettlementState.Ready -> Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
@@ -2208,7 +2231,6 @@ internal fun ReusableDescriptionEditSheet(
                 PrimaryButton(
                     text = "Save",
                     onClick = { onDone(description.trim().ifEmpty { null }) },
-                    colors = ButtonDefaults.buttonColors(),
                     modifier = Modifier.fillMaxWidth().testTag("reusable-description-save"),
                 )
             }

@@ -149,7 +149,7 @@ struct OnboardingView: View {
             // The chassis container never animates (brief §3) — only its text
             // and labels cross-fade in place, choreographed inside
             // OnboardingChassisView with value-scoped animations.
-            OnboardingChassisView(model: chassisModel) {
+            OnboardingChassisView(model: chassisModel, step: currentStep) {
                 chassisAccessory
             }
             // The chassis ground: solid on scrolling steps (content must not
@@ -349,9 +349,11 @@ struct OnboardingView: View {
     // read as jarring here; the incoming stage scales 0.96 → 1 while resolving
     // from blur (onboarding-restyle-brief §5), the outgoing stage just blurs
     // and fades (exits subtler than entrances). The entrance overlaps the tail
-    // of the exit by ~80 ms. Reduce Motion is a plain crossfade.
+    // of the exit by ~80 ms. Reduce Motion is a plain crossfade. The outgoing
+    // stage stops taking touches as it starts to go, so a quick tap cannot
+    // focus its seed field and raise the keyboard over the arriving step.
     private var stepTransition: AnyTransition {
-        guard !reduceMotion else { return .opacity }
+        guard !reduceMotion else { return AnyTransition.opacity.combined(with: .leavesInert) }
         return .asymmetric(
             insertion: AnyTransition.scale(scale: 0.96)
                 .combined(with: .materializeBlur(radius: 6))
@@ -359,6 +361,7 @@ struct OnboardingView: View {
                 .animation(.smooth(duration: 0.28).delay(0.10)),
             removal: AnyTransition.materializeBlur(radius: 6)
                 .combined(with: .opacity)
+                .combined(with: .leavesInert)
                 .animation(.easeOut(duration: 0.18))
         )
     }
@@ -719,7 +722,9 @@ struct OnboardingView: View {
             }) {
                 Text("Got it")
             }
-            .glassButton()
+            // Dismissal only, so the quiet second-choice style, like the
+            // Locked Ecash explainer's Got it.
+            .flatSheetSecondaryButton()
             .padding(.top, 4)
         }
         .padding(28)
@@ -771,7 +776,9 @@ struct OnboardingView: View {
             }) {
                 Text("Got it")
             }
-            .glassButton()
+            // Dismissal only, so the quiet second-choice style, like the
+            // Locked Ecash explainer's Got it.
+            .flatSheetSecondaryButton()
             .padding(.top, 4)
         }
         .padding(28)
@@ -1174,8 +1181,12 @@ struct OnboardingView: View {
                     Image(systemName: "doc.on.doc")
                     Text("Copy")
                 }
+                // Padding expands the hit area to 44pt; the negative padding
+                // outside the button keeps the gap under the card as it was.
+                .padding(12)
             }
             .textLinkButton()
+            .padding(-12)
             .frame(maxWidth: .infinity)
             // The card edge already separates the link from the words, so this
             // is less than the 20 the bare grid needed.
@@ -1209,15 +1220,13 @@ struct OnboardingView: View {
     /// window where the words sit unblurred.
     private func toggleSeedReveal() {
         HapticFeedback.selection()
-        withAnimation(reduceMotion ? nil : CashuMotion.flip) {
+        withAnimation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip) {
             seedRevealed.toggle()
         }
     }
 
     private func copyMnemonic() {
-        UIPasteboard.general.string = mnemonicWords.joined(separator: " ")
-        HapticFeedback.selection()
-        ConfirmationToast.show("Copied recovery phrase")
+        Clipboard.copySecret(mnemonicWords.joined(separator: " "), confirmation: "Copied recovery phrase")
     }
 
     private func mnemonicWordsGrid(words: [String]) -> some View {
@@ -1266,10 +1275,14 @@ struct OnboardingView: View {
             .padding(.top, 12)
 
             if showCustomMintInput {
+                // The row stops taking touches once its mint is added, so a
+                // second tap on its button cannot paste the clipboard into a
+                // field that is already going.
                 customMintInputRow
                     .padding(.horizontal, 28)
                     .padding(.top, 12)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                    .transition((reduceMotion ? AnyTransition.opacity : .opacity.combined(with: .move(edge: .top)))
+                        .combined(with: .leavesInert))
             } else {
                 Button(action: {
                     HapticFeedback.selection()
@@ -1365,6 +1378,7 @@ struct OnboardingView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
+                .textContentType(.URL)
                 .submitLabel(.done)
                 .onSubmit(commitCustomMintInput)
                 .foregroundStyle(.primary)
@@ -1372,10 +1386,14 @@ struct OnboardingView: View {
                 .accessibilityIdentifier("onboarding-custom-mint-field")
 
             Button(action: commitCustomMintInput) {
+                // Padding expands the hit area to 44pt; the negative outer
+                // padding cancels the layout growth so the row keeps its height.
                 Image(systemName: customMintInput.isEmpty ? "doc.on.clipboard" : "arrow.right.circle.fill")
                     .font(.title3.weight(.medium))
                     .foregroundStyle(customMintInput.isEmpty ? .secondary : .primary)
+                    .padding(10)
                     .contentShape(Rectangle())
+                    .padding(-10)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(customMintInput.isEmpty ? "Paste from clipboard" : "Add mint")
@@ -1624,6 +1642,7 @@ struct OnboardingView: View {
                     .keyboardType(.URL)
                     .textContentType(.URL)
                     .focused($mintFieldFocused)
+                    .submitLabel(.done)
                     .onSubmit(addMintUrl)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 14)
@@ -2140,8 +2159,11 @@ struct OnboardingView: View {
     }
 
     private func retry(_ url: String) {
+        // One restore per tap: a second tap on the leaving Retry finds the
+        // mint already restoring.
+        guard case .failed = restore.restorePhases[url] else { return }
+        withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
         Task { @MainActor in
-            withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
             do {
                 let result = try await walletManager.restoreFromMint(url: url)
                 withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .recovered(result) }

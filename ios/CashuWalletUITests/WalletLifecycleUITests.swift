@@ -409,7 +409,11 @@ final class WalletLifecycleUITests: UITestBase {
     }
 
     private func mintRow(url: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", url)).firstMatch
+        // The Mints row shows a mint's address without its scheme.
+        let address = url
+            .replacingOccurrences(of: "https://", with: "")
+            .replacingOccurrences(of: "http://", with: "")
+        return app.buttons.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
     }
 
     private func addMint(url: String) {

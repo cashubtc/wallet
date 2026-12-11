@@ -28,6 +28,13 @@ internal fun PendingTokenClaimNotice(outcome: PendingTokenClaimCheckResult?) {
     }
 }
 
+/** What TalkBack says for an outcome, as the notice reads it. */
+internal fun PendingTokenClaimCheckResult?.spokenText(): String? = when (this) {
+    PendingTokenClaimCheckResult.NotClaimed -> "Status checked. This token has not been claimed yet."
+    is PendingTokenClaimCheckResult.Failed -> "Couldn't check status. ${message.text}"
+    PendingTokenClaimCheckResult.Claimed, null -> null
+}
+
 /** The same outcome as a note after a receipt's rows (`DetailNotes`). */
 internal fun PendingTokenClaimCheckResult?.detailNote(): DetailNote? = when (this) {
     PendingTokenClaimCheckResult.NotClaimed -> DetailNote(

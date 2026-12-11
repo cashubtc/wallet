@@ -9,22 +9,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.text.font.FontWeight
+import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.TextButtonContext
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -35,6 +33,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.cashudevkit.Token as CdkToken
 import org.cashudevkit.TokenUrEncoder
+import androidx.compose.ui.keepScreenOn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 enum class QRSpeed(val label: String, val intervalMillis: Long) {
     Fast("F", 100),
@@ -116,7 +117,9 @@ fun QRCodeView(
     val imageBitmap = if (isDirectlyStatic) staticBitmap else animatedBitmap
     val unavailable = if (isDirectlyStatic) staticBitmap == null else animatedFailed
     Column(
-        modifier = modifier,
+        // An animated QR takes several seconds of steady scanning, so the
+        // screen stays awake while one shows. Brightness is left alone.
+        modifier = modifier.then(if (totalParts > 1) Modifier.keepScreenOn() else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -165,12 +168,18 @@ private fun QRControlsRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = 2.dp),
     ) {
-        TextButton(onClick = onSpeedClick) {
-            Text("SPEED: ${speed.label}", fontWeight = FontWeight.Medium)
-        }
-        TextButton(onClick = onSizeClick) {
-            Text("SIZE: ${size.label}", fontWeight = FontWeight.Medium)
-        }
+        // Small toggles under the code: the shared compact text action, so
+        // they dim under the finger like every other text button.
+        GhostButton(
+            text = "SPEED: ${speed.label}",
+            onClick = onSpeedClick,
+            context = TextButtonContext.Compact,
+        )
+        GhostButton(
+            text = "SIZE: ${size.label}",
+            onClick = onSizeClick,
+            context = TextButtonContext.Compact,
+        )
     }
 }
 

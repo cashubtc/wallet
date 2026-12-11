@@ -29,12 +29,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
@@ -62,6 +60,9 @@ import com.cashu.me.ui.theme.CashuTheme
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,7 +95,9 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
                 }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState())
+        // Consumed before imePadding: the keyboard's inset includes the navigation
+        // bar the Scaffold already padded for.
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState())
             .padding(top = CashuTheme.spacing.loose, bottom = CashuTheme.spacing.section)) {
             Column(Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.loose)) {
@@ -167,8 +170,9 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
             mints = walletState.mints,
             activeMintUrl = walletState.mints.firstOrNull { it.url.trimEnd('/') == mintUrl.trim().trimEnd('/') }?.url,
             mintSubtitle = { it.url.removePrefix("https://") },
+            truncatesSubtitle = true,
+            // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
-                showMintPicker = false
                 mint?.let { mintUrl = it.url; clearResult() }
             },
             onDismiss = { showMintPicker = false },

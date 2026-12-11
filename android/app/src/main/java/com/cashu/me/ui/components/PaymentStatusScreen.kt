@@ -1,14 +1,17 @@
 package com.cashu.me.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -34,10 +37,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -65,6 +66,8 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.fadeThrough
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // Exact geometry shared with iOS PaymentStatusView / PayFlowScaffold.
 private val StatusIconSlotSize = 72.dp
@@ -81,6 +84,24 @@ private const val CelebrationEntranceDelayMs = 100L
 private val SpinnerSize = 64.dp
 
 enum class PaymentStatusPhase { Processing, Success, Failure }
+
+/** The one glyph the status hero shows for a phase and its qualifiers. */
+private enum class StatusGlyph { Spinner, Clock, Check, Caution, Cross }
+
+private fun statusGlyph(
+    phase: PaymentStatusPhase,
+    settlementPending: Boolean,
+    awaitingMint: Boolean,
+    caution: Boolean,
+): StatusGlyph = when (phase) {
+    PaymentStatusPhase.Processing -> StatusGlyph.Spinner
+    PaymentStatusPhase.Success -> if (settlementPending) StatusGlyph.Clock else StatusGlyph.Check
+    PaymentStatusPhase.Failure -> when {
+        awaitingMint -> StatusGlyph.Clock
+        caution -> StatusGlyph.Caution
+        else -> StatusGlyph.Cross
+    }
+}
 
 /**
  * The shared full-screen terminal for every pay flow (iOS PaymentStatusView):
@@ -129,6 +150,12 @@ fun PaymentStatusScreen(
     // while [onSuccessAction] is non-null.
     successActionLabel: String? = null,
     onSuccessAction: (() -> Unit)? = null,
+    // A text action under a failure's main button, for a way out beside Try
+    // Again (Send's "Done" after a refunded payment). Failure only, and only
+    // while [onFailureAlternative] is non-null.
+    failureAlternativeLabel: String? = null,
+    onFailureAlternative: (() -> Unit)? = null,
+    doneModifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
     val walletHaptics = rememberWalletHaptics()
@@ -151,7 +178,9 @@ fun PaymentStatusScreen(
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         }
     }
-    LaunchedEffect(phase) {
+    // A waiting face that resolves later (a pending payment the mint settles
+    // or fails) gets the outcome's haptic too, within the same phase family.
+    LaunchedEffect(phase, settlementPending, awaitingMint) {
         when (phase) {
             // On a staged celebration mount the haptic belongs to beat 1 above.
             PaymentStatusPhase.Success -> if (!staged) {
@@ -220,11 +249,15 @@ fun PaymentStatusScreen(
         val hasAction = phase != PaymentStatusPhase.Processing && onDone != null
 
         Column(modifier = Modifier.fillMaxSize()) {
+            // A long failure message or many rows can run on under the
+            // buttons; while they do, a hairline over the buttons says so.
+            val scroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .scrollEndDivider(scroll, CashuTheme.colors.canvasDivider)
+                    .verticalScroll(scroll)
                     // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
                     .padding(bottom = CashuTheme.spacing.section),
             ) {
@@ -236,17 +269,21 @@ fun PaymentStatusScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Top,
                 ) {
+                    // Keyed on the glyph, not the phase: a waiting clock that
+                    // later resolves to the check or the X stays in one phase
+                    // family, and keying on the phase alone cut between them.
+                    val glyph = statusGlyph(phase, settlementPending, awaitingMint, caution)
                     AnimatedContent(
-                        targetState = phase,
+                        targetState = glyph,
                         transitionSpec = {
                             // Only completed payments get overshoot. Failure and pending
                             // settle without bounce; reduced motion keeps the fade alone.
-                            val enter = if (reducedMotion || targetState == PaymentStatusPhase.Processing) {
+                            val enter = if (reducedMotion || targetState == StatusGlyph.Spinner) {
                                 fadeIn(tween(CashuMotion.StatusFadeInMs))
                             } else {
                                 fadeIn(tween(CashuMotion.StatusFadeInMs)) + scaleIn(
                                     animationSpec = spring(
-                                        dampingRatio = if (targetState == PaymentStatusPhase.Success && !settlementPending) {
+                                        dampingRatio = if (targetState == StatusGlyph.Check) {
                                             0.7f
                                         } else {
                                             Spring.DampingRatioNoBouncy
@@ -265,22 +302,21 @@ fun PaymentStatusScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             when (current) {
-                                PaymentStatusPhase.Processing -> SpinnerRing(
+                                StatusGlyph.Spinner -> SpinnerRing(
                                     size = SpinnerSize,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                PaymentStatusPhase.Success -> if (settlementPending) {
-                                    // Async settlement isn't the celebration
-                                    // beat: a pending clock, entering like the
-                                    // failure glyph — no bounce, no green
-                                    // check yet.
-                                    StatusCircleGlyph(
-                                        kind = StatusGlyphKind.Pending,
-                                        contentDescription = "Pending",
-                                        tint = CashuTheme.colors.pending,
-                                        modifier = Modifier.size(StatusGlyphSize),
-                                    )
-                                } else {
+                                // Async settlement, or a payment the mint hasn't
+                                // confirmed: not the celebration beat and not a
+                                // failure. A pending clock, entering like the
+                                // failure glyph, with no bounce.
+                                StatusGlyph.Clock -> StatusCircleGlyph(
+                                    kind = StatusGlyphKind.Pending,
+                                    contentDescription = "Pending",
+                                    tint = CashuTheme.colors.pending,
+                                    modifier = Modifier.size(StatusGlyphSize),
+                                )
+                                StatusGlyph.Check -> {
                                     // Two delivery paths for one §6 recipe:
                                     // the morph bounces off the phase change;
                                     // a celebration MOUNT stages off `entered`
@@ -324,31 +360,20 @@ fun PaymentStatusScreen(
                                             ),
                                     )
                                 }
-                                PaymentStatusPhase.Failure -> if (awaitingMint) {
-                                    // Unconfirmed, not failed: the pending clock.
-                                    StatusCircleGlyph(
-                                        kind = StatusGlyphKind.Pending,
-                                        contentDescription = "Pending",
-                                        tint = CashuTheme.colors.pending,
-                                        modifier = Modifier.size(StatusGlyphSize),
-                                    )
-                                } else if (caution) {
-                                    // The review's caution glyph (ConfirmCautionFace),
-                                    // entering like the failure X: no bounce.
-                                    Icon(
-                                        imageVector = Icons.Rounded.Warning,
-                                        contentDescription = "Warning",
-                                        tint = CashuTheme.colors.onPendingContainer,
-                                        modifier = Modifier.size(StatusGlyphSize),
-                                    )
-                                } else {
-                                    StatusCircleGlyph(
-                                        kind = StatusGlyphKind.Failure,
-                                        contentDescription = "Failed",
-                                        tint = failureTint,
-                                        modifier = Modifier.size(StatusGlyphSize),
-                                    )
-                                }
+                                // The review's caution glyph (ConfirmCautionFace),
+                                // entering like the failure X: no bounce.
+                                StatusGlyph.Caution -> Icon(
+                                    imageVector = Icons.Rounded.Warning,
+                                    contentDescription = "Warning",
+                                    tint = CashuTheme.colors.onPendingContainer,
+                                    modifier = Modifier.size(StatusGlyphSize),
+                                )
+                                StatusGlyph.Cross -> StatusCircleGlyph(
+                                    kind = StatusGlyphKind.Failure,
+                                    contentDescription = "Failed",
+                                    tint = failureTint,
+                                    modifier = Modifier.size(StatusGlyphSize),
+                                )
                             }
                         }
                     }
@@ -422,18 +447,26 @@ fun PaymentStatusScreen(
                                     )
                                 } else {
                                     Spacer(Modifier.height(CashuTheme.spacing.snug))
-                                    Text(
-                                        text = shownDetail ?: " ",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 3,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = StatusDescriptionMinHeight)
-                                            .padding(horizontal = StatusDescriptionHorizontalPadding)
-                                            .graphicsLayer { alpha = if (shownDetail == null) 0f else 1f },
-                                    )
+                                    // No line limit: this is often a mint's own
+                                    // sentence, and its end says what happened to
+                                    // the money. The screen scrolls, so a long one
+                                    // pushes the rows down instead of being cut.
+                                    // A failure's message is selectable, so the
+                                    // mint's words can be copied into a support
+                                    // message.
+                                    Selectable(selectable = phase == PaymentStatusPhase.Failure) {
+                                        Text(
+                                            text = shownDetail ?: " ",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = StatusDescriptionMinHeight)
+                                                .padding(horizontal = StatusDescriptionHorizontalPadding)
+                                                .graphicsLayer { alpha = if (shownDetail == null) 0f else 1f },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -477,17 +510,51 @@ fun PaymentStatusScreen(
                         .then(if (showsSuccessAction) Modifier else Modifier.clearAndSetSemantics {}),
                 )
             }
-            PrimaryButton(
-                text = if (hasAction) doneLabel else " ",
-                onClick = onDone ?: {},
-                enabled = hasAction,
+            Column(
                 modifier = Modifier
-                    .padding(horizontal = CashuTheme.spacing.comfortable)
+                    .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = CashuTheme.spacing.comfortable)
-                    .graphicsLayer { alpha = if (hasAction) terminalAlpha else 0f }
-                    .then(if (hasAction) Modifier else Modifier.clearAndSetSemantics {}),
-            )
+                    .padding(bottom = CashuTheme.spacing.comfortable),
+            ) {
+                PrimaryButton(
+                    text = if (hasAction) doneLabel else " ",
+                    onClick = onDone ?: {},
+                    enabled = hasAction,
+                    modifier = Modifier
+                        .padding(horizontal = CashuTheme.spacing.comfortable)
+                        .graphicsLayer { alpha = if (hasAction) terminalAlpha else 0f }
+                        .then(if (hasAction) Modifier else Modifier.clearAndSetSemantics {})
+                        .then(doneModifier),
+                )
+                // Grows in under the main button rather than appearing in a
+                // held slot, so every face without it keeps its button where
+                // it was. A waiting face that resolves to a refunded failure
+                // eases its button up to make room.
+                AnimatedVisibility(
+                    visible = phase == PaymentStatusPhase.Failure &&
+                        failureAlternativeLabel != null && onFailureAlternative != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    enter = fadeIn(tween(CashuMotion.StatusFadeInMs)) +
+                        expandVertically(expandFrom = Alignment.Top),
+                    exit = fadeOut(tween(CashuMotion.StatusFadeOutMs)) +
+                        shrinkVertically(shrinkTowards = Alignment.Top),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        // A second choice under the main button is the quiet
+                        // filled button (Change Amount, Retry Quote, Copy), as
+                        // iOS's flatSheetSecondaryButton; 12dp apart, as the
+                        // success action and Done stack.
+                        Spacer(Modifier.height(CashuTheme.spacing.default))
+                        SecondaryButton(
+                            text = failureAlternativeLabel.orEmpty(),
+                            onClick = { onFailureAlternative?.invoke() },
+                            modifier = Modifier
+                                .padding(horizontal = CashuTheme.spacing.comfortable)
+                                .graphicsLayer { alpha = terminalAlpha },
+                        )
+                    }
+                }
+            }
         }
     }
 }

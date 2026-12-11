@@ -209,6 +209,9 @@ final class ActivityDetailUITests: XCTestCase {
         let completed = app.buttons["sent-lightning"]
         XCTAssertTrue(failed.waitForExistence(timeout: 10))
         XCTAssertTrue(failed.label.contains("failed"))
+        // A failed payment is titled as one, never "Lightning paid".
+        XCTAssertTrue(failed.label.hasPrefix("Payment failed"))
+        XCTAssertFalse(failed.label.contains("Lightning paid"))
         XCTAssertTrue(completed.label.contains("completed"))
         // The leading X carries failure styling; there is no third visible status line.
         XCTAssertFalse(app.staticTexts["Failed"].exists)
@@ -390,6 +393,39 @@ final class ActivityDetailUITests: XCTestCase {
 
         viewHistory.tap()
         XCTAssertTrue(app.staticTexts["awaiting-mint-viewed-history"].waitForExistence(timeout: 5))
+    }
+
+    func testReturnedFundsPaymentShowsFailedFaceWithRetryAndDone() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "payment-failed", "CI_INTEGRATION_TEST": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        // A failure, not a wait: the funds are back, and the face says so.
+        XCTAssertTrue(app.staticTexts["Payment Failed"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Waiting for Mint"].exists)
+        XCTAssertTrue(app.staticTexts[
+            "The payment didn't go through, and your funds are back in your wallet."
+        ].exists)
+        // Retrying and leaving are both offered.
+        let tryAgain = app.buttons["Try Again"]
+        let done = app.buttons["Done"]
+        XCTAssertTrue(tryAgain.exists)
+        XCTAssertTrue(done.exists)
+        XCTAssertFalse(app.buttons["View in History"].exists)
+        XCTAssertLessThan(tryAgain.frame.minY, done.frame.minY)
+
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "payment-failed-funds-returned"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        done.tap()
+        XCTAssertTrue(app.staticTexts["Tapped Done"].waitForExistence(timeout: 5))
+        tryAgain.tap()
+        XCTAssertTrue(app.staticTexts["Tapped Try Again"].waitForExistence(timeout: 5))
     }
 
     func testDepositReceiptKeepsItsQROnlyUntilMoneyIsSeen() {
@@ -729,6 +765,8 @@ final class MintTransferUITests: XCTestCase {
 final class ReceivePasteUITests: UITestBase {
     override var launchMode: LaunchMode { .seededWalletWithMint }
 
+    /// Paste stays in its place with an empty clipboard, and a tap on it
+    /// pastes nothing.
     func testPasteRemainsAvailableWithEmptyClipboard() {
         waitForMainTab()
         UIPasteboard.general.items = []

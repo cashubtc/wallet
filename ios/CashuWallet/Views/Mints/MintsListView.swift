@@ -95,15 +95,38 @@ struct MintsListView: View {
         .errorBanner($actionError)
     }
 
+    /// The icon beside the title, and above it at the accessibility text
+    /// sizes, where beside it the title gets so little width that a word
+    /// breaks mid-word ("Discov-er"). Above, the title has the row's width
+    /// and wraps between words.
+    @ViewBuilder
     private func actionRow(title: String, systemImage: String) -> some View {
-        HStack {
-            Label(title, systemImage: systemImage)
-                .foregroundStyle(.primary)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: systemImage)
+                    .accessibilityHidden(true)
+                HStack {
+                    Text(title)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    actionChevron
+                }
+            }
+            .foregroundStyle(.primary)
+        } else {
+            HStack {
+                Label(title, systemImage: systemImage)
+                    .foregroundStyle(.primary)
+                Spacer()
+                actionChevron
+            }
         }
+    }
+
+    private var actionChevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
     }
 
     /// One sheet item for both ways in: the list's Transfer row, or a mint's
@@ -119,15 +142,14 @@ struct MintsListView: View {
         { mint in walletManager.activeMint?.url == mint.url }
     }
 
-    private func balanceText(_ mint: MintInfo) -> some View {
-        Text(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol))
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-    }
-
     private func mintRow(mint: MintInfo) -> some View {
         NavigationLink(destination: MintDetailView(mint: mint)) {
-            HStack(spacing: 12) {
+            // At the accessibility sizes the icon sits above the name, so the
+            // name, address and balance get the row's whole width.
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 mintIcon(for: mint)
                     .overlay(alignment: .bottomTrailing) {
                         if isActive(mint) {
@@ -141,26 +163,25 @@ struct MintsListView: View {
                         }
                     }
 
-                // The balance is never split across lines. At the accessibility
-                // sizes it moves under the address and the name takes the whole
-                // width, as History's rows do; beside the name, the name gives
-                // way first.
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(mint.name)
-                        .font(.body)
-                    Text(mint.url)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if typeSize.isAccessibilitySize {
-                        balanceText(mint)
+                // At the accessibility sizes the balance always sits under
+                // the address, as History's amounts do; below them it moves
+                // there only when it would leave the name too little room.
+                BalanceBesideOrBelow(alwaysBelow: typeSize.isAccessibilitySize) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(mint.name)
+                            .font(.body)
+                        // The host and path without the scheme. Mints served
+                        // under one host differ at the end of their URLs
+                        // (LNbits puts each under its own path), so cut the
+                        // middle and keep both ends.
+                        Text(mint.listAddress)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
-                }
-                if !typeSize.isAccessibilitySize {
-                    Spacer()
-                    balanceText(mint)
-                        .fixedSize()
-                        .layoutPriority(1)
+                    mintBalance(mint)
+                        .modifier(WholeAmountLine(fitted: true))
                 }
             }
             // The green dot marks the default mint by colour alone; surface the
@@ -175,16 +196,23 @@ struct MintsListView: View {
                     Label("Transfer", systemImage: "arrow.left.arrow.right")
                 }
             }
+            // Already the default: shown but off, as the swipe action hides
+            // it, so the menu keeps its shape and the tap can't announce a
+            // change that didn't happen.
             Button { setActive(mint) } label: {
                 Label("Set as Default", systemImage: "checkmark.circle")
             }
+            .disabled(isActive(mint))
             Button(role: .destructive) {
                 mintToRemove = mint
             } label: {
                 Label("Remove", systemImage: "trash")
             }
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        // A full swipe runs the action, as on Android. Remove is safe to
+        // reach that way: it opens the confirmation, it never removes by
+        // itself.
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button {
                 mintToRemove = mint
             } label: {
@@ -202,6 +230,13 @@ struct MintsListView: View {
                 .tint(.green)
             }
         }
+    }
+
+    private func mintBalance(_ mint: MintInfo) -> some View {
+        Text(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol))
+            .font(.subheadline)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
     }
 
     @ViewBuilder
@@ -252,6 +287,58 @@ struct MintsListView: View {
                 removalError = walletManager.errorMessage
                     ?? "The mint could not be removed. Keep it connected and try again."
             }
+        }
+    }
+}
+
+/// A mint row's name and address, with its balance beside them while the
+/// name keeps at least as much room as the balance, and under the address
+/// once it would not (a long balance, the largest text sizes, a narrow phone),
+/// so the name is never squeezed to a sliver. The balance is never split: on
+/// its own line it scales down if it still outruns the width.
+private struct BalanceBesideOrBelow: Layout {
+    /// The balance goes under the text whatever its width.
+    var alwaysBelow = false
+    var spacing: CGFloat = 12
+    var belowSpacing: CGFloat = 4
+
+    private func fitsBeside(_ width: CGFloat, balance: LayoutSubview) -> Bool {
+        !alwaysBelow && balance.sizeThatFits(.unspecified).width <= (width - spacing) / 2
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let text = subviews[0], balance = subviews[1]
+        let balanceIdeal = balance.sizeThatFits(.unspecified)
+        guard let width = proposal.width, width.isFinite else {
+            let textIdeal = text.sizeThatFits(.unspecified)
+            return CGSize(width: textIdeal.width + spacing + balanceIdeal.width,
+                          height: max(textIdeal.height, balanceIdeal.height))
+        }
+        if fitsBeside(width, balance: balance) {
+            let textSize = text.sizeThatFits(ProposedViewSize(width: width - balanceIdeal.width - spacing, height: nil))
+            return CGSize(width: width, height: max(textSize.height, balanceIdeal.height))
+        }
+        let textSize = text.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let balanceSize = balance.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: width, height: textSize.height + belowSpacing + balanceSize.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let text = subviews[0], balance = subviews[1]
+        let balanceIdeal = balance.sizeThatFits(.unspecified)
+        if fitsBeside(bounds.width, balance: balance) {
+            text.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                       proposal: ProposedViewSize(width: bounds.width - balanceIdeal.width - spacing, height: nil))
+            balance.place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing,
+                          proposal: ProposedViewSize(balanceIdeal))
+        } else {
+            let textSize = text.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            text.place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: bounds.width, height: nil))
+            balance.place(at: CGPoint(x: bounds.minX, y: bounds.minY + textSize.height + belowSpacing),
+                          anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
         }
     }
 }

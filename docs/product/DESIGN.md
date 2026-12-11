@@ -935,6 +935,14 @@ double demotion that pushes it under the legibility line. `caption` and
 `.contentTransition(.numericText(value:))` so digits slide rather than reflow.
 This is non-negotiable; numeric jitter on a money value reads as broken.
 
+*Amended 2026-12-10: the same holds for any number that ticks on its own*, such
+as an invoice's "Expires in" countdown and the animated-QR scan percentage:
+tabular figures, so a centred line doesn't shuffle sideways every second. And a
+button whose work runs in place shows its spinner through `LoadingButtonLabel`
+(iOS), which keeps the label's size, never a spinner swapped in for the words
+or added beside them. Otherwise the button changes height or its words slide,
+and the controls around it move.
+
 *Amended 2026-10-24: an amount being typed is the exception.* `.numericText`
 matches the old string to the new one from both ends, so once a grouping
 separator appears or moves it rolls the digits in between: typing the last 0
@@ -1045,7 +1053,26 @@ right tool for the job.
   Receive, Copy, Restore, etc. *(2026-10-18: a payment's commit is no longer
   the white primary. Send's "Pay {amount} sat", the Cashu request's Pay and
   Transfer's "Transfer {amount}" use the quiet `.flatSheetSecondaryButton()`,
-  as Android's neutral `PrimaryButton` fill already did.)*
+  as Android's neutral `PrimaryButton` fill already did.)* *(2026-12-10: a
+  Settings page's main action is plain `glassButton()`, like the others there;
+  Lightning address "Try setup again" dropped its `prominent:` inverted-ink
+  fill. `prominent:` stays on the Lightning address Share under the QR.)*
+- **Second action — `.flatSheetSecondaryButton()`** (= `FlatSheetSecondaryButtonStyle`):
+  the quiet filled capsule, same size and type as `glassButton()`, a 11%
+  primary fill with primary ink. It is for the second choice beside or under
+  the main action (Change Amount, Retry Quote, New Request, Paste, Cancel), for
+  Done on a finished screen, and for helper actions on something already made:
+  a full-width Copy (a token, an invoice, a request, an address) and Check
+  Status are always this style, including when they are the only button. An
+  inline Copy beside other content stays a text link. A payment's commit also uses it (the 2026-10-18 note above).
+  *(2026-12-10: the Top up sheet's Copy Invoice and the History receipt's
+  Check Status moved here from `glassButton()`, matching Receive's invoice and
+  Send's token screen.)* *(2026-12-10: a sheet that only explains and closes
+  (What is ecash?, the mint-list backup explainer in onboarding, Locked Ecash)
+  closes with Got it in this style, never `glassButton()`. A reveal sheet makes
+  Reveal the `glassButton()` main action and Copy this quiet style once the
+  secret shows: the Backup sheet's recovery phrase now matches the private-key
+  sheet, replacing the 2026-09-14 single quiet button that served both.)*
 - **Text link — `.textLinkButton()`** (= `TextLinkButtonStyle`): the canonical
   borderless, text-only tertiary action. `.subheadline.weight(.medium)`,
   `.secondary`, press-dim to 0.6, disabled 0.4 — the same feedback family as
@@ -1054,7 +1081,17 @@ right tool for the job.
   custom mint URL") stays at the call site, since text links range from inline
   ("Copy") to full-width ("Skip", "Add custom mint URL"). Used for "Skip" /
   "Skip for now", "Copy", and "Add custom mint URL". Defined
-  in `ios/CashuWallet/Views/Components/LiquidGlassModifiers.swift`.
+  in `ios/CashuWallet/Views/Components/LiquidGlassModifiers.swift`. Every
+  inline Retry is a text link too (restore rows, Lightning Address, mint
+  detail), so it dims while its retry runs. *(2026-12-10: Home's "View all
+  activity" and the Retry in Receive ecash's fee row moved onto this style from
+  a hand-styled plain button and the system default. "View all activity" drops
+  from body to subheadline as a result.)*
+- **Text link under a CTA — `.ctaStackTextLinkButton()`**
+  (= `CtaStackTextLinkButtonStyle`): the text link that sits directly under a
+  full-width capsule ("Receive Later", the onboarding chassis' skip slot). It
+  takes the capsule's `.body.weight(.semibold)` and 18pt padding, in secondary
+  ink with no fill, so the pair differs by fill and ink, never by type size.
 - **Utility — `.buttonStyle(.plain)`** with a bare SF Symbol (no text label),
   often wrapped in `.liquidGlass(in: Capsule(), interactive: true)` when the
   symbol earns a glass surface. Reserved for **icon-only** actions: the
@@ -1155,6 +1192,19 @@ The canonical list pattern. Defined in
   title, time, then the amount and its fiat line at the start, and a stacked
   iOS amount scales down rather than being cut. iOS `TransactionRowView`,
   Android `LedgerRowLayout`.
+  *(2026-12-10: the same rule reaches every row that carries an amount. Cashu
+  Request rows use the ledger row's layout. A Mints-list row keeps its balance
+  beside the name while the name has at least as much room as the balance,
+  and moves it under the address otherwise. The mint picker's balance line,
+  the mint detail Balance row and Home's fiat line stay on one line and scale
+  down at the largest text sizes. Mint detail rows put the value under the
+  label when it can't fit whole beside it. A long mint URL is cut in the
+  middle, since mints on one host differ at the end of their paths.
+  Amended the same day: the Mints list shows the address without its scheme
+  (host and path). At the accessibility text sizes its rows put the icon above
+  the text, mint rows and the Transfer, Add mint and Discover mints rows
+  alike, so words wrap between words and never break mid-word. Mint detail's
+  per-unit balance rows ("Balance (MSAT)") follow the main Balance row.)*
 - **Edges** *(2026-12-04)*: History's and Home's rows run on under the tab bar,
   which fades them itself (Home's top mask reaches under the bar,
   `scrollEdgeFade(underTabBar:)`; it used to stop at the bar and cut the last
@@ -1240,6 +1290,25 @@ section. Defined in `HistoryView.swift` → `cashuRequestRow(request:, staggerIn
   `ios/CashuWallet/Views/Components/AmountEntryView.swift` view owns this — a
   full-screen canvas with `CurrencyAmountDisplay`, fiat-primary toggle, mint
   selector, and inline number pad. Amount is a *moment*, not a form field.
+- **Keyboards** *(2026-12-10)*: every field names its keyboard. Addresses a
+  person types (mint and relay URLs) take the URL keyboard. Fields that only
+  take machine strings (invoices, tokens, Cashu requests, nsec keys, seed
+  words) take an ASCII keyboard with autocorrect and capitals off, so the
+  keyboard opens on Latin letters whatever language keyboard is in use. Return
+  does what the field's siblings do: on every mint-URL field it adds the mint.
+- **Small controls inside a field** *(2026-12-10)* (Paste, Clear, a trailing
+  glyph) keep a 44pt hit area without growing the row: pad the label, then
+  cancel the growth with negative padding. When the button style sets its own
+  content shape (`textLinkButton()`), put the negative padding outside the
+  button, or the style's shape cuts the hit area back to the text.
+- **Paste in Send and Receive** *(2026-12-10)* is the app's own text link:
+  the word "Paste" in the bold label style at the field's end, with a 44pt
+  hit area that doesn't grow the row. It reads the clipboard itself, so iOS
+  shows its "Allow Paste?" prompt when the text came from another app; the
+  system Paste button would avoid that, but its filled capsule stood out in
+  the field and its width cut the placeholder short. Receive keeps Paste in
+  place with an empty clipboard, and a tap then gives a light haptic. Send
+  shows Paste only while the clipboard holds text.
 
 ### Sheets
 
@@ -1594,6 +1663,80 @@ fade. One pass-through global overlay owns the toast for the entire app; screens
 and native sheets must not mount competing hosts. The overlay stays at the
 physical top center above sheets, their scrims, and any presenting-canvas blur.
 
+**The One-Copy Rule** *(2026-12-10)*. Every copy in the app feels the same:
+one light tick (the selection haptic, never a success buzz) and the shared
+toast naming what was copied. Both apps route every copy through one helper
+(iOS `Clipboard`, Android its equivalent), so no screen picks its own haptic
+or skips the toast. A scanned mint URL is a copy like any other: the scanner
+closes and the toast says "Copied mint URL".
+
+**The Secret Clipboard Rule** *(2026-12-10)*. A copied seed phrase or private
+key (nsec), and the Wallet Connect connection code (it carries a spending
+key), stays on the phone and leaves the clipboard after **2 minutes**.
+iOS marks it local-only, so Universal Clipboard never hands it to another
+device, and gives it an expiry date. Android marks the clip sensitive, so it
+is hidden in the clipboard preview and kept off cross-device sync, and clears
+it after two minutes if the clipboard still holds it and the app is able to.
+Every other copy is an ordinary one.
+
+**The Opaque-String Cut** *(2026-12-10)*. A long machine string shown in a
+row is cut to its first 8 and last 6 characters ("npub1abc…x9f2k0"), never
+filled to the width or cut 12…12: invoices, addresses, tokens, Cashu
+requests, npubs, locking keys, the Wallet Connect code and the text under a
+Settings QR. The cut reads the same at every width and on both platforms.
+Copy and Share always carry the whole value.
+
+**The Fiat Decimals Rule** *(2026-12-10)*. The currency decides how many
+decimals fiat shows, from the platform's currency data: two for
+USD and EUR, none for JPY, KRW or VND, three for BHD. Where the two
+sources differ (rupiah, forint and 16 others that ISO 4217 gives decimals but
+CLDR writes in whole units), both apps follow CLDR, as Apple reads it, so the
+same amount reads the same on both. The device's
+region decides only the separators and where the symbol goes. Typed fiat on
+the keypad has no decimal key for a currency with no minor unit, and the
+smallest amount shown (the "under one cent" cut-off) is that currency's
+smallest unit. Sats and bitcoin formatting are untouched.
+
+**The Currency-Off Rule** *(2026-12-10)*. With the currency set to Off, no
+fiat shows anywhere: no fiat line under an amount, no fiat keypad, and a saved
+preference to type in fiat falls back to sats. A price cached while a currency
+was on doesn't count as a price: it loads only while a currency is on, and
+turning the currency off clears it. The keypad decides its unit through one
+rule (fiat only with a currency on and a price loaded), on every amount screen.
+
+**The Waiting-Face Rule** *(2026-12-10)*. A payment the mint hasn't confirmed
+shows Waiting for Mint until its outcome is final, and the face follows it
+there by itself: it re-checks with the mint every few seconds while it is
+open, and moves to the failure face (with Try Again on a fresh quote) or the
+success face as soon as the ledger has the answer. A payment the mint accepted
+for settlement ("Payment Processing") is followed the same way. The face never
+waits for the person to open History.
+
+**The Returned-Funds Failure Rule** *(2026-12-10)*. A Lightning or on-chain
+payment that fails after the mint returns the money shows one face on both
+apps, whether it fails at once or later from Waiting for Mint: the red
+failure glyph, the title Payment Failed (iOS keeps the Title Case of every
+title on the status screen; Android writes "Payment failed", like the History
+row), and the message "The payment didn't go through, and your funds are back
+in your wallet." It offers Try Again as the primary action, which fetches a
+fresh quote and returns to the review (the old quote is never sent again),
+and Done under it, which closes the flow: nothing was lost, so leaving is as
+safe as retrying. Failures before anything was sent keep their own messages,
+and the Waiting for Mint face is unchanged.
+
+**The Error-Under-The-Button Rule** *(2026-12-10)*. An error that answers a
+button tap appears where it doesn't move that button: under it, or in space
+held for it. A notice above a button pushed the button down just as the
+finger came back for a second try. This covers the add-mint sheet, mint
+detail (the Set as Default and remove errors and the "Couldn't refresh"
+block with its Retry), Contactless, Lightning address setup, Import Nostr
+key and Recover deposit. In a sheet that fits its content (Add mint), the
+error's two lines are held from the first frame, so the sheet keeps its height
+and nothing in it moves when the error appears. A notice that sits under a field and explains why
+the button can't be used yet stays under the field. Mint error text in a
+notice can be selected and copied with a long press, so it can go into a
+support message.
+
 **The Mint Card Exception (retired 2026-05-22).** The home screen no longer
 carries a horizontal mint-card switcher. Mint browsing, active-mint selection,
 and adding mints all live in the Mints tab; the home canvas now renders only
@@ -1884,6 +2027,13 @@ is never typed at a call site: it reads as quick while being the slowest curve
 in the app. Anything tapped often takes `flip`, a quarter second; that covers
 each digit typed on the number pad, the bitcoin and fiat flip on an amount,
 the home balance step and the unit pager dots.)*
+
+**Taps during a swap** *(added 2026-12-09)*. A leaving face, page or button
+stops taking taps as soon as it starts to leave (`AnyTransition.leavesInert`).
+A control that arrives in the spot the user just tapped ignores taps for the
+length of the swap (`settlesBeforeTaps()`, `SharedAxis.duration`, kept under
+Reduce Motion), so the second tap of a double tap lands on nothing; it looks
+as it always does while it waits.
 
 **Carve-outs** *(added 2026-07-06 — motion audit, design-motion-principles /
 Jakub-Krehel production-polish lens; both refine the seven, neither adds a new

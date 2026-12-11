@@ -1,6 +1,5 @@
 package com.cashu.me.ui.settings
 
-import android.content.ClipData
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -34,20 +33,14 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,26 +50,18 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.Bech32
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.CashuModalBottomSheet
 import com.cashu.me.ui.components.QrCard
@@ -87,6 +72,10 @@ import com.cashu.me.ui.security.rememberWalletAuthenticationLauncher
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.tracked
 import com.cashu.me.ui.theme.withSlashedZero
+import com.cashu.me.ui.components.rememberCopyAction
+import com.cashu.me.Core.PaymentRequestDecoder
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // iOS KeyCard geometry: 34pt glyph circle, rounded-14 card.
 private val KeyGlyphSize = 36.dp
@@ -102,8 +91,8 @@ object P2PKKeyDisplay {
     /** The canonical public key for copy / QR: normalized compressed hex. */
     fun canonical(pubkey: String): String = pubkey.trim().lowercase()
 
-    /** A short, scannable label: middle-truncated hex ("02e56288aa5c…2ef6607a91e0"). */
-    fun shortLabel(pubkey: String): String = middleTruncate(canonical(pubkey), lead = 12, tail = 12)
+    /** A short, scannable label in the app's fixed 8…6 cut ("02e56288…6607a9"). */
+    fun shortLabel(pubkey: String): String = middleTruncate(canonical(pubkey), lead = 8, tail = 6)
 
     /** nsec (bech32) for a 32-byte private-key hex — used only when backing up a key. */
     fun nsec(privateKeyHex: String): String? = runCatching {
@@ -168,9 +157,10 @@ fun KeyCard(
     modifier: Modifier = Modifier,
     copyOptions: List<KeyCardCopyOption> = emptyList(),
     copyEnabled: Boolean = true,
+    // Names the key in the toast, so the Nostr card can say whose key it is.
+    copiedMessage: String = "Copied key",
 ) {
-    val clipboard = LocalClipboardManager.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val haptics = LocalHapticFeedback.current
     var menuOpen by remember { mutableStateOf(false) }
     Column(
@@ -258,9 +248,8 @@ fun KeyCard(
                                     if (!copyEnabled) disabled()
                                 }
                                 .clickable(enabled = copyEnabled) {
-                                clipboard.setText(AnnotatedString(P2PKKeyDisplay.canonical(pubkey)))
-                                confirmationToastController?.show("Copied key")
-                            }
+                                    copyAction.copy(P2PKKeyDisplay.canonical(pubkey), copiedMessage, label = title)
+                                }
                         } else {
                             Modifier
                                 .semantics {
@@ -269,11 +258,9 @@ fun KeyCard(
                                 }
                                 .combinedClickable(
                                     enabled = copyEnabled,
+                                    onClickLabel = "Copy key",
                                     onClick = {
-                                        clipboard.setText(
-                                            AnnotatedString(P2PKKeyDisplay.canonical(pubkey)),
-                                        )
-                                        confirmationToastController?.show("Copied key")
+                                        copyAction.copy(P2PKKeyDisplay.canonical(pubkey), copiedMessage, label = title)
                                     },
                                     onLongClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -293,16 +280,18 @@ fun KeyCard(
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
                 )
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = if (copyEnabled) "Copy this key" else "Key unavailable",
-                    tint = if (copyEnabled) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                    },
-                    modifier = Modifier.size(CashuTheme.spacing.comfortable),
-                )
+                // A key that can't be copied shows no copy glyph at all, as on
+                // iOS: a greyed glyph still reads as an action that is off.
+                if (copyEnabled) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        // The row already says what a tap does; naming the icon too
+                        // made TalkBack read "Copy this key" twice.
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(CashuTheme.spacing.comfortable),
+                    )
+                }
             }
             DropdownMenu(
                 expanded = menuOpen,
@@ -317,8 +306,7 @@ fun KeyCard(
                         },
                         onClick = {
                             menuOpen = false
-                            clipboard.setText(AnnotatedString(option.value))
-                            confirmationToastController?.show("Copied key")
+                            copyAction.copy(option.value, copiedMessage, label = title)
                         },
                     )
                 }
@@ -331,7 +319,7 @@ fun KeyCard(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(onClick = action.perform)
+                            .clickable(role = Role.Button, onClick = action.perform)
                             .padding(vertical = CashuTheme.spacing.snug),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.micro),
@@ -354,14 +342,22 @@ fun KeyCard(
     }
 }
 
-/** Shared expanded QR sheet with native copy/share actions. */
+/**
+ * Shared expanded QR sheet with native copy/share actions. [copiedMessage]
+ * names what was copied ("Copied connection code"): the sheet's title can't
+ * stand in for it, since "Copied wallet connect" or "Copied your key" read wrong.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QrDetailSheet(title: String, content: String, onDismiss: () -> Unit) {
-    val clipboard = LocalClipboard.current
-    val clipboardScope = rememberCoroutineScope()
+fun QrDetailSheet(
+    title: String,
+    content: String,
+    copiedMessage: String,
+    onDismiss: () -> Unit,
+    sensitive: Boolean = false,
+) {
+    val copyAction = rememberCopyAction()
     val context = LocalContext.current
-    val confirmationToastController = LocalConfirmationToastController.current
     CashuModalBottomSheet(onDismissRequest = onDismiss) {
         Box(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -381,11 +377,13 @@ fun QrDetailSheet(title: String, content: String, onDismiss: () -> Unit) {
                     size = 248.dp,
                     staticOnly = true,
                     shareSubject = title,
-                    confirmationMessage = "Copied ${title.lowercase()}",
+                    confirmationMessage = copiedMessage,
+                    sensitive = sensitive,
                 )
                 Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+                // Opaque strings show the fixed 8…6 cut, never as much as fits.
                 Text(
-                    text = content,
+                    text = PaymentRequestDecoder.middleTruncated(content),
                     style = CashuTheme.type.monoDisplay,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -398,14 +396,7 @@ fun QrDetailSheet(title: String, content: String, onDismiss: () -> Unit) {
                 ) {
                     SecondaryButton(
                         text = "Copy",
-                        onClick = {
-                            clipboardScope.launch {
-                                clipboard.setClipEntry(
-                                    ClipEntry(ClipData.newPlainText(title, content)),
-                                )
-                                confirmationToastController?.show("Copied ${title.lowercase()}")
-                            }
-                        },
+                        onClick = { copyAction.copy(content, copiedMessage, label = title, sensitive = sensitive) },
                         modifier = Modifier.weight(1f),
                     )
                     PrimaryButton(
@@ -439,8 +430,7 @@ fun PrivateKeyRevealSheet(
     onDismiss: () -> Unit,
     warning: String = "Anyone with this key can claim ecash locked to it. Never share it.",
 ) {
-    val clipboard = LocalClipboardManager.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val authenticate = rememberWalletAuthenticationLauncher(appLockManager)
     var revealedNsec by remember { mutableStateOf<String?>(null) }
     ModalBottomSheet(
@@ -461,8 +451,7 @@ fun PrivateKeyRevealSheet(
                 onCopy = {
                     authenticate("Copy this private key") {
                         loadNsec()?.let { nsec ->
-                            clipboard.setText(AnnotatedString(nsec))
-                            confirmationToastController?.show("Copied private key")
+                            copyAction.copy(nsec, "Copied private key", label = "Private key", sensitive = true)
                         }
                     }
                 },

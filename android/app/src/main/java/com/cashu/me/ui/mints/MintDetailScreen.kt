@@ -1,7 +1,7 @@
 package com.cashu.me.ui.mints
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.widthIn
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -65,10 +64,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,7 +86,6 @@ import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.InspectorRowStyle
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
@@ -103,6 +99,11 @@ import com.cashu.me.ui.theme.CapsuleShape
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withSlashedZero
 import kotlinx.coroutines.CancellationException
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,7 +129,7 @@ fun MintDetailScreen(
         modifier = Modifier.testTag(UiTestTags.MintDetailScreen),
         topBar = {
             TopAppBar(
-                title = { Text(mint?.name ?: "Mint", style = MaterialTheme.typography.titleMedium) },
+                title = { Text(mint?.name ?: "Mint", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         ToolbarIcon(
@@ -155,7 +156,7 @@ fun MintDetailScreen(
                 .testTag(UiTestTags.MintDetailContent),
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
         ) {
-            HeaderBlock(mint = mint, isActive = isActive)
+            MintDetailHeader(mint = mint, isActive = isActive)
 
             // Stats block (unlabeled), matching iOS's identity rows under the
             // header: Balance [+ per-unit balances] then Connection.
@@ -174,11 +175,12 @@ fun MintDetailScreen(
                 }
             }
             // One live fetch drives both Connection (reachability) and the rich
-            // metadata (long description, MOTD, capabilities) — mirroring iOS's
-            // `cdkInfo`. `info` prefers the fetched record, falling back to the
-            // persisted mint until it lands (persisted supplies balance/icon/name).
-            // A failed fetch surfaces an inline explanation + Retry, and the rows
-            // below keep showing the saved record (stale), never a fake success.
+            // metadata (long description, MOTD, capabilities, contact, software),
+            // mirroring iOS's `cdkInfo`. Until it lands, every section shows
+            // what the wallet saved from the mint's last report, so the page
+            // is whole at once and the fetch only refreshes it in place.
+            // A failed fetch explains itself below the buttons with Retry,
+            // and the rows keep showing the saved record, never a fake success.
             val infoLoader = remember(mint.url) { MintDetailInfoLoader<MintInfo>() }
             val liveInfo = infoLoader.info
             val connection = infoLoader.connection
@@ -188,6 +190,13 @@ fun MintDetailScreen(
                 infoLoader.load { walletManager.fetchLiveMintInfo(mint.url) }
             }
             val info = liveInfo ?: mint
+            // A saved record that never came from a fetch has no capabilities.
+            val hasCapabilities = liveInfo != null || mint.nutSupport != NutSupport()
+            // With nothing saved, Capabilities keeps its place, unseen, while
+            // the first fetch runs, so the sections below don't jump when it
+            // lands. A failed fetch gives the room back.
+            val holdsCapabilities = !hasCapabilities && infoError == null &&
+                connection != MintConnectionState.Offline
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 InspectorRow(
@@ -224,7 +233,6 @@ fun MintDetailScreen(
                 MintConnectionStatus(
                     connection = connection,
                     showsRecovery = infoError != null,
-                    onRetry = { refreshNonce += 1 },
                 )
             }
 
@@ -284,39 +292,53 @@ fun MintDetailScreen(
                 )
             }
 
-            // Capabilities + Technical details come only from the live fetch, so
-            // gate on it (iOS gates on `cdkInfo.nuts`).
-            liveInfo?.let { live ->
-                SectionHeader("Capabilities")
-                val locks = buildList {
-                    if (live.nutSupport.p2pk) add("P2PK")
-                    if (live.nutSupport.htlc) add("HTLC")
-                }
-                if (locks.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = CashuTheme.spacing.comfortable,
-                                vertical = CashuTheme.spacing.default,
-                            ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Lock,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = "Locked ecash (${locks.joinToString(", ")})",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+            // Capabilities + Technical details come from the mint's report, the
+            // live one or the saved one (iOS gates on `cdkInfo.nuts`).
+            if (hasCapabilities || holdsCapabilities) {
+                val capabilitiesAlpha by animateFloatAsState(
+                    targetValue = if (holdsCapabilities) 0f else 1f,
+                    label = "capabilities-arrival",
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = capabilitiesAlpha }
+                        .then(if (holdsCapabilities) Modifier.clearAndSetSemantics {} else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+                ) {
+                    SectionHeader("Capabilities")
+                    // While held, the room is a typical mint's: one locks line.
+                    val nut = if (holdsCapabilities) NutSupport(p2pk = true) else info.nutSupport
+                    val locks = buildList {
+                        if (nut.p2pk) add("P2PK")
+                        if (nut.htlc) add("HTLC")
                     }
+                    if (locks.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = CashuTheme.spacing.comfortable,
+                                    vertical = CashuTheme.spacing.default,
+                                ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Locked ecash (${locks.joinToString(", ")})",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    TechnicalDetails(nut = nut, enabled = !holdsCapabilities)
                 }
-                TechnicalDetails(nut = live.nutSupport)
             }
 
             // Live NUT-06 is authoritative for the rails; the persisted report
@@ -352,7 +374,7 @@ fun MintDetailScreen(
             // target parses into the mailto:/http(s) allowlist; anything else
             // stays plain text (iOS `contactSection` + `contactURL`).
             val context = LocalContext.current
-            val contactRows = liveInfo?.contacts.orEmpty()
+            val contactRows = info.contacts
                 .filter { it.info.isNotBlank() }
                 .map { contact -> contact to mintContactLink(contact.method, contact.info) }
             if (contactRows.isNotEmpty()) {
@@ -371,11 +393,11 @@ fun MintDetailScreen(
                 }
             }
 
-            // Details: software and terms come only from the live NUT-06 record
-            // (iOS gates on `cdkInfo`) — absent or unparseable values render no
-            // row rather than a placeholder or a dead link.
-            val tosUrl = safeExternalHttpUrl(liveInfo?.tosUrl)
-            val software = liveInfo?.software
+            // Details: software and terms come from the mint's NUT-06 report,
+            // live or saved; absent or unparseable values render no row rather
+            // than a placeholder or a dead link.
+            val tosUrl = safeExternalHttpUrl(info.tosUrl)
+            val software = info.software
             SectionHeader("Details")
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (software != null) {
@@ -423,12 +445,6 @@ fun MintDetailScreen(
             ) {
                 // When it's the default, the button disappears and the header
                 // shows a "Default mint" pill instead (iOS parity).
-                if (setDefaultError != null) {
-                    InlineNotice(text = setDefaultError.orEmpty(), severity = NoticeSeverity.Error)
-                }
-                if (removalError != null) {
-                    InlineNotice(text = removalError.orEmpty(), severity = NoticeSeverity.Error)
-                }
                 if (!isActive) {
                     // iOS parity: progress disables the action while in flight
                     // and a failure renders inline without flipping the
@@ -456,6 +472,20 @@ fun MintDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !removingMint,
                 )
+                // Errors sit below the buttons, so the button that was just
+                // tapped never moves under the finger.
+                if (setDefaultError != null) {
+                    InlineNotice(text = setDefaultError.orEmpty(), severity = NoticeSeverity.Error)
+                }
+                if (removalError != null) {
+                    InlineNotice(text = removalError.orEmpty(), severity = NoticeSeverity.Error)
+                }
+                if (infoError != null) {
+                    MintRefreshRecovery(
+                        checking = connection == MintConnectionState.Checking,
+                        onRetry = { refreshNonce += 1 },
+                    )
+                }
             }
             Spacer(Modifier.height(CashuTheme.spacing.section))
         }
@@ -496,7 +526,7 @@ fun MintDetailScreen(
 }
 
 @Composable
-private fun HeaderBlock(mint: MintInfo, isActive: Boolean) {
+internal fun MintDetailHeader(mint: MintInfo, isActive: Boolean) {
     // Centered hero header, matching iOS `MintDetailView.header`: icon → name →
     // tappable URL-copy chip. No method-icon chips, no balance (balance lives in
     // the Wallet section).
@@ -564,17 +594,15 @@ private fun HeaderBlock(mint: MintInfo, isActive: Boolean) {
 /// stable Copy glyph while the shared top toast confirms the full URL was copied.
 @Composable
 private fun CopyUrlChip(url: String) {
-    val clipboard = LocalClipboardManager.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight),
         modifier = Modifier
+            // A full 48dp tap height; the chip's own look stays compact.
+            .heightIn(min = 48.dp)
             .clip(CircleShape)
-            .clickable {
-                clipboard.setText(AnnotatedString(url))
-                confirmationToastController?.show("Copied mint URL")
-            }
+            .clickable { copyAction.copy(url, "Copied mint URL", label = "Mint URL") }
             .padding(
                 horizontal = CashuTheme.spacing.snug,
                 vertical = CashuTheme.spacing.tight,
@@ -621,7 +649,7 @@ private fun EmptyMintFallback(padding: PaddingValues, onClose: () -> Unit) {
  * a clickable header with a rotating chevron that reveals the per-NUT rows.
  */
 @Composable
-private fun TechnicalDetails(nut: NutSupport) {
+private fun TechnicalDetails(nut: NutSupport, enabled: Boolean = true) {
     var expanded by remember { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -636,7 +664,7 @@ private fun TechnicalDetails(nut: NutSupport) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { expanded = !expanded }
+                .clickable(enabled = enabled) { expanded = !expanded }
                 .padding(
                     horizontal = CashuTheme.spacing.comfortable,
                     vertical = CashuTheme.spacing.default,
@@ -675,7 +703,7 @@ private fun TechnicalDetails(nut: NutSupport) {
 }
 
 @Composable
-private fun NutRow(code: String, label: String, supported: Boolean) {
+internal fun NutRow(code: String, label: String, supported: Boolean) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
@@ -686,19 +714,23 @@ private fun NutRow(code: String, label: String, supported: Boolean) {
                 vertical = CashuTheme.spacing.tight,
             ),
     ) {
+        // The code column is at least 56dp so the labels line up, and grows
+        // at large text rather than breaking "NUT-04" across two lines. The
+        // label takes what is left, so the tick always keeps its place.
         Text(
             text = code,
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(56.dp),
+            softWrap = false,
+            modifier = Modifier.widthIn(min = 56.dp),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = if (supported) MaterialTheme.colorScheme.onSurface
             else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.weight(1f))
         Icon(
             imageVector = if (supported) Icons.Outlined.Check else Icons.Outlined.Remove,
             contentDescription = if (supported) "Supported" else "Not supported",

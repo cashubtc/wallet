@@ -17,6 +17,18 @@ class TransactionDisplayTest {
     val icu = IcuDatePatternsRule()
 
     @Test
+    fun failedOutgoingPaymentsSayTheyFailed() {
+        for (kind in listOf(TransactionKind.Lightning, TransactionKind.Onchain)) {
+            val failed = transaction(kind = kind, type = TransactionType.Outgoing)
+                .copy(status = TransactionStatus.Failed)
+            assertEquals("Payment failed", TransactionDisplay.title(failed))
+        }
+        val failedEcash = transaction(kind = TransactionKind.Ecash, type = TransactionType.Outgoing)
+            .copy(status = TransactionStatus.Failed)
+        assertEquals("Ecash sent", TransactionDisplay.title(failedEcash))
+    }
+
+    @Test
     fun outgoingLightningTransactionUsesPaymentLabels() {
         val paymentProof = "0123456789abcdef0123456789abcdef"
         val transaction = transaction(
@@ -124,6 +136,7 @@ class TransactionDisplayTest {
         assertTrue(TransactionDisplay.showsQr(pending))
         assertEquals("bc1qreceived", TransactionDisplay.copyableContent(pending))
         assertEquals("Bitcoin address", TransactionDisplay.qrLabel(pending))
+        assertEquals("Copied Bitcoin address", TransactionDisplay.qrCopiedMessage(pending))
 
         // Once money is seen the address is no longer handed out: no QR, but
         // the receipt keeps checking while it is open.
@@ -175,6 +188,7 @@ class TransactionDisplayTest {
 
         assertEquals("cashu-token", TransactionDisplay.qrContent(transaction))
         assertEquals("Ecash token", TransactionDisplay.qrLabel(transaction))
+        assertEquals("Copied ecash token", TransactionDisplay.qrCopiedMessage(transaction))
     }
 
     @Test

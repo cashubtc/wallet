@@ -94,6 +94,7 @@ internal fun NostrKeySection(
                 KeyCardCopyOption("Copy npub", npub),
                 KeyCardCopyOption("Copy public key (hex)", publicKeyHex),
             ),
+            copiedMessage = "Copied Nostr public key",
             modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
         )
     } else {

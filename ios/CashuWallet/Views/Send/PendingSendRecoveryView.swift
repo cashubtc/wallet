@@ -432,9 +432,7 @@ struct PendingSendRecoveryView: View {
     }
 
     private func copy(_ token: String) {
-        UIPasteboard.general.string = token
-        HapticFeedback.notification(.success)
-        ConfirmationToast.show("Copied ecash token")
+        Clipboard.copy(token, confirmation: "Copied ecash token")
     }
 
     // MARK: - Actions
@@ -473,9 +471,10 @@ struct PendingSendRecoveryView: View {
 
     @MainActor
     private func resolve(reclaiming send: PendingSend? = nil) async {
+        // The last notice stays until this answer replaces it, so the screen
+        // doesn't lose a line and gain it back a moment later.
         withAnimation(CashuMotion.reflow) {
             activity = send == nil ? .checking : .reclaiming
-            notice = nil
         }
         onWorkingChanged(true)
 
@@ -517,14 +516,20 @@ struct PendingSendRecoveryView: View {
         withAnimation(CashuMotion.reflow) {
             recovery = snapshot
             if snapshot.outcome == .returned, let returned { reclaimed = returned }
-            if result?.isToast != true { notice = result }
+            // Good news goes in the toast, so it clears a failure left on
+            // screen; a failure replaces it.
+            notice = result?.isToast == true ? nil : result
             activity = .idle
         }
         if let result {
             if result.isToast {
                 ConfirmationToast.show(result.message)
             } else {
-                AccessibilityNotification.Announcement(result.title ?? result.message).post()
+                // High priority, so a failure the same as the one already on
+                // screen is still spoken.
+                var spoken = AttributedString(result.title ?? result.message)
+                spoken.accessibilitySpeechAnnouncementPriority = .high
+                AccessibilityNotification.Announcement(spoken).post()
             }
         }
         onWorkingChanged(false)

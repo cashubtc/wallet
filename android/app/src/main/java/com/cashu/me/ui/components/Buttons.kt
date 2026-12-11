@@ -11,10 +11,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,11 +28,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,11 +46,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
+import androidx.compose.runtime.getValue
 
 // Full-width CTAs (incl. home Receive/Send). +10% over the original 58/16
 // iOS-large glass capsule sizing for a taller Android press target.
@@ -142,7 +141,8 @@ fun neutralActionButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
  *
  * Pass [colors] to override. Inverted ink (`ButtonDefaults.buttonColors()`) is
  * used only where a sheet's CTA is that sheet's single irreversible commit:
- * Add Mint, and the Nostr / P2PK key sheets. Every payment CTA — Pay, Receive —
+ * Add Mint, the Nostr / P2PK key reveal sheets, and the recovery-phrase
+ * reveal sheet. Every payment CTA — Pay, Receive —
  * stays on this neutral fill, matching iOS's non-prominent glass capsule.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -207,6 +207,18 @@ fun PrimaryButton(
         contentPadding = PaddingValues(horizontal = CashuTheme.spacing.section, vertical = ButtonContentVertical),
     ) {
         Box(contentAlignment = Alignment.Center) {
+            // The label's line box stays laid out, unseen, under whatever is
+            // showing, so the button keeps the label's height while the
+            // spinner stands in. At a large font scale the label is taller
+            // than the spinner, and the button shrank, moving the actions
+            // stacked beside it.
+            Text(
+                text = text,
+                modifier = Modifier
+                    .graphicsLayer { alpha = 0f }
+                    .clearAndSetSemantics {},
+                style = CashuTheme.type.buttonLabel,
+            )
             // The spinner is a morph *target*, not a branch outside the
             // animation — a `if (loading)` wrapper around this AnimatedContent
             // hard-cut the label away, which was the one place the CTA visibly
@@ -346,23 +358,16 @@ fun GhostButton(
     contentColor: Color = Color.Unspecified,
     animatedLabel: Boolean = false,
 ) {
-    val textStyle = context.labelStyle
-    val interactionSource = remember { MutableInteractionSource() }
-    val alphaState = rememberPressAlpha(interactionSource)
     // Captured outside the non-composable transitionSpec lambda (see PrimaryButton).
     val morphEnterSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val morphExitSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val morphSizeSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
-    TextButton(
+    GhostButton(
         onClick = onClick,
-        modifier = modifier.graphicsLayer { alpha = alphaState.value },
+        context = context,
+        modifier = modifier,
         enabled = enabled,
-        interactionSource = interactionSource,
-        colors = if (contentColor != Color.Unspecified) {
-            ButtonDefaults.textButtonColors(contentColor = contentColor)
-        } else {
-            ButtonDefaults.textButtonColors()
-        },
+        contentColor = contentColor,
     ) {
         if (leadingIcon != null) {
             Icon(
@@ -395,10 +400,10 @@ fun GhostButton(
             ) { current ->
                 // Softer mask than the CTA's — a subheadline needs less
                 // bridging than an 18sp label.
-                Text(text = current, modifier = morphBlur(GhostLabelMorphBlur), style = textStyle)
+                Text(text = current, modifier = morphBlur(GhostLabelMorphBlur))
             }
         } else {
-            Text(text = text, style = textStyle)
+            Text(text = text)
         }
         if (trailingIcon != null) {
             Spacer(Modifier.width(CashuTheme.spacing.micro))
@@ -408,6 +413,42 @@ fun GhostButton(
                 modifier = Modifier.size(GhostButtonIconSize),
             )
         }
+    }
+}
+
+/**
+ * The same borderless text action, for a label that is more than a word: one
+ * that holds its width while a spinner stands in, or cross-fades between
+ * states (Retry on a mint that couldn't refresh, Send Max, the Max pills).
+ * Its text takes the [context]'s font, so callers set no font of their own;
+ * they may still pass [contentPadding] for a tight pill and their own colours.
+ */
+@Composable
+fun GhostButton(
+    onClick: () -> Unit,
+    context: TextButtonContext,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentColor: Color = Color.Unspecified,
+    disabledContentColor: Color = Color.Unspecified,
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val textStyle = context.labelStyle
+    val interactionSource = remember { MutableInteractionSource() }
+    val alphaState = rememberPressAlpha(interactionSource)
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.graphicsLayer { alpha = alphaState.value },
+        enabled = enabled,
+        interactionSource = interactionSource,
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = contentColor,
+            disabledContentColor = disabledContentColor,
+        ),
+        contentPadding = contentPadding,
+    ) {
+        ProvideTextStyle(textStyle) { content() }
     }
 }
 

@@ -1,16 +1,16 @@
 package com.cashu.me.ui.components
 
+import androidx.compose.ui.text.style.TextOverflow
+
+import androidx.compose.foundation.layout.Box
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -92,7 +92,16 @@ fun CashuRequestRow(
     amountHidden: Boolean = false,
 ) {
     val received = request.receivedPayments.isNotEmpty()
-    Row(
+    // Private mode: the amount reads "Amount hidden" and the fading-out
+    // digits never reach TalkBack.
+    val amountSemantics = if (amountHidden && primaryAmountText != null) {
+        Modifier.clearAndSetSemantics { contentDescription = AmountFormatter.HiddenAmountLabel }
+    } else {
+        Modifier
+    }
+    // The same parts and layout as a transaction row, so the amount and the
+    // time are never cut short and the title gives way first.
+    LedgerRowLayout(
         modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
@@ -105,35 +114,26 @@ fun CashuRequestRow(
                 },
             )
             .padding(horizontal = LedgerRowHorizontalPadding, vertical = LedgerRowVerticalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LedgerRowIconGap),
-    ) {
-        DirectionIcon(incoming = true)
-        Column(modifier = Modifier.weight(1f)) {
+        icon = { DirectionIcon(incoming = true) },
+        title = {
             Text(
                 text = request.displayTitle,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+        },
+        subtitle = {
             Text(
                 text = timestamp,
                 style = CashuTheme.type.metadata,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        Column(
-            horizontalAlignment = Alignment.End,
-            // Private mode: the amount reads "Amount hidden" and the fading-out
-            // digits never reach TalkBack.
-            modifier = if (amountHidden && primaryAmountText != null) {
-                Modifier.clearAndSetSemantics { contentDescription = AmountFormatter.HiddenAmountLabel }
-            } else {
-                Modifier
-            },
-        ) {
-            if (primaryAmountText != null) {
+        },
+        amount = {
+            if (primaryAmountText != null) Box(amountSemantics) {
                 AmountText(
                     text = when {
                         amountHidden -> AmountFormatter.HiddenDigits
@@ -155,7 +155,12 @@ fun CashuRequestRow(
                     maxLines = 1,
                 )
             }
-            if (secondaryAmountText != null) {
+        },
+        secondaryAmount = {
+            // The primary amount already says "Amount hidden"; the row merges
+            // its children, so a second label here would be read twice.
+            val secondarySemantics = if (amountHidden) Modifier.clearAndSetSemantics {} else Modifier
+            if (secondaryAmountText != null) Box(secondarySemantics) {
                 AmountText(
                     // Keeps the line's height while the fiat value fades out.
                     text = if (amountHidden) "\u00A0" else secondaryAmountText,
@@ -167,6 +172,6 @@ fun CashuRequestRow(
                     maxLines = 1,
                 )
             }
-        }
-    }
+        },
+    )
 }

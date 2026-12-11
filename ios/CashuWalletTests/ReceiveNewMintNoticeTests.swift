@@ -25,3 +25,20 @@ final class ReceiveNewMintNoticeTests: XCTestCase {
         XCTAssertFalse(ReceiveTokenDetailView.warnsOfNewMint(mintUrl: "", mintIsKnown: false))
     }
 }
+
+/// Return in the Send "To" and Receive token fields closes the keyboard rather
+/// than typing a line break; a paste is left alone.
+final class ReturnClosesKeyboardTests: XCTestCase {
+    func testReturnTypedAnywhereCounts() {
+        XCTAssertTrue(ReturnClosesKeyboard.isTypedReturn(old: "", new: "\n"))
+        XCTAssertTrue(ReturnClosesKeyboard.isTypedReturn(old: "cashuB", new: "cashuB\n"))
+        XCTAssertTrue(ReturnClosesKeyboard.isTypedReturn(old: "cashuB", new: "cas\nhuB"))
+    }
+
+    func testOtherEditsDoNot() {
+        XCTAssertFalse(ReturnClosesKeyboard.isTypedReturn(old: "cashu", new: "cashuB"))
+        XCTAssertFalse(ReturnClosesKeyboard.isTypedReturn(old: "", new: "line one\nline two"))
+        XCTAssertFalse(ReturnClosesKeyboard.isTypedReturn(old: "a\n", new: "a"))
+        XCTAssertFalse(ReturnClosesKeyboard.isTypedReturn(old: "ab", new: "a\nc"))
+    }
+}

@@ -19,7 +19,7 @@ internal data class SendEcashEntryContext(
         get() = isSatUnit && satEntry.primary == AmountDisplayPrimary.Fiat
 
     val keypadDecimals: Int
-        get() = if (isFiatEntry) 2 else unitDecimals
+        get() = if (isFiatEntry) satEntry.fiatDecimals else unitDecimals
 
     fun amountBaseUnits(raw: String): Long =
         if (isSatUnit) {
@@ -42,10 +42,11 @@ internal object SendEcashAmountEntry {
         unitDecimals: Int,
         preferredPrimary: String,
         btcPrice: Double,
+        fiatCurrencyCode: String? = null,
     ): SendEcashEntryContext = SendEcashEntryContext(
         isSatUnit = unit.equals("sat", ignoreCase = true),
         unitDecimals = unitDecimals,
-        satEntry = UnifiedSendAmountEntry.context(preferredPrimary, btcPrice),
+        satEntry = UnifiedSendAmountEntry.context(preferredPrimary, btcPrice, fiatCurrencyCode),
     )
 
     /**

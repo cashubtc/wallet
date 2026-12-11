@@ -16,12 +16,17 @@ internal enum class UnifiedSendAmountValidation {
 /**
  * Conversion boundary for unified Send's sat-denominated payment rails.
  *
- * The keypad keeps a unit-native raw string (integer sats or fiat cents), while
+ * The keypad keeps a unit-native raw string (integer sats, or fiat in the
+ * currency's own decimals), while
  * quotes and payments always receive the converted sat value.
  */
 internal object UnifiedSendAmountEntry {
-    fun context(preferredPrimary: String, btcPrice: Double): UnifiedSendEntryContext =
-        BitcoinAmountEntry.context(preferredPrimary, btcPrice)
+    fun context(
+        preferredPrimary: String,
+        btcPrice: Double,
+        fiatCurrencyCode: String? = null,
+    ): UnifiedSendEntryContext =
+        BitcoinAmountEntry.context(preferredPrimary, btcPrice, fiatCurrencyCode)
 
     fun amountSats(raw: String, context: UnifiedSendEntryContext): Long =
         BitcoinAmountEntry.amountSats(raw, context)
@@ -30,16 +35,16 @@ internal object UnifiedSendAmountEntry {
         BitcoinAmountEntry.rawForSats(amountSats, context)
 
     /**
-     * Fiat cents cannot represent every sat balance exactly. Pick the closest
+     * Fiat minor units cannot represent every sat balance exactly. Pick the closest
      * keypad value that never exceeds the balance so Send Max remains valid.
      */
     fun maxRawForBalance(balanceSats: Long, context: UnifiedSendEntryContext): String {
         var raw = rawForSats(balanceSats, context)
         if (context.primary != AmountDisplayPrimary.Fiat) return raw
-        var cents = UnitAmountEntry.baseUnits(raw, FIAT_DECIMALS)
-        while (cents > 0L && amountSats(raw, context) > balanceSats) {
-            cents -= 1L
-            raw = UnitAmountEntry.entryString(cents, FIAT_DECIMALS)
+        var minorUnits = UnitAmountEntry.baseUnits(raw, context.fiatDecimals)
+        while (minorUnits > 0L && amountSats(raw, context) > balanceSats) {
+            minorUnits -= 1L
+            raw = UnitAmountEntry.entryString(minorUnits, context.fiatDecimals)
         }
         return raw
     }
@@ -57,5 +62,4 @@ internal object UnifiedSendAmountEntry {
             else -> UnifiedSendAmountValidation.Valid
         }
 
-    private const val FIAT_DECIMALS = 2
 }

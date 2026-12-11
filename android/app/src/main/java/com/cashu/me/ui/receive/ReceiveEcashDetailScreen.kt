@@ -56,6 +56,7 @@ import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.PendingReceiveToken
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountHero
 import com.cashu.me.ui.components.GhostButton
@@ -174,54 +175,59 @@ fun ReceiveEcashDetailScreen(
             label = "receive-ecash-terminal",
             contentKey = { it != null },
         ) { current ->
-            if (current != null) {
-                TokenClaimTerminal(
-                    status = current,
-                    formatter = formatter,
-                    useBitcoinSymbol = settings.useBitcoinSymbol,
-                    onDone = onDone,
-                    onRetry = { status = null },
-                    knownMints = walletState.mints,
-                )
-            } else when (parsed) {
-                is TokenParseOutcome.Invalid -> PaymentStatusScreen(
-                    phase = PaymentStatusPhase.Failure,
-                    title = "Couldn't read token",
-                    detail = parsed.message,
-                    onDone = onDone,
-                )
+            // The confirm face fades out under Claiming and keeps no live
+            // controls while it does: a quick tap on Receive later (or
+            // Decline) there closed the page on the redeem just started.
+            Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+                if (current != null) {
+                    TokenClaimTerminal(
+                        status = current,
+                        formatter = formatter,
+                        useBitcoinSymbol = settings.useBitcoinSymbol,
+                        onDone = onDone,
+                        onRetry = { status = null },
+                        knownMints = walletState.mints,
+                    )
+                } else when (parsed) {
+                    is TokenParseOutcome.Invalid -> PaymentStatusScreen(
+                        phase = PaymentStatusPhase.Failure,
+                        title = "Couldn't read token",
+                        detail = parsed.message,
+                        onDone = onDone,
+                    )
 
-                is TokenParseOutcome.Ok -> ConfirmContent(
-                    parsed = parsed,
-                    review = review,
-                    isLoadingFee = isLoadingFee,
-                    formatter = formatter,
-                    fiatPrice = if (settings.showFiatBalance) priceState.btcPrice.takeIf { it > 0 } else null,
-                    currencyCode = settings.bitcoinPriceCurrency,
-                    useBitcoinSymbol = settings.useBitcoinSymbol,
-                    amountPrimary = AmountDisplayPrimary.fromRaw(settings.amountDisplayPrimary),
-                    onFlipPrimary = { settingsManager.setAmountDisplayPrimary(it.rawValue) },
-                    mintTrust = mintTrust,
-                    mintName = mintDisplayName(parsed.info.mint, walletState.mints),
-                    onClose = onDone,
-                    onReceive = { review?.let { target -> claim(target) } },
-                    onRetryFee = { isLoadingFee = true; feeAttempt += 1 },
-                    fadesFeeOutcome = feeAttempt > 0,
-                    secondaryActionText = if (heldPayment != null) "Decline" else "Receive later",
-                    onSecondaryAction = {
-                        if (heldPayment != null) {
-                            onDeclinePendingReceiveToken(heldPayment)
-                            onDone()
-                        } else {
-                            val alreadyPending = walletManager.state.value.pendingReceiveTokens
-                                .any { pending -> pending.token == parsed.token }
-                            if (!alreadyPending) {
-                                walletManager.savePendingReceiveToken(pendingReceiveTokenFrom(parsed.token, parsed.info))
+                    is TokenParseOutcome.Ok -> ConfirmContent(
+                        parsed = parsed,
+                        review = review,
+                        isLoadingFee = isLoadingFee,
+                        formatter = formatter,
+                        fiatPrice = if (settings.showFiatBalance) priceState.btcPrice.takeIf { it > 0 } else null,
+                        currencyCode = settings.bitcoinPriceCurrency,
+                        useBitcoinSymbol = settings.useBitcoinSymbol,
+                        amountPrimary = AmountDisplayPrimary.fromRaw(settings.amountDisplayPrimary),
+                        onFlipPrimary = { settingsManager.setAmountDisplayPrimary(it.rawValue) },
+                        mintTrust = mintTrust,
+                        mintName = mintDisplayName(parsed.info.mint, walletState.mints),
+                        onClose = onDone,
+                        onReceive = { review?.let { target -> claim(target) } },
+                        onRetryFee = { isLoadingFee = true; feeAttempt += 1 },
+                        fadesFeeOutcome = feeAttempt > 0,
+                        secondaryActionText = if (heldPayment != null) "Decline" else "Receive later",
+                        onSecondaryAction = {
+                            if (heldPayment != null) {
+                                onDeclinePendingReceiveToken(heldPayment)
+                                onDone()
+                            } else {
+                                val alreadyPending = walletManager.state.value.pendingReceiveTokens
+                                    .any { pending -> pending.token == parsed.token }
+                                if (!alreadyPending) {
+                                    walletManager.savePendingReceiveToken(pendingReceiveTokenFrom(parsed.token, parsed.info))
+                                }
+                                onDone()
                             }
-                            onDone()
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         }
     }
@@ -324,7 +330,11 @@ internal fun ConfirmContent(
                             currencyCode = currencyCode,
                             useBitcoinSymbol = useBitcoinSymbol,
                             primaryScale = AmountScale.Hero,
-                            modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
+                            // Fading out under the fee warning, it no longer
+                            // flips on a tap meant for the warning.
+                            modifier = Modifier
+                                .padding(horizontal = CashuTheme.spacing.page)
+                                .then(inertWhileLeaving()),
                         )
                     } else {
                         // Non-sat units render plainly in their own currency — eur is

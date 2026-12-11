@@ -129,6 +129,25 @@ final class NavigationManager: ObservableObject {
         if activeFlowCover != nil { activeFlowCover = nil }
     }
 
+    /// Drop the page parked behind a closing surface. A tap on home while a
+    /// sheet hands off (a Recent row, the History tab, Receive, Send or Scan)
+    /// starts something else, so the page it was handing off to must not
+    /// appear later. Held deep links and held payment approvals queue
+    /// separately and are left alone.
+    func cancelPendingSurface() {
+        pendingSurface = nil
+    }
+
+    /// Open a home sheet from a home control. Any page still waiting on a
+    /// closing surface is dropped first: the user's tap wins over it.
+    func openFromHome(_ sheet: WalletSheet) {
+        cancelPendingSurface()
+        activeWalletSheet = sheet
+    }
+
+    /// Whether a page waits for the closing surface to finish.
+    var hasPendingSurface: Bool { pendingSurface != nil }
+
     /// Wire to the home sheet's `onDismiss` — SwiftUI fires it after the
     /// dismiss animation, the equivalent of Android's `invokeOnCompletion`.
     func sheetDidDismiss() { surfaceDidDismiss() }
@@ -198,7 +217,7 @@ final class NavigationManager: ObservableObject {
     func handleScannedPayload(
         _ content: String,
         routeForCashuPaymentRequest: (CashuPaymentRequestSummary, String) -> CashuRequestRoute,
-        copyMintURL: (String) -> Void = { UIPasteboard.general.string = $0 }
+        copyMintURL: @MainActor (String) -> Void = { Clipboard.copy($0, confirmation: nil) }
     ) -> ScanIntake {
         switch ScanRouter.route(
             content,
@@ -217,7 +236,7 @@ final class NavigationManager: ObservableObject {
             return .accept
         case .mintURL(let url):
             copyMintURL(url)
-            return .notice(message: "Mint URL copied to clipboard")
+            return .notice(message: "Copied mint URL")
         case .unrecognized:
             return .reject(
                 message: "This QR code isn't a payment code we recognize. Scan a Lightning invoice, ecash token, or Cashu Request."

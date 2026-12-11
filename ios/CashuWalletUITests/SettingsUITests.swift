@@ -372,7 +372,8 @@ final class SettingsUITests: UITestBase {
         app.launch()
         waitForMainTab()
         tapTab("Mints")
-        let address = app.staticTexts.matching(NSPredicate(format: "label == %@", "https://mint.example.invalid")).firstMatch
+        // The row shows the address without its scheme.
+        let address = app.staticTexts.matching(NSPredicate(format: "label == %@", "mint.example.invalid")).firstMatch
         let balance = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^(₿|[0-9]).*")).firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 10), "The mint's address should show")
         let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -659,9 +660,12 @@ final class SettingsUITests: UITestBase {
     private func walletConnectCode() -> String {
         let connection = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Connection code.")).firstMatch
         tapWhenReady(connection, timeout: 10)
-        let code = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "nostr+walletconnect://")).firstMatch
+        // The sheet shows the code cut to 8…6, which is the same before and
+        // after a reset; its identifier carries a fingerprint of the whole code.
+        let code = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "qr-sheet-content-")).firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: 5))
-        let value = code.label
+        XCTAssertTrue(code.label.hasPrefix("nostr+wa"), "The sheet should show the connection code")
+        let value = code.identifier
         // The connection row also contains this text behind the QR sheet.
         // The sheet-only Copy action is the unambiguous dismissal boundary.
         let copy = app.buttons["Copy"]
@@ -767,5 +771,19 @@ final class SettingsUITests: UITestBase {
             before,
             "WebSockets toggle must remain settable independently of polling settings"
         )
+    }
+
+    func testContactlessSettingsDisplaysLimitFields() {
+        navigateToSettings()
+
+        let contactlessRow = app.buttons["Contactless"].firstMatch
+        tapWhenReady(contactlessRow, timeout: 10)
+
+        let perTap = app.textFields["Per-tap limit in sats"]
+        XCTAssertTrue(perTap.waitForExistence(timeout: 10), "Per-tap limit field should appear")
+        let daily = app.textFields["Daily limit in sats"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 5), "Daily limit field should appear")
+        let saveButton = app.buttons["Save limits"]
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 5), "Save limits button should appear")
     }
 }

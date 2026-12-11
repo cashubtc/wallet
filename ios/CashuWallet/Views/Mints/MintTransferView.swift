@@ -70,6 +70,10 @@ struct MintTransferView: View {
     /// The leg in flight while the transfer runs.
     @State private var stage: MintTransferStage?
 
+    private var faceTransition: AnyTransition {
+        AnyTransition.opacity.combined(with: .leavesInert)
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -78,16 +82,17 @@ struct MintTransferView: View {
                 // change makes all of its state changes inside one
                 // `withAnimation`: anything changed outside it in the same
                 // update turns the swap into a cut (measured in the simulator).
+                // The outgoing face stops taking touches as it starts to go.
                 switch step {
                 case .entry:
                     entryFace
-                        .transition(.opacity)
+                        .transition(faceTransition)
                 case .review:
                     reviewFace
-                        .transition(.opacity)
+                        .transition(faceTransition)
                 case .status:
                     statusFace
-                        .transition(.opacity)
+                        .transition(faceTransition)
                 }
             }
             .animation(CashuMotion.reflow, value: step)
@@ -98,7 +103,10 @@ struct MintTransferView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     switch step {
                     case .entry:
+                        // Takes Back's spot as the amount returns; a double
+                        // tap on Back must not close the transfer.
                         SheetCloseButton()
+                            .settlesBeforeTaps()
                     case .review:
                         ConnectMintBackButton(action: backToEntry)
                     case .status:
@@ -164,7 +172,7 @@ struct MintTransferView: View {
     /// The unit the keypad enters: fiat only when fiat is primary and a price
     /// is loaded (mirrors `CurrencyAmountDisplay.effectivePrimary`).
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     /// A Max amount is the quote's, exactly. Fiat entry is too coarse to carry
@@ -290,6 +298,9 @@ struct MintTransferView: View {
                 .flatSheetSecondaryButton()
                 .disabled(entryState != .ready || isFindingMax)
                 .accessibilityIdentifier("mints-transfer-continue")
+                // The review's Transfer and Change Amount take this spot, so
+                // each arriving button waits out the swap.
+                .settlesBeforeTaps()
                 .padding(.horizontal)
                 .padding(.top, 16)
                 .padding(.bottom, 16)
@@ -509,10 +520,14 @@ struct MintTransferView: View {
         guard entryState == .ready, let route else { return }
         // A step within the sheet, as Send's amount → confirm.
         HapticFeedback.selection()
+        // A review opened from the amount is a fresh quote, never a re-quote:
+        // a Continue inside Back's fade finds the last review's notice still
+        // set, since Back clears it only once that face has gone.
         if let maxPlan, !maxPlan.isExpired() {
             // Already quoted: nothing to wait for.
             withAnimation(CashuMotion.reflow) {
                 reviewFailure = nil
+                requoted = false
                 plan = maxPlan
                 step = .review
             }
@@ -522,6 +537,7 @@ struct MintTransferView: View {
         let amount = amountSats
         withAnimation(CashuMotion.reflow) {
             reviewFailure = nil
+            requoted = false
             dropMaxPlan()
             plan = nil
             step = .review
@@ -658,6 +674,7 @@ struct MintTransferView: View {
             if reviewFailure.isShortfall {
                 Button(action: backToEntry) { Text("Change Amount") }
                     .flatSheetSecondaryButton()
+                    .settlesBeforeTaps()
             } else {
                 Button(action: retryQuote) { Text("Retry Quote") }
                     .flatSheetSecondaryButton()
@@ -671,6 +688,7 @@ struct MintTransferView: View {
                 .flatSheetSecondaryButton()
                 .disabled(plan == nil)
                 .accessibilityIdentifier("mints-transfer-commit")
+                .settlesBeforeTaps()
         } else {
             // Reserve the button's footprint while the spinner owns the
             // wait — no second spinner in the button.

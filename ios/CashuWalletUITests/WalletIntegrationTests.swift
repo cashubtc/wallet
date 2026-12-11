@@ -32,7 +32,11 @@ final class WalletIntegrationTests: UITestBase {
 
         // The added mint should be listed on the Mints tab.
         tapTab("Mints")
-        let mintRow = app.staticTexts[url]
+        // The row shows the address without its scheme.
+        let address = url
+            .replacingOccurrences(of: "https://", with: "")
+            .replacingOccurrences(of: "http://", with: "")
+        let mintRow = app.staticTexts[address]
         XCTAssertTrue(mintRow.waitForExistence(timeout: 10), "Added mint should appear in the Mints list")
     }
 }
@@ -351,7 +355,9 @@ final class LiveMintTransferUITests: LivePaymentUITestBase {
         focusTextField(field)
         field.typeText(destinationURL)
         submitForm(app.buttons["mints-add-submit-button"], field: field)
-        let destination = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", destinationURL)).firstMatch
+        // The Mints row shows a mint's address without its scheme.
+        let destinationAddress = destinationURL.replacingOccurrences(of: "http://", with: "")
+        let destination = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", destinationAddress)).firstMatch
         XCTAssertTrue(destination.waitForExistence(timeout: 30))
 
         tapWhenReady(app.buttons["mints-transfer-button"], timeout: 10)

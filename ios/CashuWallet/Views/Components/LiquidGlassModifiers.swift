@@ -26,6 +26,31 @@ enum BottomSheetSurfaceStyle {
 /// tokens (onSurface at 12% / 38%). A deliberate grey pair, not a translucency
 /// wash of the enabled colors — dimming inverse ink over a dark sheet
 /// collapsed the fill and label into nearly the same grey.
+/// Return in a multi-line machine-string field: see `returnClosesKeyboard(_:)`.
+struct ReturnClosesKeyboard: ViewModifier {
+    @Binding var text: String
+    @FocusState private var isFocused: Bool
+
+    /// True when `new` is `old` with one line break typed into it, which is
+    /// what pressing Return does. A paste inserts more than one character.
+    nonisolated static func isTypedReturn(old: String, new: String) -> Bool {
+        new.count == old.count + 1
+            && new.filter { $0 == "\n" }.count == old.filter { $0 == "\n" }.count + 1
+            && new.replacingOccurrences(of: "\n", with: "") == old.replacingOccurrences(of: "\n", with: "")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .focused($isFocused)
+            .submitLabel(.done)
+            .onChange(of: text) { old, new in
+                guard Self.isTypedReturn(old: old, new: new) else { return }
+                text = old
+                isFocused = false
+            }
+    }
+}
+
 enum DisabledControlOpacity {
     static let fill: Double = 0.12
     static let content: Double = 0.38
@@ -72,6 +97,14 @@ extension View {
                     .stroke(Color(uiColor: .separator), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
+    }
+
+    /// For a field that grows to several lines only to show a long machine
+    /// string (a token, an invoice): Return closes the keyboard instead of
+    /// typing a line break, which such a string never holds. A paste that
+    /// carries line breaks is left as it is; the routing trims it.
+    func returnClosesKeyboard(_ text: Binding<String>) -> some View {
+        modifier(ReturnClosesKeyboard(text: text))
     }
 
     /// Full-width CTA capsule. Outside a flat bottom sheet it matches the
@@ -455,7 +488,7 @@ enum SharedAxis {
     private static let incomingFade: TimeInterval = 0.21
 
     static func transition(forward: Bool, reduceMotion: Bool) -> AnyTransition {
-        guard !reduceMotion else { return .opacity }
+        guard !reduceMotion else { return .opacity.combined(with: .leavesInert) }
         // The fades are staged, not crossed: the outgoing face is gone in 90ms
         // and the incoming one only starts after that. A plain symmetric
         // cross-dissolve leaves both legible at once and the two sets of rows
@@ -469,6 +502,7 @@ enum SharedAxis {
                 .combined(with: .opacity.animation(incoming)),
             removal: .offset(x: forward ? -slide : slide).animation(travel)
                 .combined(with: .opacity.animation(out))
+                .combined(with: .leavesInert)
         )
     }
 
@@ -484,7 +518,8 @@ enum SharedAxis {
     /// from when it appeared, so one that appeared without a fade leaves
     /// without one unless its leaving half is fixed (Receive Ecash's warning).
     static let fadeThroughIn: AnyTransition = .opacity.animation(.easeOut(duration: incomingFade).delay(outgoingFade))
-    static let fadeThroughOut: AnyTransition = .opacity.animation(.easeIn(duration: outgoingFade))
+    static let fadeThroughOut: AnyTransition = AnyTransition.opacity.animation(.easeIn(duration: outgoingFade))
+        .combined(with: .leavesInert)
 
     /// Drives the swap — the content transition *and* the sheet detent moving
     /// alongside it, so they are one motion rather than two.
@@ -1189,9 +1224,140 @@ extension AnyTransition {
     }
 }
 
+// MARK: - Leaving faces stop taking touches
+
+extension AnyTransition {
+    /// A face that is leaving stops answering touches the moment it starts to
+    /// go. SwiftUI keeps a removed view hit-testable for its whole removal
+    /// transition, even once it has faded to nothing, so without this a tap
+    /// meant for the arriving face could press a button or focus a field on the
+    /// one that is already on its way out. The arriving face answers at once.
+    static let leavesInert: AnyTransition = .asymmetric(
+        insertion: .identity,
+        removal: .modifier(
+            active: HitTestingModifier(enabled: false),
+            identity: HitTestingModifier(enabled: true)
+        )
+    )
+}
+
+private struct HitTestingModifier: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        content.allowsHitTesting(enabled)
+    }
+}
+
+// MARK: - Arriving controls settle before taking touches
+
+extension View {
+    /// A control that arrives where the user just tapped ignores touches for
+    /// the length of a face swap, so the second tap of a double tap cannot
+    /// press it. It looks as it always does; only hit testing waits. Reduce
+    /// Motion keeps the wait, since the double tap is just as likely there.
+    func settlesBeforeTaps() -> some View {
+        modifier(SettlesBeforeTaps(trigger: true))
+    }
+
+    /// The same wait for a control that stays in place while its job changes
+    /// (a Back that becomes a leave, a button relabelled for the next step):
+    /// it starts again each time `trigger` changes.
+    func settlesBeforeTaps<Trigger: Hashable>(after trigger: Trigger) -> some View {
+        modifier(SettlesBeforeTaps(trigger: trigger))
+    }
+}
+
+private struct SettlesBeforeTaps<Trigger: Hashable>: ViewModifier {
+    let trigger: Trigger
+    /// The trigger the control has settled for. A new trigger reads as
+    /// unsettled in the same update that brings it, so no touch slips through
+    /// before the wait starts.
+    @State private var settledFor: Trigger?
+
+    func body(content: Content) -> some View {
+        content
+            .allowsHitTesting(settledFor == trigger)
+            .task(id: trigger) {
+                try? await Task.sleep(for: SharedAxis.duration)
+                guard !Task.isCancelled else { return }
+                settledFor = trigger
+            }
+    }
+}
+
 private struct BlurMaterializeModifier: ViewModifier {
     let radius: CGFloat
     func body(content: Content) -> some View {
         content.blur(radius: radius)
+    }
+}
+
+// MARK: - Edge swipe back with a custom Back button
+
+extension View {
+    /// Keeps the system's edge swipe back on a pushed page that draws its own
+    /// Back button. Hiding the system button turns the swipe off; turn it back
+    /// on only where the custom Back simply leaves the page, never where it
+    /// steps back inside the page.
+    func edgeSwipeBack(enabled: Bool) -> some View {
+        background(EdgeSwipeBack(enabled: enabled).frame(width: 0, height: 0))
+    }
+}
+
+private struct EdgeSwipeBack: UIViewControllerRepresentable {
+    let enabled: Bool
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.enabled = enabled
+        controller.apply()
+    }
+
+    /// Stands in as the pop gesture's delegate while the page shows, and hands
+    /// the gesture back to its own delegate when the page goes.
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        var enabled = false
+        /// True between appearing and starting to leave. The gesture is taken
+        /// only then: a SwiftUI update that lands after the page has started
+        /// to go must not take it again, since nothing would hand it back and
+        /// the stack would be left without a delegate once this page is freed.
+        private var isShowing = false
+        private weak var navigation: UINavigationController?
+        private weak var originalDelegate: UIGestureRecognizerDelegate?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            isShowing = true
+            apply()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            isShowing = false
+            release()
+        }
+
+        func apply() {
+            guard isShowing,
+                  let navigation = navigationController ?? navigation,
+                  let pop = navigation.interactivePopGestureRecognizer else { return }
+            if pop.delegate !== self {
+                originalDelegate = pop.delegate
+                pop.delegate = self
+            }
+            self.navigation = navigation
+            pop.isEnabled = true
+        }
+
+        private func release() {
+            guard let pop = navigation?.interactivePopGestureRecognizer,
+                  pop.delegate === self else { return }
+            pop.delegate = originalDelegate
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            enabled && (navigation?.viewControllers.count ?? 0) > 1
+        }
     }
 }

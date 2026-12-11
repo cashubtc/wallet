@@ -112,22 +112,25 @@ struct ReceiveLightningView: View {
     var body: some View {
         NavigationStack {
             Group {
+                // Every face stops taking touches as it leaves: Copy and Share
+                // on the request sit where Done lands when the payment arrives.
                 if let failure = requestFailure {
                     requestFailureView(failure)
-                        .transition(.opacity)
+                        .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 } else if isPaid, let quote = mintQuote {
                     // Payment received → the same full-screen success the pay/send
                     // flows use, replacing the (now-useless) QR entirely.
                     receiveSuccessView(quote: quote)
-                        .transition(.opacity)
+                        .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 } else if let quote = mintQuote {
                     requestDisplayView(quote: quote)
-                        .transition(reduceMotion ? .opacity : .asymmetric(
+                        .transition(reduceMotion ? AnyTransition.opacity.combined(with: .leavesInert) : .asymmetric(
                             insertion: .move(edge: .trailing).combined(with: .opacity),
                             // Fast exit: when the payment lands, the QR clears
                             // quickly so the success terminal's staged check
                             // owns the moment.
-                            removal: .opacity.animation(CashuMotion.crossFade)
+                            removal: AnyTransition.opacity.animation(CashuMotion.crossFade)
+                                .combined(with: .leavesInert)
                         ))
                 } else if isCreatingRequest && (isAmountlessOffer || selectedMethod == .onchain) {
                     // Auto-creating requests (amountless BOLT12 or onchain) have no
@@ -135,10 +138,12 @@ struct ReceiveLightningView: View {
                     creatingOverlay
                         .transition(.opacity)
                 } else {
+                    // The keypad stops taking touches as it slides away, so a
+                    // late digit cannot land on an amount already requested.
                     amountInputView
-                        .transition(reduceMotion ? .opacity : .asymmetric(
+                        .transition(reduceMotion ? AnyTransition.opacity.combined(with: .leavesInert) : .asymmetric(
                             insertion: .move(edge: .leading).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)
+                            removal: .move(edge: .leading).combined(with: .opacity).combined(with: .leavesInert)
                         ))
                 }
             }
@@ -436,7 +441,7 @@ struct ReceiveLightningView: View {
     /// The unit the keypad is entering in: fiat only when fiat is primary AND a
     /// price is loaded, else sats (mirrors `CurrencyAmountDisplay.effectivePrimary`).
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     /// Satoshis represented by the typed amount, interpreted per `entryUnit`.
@@ -509,10 +514,10 @@ struct ReceiveLightningView: View {
                     showLightningAddress = true
                 } label: {
                     Label("Lightning Address", systemImage: "qrcode")
-                        .font(.body.weight(.medium))
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                // The standard grey text link (The Text-Link Rule).
+                .textLinkButton()
                 .padding(.top, 8)
                 .accessibilityHint("Show your address to receive any amount")
                 .accessibilityIdentifier("receive-lightning-address")
@@ -664,7 +669,7 @@ struct ReceiveLightningView: View {
                             .accessibilityHidden(!showsDeposit)
                     }
                 }
-                .animation(reduceMotion ? nil : CashuMotion.crossFade, value: showsDeposit)
+                .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: showsDeposit)
                 .sheet(isPresented: $showShareSheet) {
                     ShareSheet(items: [qrShareText])
                 }
@@ -679,8 +684,11 @@ struct ReceiveLightningView: View {
                        !isPaid && !isExpired && expiryTimeRemaining > 0 {
                         HStack(spacing: 5) {
                             Image(systemName: "timer").font(.caption2)
+                            // Ticks every second on a centred line: tabular
+                            // digits keep the line from shuffling sideways.
                             Text("Expires in \(formatTimeRemaining(expiryTimeRemaining))")
                                 .font(.footnote)
+                                .monospacedDigit()
                         }
                         .foregroundStyle(expiryTimeRemaining < 60
                             ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
@@ -752,6 +760,9 @@ struct ReceiveLightningView: View {
             }
             .flatSheetSecondaryButton()
             .disabled(isCreatingRequest)
+            // Arrives where the amount's Create button was, so it waits out
+            // the swap before taking a tap.
+            .settlesBeforeTaps()
             .padding(.horizontal)
             .padding(.bottom, 16)
             .fixedSize(horizontal: false, vertical: true)
@@ -1002,7 +1013,7 @@ struct ReceiveLightningView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Payment received, not added to your wallet yet. It's safe and we'll keep trying.")
                 .accessibilityHint("Tries to add the payment to your wallet again")
-                .transition(.opacity)
+                .transition(AnyTransition.opacity.combined(with: .leavesInert))
             } else if (mintQuote?.mintableAmount ?? 0) > 0,
                       mintRetryStatus.state == .retryScheduled {
                 Text("Payment received, retrying")
@@ -1026,24 +1037,26 @@ struct ReceiveLightningView: View {
                 }
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
-                .transition(.opacity)
+                // The one line here that celebrates: a reusable offer has been
+                // paid and is ready again, so it scales in and its seal bounces.
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .opacity))
             } else if mintQuote?.state == .paid || mintQuote?.state == .issued {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.seal.fill")
-                        .symbolEffect(.bounce, value: reduceMotion ? nil : mintQuote?.state)
                         .accessibilityHidden(true)
                     Text("Payment detected")
                 }
                 // Quiet intermediate — payment seen but not yet minted into the
-                // balance. Monochrome (not green): green is reserved for the final
+                // balance, so it fades in plainly: no scale, no bounce.
+                // Monochrome (not green): green is reserved for the final
                 // "Payment Received!" celebration below (DESIGN.md — retired the
                 // small worded green success badge).
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
-                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .opacity))
+                .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? CashuMotion.crossFade : CashuMotion.celebration, value: isPaid)
+        .animation(CashuMotion.crossFade, value: isPaid)
         .animation(CashuMotion.crossFade, value: isMinting)
         .animation(CashuMotion.crossFade, value: isExpired)
         .animation(CashuMotion.crossFade, value: mintRetryStatus.state)
@@ -1062,16 +1075,22 @@ struct ReceiveLightningView: View {
         let minutes = (total % 3600) / 60
         let secs = total % 60
 
+        // The smaller unit always takes two digits ("12m 09s"), so the line
+        // keeps its length as the count passes 10 and doesn't shift sideways.
         if hours >= 1 {
             // 23h 59m — under-an-hour precision isn't useful at this scale
-            return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+            return minutes > 0 ? "\(hours)h \(twoDigits(minutes))m" : "\(hours)h"
         }
         if minutes >= 1 {
             // 12m 30s — seconds matter once we're under the hour
-            return "\(minutes)m \(secs)s"
+            return "\(minutes)m \(twoDigits(secs))s"
         }
         // Sub-minute, urgency: just seconds
         return "\(secs)s"
+    }
+
+    private func twoDigits(_ value: Int) -> String {
+        value < 10 ? "0\(value)" : "\(value)"
     }
 
     private func copyButtonTitle(for quote: MintQuoteInfo) -> String {
@@ -1445,12 +1464,10 @@ struct ReceiveLightningView: View {
     }
 
     private func copyRequest(_ request: String) {
-        UIPasteboard.general.string = request
-        HapticFeedback.notification(.success)
         let copiedItem = mintQuote?.paymentMethod == .onchain
             ? "Bitcoin address"
             : "payment request"
-        ConfirmationToast.show("Copied \(copiedItem)")
+        Clipboard.copy(request, confirmation: "Copied \(copiedItem)")
     }
 
     private func startExpiryCountdown(quote: MintQuoteInfo) {
@@ -1777,7 +1794,7 @@ struct OnchainDepositStatusRow: View {
                 .lineLimit(stacked ? nil : 1)
                 .truncationMode(.tail)
                 .contentTransition(.opacity)
-                .animation(reduceMotion ? nil : CashuMotion.crossFade, value: current.text)
+                .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: current.text)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Always the interactive height, so becoming a button never moves a row.
@@ -1845,8 +1862,8 @@ struct OnchainDepositProgress: View {
         .font(.body)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: line)
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: count)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: line)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: count)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .onChange(of: spoken) { _, newValue in

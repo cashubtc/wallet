@@ -983,13 +983,13 @@ final class MultiUnitSupportTests: XCTestCase {
     func testMaxEntryStringTrimsFiatCentsSoItNeverExceedsMaxSats() {
         let btcPrice = 50_000.0
         let balance: UInt64 = 12_350
-        let raw = AmountFormatter.maxEntryString(maxSats: balance, unit: .fiat, btcPrice: btcPrice)
-        let convertedSats = AmountFormatter.entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice)
+        let raw = AmountFormatter.maxEntryString(maxSats: balance, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD")
+        let convertedSats = AmountFormatter.entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD")
 
         XCTAssertEqual(raw, "6.17")
         XCTAssertEqual(convertedSats, 12_340)
         XCTAssertLessThanOrEqual(convertedSats, balance)
-        XCTAssertGreaterThan(AmountFormatter.entrySats(raw: "6.18", unit: .fiat, btcPrice: btcPrice), balance)
+        XCTAssertGreaterThan(AmountFormatter.entrySats(raw: "6.18", unit: .fiat, btcPrice: btcPrice, currencyCode: "USD"), balance)
     }
 
     func testMaxEntryStringNeverExceedsMaxSatsAcrossFiatRoundingBoundaries() {
@@ -1002,8 +1002,8 @@ final class MultiUnitSupportTests: XCTestCase {
 
         for btcPrice in prices {
             for balance in balances {
-                let raw = AmountFormatter.maxEntryString(maxSats: balance, unit: .fiat, btcPrice: btcPrice)
-                let convertedSats = AmountFormatter.entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice)
+                let raw = AmountFormatter.maxEntryString(maxSats: balance, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD")
+                let convertedSats = AmountFormatter.entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD")
                 XCTAssertLessThanOrEqual(
                     convertedSats,
                     balance,
@@ -1013,7 +1013,7 @@ final class MultiUnitSupportTests: XCTestCase {
                 let nextCents = AmountFormatter.entryBaseUnits(raw: raw, decimals: 2) + 1
                 let nextRaw = AmountFormatter.entryString(baseUnits: nextCents, decimals: 2)
                 XCTAssertGreaterThan(
-                    AmountFormatter.entrySats(raw: nextRaw, unit: .fiat, btcPrice: btcPrice),
+                    AmountFormatter.entrySats(raw: nextRaw, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD"),
                     balance,
                     "Fiat max '\(raw)' left room for '\(nextRaw)' under \(balance) at BTC=\(btcPrice)"
                 )
@@ -1021,10 +1021,37 @@ final class MultiUnitSupportTests: XCTestCase {
         }
 
         // Sats mode stays exact, and unusable fiat prices return empty instead of overflowing.
-        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .sats, btcPrice: 50_000), "12350")
-        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 0, unit: .sats, btcPrice: 50_000), "")
-        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .fiat, btcPrice: 0), "")
-        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .fiat, btcPrice: .nan), "")
+        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .sats, btcPrice: 50_000, currencyCode: "USD"), "12350")
+        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 0, unit: .sats, btcPrice: 50_000, currencyCode: "USD"), "")
+        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .fiat, btcPrice: 0, currencyCode: "USD"), "")
+        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .fiat, btcPrice: .nan, currencyCode: "USD"), "")
+    }
+
+    /// The currency decides the decimals: yen has no minor unit, so a yen
+    /// entry takes whole numbers only and Max fills whole yen.
+    func testZeroDecimalCurrencyEntryUsesWholeUnits() {
+        XCTAssertEqual(AmountFormatter.entryDecimals(for: .fiat, currencyCode: "JPY"), 0)
+        XCTAssertEqual(AmountFormatter.entryDecimals(for: .fiat, currencyCode: "USD"), 2)
+        XCTAssertEqual(AmountFormatter.entryDecimals(for: .sats, currencyCode: "JPY"), 0)
+        // 1,000 yen at 10,000,000 yen per bitcoin is 10,000 sats.
+        XCTAssertEqual(
+            AmountFormatter.entrySats(raw: "1000", unit: .fiat, btcPrice: 10_000_000, currencyCode: "JPY"),
+            10_000
+        )
+        let raw = AmountFormatter.maxEntryString(
+            maxSats: 12_345, unit: .fiat, btcPrice: 10_000_000, currencyCode: "JPY"
+        )
+        XCTAssertEqual(raw, "1234")
+    }
+
+    func testFiatShowsTheCurrencysOwnDecimals() {
+        let us = Locale(identifier: "en_US")
+        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "JPY", locale: us), "¥1,235")
+        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "KRW", locale: us), "₩1,235")
+        XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "USD", locale: us), "$1,234.56")
+        // Under one yen is dust, the same way under one cent is.
+        XCTAssertNil(AmountFormatter.fiat(sats: 5, btcPrice: 10_000_000, currencyCode: "JPY"))
+        XCTAssertEqual(AmountFormatter.fiat(sats: 20, btcPrice: 10_000_000, currencyCode: "JPY"), "¥2")
     }
 
     func testUSDDisplayUsesLeadingBareDollarSymbol() {

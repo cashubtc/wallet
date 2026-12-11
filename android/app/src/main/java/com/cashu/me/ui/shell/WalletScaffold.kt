@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -22,6 +23,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -33,6 +37,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cashu.me.App.AppContainer
 import com.cashu.me.ui.components.CanvasDivider
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.navigation.CashuNavHost
 import com.cashu.me.ui.navigation.Routes
@@ -59,6 +64,11 @@ fun WalletScaffold(
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val selectedTab = Routes.TopTabs.firstOrNull { it.route == currentRoute }
+    // The bar keeps the tab it left from while it slides away under a pushed
+    // page and back in on Back: falling back to Home moved the selection from
+    // Mints to Home and back again mid-slide (Mints to a mint's page).
+    var lastTab by remember { mutableStateOf(TopTab.Home) }
+    if (selectedTab != null) lastTab = selectedTab
     Scaffold(
         modifier = modifier,
         bottomBar = {
@@ -78,12 +88,17 @@ fun WalletScaffold(
                     ),
                 ) { it } + fadeOut(quietSpec()),
             ) {
-                CashuNavigationBar(
-                    selected = selectedTab ?: TopTab.Home,
-                    onSelect = { tab ->
-                        if (tab != selectedTab) navController.navigateToTab(tab)
-                    },
-                )
+                // Sliding away under a pushed page, the bar takes no taps: one
+                // meant for the bottom of the page arriving (a mint's page from
+                // Mints) landed on a tab and left the page it had just opened.
+                Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+                    CashuNavigationBar(
+                        selected = selectedTab ?: lastTab,
+                        onSelect = { tab ->
+                            if (tab != selectedTab) navController.navigateToTab(tab)
+                        },
+                    )
+                }
             }
         },
     ) { padding ->

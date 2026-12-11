@@ -40,6 +40,7 @@ class PriceService: ObservableObject {
             guard isEnabled != oldValue else { return }
             settingsStore.priceEnabled = isEnabled
             invalidatePendingRequests()
+            loadCachedPrice()
             if enableAutoRefresh && isEnabled {
                 startAutoRefresh()
             } else {
@@ -137,11 +138,27 @@ class PriceService: ObservableObject {
             currencyCode == request.currencyCode
     }
 
+    /// A price exists for the app only while a currency is on. Every screen
+    /// reads `btcPriceUSD > 0` as "fiat is available" (the fiat line, the
+    /// keypad's fiat mode), so with the currency Off a price cached from
+    /// earlier must not load, or fiat would come back with no currency set.
     private func loadCachedPrice() {
+        guard isEnabled else {
+            btcPriceUSD = 0
+            lastUpdated = nil
+            return
+        }
         btcPriceUSD = settingsStore.cachedPrice(currency: currencyCode) ?? 0
         lastUpdated = settingsStore.cachedPriceDate(currency: currencyCode)
     }
     
+    /// The unit amount entry types in. Fiat only while a currency is on and
+    /// priced; a saved preference for fiat otherwise falls back to sats, so
+    /// the keypad can't be in fiat with the currency Off.
+    func entryUnit(preferred: AmountDisplayPrimary) -> AmountDisplayPrimary {
+        preferred == .fiat && isEnabled && btcPriceUSD > 0 ? .fiat : .sats
+    }
+
     /// Convert satoshis to selected fiat currency
     func satsToFiat(_ sats: UInt64) -> Double {
         guard btcPriceUSD > 0 else { return 0 }

@@ -1,12 +1,19 @@
 import SwiftUI
 
+/// Contactless spending limits, on the same single-canvas settings recipe as
+/// its siblings (`SettingsSectionGroup` + `SettingsSectionFooter`). A save is
+/// confirmed by the app's toast; the button keeps its words.
 struct ContactlessSettingsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable { case perTap, daily }
+
     @State private var perTap = "1000"
     @State private var daily = "10000"
     @State private var error: String?
     @State private var ready = false
     @State private var saving = false
-    @State private var saved = false
 
     private var limits: ContactlessLimits? {
         guard let tap = UInt64(perTap), let day = UInt64(daily) else { return nil }
@@ -15,48 +22,63 @@ struct ContactlessSettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent("Per-tap limit (sats)") {
-                    TextField("1000", text: $perTap)
-                        .keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                        .accessibilityLabel("Per-tap limit in sats")
-                        .disabled(saving)
-                }
-                LabeledContent("Daily limit (sats)") {
-                    TextField("10000", text: $daily)
-                        .keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                        .accessibilityLabel("Daily limit in sats")
-                        .disabled(saving)
-                }
-            } footer: {
-                Text("Payments above the per-tap limit require device authentication. Set it to 0 to authenticate every tap. The daily limit stops further contactless payments.")
-            }
-            Section {
-                Button(saved ? "Saved" : "Save limits") {
-                    guard let limits else { return }
-                    saving = true
-                    Task { @MainActor in
-                        defer { saving = false }
-                        guard await AppLockManager.shared.authenticateContactless(reason: "Change contactless limits") else {
-                            error = ContactlessPaymentError.authentication.localizedDescription
-                            return
-                        }
-                        do {
-                            try Task.checkCancellation()
-                            try ContactlessSpendPolicy.shared.saveLimits(limits)
-                            saved = true
-                            error = nil
-                        } catch { self.error = error.localizedDescription }
+        ScrollView {
+            VStack(spacing: 0) {
+                SettingsSectionGroup("Limits") {
+                    VStack(spacing: 14) {
+                        limitField(
+                            "Per-tap limit",
+                            placeholder: "1000",
+                            text: $perTap,
+                            field: .perTap,
+                            accessibilityLabel: "Per-tap limit in sats"
+                        )
+                        limitField(
+                            "Daily limit",
+                            placeholder: "10000",
+                            text: $daily,
+                            field: .daily,
+                            accessibilityLabel: "Daily limit in sats"
+                        )
                     }
+                    .padding(.top, 4)
                 }
+                SettingsSectionFooter {
+                    Text("Payments above the per-tap limit require device authentication. Set it to 0 to authenticate every tap. The daily limit stops further contactless payments.")
+                }
+
+                Button(action: save) {
+                    LoadingButtonLabel(title: "Save limits", isLoading: saving)
+                }
+                .glassButton()
                 .disabled(!ready || saving || limits == nil)
-                if let error { Text(error).foregroundStyle(.red).accessibilityAddTraits(.isStaticText) }
-            } footer: {
-                Text("Limits include fees. Interrupted payments also count toward the daily limit. The daily limit applies across wallets on this device and resets at midnight UTC.")
+                // The loading label hides itself from VoiceOver, so the
+                // button carries its own name.
+                .accessibilityLabel("Save limits")
+                .accessibilityValue(saving ? "In progress" : "")
+                .padding(.top, 12)
+
+                // Under the button, so an error after a tap moves nothing the
+                // finger is on.
+                if let error {
+                    InlineNotice(message: error, severity: .error)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 12)
+                        .transition(.opacity)
+                }
+
+                SettingsSectionFooter {
+                    Text("Limits include fees. Interrupted payments also count toward the daily limit. The daily limit applies across wallets on this device and resets at midnight UTC.")
+                }
+                .padding(.top, 8)
             }
+            .padding(.horizontal)
+            .padding(.bottom, 32)
+            .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: error)
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Contactless")
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task {
             do {
                 let state = try ContactlessSpendPolicy.shared.state()
@@ -64,7 +86,62 @@ struct ContactlessSettingsView: View {
                 ready = true
             } catch { self.error = error.localizedDescription }
         }
-        .onChange(of: perTap) { _, _ in saved = false }
-        .onChange(of: daily) { _, _ in saved = false }
+    }
+
+    /// A labeled rounded input field for an amount in sats.
+    private func limitField(
+        _ title: String,
+        placeholder: String,
+        text: Binding<String>,
+        field: Field,
+        accessibilityLabel: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 2)
+
+            HStack(spacing: 10) {
+                TextField(placeholder, text: text)
+                    .font(.body)
+                    .monospacedDigit()
+                    .keyboardType(.numberPad)
+                    .focused($focusedField, equals: field)
+                    .accessibilityLabel(accessibilityLabel)
+                    .disabled(saving)
+
+                Text("sats")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(14)
+            .liquidGlassInput(in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .onTapGesture {
+                if !saving { focusedField = field }
+            }
+        }
+    }
+
+    private func save() {
+        focusedField = nil
+        guard let limits else { return }
+        saving = true
+        error = nil
+        Task { @MainActor in
+            defer { saving = false }
+            guard await AppLockManager.shared.authenticateContactless(reason: "Change contactless limits") else {
+                error = ContactlessPaymentError.authentication.localizedDescription
+                return
+            }
+            do {
+                try Task.checkCancellation()
+                try ContactlessSpendPolicy.shared.saveLimits(limits)
+                HapticFeedback.selection()
+                ConfirmationToast.show("Saved contactless limits")
+            } catch { self.error = error.localizedDescription }
+        }
     }
 }

@@ -84,7 +84,7 @@ struct TransactionDetailView: View {
         switch transaction.kind {
         case .ecash:     return "ecash token"
         case .lightning: return "payment request"
-        case .onchain:   return "bitcoin address"
+        case .onchain:   return "Bitcoin address"
         }
     }
 
@@ -236,9 +236,7 @@ struct TransactionDetailView: View {
                         if let copyValue = row.copyValue {
                             PaymentMetadataRow(label: row.label, value: row.value, layout: .history,
                                                symbol: "doc.on.doc", hint: "Copies the \(row.label.lowercased()) to clipboard") {
-                                UIPasteboard.general.string = copyValue
-                                HapticFeedback.notification(.success)
-                                ConfirmationToast.show(copyConfirmationMessage(for: row.label))
+                                Clipboard.copy(copyValue, confirmation: copyConfirmationMessage(for: row.label))
                             }
                         } else {
                             PaymentMetadataRow(label: row.label, value: row.value, layout: .history)
@@ -332,19 +330,22 @@ struct TransactionDetailView: View {
 
                 if transaction.kind == .ecash, transaction.type == .outgoing,
                    transaction.status == .pending, transaction.sagaId != nil, transaction.mintUrl != nil {
+                    // A way into the recovery screen, not this receipt's commit:
+                    // the quiet button, as Android draws it and as Copy and
+                    // Check Status sit beside it.
                     Button("Manage pending ecash") { showSendRecovery = true }
-                        .glassButton()
+                        .flatSheetSecondaryButton()
                         .accessibilityIdentifier("cashu.history.manage-pending-send")
                 }
                 if offersManualClaimCheck {
                     Button(action: { startManualClaimCheck() }) {
-                        if isCheckingClaim {
-                            ProgressView()
-                        } else {
-                            Text("Check Status")
-                        }
+                        // Holds the label's size while the spinner stands in,
+                        // so the buttons above don't move.
+                        LoadingButtonLabel(title: "Check Status", isLoading: isCheckingClaim)
                     }
-                    .glassButton()
+                    // A helper on a token already sent, quiet as on Send's
+                    // own token screen.
+                    .flatSheetSecondaryButton()
                     .disabled(isCheckingClaim)
                     .accessibilityIdentifier("cashu.history.check-token-status")
                     .accessibilityLabel(isCheckingClaim ? "Checking claim status" : "Check Status")
@@ -502,9 +503,7 @@ struct TransactionDetailView: View {
     // MARK: - Actions
 
     private func copyContent(_ content: String) {
-        UIPasteboard.general.string = content
-        HapticFeedback.notification(.success)
-        ConfirmationToast.show("Copied \(qrContentAccessibilityLabel)")
+        Clipboard.copy(content, confirmation: "Copied \(qrContentAccessibilityLabel)")
     }
 
     private func copyConfirmationMessage(for label: String) -> String {
@@ -519,8 +518,11 @@ struct TransactionDetailView: View {
     private func startManualClaimCheck() {
         manualClaimCheckTask?.cancel()
         manualClaimCheckTask = Task {
+            // The last result stays on screen until the new one replaces it,
+            // so the line doesn't vanish and come back while the check runs.
+            // The answer is announced every time, so VoiceOver hears it even
+            // when the text is unchanged.
             isCheckingClaim = true
-            manualClaimCheckResult = nil
             defer { isCheckingClaim = false }
 
             do {
@@ -549,7 +551,11 @@ struct TransactionDetailView: View {
         case .failed(let message):
             announcement = "Couldn't check status. \(message.text)"
         }
-        AccessibilityNotification.Announcement(announcement).post()
+        // High priority, so a result the same as the last one is still spoken
+        // rather than dropped behind the button's own change of label.
+        var spoken = AttributedString(announcement)
+        spoken.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(spoken).post()
     }
 }
 

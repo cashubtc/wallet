@@ -24,10 +24,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import com.cashu.me.ui.theme.CashuTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** Native sheet gestures and layout, with spatial motion for dismissal. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -52,13 +57,14 @@ fun CashuModalBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val backdropVisibilityChanged by rememberUpdatedState(onBackdropVisibilityChanged)
+    // Hidden before the sheet's first show is its starting point, not a close.
+    val hasBeenVisible = remember(sheetState) { booleanArrayOf(false) }
     LaunchedEffect(sheetState) {
-        var hasBeenVisible = false
         snapshotFlow { sheetState.targetValue }.collect { target ->
             if (target != SheetValue.Hidden) {
-                hasBeenVisible = true
+                hasBeenVisible[0] = true
                 backdropVisibilityChanged(true)
-            } else if (hasBeenVisible) {
+            } else if (hasBeenVisible[0]) {
                 // Release depth when dismissal starts, including back and swipes.
                 // A cancelled dismissal restores it when the sheet targets visible again.
                 backdropVisibilityChanged(false)
@@ -74,10 +80,24 @@ fun CashuModalBottomSheet(
     // change then re-lays the open sheet out instead of resetting it.
     val density = LocalDensity.current
     val sheetDensity = remember { Density(density.density, density.fontScale) }
+    // Read here so the sheet recomposes as it turns down or back up.
+    val closing = hasBeenVisible[0] && sheetState.targetValue == SheetValue.Hidden
     WithMotionScheme(sheetMotion) {
         CompositionLocalProvider(LocalDensity provides sheetDensity) {
             ModalBottomSheet(
                 onDismissRequest = onDismissRequest,
+                // A sheet on its way down answers no presses. Its content stays
+                // live until the window goes, so a row on a flow sheet closing
+                // for a hand-off (a pasted token on its way to the claim page)
+                // started a second flow, or replaced where the first was going.
+                // A sheet caught and pulled back up takes presses again at once.
+                // It also leaves the accessibility tree, as a leaving face does
+                // (see inertWhileLeaving): a TalkBack double-tap is no press.
+                modifier = Modifier
+                    .takesPressesWhile(sheetState) {
+                        hasBeenVisible[0] && sheetState.targetValue == SheetValue.Hidden
+                    }
+                    .then(if (closing) Modifier.clearAndSetSemantics {} else Modifier),
                 sheetState = sheetState,
                 containerColor = containerColor,
                 scrimColor = CashuTheme.colors.sheetScrim,
@@ -117,6 +137,46 @@ fun rememberSheetDismissAction(sheetState: SheetState): SheetDismissAction {
     return action
 }
 
+/**
+ * Turns a sheet on its way down back up when [locked] engages before it has
+ * gone, from wherever it is. A close the sheet then refused at its end (money
+ * started moving during the slide) left it hidden with its window still over
+ * the screen, taking every tap until a second Back.
+ *
+ * A rise that has started finishes even if the lock clears on the way up (a
+ * payer's phone pulled away a moment after connecting): stopping it there left
+ * the sheet frozen part-way down the screen. A rise cut short by a settle the
+ * lock itself set off (a drag cancelled as gestures switched off) tries again
+ * once that settle has stopped.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KeepSheetUpWhileLocked(sheetState: SheetState, locked: Boolean) {
+    val currentLocked by rememberUpdatedState(locked)
+    LaunchedEffect(sheetState) {
+        // Null while there is nothing to turn back; otherwise whether the sheet
+        // is still moving, so the end of an interrupting settle counts too.
+        snapshotFlow {
+            if (currentLocked && sheetState.targetValue == SheetValue.Hidden) {
+                sheetState.isAnimationRunning
+            } else {
+                null
+            }
+        }.collect { turnBack ->
+            if (turnBack != null) {
+                try {
+                    sheetState.show()
+                } catch (cancelled: CancellationException) {
+                    // A finger holding the sheet outranks this; once it lets go
+                    // the sheet either refuses the close or settles and stops,
+                    // and the flow above asks again.
+                    currentCoroutineContext().ensureActive()
+                }
+            }
+        }
+    }
+}
+
 @Stable
 class SheetDismissAction internal constructor() {
     internal var pending by mutableStateOf<(() -> Unit)?>(null)
@@ -124,6 +184,18 @@ class SheetDismissAction internal constructor() {
 
     operator fun invoke(afterDismiss: () -> Unit) {
         if (!isDismissing) pending = afterDismiss
+    }
+
+    /**
+     * A picker's choice: [choice] applies on the tap, so the screen behind
+     * shows it while the sheet slides away (iOS), then [afterDismiss] runs
+     * once the sheet has gone. A tap after the first is ignored, as with
+     * [invoke].
+     */
+    fun choose(choice: () -> Unit, afterDismiss: () -> Unit) {
+        if (isDismissing) return
+        choice()
+        pending = afterDismiss
     }
 }
 

@@ -1,6 +1,8 @@
 package com.cashu.me.ui.shell
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WalletFlowHandoffCoordinatorTest {
@@ -56,6 +58,94 @@ class WalletFlowHandoffCoordinatorTest {
             ),
             dispatched,
         )
+    }
+
+    @Test
+    fun requestLandingAsTheSheetClosesLeavesTheCloseStanding() {
+        val events = mutableListOf<Any>()
+        val coordinator = WalletFlowHandoffCoordinator()
+
+        // A plain close has started; a late routing result then asks to hand off.
+        coordinator.sheetClosing = true
+        coordinator.request(FlowHandoffDestination.ReceiveDetail("cashuAeyJ0b2tlbiI")) {
+            events += "close-sheet"
+        }
+        coordinator.completeDismissal { events += it }
+
+        assertEquals(emptyList<Any>(), events)
+    }
+
+    @Test
+    fun sheetCaughtOnItsWayDownTakesRequestsAgain() {
+        val dispatched = mutableListOf<FlowHandoffDestination>()
+        val coordinator = WalletFlowHandoffCoordinator()
+
+        coordinator.sheetClosing = true
+        coordinator.sheetClosing = false
+        coordinator.request(FlowHandoffDestination.Scanner(ScannerTarget.Auto)) {}
+        coordinator.completeDismissal { dispatched += it }
+
+        assertEquals(
+            listOf<FlowHandoffDestination>(FlowHandoffDestination.Scanner(ScannerTarget.Auto)),
+            dispatched,
+        )
+    }
+
+    @Test
+    fun aPressBehindTheSheetOnItsWayDownCancelsTheWaitingPage() {
+        val dispatched = mutableListOf<FlowHandoffDestination>()
+        val coordinator = WalletFlowHandoffCoordinator()
+
+        coordinator.request(FlowHandoffDestination.Scanner(ScannerTarget.Auto)) {}
+        coordinator.sheetClosing = true
+        assertTrue(coordinator.handingOff)
+
+        coordinator.cancel()
+        assertFalse(coordinator.handingOff)
+        coordinator.completeDismissal { dispatched += it }
+
+        assertEquals(emptyList<FlowHandoffDestination>(), dispatched)
+    }
+
+    @Test
+    fun cancelBeforeTheSheetStartsDownLeavesTheHandOffStanding() {
+        val dispatched = mutableListOf<FlowHandoffDestination>()
+        val coordinator = WalletFlowHandoffCoordinator()
+
+        coordinator.request(FlowHandoffDestination.Scanner(ScannerTarget.Auto)) {}
+        coordinator.cancel()
+        coordinator.completeDismissal { dispatched += it }
+
+        assertEquals(
+            listOf<FlowHandoffDestination>(FlowHandoffDestination.Scanner(ScannerTarget.Auto)),
+            dispatched,
+        )
+    }
+
+    @Test
+    fun whatThePressOpensReplacesTheWaitingPage() {
+        val dispatched = mutableListOf<FlowHandoffDestination>()
+        val coordinator = WalletFlowHandoffCoordinator()
+
+        coordinator.request(FlowHandoffDestination.ReceiveDetail("cashuAeyJ0b2tlbiI")) {}
+        coordinator.sheetClosing = true
+        coordinator.cancel()
+        coordinator.park(FlowHandoffDestination.Flow(WalletFlow.Send))
+        coordinator.completeDismissal { dispatched += it }
+
+        assertEquals(
+            listOf<FlowHandoffDestination>(FlowHandoffDestination.Flow(WalletFlow.Send)),
+            dispatched,
+        )
+    }
+
+    @Test
+    fun aPlainCloseIsNoHandOff() {
+        val coordinator = WalletFlowHandoffCoordinator()
+
+        coordinator.sheetClosing = true
+
+        assertFalse(coordinator.handingOff)
     }
 
     @Test

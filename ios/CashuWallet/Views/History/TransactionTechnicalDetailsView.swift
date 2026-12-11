@@ -104,9 +104,7 @@ private struct TechnicalDetailsContent: View {
                     }
 
                     Button("Copy all") {
-                        UIPasteboard.general.string = details.copyAllText
-                        HapticFeedback.notification(.success)
-                        ConfirmationToast.show("Copied details")
+                        Clipboard.copy(details.copyAllText, confirmation: "Copied details")
                     }
                     .flatSheetSecondaryButton()
                     .accessibilityHint("Copies every detail as text, for a support request")
@@ -159,9 +157,10 @@ private struct TechnicalDetailRow: View {
     var body: some View {
         if row.isCopyable {
             Button {
-                UIPasteboard.general.string = row.fullValue
-                HapticFeedback.notification(.success)
-                ConfirmationToast.show(TransactionTechnicalDetails.copyConfirmation(for: row.label))
+                Clipboard.copy(
+                    row.fullValue,
+                    confirmation: TransactionTechnicalDetails.copyConfirmation(for: row.label)
+                )
             } label: {
                 content(trailingCopyGlyph: true)
                     .paymentDetailRow(layout: .history, isInteractive: true)

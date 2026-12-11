@@ -2,7 +2,6 @@ package com.cashu.me.Views.Components
 
 import com.cashu.me.ui.components.findActivity
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -42,16 +41,15 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import com.cashu.me.ui.theme.withMonoDigits
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -80,6 +78,10 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 internal enum class CameraPermissionState {
     Checking,
@@ -119,10 +121,26 @@ fun ScannerView(
     // drops every scan. Keying the scan state to the opening guarantees a
     // visible scanner is always an armed scanner.
     sessionId: Int = 0,
+    // False once the scanner is on its way out. The camera keeps reading until
+    // the overlay has gone, and a code it caught after Close (or Back) still
+    // opened a claim page or the Send sheet the user had just turned down.
+    armed: Boolean = true,
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
+    // The scanner is black in both themes, so the status bar icons turn light
+    // while it is up; in light mode the clock and signal were black on black.
+    // They go back as the scanner starts to leave, when the app shows again.
+    val view = LocalView.current
+    DisposableEffect(activity, armed) {
+        val window = activity?.window
+        if (window == null || !armed || view.isInEditMode) return@DisposableEffect onDispose {}
+        val controller = WindowCompat.getInsetsController(window, view)
+        val wasLight = controller.isAppearanceLightStatusBars
+        controller.isAppearanceLightStatusBars = false
+        onDispose { controller.isAppearanceLightStatusBars = wasLight }
+    }
     val haptics = rememberWalletHaptics()
     var cameraPermissionState by remember {
         mutableStateOf(
@@ -235,7 +253,7 @@ fun ScannerView(
             sessionId = sessionId,
             animatedUrDecoder = animatedUrDecoder,
             onCode = { decoded ->
-                if (completedScan) return@CameraPreviewScanner
+                if (completedScan || !armed) return@CameraPreviewScanner
                 completedScan = true
                 haptics.perform(WalletHaptic.Success)
                 onScanned(decoded)
@@ -292,7 +310,7 @@ private fun ScannerStatusOverlay(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Scanning Animated QR...",
+                    text = "Scanning Animated QR…",
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                 )
@@ -303,7 +321,9 @@ private fun ScannerStatusOverlay(
                 Text(
                     text = "${(progress * 100).toInt()}%",
                     color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.bodySmall,
+                    // Tabular figures: the percentage ticks on every frame
+                    // part, so proportional digits would shuffle it sideways.
+                    style = MaterialTheme.typography.bodySmall.withMonoDigits(),
                 )
             }
         } else {

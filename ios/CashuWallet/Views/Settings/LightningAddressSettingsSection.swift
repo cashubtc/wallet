@@ -55,7 +55,7 @@ struct LightningAddressSettingsSection: View {
                 SettingsSectionGroup(nil) {
                     VStack(spacing: 12) {
                         InlineNotice(
-                            message: setupError ?? "Wallet not fully initialized. Try setup again to finish your Lightning address.",
+                            message: "Wallet not fully initialized. Try setup again to finish your Lightning address.",
                             severity: .error
                         )
                         Button {
@@ -71,13 +71,19 @@ struct LightningAddressSettingsSection: View {
                                 }
                             }
                         } label: {
-                            HStack {
-                                if retryingSetup { ProgressView() }
-                                Text("Try setup again")
-                            }
+                            LoadingButtonLabel(title: "Try setup again", isLoading: retryingSetup)
                         }
-                        .glassButton(prominent: true)
+                        .glassButton()
                         .disabled(retryingSetup)
+                        .accessibilityLabel("Try setup again")
+                        .accessibilityValue(retryingSetup ? "In progress" : "")
+
+                        // A failed retry answers the tap on the button, so it
+                        // shows under it and the button stays where it was.
+                        if let setupError {
+                            InlineNotice(message: setupError, severity: .error)
+                                .transition(.opacity)
+                        }
                     }
                     .padding(.horizontal, 4)
                     .padding(.vertical, 14)
@@ -85,9 +91,9 @@ struct LightningAddressSettingsSection: View {
             }
         }
         .task { await npcService.initializeIfEnabled() }
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: npcService.isEnabled)
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: npcService.errorMessage)
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: settings.checkIncomingInvoices)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: npcService.isEnabled)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: npcService.errorMessage)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: settings.checkIncomingInvoices)
         .backdropSheet(isPresented: $showMintPicker) {
             // Titled after the row that opened it, so the sheet reads as a
             // continuation of the tap rather than a new context.
@@ -276,9 +282,7 @@ struct LightningAddressSettingsSection: View {
     // MARK: - Actions
 
     private func copyLightningAddress() {
-        UIPasteboard.general.string = npcService.lightningAddress
-        HapticFeedback.selection()
-        ConfirmationToast.show("Copied Lightning address")
+        Clipboard.copy(npcService.lightningAddress, confirmation: "Copied Lightning address")
     }
 
     private func checkForPayments() {
@@ -403,13 +407,15 @@ struct LightningAddressReceiveContent: View {
                         onRetry: {}
                     )
                     .accessibilityIdentifier("lightning-address-payment-received")
-                    .transition(.opacity)
+                    .transition(faceTransition)
                 } else {
-                    waitingContent.transition(.opacity)
+                    // Copy and Share sit where Done lands, so the waiting face
+                    // stops taking touches as a payment fades it out.
+                    waitingContent.transition(faceTransition)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(reduceMotion ? nil : CashuMotion.reflow, value: receivedAmount != nil)
+            .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: receivedAmount != nil)
             .navigationTitle("Lightning Address")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -429,6 +435,15 @@ struct LightningAddressReceiveContent: View {
         }
     }
 
+    private var faceTransition: AnyTransition {
+        AnyTransition.opacity.combined(with: .leavesInert)
+    }
+
+    /// The same feedback as copying the address from its Settings row.
+    private func copyAddress() {
+        Clipboard.copy(address, confirmation: "Copied Lightning address")
+    }
+
     static func showsQRCodeAndActions(for address: String) -> Bool {
         !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -445,6 +460,16 @@ struct LightningAddressReceiveContent: View {
                                    height: min(280, geometry.size.width - 48))
                             .background(Color.white)
                             .clipShape(.rect(cornerRadius: 16))
+                            // Long press offers Copy and Share, as every
+                            // shareable QR does (`PaymentCodeCard`).
+                            .contextMenu {
+                                Button(action: copyAddress) {
+                                    Label("Copy", systemImage: "doc.on.doc")
+                                }
+                                ShareLink(item: address) {
+                                    Label("Share", systemImage: "square.and.arrow.up")
+                                }
+                            }
                         Text(address)
                             .font(.system(.subheadline, design: .monospaced))
                             .foregroundStyle(.secondary)
@@ -465,13 +490,13 @@ struct LightningAddressReceiveContent: View {
                             .padding(.horizontal, 24)
                     }
                     if let onRetry {
+                        // A text link like every other retry, so it also
+                        // dims while the retry runs instead of looking live.
                         Button(action: onRetry) {
                             Text("Try again")
-                                .font(.subheadline.weight(.medium))
                                 .frame(minHeight: 44)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .textLinkButton()
                         .disabled(retrying)
                     }
                 }
@@ -482,10 +507,7 @@ struct LightningAddressReceiveContent: View {
         .safeAreaInset(edge: .bottom) {
             if hasAddress {
                 HStack(spacing: 12) {
-                    Button("Copy") {
-                        UIPasteboard.general.string = address
-                        ConfirmationToast.show("Copied lightning address")
-                    }
+                    Button("Copy", action: copyAddress)
                     .flatSheetSecondaryButton()
                     ShareLink(item: address) { Text("Share") }
                         .glassButton(prominent: true)

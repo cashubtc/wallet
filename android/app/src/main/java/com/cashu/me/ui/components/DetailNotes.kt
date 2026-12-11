@@ -185,13 +185,13 @@ internal fun DetailNote.spokenText(): String {
     return listOfNotNull(lead, detail).joinToString(" ")
 }
 
-private val NoteRevealSpec = spring(
+internal val NoteRevealSpec = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
     stiffness = Spring.StiffnessMediumLow,
     visibilityThreshold = IntSize.VisibilityThreshold,
 )
 
-private val NoteDismissSpec = spring(
+internal val NoteDismissSpec = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
     stiffness = Spring.StiffnessMedium,
     visibilityThreshold = IntSize.VisibilityThreshold,

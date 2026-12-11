@@ -165,6 +165,9 @@ struct WalletTransaction: Identifiable {
         if isUnpaidInvoice { return "Lightning invoice" }
         if isUnfundedAddress { return "Bitcoin address" }
         if isPendingOnchainDeposit { return "Receiving Bitcoin" }
+        // A failed Lightning or on-chain payment never left the wallet, so
+        // its title says it failed rather than "paid" or "sent".
+        if status == .failed, type == .outgoing, kind != .ecash { return "Payment failed" }
         switch (kind, type) {
         case (.ecash,     .incoming): return "Ecash received"
         case (.ecash,     .outgoing): return "Ecash sent"
