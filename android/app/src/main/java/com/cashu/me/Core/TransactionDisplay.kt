@@ -246,7 +246,8 @@ object TransactionDisplay {
                     "Network fee",
                     when {
                         transaction.fee > 0 -> formatNativeAmount(transaction.fee, unit)
-                        transaction.status == TransactionStatus.Pending -> "Pending"
+                        // Not known until it settles; the Status row already says Pending (iOS shows "—" too).
+                        transaction.status == TransactionStatus.Pending -> "—"
                         else -> "No fee"
                     },
                     monospaced = true,

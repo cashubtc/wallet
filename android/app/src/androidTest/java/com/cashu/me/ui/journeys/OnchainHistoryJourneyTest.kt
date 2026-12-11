@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.Models.TransactionKind
@@ -96,8 +98,12 @@ class OnchainHistoryJourneyTest {
             robot.tapText("History").awaitText("Bitcoin sent").awaitText("Bitcoin received")
             compose.onNodeWithTag(UiTestTags.transactionRow(sent.id)).assertIsDisplayed()
             compose.onNodeWithTag(UiTestTags.transactionRow(received.id)).assertIsDisplayed()
+            // A sent receipt names the recipient in its To row (§8).
             robot.tapTag(UiTestTags.transactionRow(sent.id))
-                .awaitText("Pending").awaitText("Address").awaitText("Transaction ID")
+            robot.awaitText("Pending").awaitText("To")
+            // The receipt's rows run past the fold (§8): scroll to the last.
+            compose.onNodeWithText("Transaction ID", useUnmergedTree = true).performScrollTo()
+            robot.awaitText("Transaction ID")
                 .pressSystemBack()
 
             fixture.fakeGateway!!.addTransaction(sent.copy(status = TransactionStatus.Completed))
@@ -107,7 +113,9 @@ class OnchainHistoryJourneyTest {
                 .tapDescription("Search history").typeIntoTag(UiTestTags.HistorySearch, "bitcoin")
                 .awaitText("Bitcoin sent").awaitText("Bitcoin received")
             robot.tapTag(UiTestTags.transactionRow(sent.id))
-                .awaitText("Confirmed").awaitText("Address").awaitText("Transaction ID")
+                .awaitText("Confirmed").awaitText("To")
+            compose.onNodeWithText("Transaction ID", useUnmergedTree = true).performScrollTo()
+            robot.awaitText("Transaction ID")
         }
     }
 
@@ -131,7 +139,8 @@ class OnchainHistoryJourneyTest {
             robot.tapTag(UiTestTags.transactionRow(quote.id))
                 .awaitTag(UiTestTags.ReceiveLightningScreen)
                 .awaitText("Address").awaitText("Copy address")
-                .tapTag(UiTestTags.HistoryTransactionDetails).awaitText("Quote ID")
+                // Details lives behind ⋯ on a deposit address (one look for both sources, §8).
+                .tapDescription("More options").tapText("Details").awaitText("Quote ID")
                 .pressSystemBack().awaitTag(UiTestTags.ReceiveLightningScreen)
             compose.onAllNodesWithText("0 sat").assertCountEquals(0)
             compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
