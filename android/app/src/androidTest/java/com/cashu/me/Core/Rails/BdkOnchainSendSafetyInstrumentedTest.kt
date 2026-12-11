@@ -90,19 +90,20 @@ class BdkOnchainSendSafetyInstrumentedTest {
         return out.toByteArray()
     }
 
-    private fun txidLE(raw: ByteArray): ByteArray =
-        Transaction(raw).use { it.computeTxid().use { id -> id.serialize() } }
-
     /** 50 000 sat from someone else to our first address, still unconfirmed. */
-    private suspend fun receiveUnconfirmed(service: BdkOnchainWalletService): ByteArray {
+    private suspend fun receiveUnconfirmed(service: BdkOnchainWalletService) {
         val incoming = tx(ByteArray(32) { 7 }, 0, 50_000, service.peekAddress(change = false, index = 0))
         service.applyUnconfirmedForTest(incoming, now - 600)
-        return incoming
     }
 
-    /** Moves that coin to our own change address: unconfirmed, but ours (trusted). */
-    private suspend fun moveToChange(service: BdkOnchainWalletService, incoming: ByteArray): OnchainOutpoint {
-        val own = tx(txidLE(incoming), 0, 49_000, service.peekAddress(change = true, index = 0))
+    /**
+     * 49 000 sat of our own unconfirmed change (trusted), from a made-up
+     * outside coin, as the iOS test records it. A child of the incoming coin
+     * would read better, but BDK 3.2 leaves a child out of the canonical set
+     * when it is applied after its unconfirmed parent.
+     */
+    private suspend fun unconfirmedChange(service: BdkOnchainWalletService): OnchainOutpoint {
+        val own = tx(ByteArray(32) { 9 }, 0, 49_000, service.peekAddress(change = true, index = 0))
         service.applyUnconfirmedForTest(own, now - 300)
         return OnchainOutpoint(Transaction(own).use { it.computeTxid().use { id -> id.toString() } }, 0)
     }
@@ -143,7 +144,8 @@ class BdkOnchainSendSafetyInstrumentedTest {
         val service = wallet(ScriptedServer())
         try {
             service.open()
-            val change = moveToChange(service, receiveUnconfirmed(service))
+            receiveUnconfirmed(service)
+            val change = unconfirmedChange(service)
             assertEquals(49_000L, service.balance().trustedPendingSat)
             val preview = service.preview(draft(10_000))
             assertEquals(listOf(change), preview.inputs)
@@ -160,7 +162,8 @@ class BdkOnchainSendSafetyInstrumentedTest {
         val service = wallet(server)
         try {
             service.open()
-            moveToChange(service, receiveUnconfirmed(service))
+            receiveUnconfirmed(service)
+            unconfirmedChange(service)
             val preview = service.preview(draft(10_000))
             val pinned = draft(10_000).copy(coins = preview.inputs, maxFeeSat = preview.feeSat, expectedAmountSat = 10_000)
             val txid = try {
@@ -204,7 +207,8 @@ class BdkOnchainSendSafetyInstrumentedTest {
         val service = wallet(server)
         try {
             service.open()
-            moveToChange(service, receiveUnconfirmed(service))
+            receiveUnconfirmed(service)
+            unconfirmedChange(service)
             val preview = service.preview(draft(10_000))
             try {
                 service.send(draft(10_000).copy(coins = preview.inputs, maxFeeSat = preview.feeSat))
@@ -225,7 +229,8 @@ class BdkOnchainSendSafetyInstrumentedTest {
         val service = wallet(ScriptedServer(), file)
         try {
             service.open()
-            val change = moveToChange(service, receiveUnconfirmed(service))
+            receiveUnconfirmed(service)
+            val change = unconfirmedChange(service)
             service.setFrozen(change, frozen = true)
             service.rebuildDatabaseForTest()
             assertTrue(change.id in service.frozenOutpointsForTest())
