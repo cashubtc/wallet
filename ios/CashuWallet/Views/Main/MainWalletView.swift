@@ -870,20 +870,27 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                 autoAdvanceInitialDestination: false
             )
         case .sendAmount(let destination, let explanation):
-            unifiedSendSheet(
-                initialAmountDestination: destination,
-                initialRouteExplanation: explanation,
-                onEditDestination: {
-                    navigationManager.present(
-                        .sheet(.sendEdit(prefill: destination.rawInput))
-                    )
-                },
-                onTransferToMint: { mintURL, destination in
-                    navigationManager.present(
-                        .sheet(.mintTransfer(openedFromMintURL: mintURL, pendingPayment: destination))
-                    )
+            if case let .melt(request, .onchain, decoded) = destination {
+                let normalized = SendAmountDestination.melt(
+                    request: PaymentRequestParser.normalizeBitcoinRequest(request), mode: .onchain, decoded: decoded
+                )
+                if walletManager.canReceiveBitcoin {
+                    BitcoinSendView(
+                        request: request,
+                        offersMint: walletManager.mints.contains { $0.canMelt(.onchain) },
+                        onClose: { navigationManager.activeWalletSheet = nil },
+                        onViewHistory: viewHistoryFromSheet
+                    ) { amount in
+                        routedSendSheet(normalized, explanation: explanation, amount: amount)
+                    }
+                    .environmentObject(walletManager)
+                    .presentationDetents([.large])
+                } else {
+                    routedSendSheet(normalized, explanation: explanation)
                 }
-            )
+            } else {
+                routedSendSheet(destination, explanation: explanation)
+            }
         case .mintTransfer(let openedFromMintURL, let pendingPayment):
             // Handed off from Send's can't-pay face; Pay invoice hands back
             // to Send's payment sheet the same way.
@@ -953,6 +960,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
     private func unifiedSendSheet(
         initialDestination: String? = nil,
         initialAmountDestination: SendAmountDestination? = nil,
+        initialAmountSats: UInt64? = nil,
         initialRouteExplanation: CashuRequestRouteExplanation? = nil,
         autoAdvanceInitialDestination: Bool = true,
         onEditDestination: (() -> Void)? = nil,
@@ -961,6 +969,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         UnifiedSendView(
             initialDestination: initialDestination,
             initialAmountDestination: initialAmountDestination,
+            initialAmountSats: initialAmountSats,
             autoAdvanceInitialDestination: autoAdvanceInitialDestination,
             onClose: { navigationManager.activeWalletSheet = nil },
             onReceive: { navigationManager.activeWalletSheet = .receive },
@@ -986,6 +995,22 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             initialRouteExplanation: initialRouteExplanation
         )
         .environmentObject(walletManager)
+    }
+
+    private func routedSendSheet(
+        _ destination: SendAmountDestination,
+        explanation: CashuRequestRouteExplanation?,
+        amount: UInt64? = nil
+    ) -> some View {
+        unifiedSendSheet(
+            initialAmountDestination: destination,
+            initialAmountSats: amount,
+            initialRouteExplanation: explanation,
+            onEditDestination: { navigationManager.present(.sheet(.sendEdit(prefill: destination.rawInput))) },
+            onTransferToMint: { mintURL, destination in
+                navigationManager.present(.sheet(.mintTransfer(openedFromMintURL: mintURL, pendingPayment: destination)))
+            }
+        )
     }
 
     /// Close the payment sheet on the History tab, where a payment the mint
