@@ -706,7 +706,11 @@ class LightningService: ObservableObject {
                 maxFeeAmount: nil
             )
 
-            guard let quoteOption = quoteOptions.first else {
+            let affordableOption = quoteOptions.first { option in
+                let required = try? Self.requiredMeltAmount(amount: option.amount.value, feeReserve: option.feeReserve.value)
+                return required.map { $0 <= mint.balance } ?? false
+            }
+            guard let quoteOption = affordableOption ?? quoteOptions.first else {
                 throw WalletError.networkError("Mint returned no on-chain melt fee options.")
             }
 

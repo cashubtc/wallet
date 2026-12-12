@@ -341,7 +341,7 @@ enum ScanRouter {
             return .send(.melt(request: request, mode: .lightning, decoded: decoded), explanation: nil)
         case .onchain:
             return .send(
-                .melt(request: PaymentRequestParser.normalizeBitcoinRequest(trimmed), mode: .onchain, decoded: decoded),
+                .melt(request: trimmed, mode: .onchain, decoded: decoded),
                 explanation: nil
             )
         case .lightningAddress:

@@ -19,6 +19,8 @@ struct TransactionDetailView: View {
     @State private var isCheckingClaim = false
     @State private var manualClaimCheckResult: PendingTokenClaimCheckResult?
     @State private var manualClaimCheckTask: Task<Void, Never>?
+    @State private var isRetryingBitcoin = false
+    @State private var bitcoinRetryFailed = false
 
     init(transaction: WalletTransaction) {
         self.seed = transaction
@@ -310,8 +312,24 @@ struct TransactionDetailView: View {
     @ViewBuilder
     private var receiptActions: some View {
         if offersManualClaimCheck || copyableContent != nil || pendingReceive != nil
-            || pendingDeposit?.needsAttention == true {
+            || pendingDeposit?.needsAttention == true || transaction.canRetryBitcoinBroadcast {
             VStack(spacing: 12) {
+                if transaction.canRetryBitcoinBroadcast, let txid = transaction.preimage {
+                    if bitcoinRetryFailed {
+                        InlineNotice(message: "Broadcast is still pending.", severity: .caution)
+                    }
+                    Button {
+                        isRetryingBitcoin = true
+                        Task {
+                            bitcoinRetryFailed = await !walletManager.retryBitcoinSend(txid: txid)
+                            isRetryingBitcoin = false
+                        }
+                    } label: {
+                        LoadingButtonLabel(title: "Retry broadcast", isLoading: isRetryingBitcoin)
+                    }
+                    .flatSheetSecondaryButton()
+                    .disabled(isRetryingBitcoin)
+                }
                 if pendingDeposit?.needsAttention == true {
                     Button("Retry Now", action: retryDeposit)
                         .flatSheetSecondaryButton()

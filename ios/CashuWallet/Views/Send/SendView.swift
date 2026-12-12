@@ -1185,6 +1185,7 @@ struct UnifiedSendView: View {
     /// The destination carried its own amount, so this routed sheet opened
     /// straight on confirm — there is no amount step to go back to.
     private let startedAtConfirm: Bool
+    private let startsWithBitcoinAmount: Bool
 
     @EnvironmentObject var walletManager: WalletManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1379,6 +1380,7 @@ struct UnifiedSendView: View {
     init(
         initialDestination: String? = nil,
         initialAmountDestination: SendAmountDestination? = nil,
+        initialAmountSats: UInt64? = nil,
         autoAdvanceInitialDestination: Bool = true,
         onClose: @escaping () -> Void,
         onReceive: @escaping () -> Void,
@@ -1407,11 +1409,13 @@ struct UnifiedSendView: View {
 
         routedPresentation = initialAmountDestination != nil
         startedAtConfirm = initialAmountDestination?.carriesAmount ?? false
+        startsWithBitcoinAmount = initialAmountSats != nil
         _step = State(initialValue: initialAmountDestination == nil
             ? .input
             : (startedAtConfirm ? .confirm : .amount))
         _destination = State(initialValue: initialAmountDestination?.rawInput ?? initialDestination ?? "")
         _locked = State(initialValue: initialAmountDestination)
+        _amountString = State(initialValue: initialAmountSats.map(String.init) ?? "")
         _activeRouteExplanation = State(initialValue: initialRouteExplanation)
     }
 
@@ -1670,7 +1674,9 @@ struct UnifiedSendView: View {
 
     @ViewBuilder
     private var inputContent: some View {
-        if walletManager.mints.isEmpty {
+        if (walletManager.bitcoinSnapshot?.confirmed ?? 0) > 0 {
+            inputForm
+        } else if walletManager.mints.isEmpty {
             noMintsState
         } else if !walletManager.hasAnyBalance {
             noBalanceState
@@ -1931,7 +1937,7 @@ struct UnifiedSendView: View {
             lockMelt(request: address, mode: .lightning, decoded: result)
             routeToPayment()
         case .onchain:
-            lockMelt(request: PaymentRequestParser.normalizeBitcoinRequest(raw), mode: .onchain, decoded: result)
+            lockMelt(request: raw, mode: .onchain, decoded: result)
             routeToPayment()
         case .cashuPaymentRequest(let summary):
             // Prefer ecash when a held mint can pay; otherwise fall back to a
@@ -2785,7 +2791,7 @@ struct UnifiedSendView: View {
     // MARK: Shared amount-entry helpers
 
     private var entryUnit: AmountDisplayPrimary {
-        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
+        startsWithBitcoinAmount ? .sats : priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     private var amountSats: UInt64 { AmountFormatter.entrySats(raw: amountString, unit: entryUnit) }
@@ -3441,6 +3447,186 @@ struct UnifiedSendView: View {
                 addMintError = error.userFacingWalletMessage
             }
         }
+    }
+}
+
+struct BitcoinSendView<MintFlow: View>: View {
+    @EnvironmentObject private var walletManager: WalletManager
+    @State private var source: Source?
+    @State private var amount: String
+    @State private var review: BitcoinWallet.SendReview?
+    @State private var isReviewing = false
+    @State private var isSending = false
+    @State private var accepted: Bool?
+    @State private var notice: String?
+
+    private enum Source { case wallet, mint }
+    private let payment: BitcoinWallet.PaymentRequest?
+    private let offersMint: Bool
+    private let onClose: () -> Void
+    private let onViewHistory: () -> Void
+    private let viaMint: (UInt64?) -> MintFlow
+
+    init(request: String, offersMint: Bool, onClose: @escaping () -> Void,
+         onViewHistory: @escaping () -> Void, @ViewBuilder viaMint: @escaping (UInt64?) -> MintFlow) {
+        self.offersMint = offersMint
+        self.onClose = onClose
+        self.onViewHistory = onViewHistory
+        self.viaMint = viaMint
+        let payment = Result { try BitcoinWallet.PaymentRequest(request) }
+        self.payment = try? payment.get()
+        _source = State(initialValue: offersMint ? nil : .wallet)
+        _amount = State(initialValue: (try? payment.get().amount).map(String.init) ?? "")
+        if case .failure(let error) = payment {
+            _notice = State(initialValue: BitcoinWallet.sendErrorMessage(error))
+        }
+    }
+
+    var body: some View {
+        if source == .mint {
+            viaMint(payment?.amount)
+        } else {
+            NavigationStack {
+                Group {
+                    if let review, isSending || accepted != nil {
+                        submissionStatus(review)
+                    } else if let review {
+                        reviewContent(review)
+                    } else if let payment, source == .wallet {
+                        amountContent(payment)
+                    } else if let payment {
+                        sourcePicker(payment)
+                    } else if let notice {
+                        InlineNotice(message: notice, severity: .caution).padding()
+                    }
+                }
+                .navigationTitle("Send Bitcoin")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if !isSending && accepted == nil {
+                        ToolbarItem(placement: .topBarLeading) {
+                            if review != nil || (source == .wallet && offersMint) {
+                                ConnectMintBackButton {
+                                    if review != nil { review = nil } else { source = nil }
+                                    isReviewing = false
+                                    notice = nil
+                                }
+                            } else {
+                                SheetCloseButton(action: onClose)
+                            }
+                        }
+                    }
+                }
+            }
+            .task(id: isReviewing) {
+                guard isReviewing, let payment, let sats = UInt64(amount) else { return }
+                do {
+                    let draft = try await walletManager.reviewBitcoinSend(address: payment.address, amount: sats)
+                    try Task.checkCancellation()
+                    review = draft
+                } catch is CancellationError {
+                    return
+                } catch {
+                    notice = BitcoinWallet.sendErrorMessage(error)
+                }
+                isReviewing = false
+            }
+            .interactiveDismissDisabled(isSending)
+            .walletSheetSurface(fillsScreen: true)
+        }
+    }
+
+    private func sourcePicker(_ payment: BitcoinWallet.PaymentRequest) -> some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                PaymentDetailTextRow(label: "To", value: payment.address)
+                MethodActionRow(icon: "bitcoinsign", title: "Bitcoin wallet", subtitle: "Mutinynet · Test Bitcoin",
+                                accessibilityLabel: "Bitcoin wallet. Mutinynet test Bitcoin") { source = .wallet }
+                MethodActionRow(icon: "banknote", title: "Via mint", subtitle: "Pay with ecash",
+                                accessibilityLabel: "Via mint. Pay with ecash") { source = .mint }
+            }
+            .padding()
+        }
+    }
+
+    private func amountContent(_ payment: BitcoinWallet.PaymentRequest) -> some View {
+        AmountEntryColumn {
+            Spacer(minLength: 16)
+            PaymentDetailTextRow(label: "To", value: payment.address)
+            Text(formatted(UInt64(amount) ?? 0))
+                .cashuText(.amountConfirm)
+                .padding(.top, 16)
+            PaymentDetailTextRow(label: "Available Bitcoin", value: formatted(walletManager.bitcoinSnapshot?.confirmed ?? 0))
+            Text("Mutinynet · Test Bitcoin").foregroundStyle(.secondary)
+            if let notice { InlineNotice(message: notice, severity: .caution) }
+            Spacer(minLength: 16)
+            if payment.amount == nil {
+                NumberPadAmountInput(amountString: $amount, unit: .sats)
+                    .disabled(isReviewing)
+            }
+            Button {
+                notice = nil
+                isReviewing = true
+            } label: {
+                LoadingButtonLabel(title: "Continue", isLoading: isReviewing)
+            }
+            .flatSheetSecondaryButton()
+            .disabled(isReviewing || (UInt64(amount) ?? 0) == 0)
+            .padding(.vertical, 16)
+        }
+        .padding(.horizontal)
+    }
+
+    private func reviewContent(_ review: BitcoinWallet.SendReview) -> some View {
+        PayFlowScaffold {
+            Text(formatted(review.amount)).cashuText(.amountConfirm)
+        } details: {
+            VStack(spacing: 0) {
+                PaymentDetailTextRow(label: "From", value: "Bitcoin wallet · Mutinynet")
+                PaymentDetailTextRow(label: "To", value: review.address)
+                PaymentDetailTextRow(label: "Fee rate", value: "\(review.feeRate) sat/vB")
+                PaymentDetailTextRow(label: "Miner fee", value: formatted(review.fee))
+                PaymentDetailTextRow(label: "Total", value: formatted(review.amount + review.fee))
+                if let notice { InlineNotice(message: notice, severity: .caution) }
+            }
+            .padding(.horizontal)
+        } footer: {
+            Button("Send Bitcoin") {
+                guard !isSending else { return }
+                isSending = true
+                Task {
+                    defer { isSending = false }
+                    do {
+                        accepted = try await walletManager.sendBitcoin(review)
+                    } catch {
+                        self.review = nil
+                        notice = BitcoinWallet.sendErrorMessage(error)
+                    }
+                }
+            }
+            .flatSheetSecondaryButton()
+            .padding(.horizontal)
+            .padding(.bottom, 16)
+        }
+    }
+
+    private func submissionStatus(_ review: BitcoinWallet.SendReview) -> some View {
+        PaymentStatusView(
+            details: [.init(label: "Amount", value: formatted(review.amount)),
+                      .init(label: "Miner fee", value: formatted(review.fee))],
+            phase: accepted == nil ? .processing : .success,
+            processingTitle: "Sending Bitcoin…",
+            successTitle: accepted == true ? "Bitcoin sent" : "Broadcast pending",
+            settlementPending: true,
+            settlementMessage: accepted == true ? "Waiting for confirmation" : "Check this payment in History before sending again.",
+            successCTA: accepted.map { _ in .init(title: "View in History", action: onViewHistory) },
+            onDone: onClose,
+            onRetry: onViewHistory
+        )
+    }
+
+    private func formatted(_ sats: UInt64) -> String {
+        AmountFormatter.sats(sats, useBitcoinSymbol: false)
     }
 }
 

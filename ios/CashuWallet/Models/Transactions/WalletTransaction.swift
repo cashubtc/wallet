@@ -56,6 +56,7 @@ struct WalletTransaction: Identifiable, Sendable {
     var paymentMethod: PaymentMethodKind? = nil
 
     var bitcoinChain: BitcoinWallet.Chain? = nil
+    var canRetryBitcoinBroadcast = false
 
     func blockExplorerURL(proof: String?) -> URL? {
         guard kind == .onchain else { return nil }
@@ -146,7 +147,7 @@ struct WalletTransaction: Identifiable, Sendable {
             // A deposit address is a live request only until money is seen;
             // a funded address is not handed out again (DESIGN.md → On-chain
             // receive status), so its receipt retires the QR.
-            guard status == .pending, invoice?.isEmpty == false else { return false }
+            guard bitcoinChain == nil, status == .pending, invoice?.isEmpty == false else { return false }
             return type == .outgoing || isUnfundedAddress
         }
     }

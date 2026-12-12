@@ -64,6 +64,103 @@ final class BitcoinWalletTests: XCTestCase {
         XCTAssertEqual(bitcoin.addingConfirmed(to: [:]), ["sat": 100])
     }
 
+    func testBitcoinRequestPreservesExactBIP21Amount() throws {
+        let address = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+        XCTAssertNil(try BitcoinWallet.PaymentRequest(address).amount)
+        let payment = try BitcoinWallet.PaymentRequest("bitcoin:\(address)?amount=0.00001001&label=Test")
+        XCTAssertEqual(payment.address, address)
+        XCTAssertEqual(payment.amount, 1_001)
+        for query in ["amount=0.000000001", "amount=0", "amount=1&amount=2", "amount=1e-3", "req-unknown=1"] {
+            XCTAssertThrowsError(try BitcoinWallet.PaymentRequest("bitcoin:\(address)?\(query)"))
+        }
+    }
+
+    func testSendRejectsAddressForAnotherNetwork() async throws {
+        let wallet = makeWallet(.mutinynet)
+        do {
+            _ = try await wallet.prepareSend(mnemonic: mnemonic, address: "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+                                             amount: 1_000, feeRate: 2)
+            XCTFail("Expected a network mismatch")
+        } catch BitcoinWallet.SendError.wrongNetwork {}
+    }
+
+    func testRegtestSendReconcilesLostBroadcastResponseAfterReopen() async throws {
+        guard (try? await fixture("health")["bitcoin_wallet"] as? Bool) == true else {
+            throw XCTSkip("Start CI/run-quote-recovery-regtest.sh --with-esplora")
+        }
+        let sender = makeWallet(.regtest)
+        let recipient = makeWallet(.regtest)
+        let senderSeed = try Cdk.generateMnemonic()
+        let recipientSeed = try Cdk.generateMnemonic()
+        let from = try await sender.receiveAddress(mnemonic: senderSeed, new: false)
+        let to = try await recipient.receiveAddress(mnemonic: recipientSeed, new: false)
+        _ = try await fixture("fund", body: ["address": from])
+        _ = try await sync(sender, mnemonic: senderSeed) { $0.pending == 21_000 }
+        do {
+            _ = try await sender.prepareSend(mnemonic: senderSeed, address: to, amount: 2_000, feeRate: 2)
+            XCTFail("Expected the unconfirmed deposit to be unavailable")
+        } catch {
+            XCTAssertTrue(BitcoinWallet.sendErrorMessage(error).contains("miner fee"), String(reflecting: error))
+        }
+        _ = try await fixture("mine", body: [:])
+        let starting = try await sync(sender, mnemonic: senderSeed) { $0.confirmed == 21_000 }
+
+        for amount: UInt64 in [1, 21_000] {
+            do {
+                _ = try await sender.prepareSend(mnemonic: senderSeed, address: to, amount: amount, feeRate: 2)
+                XCTFail("Expected the amount or fee check to fail")
+            } catch {
+                XCTAssertTrue(BitcoinWallet.sendErrorMessage(error).contains(amount == 1 ? "minimum" : "miner fee"),
+                              "\(amount) sats: \(String(reflecting: error))")
+            }
+        }
+
+        let amount: UInt64 = 2_000
+        _ = try await sender.prepareSend(mnemonic: senderSeed, address: to, amount: amount, feeRate: 2)
+        let afterCancel = try await sender.cachedSnapshot(mnemonic: senderSeed)
+        XCTAssertEqual(afterCancel.confirmed, starting.confirmed)
+        XCTAssertEqual(afterCancel.transactions.map(\.id), starting.transactions.map(\.id))
+
+        let review = try await sender.prepareSend(mnemonic: senderSeed, address: to, amount: amount, feeRate: 2)
+        XCTAssertGreaterThan(review.fee, 0)
+        let txid = try await sender.approveSend(review, mnemonic: senderSeed)
+        do {
+            _ = try await sender.approveSend(review, mnemonic: senderSeed)
+            XCTFail("Expected the original approval to reserve the inputs")
+        } catch BitcoinWallet.SendError.inputsChanged {}
+        do {
+            _ = try await sender.broadcastSend(txid: txid, mnemonic: senderSeed) { client, tx in
+                XCTAssertEqual(tx.computeTxid().description, txid)
+                try client.broadcast(transaction: tx)
+                throw URLError(.networkConnectionLost)
+            }
+            XCTFail("Expected the simulated loss of the broadcast response")
+        } catch URLError.networkConnectionLost {}
+        await sender.close()
+
+        let reopened = makeWallet(.regtest)
+        let waiting = try await reopened.cachedSnapshot(mnemonic: senderSeed)
+        XCTAssertEqual(waiting.confirmed, 0)
+        XCTAssertEqual(waiting.transactions.filter { $0.preimage == txid }.map(\.canRetryBitcoinBroadcast), [true])
+        let mempool = try await sync(recipient, mnemonic: recipientSeed) { $0.pending == amount }
+        XCTAssertEqual(mempool.transactions.map(\.preimage), [txid])
+        let accepted = try await reopened.broadcastSend(txid: txid, mnemonic: senderSeed) { _, _ in
+            XCTFail("Esplora already has the approved transaction")
+        }
+        XCTAssertTrue(accepted)
+
+        _ = try await fixture("mine", body: [:])
+        let received = try await sync(recipient, mnemonic: recipientSeed) { $0.confirmed == amount }
+        let change = starting.confirmed - amount - review.fee
+        let settled = try await sync(reopened, mnemonic: senderSeed) { $0.confirmed == change }
+        XCTAssertEqual(received.transactions.map(\.preimage), [txid])
+        let outgoing = settled.transactions.filter { $0.preimage == txid }
+        XCTAssertEqual(outgoing.map(\.amount), [amount])
+        XCTAssertEqual(outgoing.map(\.fee), [review.fee])
+        XCTAssertEqual(outgoing.map(\.status), [.completed])
+        XCTAssertEqual(outgoing.map(\.canRetryBitcoinBroadcast), [false])
+    }
+
     func testRegtestReceiveConfirmsAndPersists() async throws {
         let wallet = makeWallet(.regtest)
         let mnemonic = try Cdk.generateMnemonic()
