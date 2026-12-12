@@ -79,11 +79,15 @@ struct MainWalletView: View {
     /// Balances as home shows them: held while something covers home, then
     /// moved in the same beat as the rows.
     private var shownBalancesByUnit: [String: UInt64] {
-        arrival.shown?.balancesByUnit ?? walletManager.balancesByUnit
+        arrival.shown?.balancesByUnit ?? availableBalancesByUnit
     }
 
     private var shownSatBalance: UInt64 {
-        arrival.shown?.satBalance ?? walletManager.balance
+        arrival.shown?.satBalance ?? availableBalancesByUnit["sat"] ?? walletManager.balance
+    }
+
+    private var availableBalancesByUnit: [String: UInt64] {
+        walletManager.bitcoinSnapshot?.addingConfirmed(to: walletManager.balancesByUnit) ?? walletManager.balancesByUnit
     }
 
     /// Units the home hero can page through: sat, then each held non-sat unit.
@@ -121,8 +125,10 @@ struct MainWalletView: View {
             // run on under the tab bar, which fades them itself (as History's).
             .scrollEdgeFade(top: topInsetHeight, underTabBar: true)
             .refreshable {
+                async let bitcoinSync: Void = walletManager.syncBitcoinWallet()
                 await walletManager.syncPendingMintQuotes(force: true)
                 await walletManager.checkAllPendingTokens()
+                await bitcoinSync
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 fixedTopSection
@@ -427,6 +433,10 @@ struct MainWalletView: View {
                     .minimumScaleFactor(0.5)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
+            } else if !settings.hideBalances, let pending = walletManager.bitcoinSnapshot?.pending, pending > 0 {
+                Text("\(pending.formatted()) sats pending")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
             } else if !settings.hideBalances, let secondary = display.secondary {
                 // At the accessibility sizes a long fiat figure (won, forint)
                 // outruns the line and was cut mid-number; there it scales
@@ -732,11 +742,12 @@ struct MainWalletView: View {
     }
 
     private var liveState: LiveHomeState {
-        LiveHomeState(
+        let balances = availableBalancesByUnit
+        return LiveHomeState(
             snapshot: HomeSnapshot(
                 rows: liveRecentItems.map { .init(id: $0.id, isIncoming: $0.type == .incoming) },
-                balancesByUnit: walletManager.balancesByUnit,
-                satBalance: walletManager.balance
+                balancesByUnit: balances,
+                satBalance: balances["sat"] ?? walletManager.balance
             ),
             loaded: walletManager.hasLoadedTransactions
         )
@@ -845,6 +856,9 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                 },
                 onReceiveLightning: {
                     navigationManager.activeWalletSheet = .receiveLightning
+                },
+                onReceiveBitcoin: {
+                    navigationManager.activeWalletSheet = .receiveBitcoin
                 }
             )
             .environmentObject(walletManager)
@@ -913,6 +927,12 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             // The request owns its compact detent; amount entry remains large.
             ReceiveLightningView()
                 .environmentObject(walletManager)
+        case .receiveBitcoin:
+            BitcoinReceiveView()
+                .environmentObject(walletManager)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .canvasSheetBackground()
         case .connectMint:
             // Same surface the Send sheet shows when there are no mints — the
             // detents and canvas background live inside it.

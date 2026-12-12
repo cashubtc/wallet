@@ -119,19 +119,7 @@ struct TransactionTechnicalDetails: Equatable {
         }
 
         self.sections = sections
-        if transaction.kind == .onchain {
-            if let proof, !proof.isEmpty {
-                explorerURL = OnchainExplorer.transactionWebURL(
-                    for: proof, address: transaction.invoice, mintURL: transaction.mintUrl
-                )
-            } else {
-                explorerURL = transaction.invoice.flatMap {
-                    OnchainExplorer.addressWebURL(for: $0, mintURL: transaction.mintUrl)
-                }
-            }
-        } else {
-            explorerURL = nil
-        }
+        explorerURL = transaction.blockExplorerURL(proof: proof)
     }
 
     /// Receive artifacts have their own identity and lifecycle, not a synthetic
@@ -200,10 +188,11 @@ struct TransactionTechnicalDetails: Equatable {
         var rows: [Row] = []
         // App-synthesized rows (a quote awaiting payment, a held token) have no
         // CDK transaction yet; their id is the quote/token id shown elsewhere.
-        if !transaction.isPendingReceiveToken, transaction.id != transaction.quoteId {
+        if transaction.bitcoinChain == nil, !transaction.isPendingReceiveToken, transaction.id != transaction.quoteId {
             rows.append(reference("ID", transaction.id))
         }
         rows.append(plain("Method", methodLabel(transaction, quoteMethod: quoteMethod)))
+        if let chain = transaction.bitcoinChain { rows.append(plain("Network", chain.label)) }
         rows.append(plain("Direction", transaction.type == .incoming ? "Incoming" : "Outgoing"))
         rows.append(plain("Status", transaction.isReclaimedEcash ? "Reclaimed" : transaction.status.displayText))
         if transaction.status == .pending, let note = transaction.statusNote, !note.isEmpty {
@@ -227,7 +216,7 @@ struct TransactionTechnicalDetails: Equatable {
         case .ecash:
             return "Ecash"
         case .onchain:
-            return "On-chain"
+            return transaction.bitcoinChain == nil ? "On-chain" : "Bitcoin wallet"
         case .lightning:
             let request = transaction.invoice?.lowercased() ?? ""
             let inferred: PaymentMethodKind? = request.hasPrefix("lno") ? .bolt12

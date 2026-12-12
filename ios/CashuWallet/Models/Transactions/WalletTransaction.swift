@@ -1,6 +1,6 @@
 import Foundation
 
-struct WalletTransaction: Identifiable {
+struct WalletTransaction: Identifiable, Sendable {
     let id: String
     let amount: UInt64
     let type: TransactionType
@@ -54,6 +54,17 @@ struct WalletTransaction: Identifiable {
 
     /// Explicit CDK method; do not infer one-time invoices from an amount.
     var paymentMethod: PaymentMethodKind? = nil
+
+    var bitcoinChain: BitcoinWallet.Chain? = nil
+
+    func blockExplorerURL(proof: String?) -> URL? {
+        guard kind == .onchain else { return nil }
+        if let bitcoinChain { return proof.flatMap { bitcoinChain.explorerURL(txid: $0) } }
+        if let proof {
+            return OnchainExplorer.transactionWebURL(for: proof, address: invoice, mintURL: mintUrl)
+        }
+        return invoice.flatMap { OnchainExplorer.addressWebURL(for: $0, mintURL: mintUrl) }
+    }
 
     /// Incoming ecash the user hasn't claimed yet (a "Receive Later" token or
     /// a NUT-18 payment held for approval). Its receipt offers the claim flow.

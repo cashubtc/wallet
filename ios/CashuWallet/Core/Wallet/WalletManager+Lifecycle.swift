@@ -607,7 +607,7 @@ extension WalletManager {
             try await operationCoordinator.perform(kind: .recovery, priority: .recovery) {
                 try lightningService.requireNoActiveMeltSettlement()
                 await self.operationCoordinator.cancelPendingOperations()
-                resetRuntimeState()
+                await resetRuntimeState()
                 try await recoverWalletReplacement()
                 try DurableWalletReplacement(storage: keychainService, urls: walletDatabaseBoundaryURLs()).finishRestore()
                 try await recoverWalletReplacement()
@@ -737,8 +737,8 @@ extension WalletManager {
         )
         let replacementURLs = try walletDatabaseBoundaryURLs()
         let snapshotData = try PropertyListEncoder().encode(snapshot)
-        // Release CDK and its SQLite connection before copying any database files.
-        resetRuntimeState()
+        // Release the wallet database connections before copying their files.
+        await resetRuntimeState()
         do {
             try await Task.detached(priority: .userInitiated) {
                 try await WalletReplacementCheckpoint.flushDatabases(in: replacementURLs)
@@ -766,7 +766,7 @@ extension WalletManager {
                 else { try replacement.commit() }
             }.value
         } catch {
-            resetRuntimeState()
+            await resetRuntimeState()
             do {
                 try await recoverWalletReplacement()
                 let recoveredMnemonic = try keychainService.loadMnemonic()
@@ -885,7 +885,7 @@ extension WalletManager {
         _ = try createRepository(mnemonic: mnemonic, databaseURL: temporaryDatabaseURL)
     }
 
-    private func resetRuntimeState() {
+    private func resetRuntimeState() async {
         stopPendingQuoteForegroundPolling()
         lastMintQuoteSyncAt = nil
         startupMaintenanceTask?.cancel()
@@ -904,6 +904,10 @@ extension WalletManager {
         balance = 0
         balancesByUnit = [:]
         pendingBalance = 0
+        let previousBitcoinWallet = bitcoinWallet
+        bitcoinWallet = nil
+        bitcoinSnapshot = nil
+        isSyncingBitcoin = false
         activeUnit = "sat"
         errorMessage = nil
         npcQuotesInFlight.removeAll()
@@ -912,6 +916,7 @@ extension WalletManager {
         transactionService.clearState()
         tokenService.clearState()
         lightningService.clearState()
+        await previousBitcoinWallet?.close()
     }
 
     private func generateMnemonic() throws -> String {
@@ -934,7 +939,7 @@ extension WalletManager {
         )
     }
 
-    private func walletDirectoryURL(create: Bool) throws -> URL {
+    func walletDirectoryURL(create: Bool) throws -> URL {
         let applicationSupportURL = try FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,

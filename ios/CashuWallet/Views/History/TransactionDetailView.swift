@@ -489,16 +489,7 @@ struct TransactionDetailView: View {
     // MARK: - Helpers
 
     private var onchainExplorerURL: URL? {
-        guard transaction.kind == .onchain else { return nil }
-        if let txid = transaction.preimage {
-            return OnchainExplorer.transactionWebURL(
-                for: txid,
-                address: transaction.invoice,
-                mintURL: transaction.mintUrl
-            )
-        }
-        guard let address = transaction.invoice else { return nil }
-        return OnchainExplorer.addressWebURL(for: address, mintURL: transaction.mintUrl)
+        transaction.blockExplorerURL(proof: transaction.preimage)
     }
 
     // MARK: - Actions
