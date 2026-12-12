@@ -128,6 +128,24 @@ final class SettingsStore {
         set { set(newValue, forKey: StorageKeys.receivePaymentRequestsAutomatically) }
     }
 
+    /// The privacy a payment that can go either way starts with, on Send.
+    /// Private (through a mint) by default; migrated from the retired shared
+    /// `privatePaymentsDefault`.
+    var sendPrivacyPreference: PaymentPrivacy {
+        get { privacyPreference(StorageKeys.sendPrivacyPreference) }
+        set { set(newValue.isPrivate, forKey: StorageKeys.sendPrivacyPreference) }
+    }
+
+    /// The same for Receive (an on-chain address: the mint's or the wallet's own).
+    var receivePrivacyPreference: PaymentPrivacy {
+        get { privacyPreference(StorageKeys.receivePrivacyPreference) }
+        set { set(newValue.isPrivate, forKey: StorageKeys.receivePrivacyPreference) }
+    }
+
+    private func privacyPreference(_ key: String) -> PaymentPrivacy {
+        PaymentPrivacy(isPrivate: bool(key, legacy: StorageKeys.privatePaymentsDefault, default: true))
+    }
+
     var nostrRelays: [String] {
         get { value(StorageKeys.nostrRelays, legacy: StorageKeys.Legacy.nostrRelays) ?? Self.defaultNostrRelays }
         set { set(newValue, forKey: StorageKeys.nostrRelays) }

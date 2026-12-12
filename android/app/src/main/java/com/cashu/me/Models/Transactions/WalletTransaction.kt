@@ -46,7 +46,17 @@ data class WalletTransaction(
      * rather than for the Lightning payment that carried it.
      */
     val transfer: MintTransferLeg? = null,
+    /**
+     * Set when this row is a transaction of the wallet's own on-chain rail
+     * (BDK), not a mint's: paid or received on-chain, visible on the chain.
+     * These rows are merged in for display and never cached with CDK history.
+     */
+    val onchainRail: OnchainRailDetails? = null,
 ) {
+    /** Private: Yes for every ecash-rail row, No for the on-chain rail. */
+    val isPrivate: Boolean
+        get() = onchainRail == null
+
     val displayDescription: String?
         get() = memo?.takeIf(String::isNotBlank) ?: PaymentRequestDecoder.description(invoice)
 
@@ -67,7 +77,7 @@ data class WalletTransaction(
     /** Bitcoin has arrived, but the mint has not issued its ecash yet. */
     val isPendingOnchainDeposit: Boolean
         get() = kind == TransactionKind.Onchain && type == TransactionType.Incoming &&
-            status == TransactionStatus.Pending && !isUnfundedAddress
+            status == TransactionStatus.Pending && !isUnfundedAddress && onchainRail == null
 
     /** Quiet Pending rule: expired never credited the balance, so it keeps the bare muted amount. */
     val isUnsettled: Boolean
@@ -81,6 +91,8 @@ data class WalletTransaction(
      */
     val mintQuoteIdForStatusRefresh: String?
         get() {
+            // The wallet's own on-chain transactions have no mint quote.
+            if (onchainRail != null) return null
             // A transfer still arriving is waiting on its destination quote.
             if (transfer != null) {
                 return if (status == TransactionStatus.Pending) transfer.destinationQuoteId else null
@@ -93,6 +105,30 @@ data class WalletTransaction(
             if (status != TransactionStatus.Pending && status != TransactionStatus.Expired && !reusableOffer) return null
             return quoteId ?: id
         }
+}
+
+/**
+ * What the on-chain rail knows about one of its transactions, for the row's
+ * confirmations line and the detail's Fee rate, Block height, Explorer and
+ * Speed up (docs/product/onchain-wallet.md §2).
+ */
+@Serializable
+data class OnchainRailDetails(
+    val txid: String,
+    /** `OnchainNetwork.raw`. */
+    val network: String,
+    val confirmations: Int,
+    val blockHeight: Int? = null,
+    val feeRateSatPerVb: Double? = null,
+    val canSpeedUp: Boolean = false,
+    val explorerUrl: String? = null,
+) {
+    /** Until this many, the row counts confirmations instead of showing its date. */
+    val isSettled: Boolean get() = confirmations >= SettledConfirmations
+
+    companion object {
+        const val SettledConfirmations = 3
+    }
 }
 
 /**

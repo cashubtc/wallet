@@ -148,6 +148,15 @@ class CdkWalletGatewayImpl internal constructor(
     private val openDatabase: (String) -> CdkWalletSqliteDatabase,
 ) : WalletGateway {
     constructor() : this({ CdkWalletSqliteDatabase(it) })
+
+    /**
+     * Each mint's network as read from its own deposit address
+     * (docs/product/onchain-wallet.md §1 "Network"), for the mint calls that
+     * name a network. Wired by AppContainer; null before detection.
+     */
+    @Volatile
+    var detectedMintNetwork: (mintUrl: String) -> com.cashu.me.Core.Rails.Onchain.OnchainNetwork? = { null }
+
     private var database: CdkWalletSqliteDatabase? = null
     private var repository: CdkWalletRepository? = null
     // Admit owners before wallet services start, or after preparation has returned a failure.
@@ -488,7 +497,22 @@ class CdkWalletGatewayImpl internal constructor(
         proofsTotalAmount(proofs).value.toLong()
     }
 
-    override suspend fun createMeltQuote(request: String, amountSats: Long?, preferredMintURL: String?): MeltQuoteInfo = cdkCall {
+    override suspend fun createOnchainMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        feeTier: com.cashu.me.Core.Rails.FeeTier?,
+    ): MeltQuoteInfo = createMeltQuote(request, amountSats, preferredMintURL, feeTier)
+
+    override suspend fun createMeltQuote(request: String, amountSats: Long?, preferredMintURL: String?): MeltQuoteInfo =
+        createMeltQuote(request, amountSats, preferredMintURL, onchainFeeTier = null)
+
+    private suspend fun createMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        onchainFeeTier: com.cashu.me.Core.Rails.FeeTier?,
+    ): MeltQuoteInfo = cdkCall {
         val wallet = preferredMintURL?.let { walletFor(it) } ?: firstWallet()
         val decoded = PaymentRequestDecoder.decode(request)
         when (decoded) {
@@ -527,9 +551,18 @@ class CdkWalletGatewayImpl internal constructor(
                     amount = amount.toCdkAmount(),
                     maxFeeAmount = null,
                 )
-                val selected = options.firstOrNull()
+                // Every option the mint offered, for Review's Speed tiers (§8).
+                val offered = options.map {
+                    com.cashu.me.Models.OnchainMeltFeeOption(
+                        estimatedBlocks = it.estimatedBlocks?.toInt() ?: Int.MAX_VALUE,
+                        feeReserve = it.feeReserve.value.toLong(),
+                    )
+                }
+                val index = com.cashu.me.Core.Rails.Cashu.MintOnchainFeeTiers.selectIndex(offered, onchainFeeTier)
                     ?: throw CdkGatewayUnavailable("Mint returned no on-chain fee options.")
-                return@cdkCall wallet.selectOnchainMeltQuote(selected).toDomain(fallbackMethod = PaymentMethodKind.Onchain)
+                return@cdkCall wallet.selectOnchainMeltQuote(options[index])
+                    .toDomain(fallbackMethod = PaymentMethodKind.Onchain)
+                    .copy(estimatedBlocks = offered[index].estimatedBlocks, onchainFeeOptions = offered)
             }
             else -> Unit
         }
@@ -1351,16 +1384,14 @@ class CdkWalletGatewayImpl internal constructor(
         return amountSats
     }
 
-    private fun bitcoinNetworkFor(mintUrl: String): CdkBitcoinNetwork {
-        val host = runCatching { java.net.URI.create(mintUrl).host.orEmpty().lowercase() }
-            .getOrDefault("")
-        return when {
-            host == "onchain.cashudevkit.org" || "signet" in host || "mutinynet" in host -> CdkBitcoinNetwork.SIGNET
-            "regtest" in host -> CdkBitcoinNetwork.REGTEST
-            "testnet" in host -> CdkBitcoinNetwork.TESTNET
-            else -> CdkBitcoinNetwork.BITCOIN
+    /** The detected network of [mintUrl]; its hostname only until detection has run. */
+    private fun bitcoinNetworkFor(mintUrl: String): CdkBitcoinNetwork =
+        when (com.cashu.me.Core.Rails.Onchain.OnchainNetwork.forMintCalls(detectedMintNetwork(mintUrl), mintUrl)) {
+            com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Bitcoin -> CdkBitcoinNetwork.BITCOIN
+            com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Signet -> CdkBitcoinNetwork.SIGNET
+            com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Testnet -> CdkBitcoinNetwork.TESTNET
+            com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Regtest -> CdkBitcoinNetwork.REGTEST
         }
-    }
 
     private fun Long.toCdkAmount(): CdkAmount = CdkAmount(toULong())
 }

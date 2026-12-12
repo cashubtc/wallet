@@ -431,5 +431,6 @@ struct PrivacyCoverView: View {
 #Preview {
     ContentView()
         .environmentObject(WalletManager())
+        .environmentObject(PaymentRailRegistry.preview())
         .environmentObject(NavigationManager())
 }

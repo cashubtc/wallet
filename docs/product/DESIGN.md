@@ -1332,9 +1332,12 @@ is happening. Reviewers read the old "In mempool" Status value as a payment
 that had arrived, and a single confirmation as money in the wallet when the
 mint still wanted more, so the sheet now says "Pending" until the ecash lands.
 
-- **Waiting:** the address QR, then Address, Mint, Created and the explorer
-  link. No Status row and no waiting label. **Copy Address** is the primary
-  button.
+- **Waiting:** the address QR, then the To route row ("Spending · <mint>"),
+  Address, Amount ("Any amount") and the explorer link, the same card as the
+  wallet's own address (see Savings and Spending → Receive, one card both
+  ways). Without Savings the first row is Mint (the mint's name). Created and
+  Details sit behind the ⋯ menu. No Status row and no waiting label. **Copy
+  Address** is the primary button.
 - **Seen:** once a deposit is seen, the amount takes the QR's place, in the
   same square so the sheet keeps its height, at the confirm amount size
   (`AmountLockup` `.amountConfirm` on iOS, `CashuTheme.type.amountConfirm` on
@@ -1407,6 +1410,186 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   rotating the QR). Order matters: the existing request lives on the left
   because it is the thing you'd usually share; the destructive-ish rotate
   lives on the right.
+
+### Savings and Spending (route row and source list)
+
+*Added 2026-12-10, rebuilt 2026-12-11 (was the Private switch).* The wallet's
+own on-chain Bitcoin (BDK) sits next to ecash as a second source, never a
+second wallet: one balance, one history, one Send and one Receive
+(`docs/product/onchain-wallet.md`). The two sources are named for what they
+are for: **Spending** (ecash at your mints) and **Savings** (your own
+Bitcoin). User-facing text never says "private", "non-private", "rail" or
+"on-chain rail"; internal names (`PaymentPrivacy`, `.private` = Spending,
+`.standard` = Savings) stay.
+
+- **The wallet picks, one quiet row says so.** `PaymentRouter.plan` picks the
+  source (the remembered preference, balances, cost; Spending is never
+  switched to Savings automatically). The review asks nothing: it names the
+  pick in a **route row**, the first row under the hero on Send → Review
+  ("From", value "Spending · <mint>" or "Savings") and right under the QR on
+  Receive → Bitcoin address ("To", same values). Same row component and
+  height as the other detail rows (`PaymentRouteRow` over
+  `PaymentSourceDetailRow`, which holds a 44 pt row whether or not it has a
+  chevron). Trailing chevron when there is another source; with one source
+  the row still names it, without a chevron, and does nothing when tapped.
+  Accessibility: label "Pay from, Spending, <mint>" / "Receive to, Savings",
+  hint "Shows where this payment can come from" / "Shows where this payment
+  can go"; Voice Control answers to "From"/"Pay from" and "To"/"Receive to".
+  Not shown for Lightning, Cashu tokens and requests, a non-sat unit, or
+  while Savings is unavailable (then today's screens: Send's last row is Mint
+  with a chevron to another mint; Receive's first row is Mint).
+  Why: most people never need to change the source, so the default is a
+  statement, not a question; the override is one tap away.
+- **Source list.** Tapping the route row opens the choice sheet
+  (`PaymentSourceSheet` over `PaymentChoiceSheet`, see **One choice sheet**
+  below) titled "Pay from" or "Receive to". One row per source: each mint
+  that can pay (or take deposits) on-chain as "Spending · <mint>", then
+  "Savings". One supporting line on Send: what the source can spend, then the
+  fee from a real quote only, in words, "849,719 sat available · fee up to
+  1,022 sat" (a mint's reserve) / "79,438 sat available · fee 281 sat"; a
+  balance estimate shows no fee. On Receive: "Arrives at your mint" / "Your
+  own address". Nothing trails a row but the checkmark (slot reserved so
+  nothing shifts), so a long mint name keeps the title's whole width. The
+  trade-off is said once, in the footnote: "Spending pays through your mint.
+  Savings pays from your own Bitcoin, and its payments are public on the
+  Bitcoin network." (Receive: "Spending arrives at your mint. Savings arrives
+  at your own address, which is public on the Bitcoin network.") A source the
+  router marked unaffordable or failed stays listed, disabled, its reason
+  replacing the supporting text ("Not enough · 12,000 sat available", or the
+  failure's first sentence). Mints the router didn't ask are judged by their
+  balance. Picking a row closes the sheet and re-plans for this payment only
+  (`RoutedPaymentSession.choose`): a Spending row selects that mint, Savings
+  the on-chain rail. The list has the same rows and height whichever source
+  is selected.
+  Why: a third source (Lightning, PayPal) joins as a row, not a new control,
+  and the trade-off (where it goes, what it costs) is visible where it's
+  chosen. *(2026-12-12: the trade-off moved from every row to one footnote and
+  the fee from the trailing edge to the supporting line; with a real mint
+  name the rows wrapped to three lines and a bare number sat beside the
+  balance.)*
+- **One choice sheet** *(2026-12-12)*. Every choice on a payment (source,
+  speed) uses one sheet, the app's own content-fit list (the mint picker's
+  pattern: `NavigationStack`, inline title, measured height detent, drag
+  indicator, `compactBottomSheetSurface`), never a second style. Choice rows:
+  title in body, one supporting line in subheadline secondary, an optional
+  quiet trailing fact, a reserved checkmark slot, at least 56 pt tall. Under
+  one hairline, optional links (title, current value, chevron) that replace
+  the sheet with their own. One footnote at the end. Picking a choice gives
+  the selection haptic and closes the sheet; values on the screen underneath
+  change in place. At accessibility sizes the sheet may open fully and
+  supporting lines wrap. Android: `PaymentChoiceSheet` on
+  `CashuModalBottomSheet` with `ListItem` rows.
+  Why: the earlier `.medium` inset-grouped list stopped at half height over
+  empty space and looked like Settings inside a payment; one sheet that hugs
+  its rows reads as part of the review.
+- **Preference per direction, saved on commit.** Send and Receive each start
+  at their own remembered source (`sendPrivacyPreference`,
+  `receivePrivacyPreference`, Spending by default). A pick in the list
+  changes only the payment on screen; Send saves it when the payment is
+  submitted, Receive when the shown address is copied or shared or a payment
+  to it arrives. A mint deposit reopened from History shows that deposit
+  whatever the preference.
+- **Notes** go in the review's one reserved two-line note line, in the note
+  ink (a caution is never red): "Not enough in Spending. Pay from Savings
+  instead (N sat available)." (N is what Savings can spend) or "<the mint's
+  failure, first sentence> Pay from Savings instead." while Spending stays
+  selected with Send disabled; "Not enough in Savings, paying from
+  Spending." (info) when Savings was preferred but Spending pays; and when
+  nothing can pay, the selected source's own "Not enough in Spending. N sat
+  available" / "Not enough in Savings. N sat available". When the other
+  source can't pay there is no note: the list shows why.
+- **One look for both sources (Bitcoin address).** Picking a source changes
+  values, never the screen (onchain-wallet.md §8). *(Rebuilt 2026-12-12,
+  onchain-wallet.md §9: quiet by default.)* Send → Review shows four rows
+  under the compact hero, always all present, each one line at one 44 pt
+  height with the values on one right edge (the chevron slot is reserved on
+  every row, `PaymentSourceDetailRow`): **From** (the route row; **Mint**
+  without Savings, with a chevron when another mint can pay), **Arrives**
+  ("~1 hr"; "Custom · 5 sat/vB"; "Checking…" until rates or the mint's quote
+  land; "Set a fee rate" when the server gave none), **Network fee** (exact,
+  or "Up to N" for the mint's reserve) and **Total**. Then the reserved
+  two-line note line and "Send ₿N" for both ("Try Again" in the same slot
+  when the selected source couldn't price it). There is no segmented
+  control, no Custom link and no Coins or Mint row on the review. Arrives has
+  a chevron whenever there is something to choose (always for Savings; for
+  Spending when the mint offers more than one speed) and opens **Speed**, the
+  choice sheet: Fast, Normal, Slow, fastest first, each "Arrives in ~10 min"
+  with what it costs from real numbers only (Savings: the rate, "12 sat/vB";
+  Spending: the mint's reserve for its cheapest option at that speed, "Fee up
+  to 1,554 sat"; a speed the mint doesn't offer isn't listed), then for
+  Savings the links **Custom** (a sat/vB entry) and **Coins** ("Automatic" /
+  "N coins", coin control), and the footnote "A higher fee confirms sooner."
+  / "Your mint sets these fees." A re-quote shows the priced rows pending at
+  their final height; no waiting face, no reflow, no sheet resize. The amount
+  step's source is one line, "N available · Max", for the source the payment
+  would take. Success is titled "Bitcoin sent" for both, with the pending
+  clock and "Confirming" (Savings) or "Processing" (Spending) as the status
+  line, and the rows Amount, To (the 8…6 cut), Network fee, Total, From
+  ("Spending · <mint>" / "Savings"), then the extras (transaction ID; "View
+  in Explorer" above Done for Savings). A broadcast with no definite answer
+  wears the pending clock, "Checking Payment" and Check Again above Done; it
+  never offers Try Again, which would pay twice.
+  Why: a Lightning review is Network fee and Total; a Bitcoin address adds
+  only what is true of Bitcoin alone, where it comes from and when it
+  arrives. The segmented control, the rate, Custom and Coins made every
+  payment look like an expert's; they are all still there, one tap deeper.
+- **Receive, one card both ways.** A Bitcoin address receive is the same
+  sheet at the same height whichever source it goes to: QR, **To** route
+  row, Address (8…6 cut, tap to copy), Amount (or "Any amount"), "View
+  address in block explorer", and **Copy Address**. The mint-only Created
+  and Details live behind the ⋯ menu. Picking a source cross-fades the QR
+  and the values in place; picking another mint fetches that mint's deposit
+  address (the old one keeps being watched for the sheet's life).
+- **History.** Savings rows use the shared row and the on-chain titles
+  "Bitcoin received" / "Bitcoin sent" (one wallet, one vocabulary), the
+  pending styling while unconfirmed, and "N of 3 confirmations" where the
+  time sits until the third. A Bitcoin receipt reads the same whichever
+  source moved the money (§8): sent shows Amount, To (tap to copy), Network
+  fee ("—" when unknown), Total, From ("Spending · <mint>" or "Savings"),
+  Status, Date, then the extras (fee rate and block height for Savings, the
+  transaction ID for both) and **Speed Up** (replace-by-fee, a `.medium`
+  sheet: Normal / Fast / Custom, every rate at least the original + 1
+  sat/vB) while an outgoing Savings payment is unconfirmed. Received shows
+  Amount, Address, To ("Savings" for the wallet's own address), Status,
+  Date, then block height and transaction ID. There is no Private row. A
+  Cashu-only wallet (no Savings) keeps its receipt rows (Mint, Address,
+  Transaction ID) and its send status rows (Method, To, Amount, fee, Total,
+  Mint); only the title, "Bitcoin sent", is shared.
+- **Home balance.** One visible balance. Once Savings exists its spoken value
+  adds the split: "Spending 849,719 sats, Savings 79,438 sats".
+- **The mint is asked last.** A melt quote shows the mint the address, so
+  while Savings is preferred the mint side is judged by its balance only and
+  the address goes to the mint only once Spending is selected (preferred,
+  picked in the list, or the only way). Picked, its rows wait in their
+  pending state at final height until its quote lands.
+
+### Settings → Savings
+
+*Added 2026-12-10 as Settings → Bitcoin; renamed 2026-12-11.* A "Savings" row
+under Payments with the supporting line "Your own Bitcoin: server, coins,
+backup", present only while Savings is available (a Cashu-only wallet never
+sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
++ footers):
+
+- **Savings:** Savings balance, Incoming (only when something is), sync
+  status in words ("Scanning the chain…", "Synced 2 min ago").
+- **Defaults:** "Pay from" and "Receive to", each a native `Picker` in
+  `.menu` style with Spending and Savings. Footer: "Spending pays through
+  your mint. Savings uses your own Bitcoin; its payments are public on the
+  Bitcoin network. You can change it on each payment."
+- **Server:** Esplora or Electrum URL, "Test connection", "Use the default
+  server". Footer, on both the row and its page: "Your Bitcoin addresses and
+  balance are visible to this server. Use your own for full privacy."
+  Why: the default server learns the wallet's addresses; saying so where the
+  server is chosen is the honest place.
+- **Coins:** native list, one switch per coin to freeze it; "Export public
+  descriptor" with Copy and Share. Footer: "Lets apps watch this wallet. It
+  can't spend."
+- **Advanced:** Network (Automatic from the mint, or an override, native
+  inline picker) and "Rescan wallet" behind the shared confirmation sheet.
+- **Debug builds only:** "Use on-chain without an on-chain mint" with a
+  network picker, for testing on mutinynet. Debug builds show the Savings row
+  outside UI tests so this switch is reachable.
 
 ### Notifications
 

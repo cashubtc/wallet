@@ -65,6 +65,18 @@ interface CdkWalletGateway {
     suspend fun mintTokens(quoteId: String): Long
     suspend fun mintNPCQuote(quote: NPCQuote, p2pkPubkey: String?): Long
     suspend fun createMeltQuote(request: String, amountSats: Long? = null, preferredMintURL: String? = null): MeltQuoteInfo
+
+    /**
+     * An on-chain melt quote at the fee option of [feeTier] (§8: the mint's
+     * `fee_options` mapped by `estimated_blocks`); null takes the mint's
+     * first option, as [createMeltQuote] does.
+     */
+    suspend fun createOnchainMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        feeTier: com.cashu.me.Core.Rails.FeeTier?,
+    ): MeltQuoteInfo = createMeltQuote(request, amountSats, preferredMintURL)
     suspend fun listMeltQuotes(): List<MeltQuoteInfo>
     suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltConfirmation
 

@@ -462,7 +462,16 @@ final class ActivityDetailUITests: XCTestCase {
             if ["paid-lightning", "sent-lightning", "received-ecash", "received-bitcoin"].contains(id) {
                 XCTAssertTrue(app.images["Completed"].exists)
             }
-            XCTAssertTrue(app.staticTexts["Mint"].exists)
+            if id.hasSuffix("-bitcoin") {
+                // A Cashu-only wallet (no Savings) keeps its Bitcoin receipt
+                // rows: the mint and the address, and never a Private row.
+                XCTAssertTrue(app.staticTexts["Mint"].exists)
+                XCTAssertTrue(app.descendants(matching: .any)
+                    .matching(NSPredicate(format: "label BEGINSWITH %@", "Address")).firstMatch.exists)
+                XCTAssertFalse(app.staticTexts["Private"].exists, "Receipts never say Private")
+            } else {
+                XCTAssertTrue(app.staticTexts["Mint"].exists)
+            }
             XCTAssertFalse(app.buttons["Close"].exists)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = id

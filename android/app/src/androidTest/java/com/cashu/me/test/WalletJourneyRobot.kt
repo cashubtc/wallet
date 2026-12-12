@@ -10,8 +10,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -91,6 +93,20 @@ class WalletJourneyRobot(
         compose.onNodeWithTag(containerTag, useUnmergedTree = true)
             .performScrollToNode(hasText(text))
         return this
+    }
+
+    /**
+     * Awaits [text] in the tree, scrolls its nearest scrollable parent until
+     * it shows, then awaits it displayed: for rows below the fold on short
+     * screens (the CI device is a Pixel 2).
+     */
+    fun revealText(text: String, timeoutMillis: Long = DefaultTimeout): WalletJourneyRobot {
+        val matcher = hasText(text)
+        compose.waitUntil(timeoutMillis) {
+            compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(matcher, useUnmergedTree = true).onFirst().performScrollTo()
+        return awaitText(text, timeoutMillis = timeoutMillis)
     }
 
     fun tapDescription(description: String): WalletJourneyRobot {

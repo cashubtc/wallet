@@ -330,6 +330,12 @@ enum OnchainExplorer {
     }
 
     private static func descriptor(for address: String?, mintURL: String?) -> ExplorerDescriptor? {
+        // A mint whose network was read from its deposit address uses that
+        // network's explorer; the address and host below are only a guess.
+        if let mintURL, let network = OnchainRailSettings.shared.mintNetwork(for: mintURL) {
+            guard let web = network.explorerBaseURL, let api = network.defaultEsploraURL else { return nil }
+            return ExplorerDescriptor(webBaseURL: web, apiBaseURL: api)
+        }
         let mintHost = mintURL.flatMap { URL(string: $0)?.host?.lowercased() }
         if mintHost == "onchain.cashudevkit.org" {
             return ExplorerDescriptor(

@@ -105,6 +105,8 @@ fun BalanceDisplay(
     primaryClickLabel: String? = null,
     hidden: Boolean = false,
     primaryMaxWidth: Dp = Dp.Unspecified,
+    /** Spoken after the amount (Home's "Spending N sats, Savings M sats"); never while hidden. */
+    accessibilityDetail: String? = null,
 ) {
     val reduceMotion = rememberReducedMotion()
     val primaryClickModifier = if (onPrimaryClick != null) {
@@ -137,7 +139,11 @@ fun BalanceDisplay(
             modifier = Modifier.widthIn(max = primaryMaxWidth).then(primaryClickModifier),
             rollDigits = true,
             accessibilityPrefix = "Balance",
-            accessibilityLabel = HomeBalanceCycle.HiddenLabel.takeIf { hidden },
+            accessibilityLabel = if (hidden) {
+                HomeBalanceCycle.HiddenLabel
+            } else {
+                accessibilityDetail?.let { "Balance: ${amount.primaryParts.spoken}. $it" }
+            },
         )
         val statusLine: BalanceStatusLine = when {
             receivedDelta != null -> BalanceStatusLine.Delta(receivedDelta)

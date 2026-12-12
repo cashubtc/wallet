@@ -158,6 +158,9 @@ class WalletManager: ObservableObject {
     /// this belongs to a review screen that no longer exists.
     let startedAt = Date()
     var serviceChangeCancellables: Set<AnyCancellable> = []
+    /// State kept outside the CDK database (the on-chain rail's wallet) that
+    /// must be cleared when this wallet is deleted or replaced.
+    weak var walletBoundaryParticipant: WalletBoundaryParticipant?
     let walletDatabaseDirectoryName = "cashu-swift"
     let walletDatabaseFilename = "wallet.db"
     

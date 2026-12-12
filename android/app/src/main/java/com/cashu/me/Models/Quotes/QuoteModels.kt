@@ -100,6 +100,13 @@ data class MeltQuoteInfo(
     val expiryEpochSeconds: Long?,
     val request: String? = null,
     val paymentProof: String? = null,
+    /** On-chain melts: the confirmation target of the selected fee option. */
+    val estimatedBlocks: Int? = null,
+    /**
+     * On-chain melts: every fee option the mint offered for this payment
+     * (NUT-05 on-chain `fee_options`), the selected one included.
+     */
+    val onchainFeeOptions: List<OnchainMeltFeeOption> = emptyList(),
 ) {
     val totalAmount: Long get() = amount + feeReserve
     val isExpired: Boolean
@@ -107,6 +114,13 @@ data class MeltQuoteInfo(
             expiryEpochSeconds > 0 &&
             System.currentTimeMillis() / 1000 > expiryEpochSeconds
 }
+
+/** One fee option of a mint's on-chain melt quote. */
+@Serializable
+data class OnchainMeltFeeOption(
+    val estimatedBlocks: Int,
+    val feeReserve: Long,
+)
 
 @Serializable
 enum class MeltSettlement {

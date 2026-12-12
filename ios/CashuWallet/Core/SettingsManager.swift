@@ -156,6 +156,25 @@ class SettingsManager: ObservableObject {
         }
     }
 
+    /// The privacy a Send that can go either way starts with (Settings →
+    /// Bitcoin → Private by default → Sending). Flipping the switch changes
+    /// only that payment; submitting it saves the choice here.
+    @Published var sendPrivacyPreference: PaymentPrivacy {
+        didSet {
+            guard sendPrivacyPreference != oldValue else { return }
+            settingsStore.sendPrivacyPreference = sendPrivacyPreference
+        }
+    }
+
+    /// The same for Receive; saved when the shown request is copied or
+    /// shared, or a payment to it arrives.
+    @Published var receivePrivacyPreference: PaymentPrivacy {
+        didSet {
+            guard receivePrivacyPreference != oldValue else { return }
+            settingsStore.receivePrivacyPreference = receivePrivacyPreference
+        }
+    }
+
     @Published var sentryEnabled: Bool {
         didSet {
             settingsStore.sentryEnabled = sentryEnabled
@@ -203,6 +222,8 @@ class SettingsManager: ObservableObject {
         self.hideBalances = settingsStore.hideBalances
         self.appLockEnabled = settingsStore.appLockEnabled
         self.sentryEnabled = settingsStore.sentryEnabled
+        self.sendPrivacyPreference = settingsStore.sendPrivacyPreference
+        self.receivePrivacyPreference = settingsStore.receivePrivacyPreference
 
         if loadedP2PKKeys.encounteredLegacySecrets {
             do {

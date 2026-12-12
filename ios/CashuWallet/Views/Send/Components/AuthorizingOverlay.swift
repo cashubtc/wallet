@@ -70,6 +70,14 @@ struct PaymentStatusView: View {
     /// it waits on, and the CTA points at History, where the payment resolves.
     var awaitingMint: Bool = false
 
+    /// The pending face's title when it waits on something other than the
+    /// mint (an on-chain payment being checked). Nil: "Waiting for Mint".
+    var awaitingTitle: String? = nil
+
+    /// The pending face's action when it has one of its own (Check Again).
+    /// Nil: View in History, or Done.
+    var awaitingCTA: FailureCTA? = nil
+
     /// Optional custom failure CTA (overrides the default Done / Try Again button).
     var failureCTA: FailureCTA? = nil
 
@@ -112,6 +120,8 @@ struct PaymentStatusView: View {
         showsDetailsWhileProcessing: Bool = false,
         quietRetry: Bool = false,
         awaitingMint: Bool = false,
+        awaitingTitle: String? = nil,
+        awaitingCTA: FailureCTA? = nil,
         failureCTA: FailureCTA? = nil,
         successCTA: FailureCTA? = nil,
         onViewHistory: (() -> Void)? = nil,
@@ -129,6 +139,8 @@ struct PaymentStatusView: View {
         self.showsDetailsWhileProcessing = showsDetailsWhileProcessing
         self.quietRetry = quietRetry
         self.awaitingMint = awaitingMint
+        self.awaitingTitle = awaitingTitle
+        self.awaitingCTA = awaitingCTA
         self.failureCTA = failureCTA
         self.successCTA = successCTA
         self.onViewHistory = onViewHistory
@@ -156,7 +168,7 @@ struct PaymentStatusView: View {
         switch phase {
         case .processing: return processingTitle
         case .success:    return successTitle
-        case .failure:    return awaitingMint ? Self.awaitingMintTitle : failureTitle
+        case .failure:    return awaitingMint ? (awaitingTitle ?? Self.awaitingMintTitle) : failureTitle
         }
     }
 
@@ -398,7 +410,16 @@ struct PaymentStatusView: View {
             if awaitingMint {
                 // The same quiet secondary as Done: nothing to retry, and
                 // History is where the held payment resolves.
-                if let onViewHistory {
+                if let awaitingCTA {
+                    // Its own check, and Done: leaving is safe, the check
+                    // carries on with the next sync.
+                    VStack(spacing: 12) {
+                        Button(action: awaitingCTA.action) { Text(awaitingCTA.title) }
+                            .flatSheetSecondaryButton()
+                        Button(action: onDone) { Text("Done") }
+                            .flatSheetSecondaryButton()
+                    }
+                } else if let onViewHistory {
                     Button(action: onViewHistory) { Text("View in History") }
                         .flatSheetSecondaryButton()
                 } else {
@@ -457,7 +478,9 @@ struct PaymentStatusView: View {
         case .failure(_, let isCaution, _):
             HapticFeedback.notification(isCaution ? .warning : .error)
             if announce {
-                AccessibilityNotification.Announcement(awaitingMint ? Self.awaitingMintTitle : failureTitle).post()
+                AccessibilityNotification.Announcement(
+                    awaitingMint ? (awaitingTitle ?? Self.awaitingMintTitle) : failureTitle
+                ).post()
             }
         case .processing:
             break
@@ -503,6 +526,16 @@ enum PayFlowContentLayout {
     case centered
 }
 
+/// How much room the anchored layout gives the hero.
+enum PayFlowHeroBand {
+    /// The upper-middle anchor and the fixed 220pt band shared by every pay
+    /// flow, so the details hold one Y from confirm to success.
+    case standard
+    /// A short inset and a band that hugs the amount, for a review whose rows
+    /// (fee speed, fee, total, coins) must all be on screen without scrolling.
+    case compact
+}
+
 /// Shared vertical scaffold for Pay flow screens. Its default anchored layout keeps the
 /// payment-details block at the **same** vertical position across confirm →
 /// processing → success (no jump as the state changes). Layout contract:
@@ -526,6 +559,8 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
     /// A floor, not a clamp: it grows for oversized Dynamic Type instead of clipping.
     private static var heroBandHeight: CGFloat { 220 }
     private static var heroDetailsGap: CGFloat { 8 }
+    /// `.compact`: the space above the amount.
+    private static var compactTopInset: CGFloat { 16 }
     /// Room after the details' last line. Scrolled to the end, the last line
     /// (a New mint note) stops this far above the buttons rather than on them.
     /// While it's still scrolled under the buttons, nothing changes. Android
@@ -537,15 +572,22 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
     private let details: Details
     private let footer: Footer
     private let contentLayout: PayFlowContentLayout
+    private let heroBand: PayFlowHeroBand
+
+    /// False when the caller draws its commit outside the scaffold
+    /// (`footer: { EmptyView() }`).
+    static var hasFooter: Bool { Footer.self != EmptyView.self }
 
     init(
         contentLayout: PayFlowContentLayout = .anchoredScrollable,
+        heroBand: PayFlowHeroBand = .standard,
         @ViewBuilder hero: () -> Hero,
         @ViewBuilder details: () -> Details,
         @ViewBuilder footer: () -> Footer,
         @ViewBuilder topAccessory: () -> TopAccessory = { EmptyView() }
     ) {
         self.contentLayout = contentLayout
+        self.heroBand = heroBand
         self.hero = hero()
         self.details = details()
         self.footer = footer()
@@ -557,13 +599,24 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
             VStack(spacing: 0) {
                 if contentLayout == .anchoredScrollable {
                     if #available(iOS 26, *) {
-                        // The footer is a bar over the scroll view, so the details
-                        // run on behind the buttons under iOS's own soft scroll edge
-                        // effect: what's below (a New mint note) can be seen to be
-                        // there, not just a line fading out above Receive.
-                        anchoredScroll(height: geo.size.height)
-                            .scrollEdgeEffectStyle(.soft, for: .bottom)
-                            .safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                        if Self.hasFooter {
+                            // The footer is a bar over the scroll view, so the details
+                            // run on behind the buttons under iOS's own soft scroll edge
+                            // effect: what's below (a New mint note) can be seen to be
+                            // there, not just a line fading out above Receive.
+                            anchoredScroll(height: geo.size.height)
+                                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                                .safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                        } else {
+                            // No bar for an empty footer (a review whose commit
+                            // sits below the scaffold). On iOS 26 an empty
+                            // `safeAreaBar` swallows every touch in the scroll
+                            // view: a switch, picker or row under it sees the
+                            // touch go down but never come up, so nothing in the
+                            // details can be tapped.
+                            anchoredScroll(height: geo.size.height)
+                                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                        }
                     } else {
                         anchoredScroll(height: geo.size.height)
                             .modifier(PayFlowBottomScrollFade())
@@ -596,10 +649,10 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 0) {
                 Color.clear
-                    .frame(height: height * Self.topFraction)
+                    .frame(height: heroBand == .compact ? Self.compactTopInset : height * Self.topFraction)
                 hero
                     .frame(maxWidth: .infinity)
-                    .frame(minHeight: Self.heroBandHeight)
+                    .frame(minHeight: heroBand == .compact ? nil : Self.heroBandHeight)
                 details
                     .padding(.top, Self.heroDetailsGap)
                     .padding(.bottom, Self.endRoom)

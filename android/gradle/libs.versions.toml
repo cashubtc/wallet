@@ -33,6 +33,7 @@ espresso = "3.7.0"
 metricsPerformance = "1.0.0"
 uiAutomator = "2.4.0"
 cdkAndroid = "0.18.3"
+bdkAndroid = "3.2.0"
 coil = "2.7.0"
 sentry = "8.16.0"
 screenshot = "0.0.1-alpha15"
@@ -72,6 +73,7 @@ mlkit-barcode-scanning = { module = "com.google.mlkit:barcode-scanning", version
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okHttp" }
 bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bcprov" }
 cdk-android = { module = "org.cashudevkit:cdk-android", version.ref = "cdkAndroid" }
+bdk-android = { module = "org.bitcoindevkit:bdk-android", version.ref = "bdkAndroid" }
 coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coil" }
 sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }
 screenshot-validation-api = { module = "com.android.tools.screenshot:screenshot-validation-api", version.ref = "screenshot" }

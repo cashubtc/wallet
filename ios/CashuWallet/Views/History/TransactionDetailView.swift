@@ -4,6 +4,9 @@ struct TransactionDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject var walletManager: WalletManager
+    /// Whether Savings exists: only then does a Bitcoin receipt name its
+    /// source (Spending · <mint>); a Cashu-only wallet keeps its rows.
+    @EnvironmentObject private var rails: PaymentRailRegistry
     /// Snapshot at open; [transaction] prefers the live wallet row so a
     /// successful open-check can flip Pending → Completed without dismissing.
     private let seed: WalletTransaction
@@ -446,6 +449,23 @@ struct TransactionDetailView: View {
             rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletManager.mints), nil))
             return rows
         }
+        if transaction.kind == .onchain, isSatUnit, rails.isOnchainAvailable {
+            // The same rows, in the same order, as the wallet's own on-chain
+            // receipt (§8); a seen deposit's stage sits under its amount.
+            let isOutgoing = transaction.type == .outgoing
+            let mintName = transaction.mintUrl.map { MintInfo.displayName(for: $0, in: walletManager.mints) }
+            return BitcoinReceiptRows.rows(BitcoinReceiptRows.Facts(
+                isOutgoing: isOutgoing,
+                amount: transaction.amount,
+                fee: isOutgoing ? transaction.fee : nil,
+                counterpartyAddress: isOutgoing ? transaction.invoice : nil,
+                ownAddress: isOutgoing ? nil : transaction.invoice,
+                sourceName: BitcoinReceiptRows.spendingName(mintName),
+                status: pendingDeposit == nil ? statusFieldValue : nil,
+                date: transaction.date,
+                txid: transaction.preimage
+            )).map { ($0.label, $0.value, $0.copyValue) }
+        }
         if transaction.kind == .onchain {
             if let mintUrl = transaction.mintUrl {
                 rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletManager.mints), nil))
@@ -509,7 +529,7 @@ struct TransactionDetailView: View {
 
     private func copyConfirmationMessage(for label: String) -> String {
         switch label {
-        case "Address": return "Copied Bitcoin address"
+        case "Address", "To": return "Copied Bitcoin address"
         case "Transaction ID": return "Copied transaction ID"
         case "Payment Proof": return "Copied payment proof"
         default: return "Copied \(label.lowercased())"

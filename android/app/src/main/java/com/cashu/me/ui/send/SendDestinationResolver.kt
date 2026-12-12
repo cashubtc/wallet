@@ -12,6 +12,11 @@ internal sealed interface SendDestinationResolution {
         val decoded: PaymentRequestDecodeResult,
         val knownAmount: Long?,
         val requiresAmountEntry: Boolean,
+        /**
+         * A BIP21 `amount`: fills the amount keypad, which stays editable
+         * (unlike [knownAmount], which skips the amount step).
+         */
+        val prefillAmountSats: Long? = null,
     ) : SendDestinationResolution
     data class CashuRequest(
         val request: String,
@@ -72,6 +77,11 @@ internal fun resolveSendDestination(
             decoded = decoded,
             knownAmount = null,
             requiresAmountEntry = true,
+            prefillAmountSats = if (decoded is PaymentRequestDecodeResult.Onchain) {
+                com.cashu.me.Core.Rails.Bip21.parse(request)?.amountSat
+            } else {
+                null
+            },
         )
         is PaymentRequestDecodeResult.CashuPaymentRequest -> {
             val known = decoded.summary.amount?.takeIf { it > 0 }

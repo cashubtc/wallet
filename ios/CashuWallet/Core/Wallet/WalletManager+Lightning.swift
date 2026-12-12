@@ -149,7 +149,8 @@ extension WalletManager {
     func createOnchainMeltQuote(
         address: String,
         amount: UInt64,
-        preferredMintURL: String? = nil
+        preferredMintURL: String? = nil,
+        feeTier: FeeTier? = nil
     ) async throws -> MeltQuoteInfo {
         try await operationCoordinator.perform(
             kind: .meltQuote,
@@ -158,7 +159,8 @@ extension WalletManager {
             try await self.lightningService.createOnchainMeltQuote(
                 address: address,
                 amount: amount,
-                preferredMintURL: preferredMintURL
+                preferredMintURL: preferredMintURL,
+                feeTier: feeTier
             )
         }
     }

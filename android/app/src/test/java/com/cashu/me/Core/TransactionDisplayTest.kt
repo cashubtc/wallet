@@ -160,8 +160,36 @@ class TransactionDisplayTest {
         val fields = TransactionDisplay.detailFields(transaction)
 
         assertEquals("Bitcoin sent", TransactionDisplay.title(transaction))
-        assertTrue(fields.any { it.label == "Address" && it.value == "bc1qaddress" })
+        // A mint withdrawal reads like a wallet send (onchain-wallet.md §8).
+        assertTrue(fields.any { it.label == "To" && it.value == "bc1qaddress" })
         assertTrue(fields.any { it.label == "Transaction ID" && it.value == "txid" })
+    }
+
+    @Test
+    fun bitcoinSendReceiptsShareRowsWhicheverRailPaid() {
+        val mintSend = transaction(
+            kind = TransactionKind.Onchain,
+            type = TransactionType.Outgoing,
+            invoice = "bc1qaddress",
+            preimage = "txid",
+        ).copy(fee = 300, mintUrl = "https://mint.example")
+        val walletSend = mintSend.copy(
+            onchainRail = com.cashu.me.Models.OnchainRailDetails(txid = "txid", network = "bitcoin", confirmations = 0, feeRateSatPerVb = 2.0),
+        )
+        // The source shows only in From (onchain-wallet.md §2); no "Private" row.
+        val shared = listOf("Amount", "To", "Network fee", "Total", "From", "Status", "Date")
+        val mintLabels = TransactionDisplay.detailFields(mintSend, showsPrivacy = true).map { it.label }
+        val walletLabels = TransactionDisplay.detailFields(walletSend, showsPrivacy = true).map { it.label }
+        assertEquals(shared + "Transaction ID", mintLabels)
+        assertEquals(shared + listOf("Fee rate", "Transaction ID"), walletLabels)
+        assertEquals(
+            "Spending · mint.example",
+            TransactionDisplay.detailFields(mintSend, showsPrivacy = true).single { it.label == "From" }.value,
+        )
+        assertEquals("Savings", TransactionDisplay.detailFields(walletSend).single { it.label == "From" }.value)
+        // A Cashu-only wallet has one source: its receipt names the mint.
+        assertEquals("mint.example", TransactionDisplay.detailFields(mintSend).single { it.label == "From" }.value)
+        assertEquals(TransactionDisplay.title(mintSend), TransactionDisplay.title(walletSend))
     }
 
     @Test

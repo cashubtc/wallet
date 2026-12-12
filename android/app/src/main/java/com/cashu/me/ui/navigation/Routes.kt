@@ -36,6 +36,8 @@ object Routes {
     const val SETTINGS_NOSTR = "settings/nostr"
     const val SETTINGS_NWC = "settings/nostr/wallet-connect"
     const val SETTINGS_PRIVACY = "settings/privacy"
+    const val SETTINGS_BITCOIN = "settings/bitcoin"
+    const val SETTINGS_BITCOIN_COINS = "settings/bitcoin/coins"
     const val SETTINGS_LICENSES = "settings/licenses"
 
     /** Top tabs in display order. */

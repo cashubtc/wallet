@@ -145,6 +145,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.bcprov)
     implementation(libs.cdk.android)
+    // On-chain rail (docs/product/onchain-wallet.md). Only Core/Rails/Onchain/Bdk* may import it.
+    implementation(libs.bdk.android)
     implementation(libs.coil.compose)
     implementation(libs.sentry.android)
 
