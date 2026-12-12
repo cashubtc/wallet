@@ -21,6 +21,10 @@ class WalletManager: ObservableObject {
     /// `balance` mirrors `balancesByUnit["sat"]`.
     @Published var balancesByUnit: [String: UInt64] = [:]
 
+    @Published var bitcoinSnapshot: BitcoinWallet.Snapshot?
+    var bitcoinWallet: BitcoinWallet?
+    var isSyncingBitcoin = false
+
     /// True when the wallet holds spendable ecash in *any* unit (sat or
     /// otherwise). Send gates on this rather than `balance` (sats only) so a
     /// USD-only wallet isn't told it has "nothing to send".
@@ -126,7 +130,10 @@ class WalletManager: ObservableObject {
     
     /// All wallet transactions
     var transactions: [WalletTransaction] {
-        transactionService.transactions
+        guard let bitcoinSnapshot, !bitcoinSnapshot.transactions.isEmpty else {
+            return transactionService.transactions
+        }
+        return (transactionService.transactions + bitcoinSnapshot.transactions).sorted { $0.date > $1.date }
     }
 
     /// False until the first transaction load, and again after a reset.

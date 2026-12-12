@@ -22,6 +22,7 @@ enum WalletSheet: Identifiable {
     case sendEcash
     case nearbyPay
     case receiveLightning
+    case receiveBitcoin
     case connectMint
     case discoverMints
 
@@ -42,6 +43,7 @@ enum WalletSheet: Identifiable {
         case .sendEcash: return "sendEcash"
         case .nearbyPay: return "nearbyPay"
         case .receiveLightning: return "receiveLightning"
+        case .receiveBitcoin: return "receiveBitcoin"
         case .connectMint: return "connectMint"
         case .discoverMints: return "discoverMints"
         }

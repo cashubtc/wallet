@@ -135,6 +135,9 @@ struct CashuWalletApp: App {
                             await walletManager.checkAllPendingTokens()
                         }
                     }
+                    .task(id: walletManager.canReceiveBitcoin) {
+                        if scenePhase != .background { await walletManager.syncBitcoinWallet() }
+                    }
                     .onOpenURL { url in
                         navigationManager.handleDeepLink(url: url)
                     }
@@ -160,6 +163,7 @@ struct CashuWalletApp: App {
                     // performIfIdle calls do not race and drop each other.
                     foregroundResumeTask?.cancel()
                     foregroundResumeTask = Task {
+                        async let bitcoinSync: Void = walletManager.syncBitcoinWallet()
                         await walletManager.syncPendingMintQuotesIfStale()
                         guard !Task.isCancelled else { return }
                         await walletManager.syncPendingMeltQuotes()
@@ -171,6 +175,7 @@ struct CashuWalletApp: App {
                         if walletManager.isRuntimeReady {
                             await NWCManager.shared.startIfEnabled()
                         }
+                        await bitcoinSync
                     }
                     // Recover enabled services and re-arm polling after backgrounding.
                     if !IntegrationTestConfig.isEnabled {

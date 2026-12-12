@@ -114,6 +114,7 @@ def main():
     parser.add_argument("--rpc-auth", default="regtest:local-recovery-only", help="Public regtest credentials only")
     parser.add_argument("--port", type=int, default=3340)
     parser.add_argument("--evidence-dir", required=True)
+    parser.add_argument("--with-esplora", action="store_true")
     args = parser.parse_args()
     for endpoint in (args.mint_url, args.bitcoin_rpc):
         parts = urllib.parse.urlparse(endpoint)
@@ -122,6 +123,29 @@ def main():
     fixture = Fixture(args)
 
     class Handler(BaseHTTPRequestHandler):
+        def send_json(self, status, data):
+            payload = json.dumps(data).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self):
+            if not args.with_esplora or self.path not in ("/fund", "/mine"):
+                self.send_error(404)
+                return
+            try:
+                if self.path == "/fund":
+                    address = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["address"]
+                    txid = fixture.rpc("sendtoaddress", [address, 0.00021], wallet=True)
+                    self.send_json(200, {"txid": txid})
+                else:
+                    blocks = fixture.rpc("generatetoaddress", [1, fixture.address])
+                    self.send_json(200, {"blocks": blocks})
+            except Exception as error:
+                self.send_json(500, {"error": str(error)})
+
         def do_GET(self):
             try:
                 if self.path == "/new":
@@ -134,19 +158,13 @@ def main():
                     evidence["after_recovery"] = data
                     path.write_text(json.dumps(evidence, indent=2) + "\n")
                 elif self.path == "/health":
-                    data = {"chain": "regtest"}
+                    data = {"chain": "regtest", "bitcoin_wallet": args.with_esplora}
                 else:
                     self.send_error(404)
                     return
-                payload = json.dumps(data).encode()
-                self.send_response(200)
+                self.send_json(200, data)
             except Exception as error:
-                payload = json.dumps({"error": str(error)}).encode()
-                self.send_response(500)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+                self.send_json(500, {"error": str(error)})
 
     print(f"Regtest quote fixture listening on localhost:{args.port}", flush=True)
     server = HTTPServer(("127.0.0.1", args.port), Handler)

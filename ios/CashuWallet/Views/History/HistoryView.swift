@@ -305,8 +305,10 @@ struct HistoryView: View {
         // its .refreshable), checkAllPendingTokens() still completes. Saga recovery
         // already runs inside syncPendingMintQuotes(force: true).
         let task = Task { @MainActor in
+            async let bitcoinSync: Void = walletManager.syncBitcoinWallet()
             await walletManager.syncPendingMintQuotes(force: true)
             await walletManager.checkAllPendingTokens()
+            await bitcoinSync
         }
         await task.value
     }
