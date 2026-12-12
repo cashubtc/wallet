@@ -1,6 +1,7 @@
 # Savings and Spending: the on-chain wallet (BDK) next to ecash
 
-Status: in development (2026-12-10). Applies to iOS and Android equally.
+Status: in development (2026-12-10; review and choice sheets redesigned
+2026-12-12, §9). Applies to iOS and Android equally.
 
 ## 1. Product contract
 
@@ -29,22 +30,28 @@ quiet row, and tapping that row opens the source list.
   (Receive), in the same row component as the other detail rows. Accessibility:
   label "Pay from, Spending, <mint name>" / "Receive to, Savings"; hint "Shows
   where this payment can come from" / "Shows where this payment can go".
-- **Source list.** Tapping the row opens a native sheet (iOS: sheet with an
-  inset-grouped `List`, medium detent; Android: `ModalBottomSheet` with
-  `ListItem`s), titled "Pay from" (Send) or "Receive to" (Receive). One row per
-  source: each of your mints that can pay on-chain ("Spending · <mint name>"),
-  then "Savings". Each row shows:
+- **Source list.** Tapping the row opens the choice sheet (§9), titled "Pay
+  from" (Send) or "Receive to" (Receive). One row per source: each of your
+  mints that can pay on-chain ("Spending · <mint name>"), then "Savings". Each
+  row is a title over one supporting line:
   - Title: "Spending · Testnut" / "Savings".
-  - Supporting text (Send): "Through your mint · 849,719 sat available" /
-    "Public on the Bitcoin network · 79,438 sat available". (Receive):
-    "Arrives at your mint" / "Your own address, public on the Bitcoin network".
-  - Trailing (Send, when a quote exists): the fee, "Up to 1,022 sat" (mint
-    reserve) or "281 sat", and nothing otherwise. Never an invented number.
-  - The selected row has a checkmark.
+  - Supporting text (Send): what it can spend and, when a quote exists, the
+    fee in words: "849,719 sat available · fee up to 1,022 sat" (a mint's
+    reserve) or "79,438 sat available · fee 281 sat". No quote, no fee: never
+    an invented number. (Receive): "Arrives at your mint" / "Your own
+    address".
+  - Nothing trails the row but the checkmark, so a long mint name keeps the
+    title's whole width.
+  - The selected row has a checkmark (its slot is always reserved).
   - A source the router marked unaffordable or failed stays in the list,
     disabled, with its reason replacing the supporting text: "Not enough ·
     12,000 sat available", or the failure's first sentence ("Couldn't reach the
     mint.").
+  The trade-off is said once, in a footnote under the rows, instead of on
+  every row. Send: "Spending pays through your mint. Savings pays from your
+  own Bitcoin, and its payments are public on the Bitcoin network." Receive:
+  "Spending arrives at your mint. Savings arrives at your own address, which
+  is public on the Bitcoin network."
   Picking a row closes the sheet and re-plans with that source for this
   payment only. More sources (Lightning, PayPal) join the list as rows when
   their rail exists; there is no placeholder row.
@@ -231,21 +238,27 @@ as a private sync mode, moving funds between rails behind the scenes, taproot
 **Send (bc1 address or BIP21 URI, on-chain rail available, unit sat):**
 1. Existing parsing and amount entry. A BIP21 `amount` pre-fills the keypad and
    stays editable (paste, typing, scan).
-2. **Review** gets the route row (§1) and the §8 rows. Spending runs today's
-   mint on-chain melt unchanged. Savings uses:
-   - **Fee**: segmented picker Slow / Normal / Fast with arrival hints ("~1 day",
-     "~1 hr", "~10 min") and the computed fee in sat (and fiat), plus a
-     "Custom" sat/vB entry one tap deeper.
-   - **Total** (amount + fee).
-   - The review uses a compact hero so the route row, fee speed, fee, total and
-     Coins are on screen above Send on a standard iPhone at default text size.
-   - **Coins**: "Automatic" with a chevron, opening coin control (list UTXOs with
-     amount, confirmations and address, multi-select; frozen coins shown disabled).
+2. **Review** is four quiet rows under the hero (§8): **From** (the route
+   row, §1), **Arrives**, **Network fee**, **Total**. Spending runs today's
+   mint on-chain melt unchanged. What most people never change is one tap
+   deeper, in the **Speed** sheet the Arrives row opens (§9):
+   - **Speeds**: Fast, Normal, Slow, fastest first, each with "Arrives in ~10
+     min" (~1 hr, ~1 day) and what it costs from real numbers only: the
+     wallet's rate ("12 sat/vB") for Savings, the mint's reserve ("Fee up to
+     1,554 sat") for Spending. A speed the mint doesn't offer isn't listed; when it has
+     several options at one speed, the cheapest is the one shown and quoted.
+     Picking one closes the sheet and re-prices the review.
+   - **Custom** (Savings): a sat/vB entry, replacing the Speed sheet.
+   - **Coins** (Savings): "Automatic" / "N coins", opening coin control (list
+     UTXOs with amount, confirmations and address, multi-select; frozen coins
+     shown disabled).
+   - Footnote: "A higher fee confirms sooner." (Savings) / "Your mint sets
+     these fees." (Spending).
+   - **Total** on the review is amount + fee.
    - "Send max" on the amount step drains the wallet on this rail.
-   - Insufficient funds on the selected rail: the Send button is disabled and the
-     amount row turns into the existing inline error style with "Not enough in
-     Savings. N sat available"; the route row stays usable so the user can pick
-     Spending.
+   - Insufficient funds on the selected rail: the Send button is disabled and
+     the note line says "Not enough in Savings. N sat available"; the route row
+     stays usable so the user can pick Spending.
 3. **Send** signs, broadcasts, and shows the §8 status screen ("Bitcoin
    sent") plus "View in explorer"; its amount and fee are the
    broadcast transaction's. The rail is fixed when Send is tapped. A broadcast
@@ -371,33 +384,38 @@ face.
 
 1. "To" header with the shortened address (same as today).
 2. Hero amount: one compact size for every Bitcoin-address review.
-3. Rows, always all present, in this order:
+3. Four rows, always all present, in this order, each one line at one
+   height:
    - **From** route row (§1): "Spending · <mint name>" / "Savings", chevron
-     opening the "Pay from" list.
-   - **Speed**: Slow / Normal / Fast segmented control with the arrival hint
-     line. Savings: the wallet's fee tiers (Custom one tap deeper). Spending:
-     the mint's on-chain melt `fee_options` mapped by `estimated_blocks` (≤2
-     Fast, ≤12 Normal, else Slow); tiers the mint doesn't offer are disabled, a
-     single option selects its tier.
+     opening the "Pay from" list. Without Savings (a Cashu-only wallet) this
+     row is **Mint**, with a chevron when another mint can pay.
+   - **Arrives**: when the payment is likely to confirm, "~1 hr" ("Custom · 5
+     sat/vB" for a custom rate, "Checking…" until rates or the mint's quote
+     land, "Set a fee rate" when the server gave none). Chevron opening the
+     Speed sheet (§5) whenever there is something to choose: always for
+     Savings; for Spending when the mint offers more than one option
+     (`fee_options` mapped by `estimated_blocks`: ≤2 Fast, ≤12 Normal, else
+     Slow). With one option the row only names it.
    - **Network fee**: exact fee, or "Up to N" for the mint's reserve
      (copy-guidance class 3).
    - **Total**.
-   - **Coins** (Savings: "Automatic" / "N coins", chevron to coin control) or
-     **Mint** (Spending: the mint's name, no chevron; the mint is chosen in the
-     source list). Same row component, same height.
+   There is no segmented control, no Custom link and no Coins or Mint row on
+   the review: From names the mint, and speed, custom rate and coins live in
+   the Speed sheet.
 4. One note line, two lines tall, always reserved, for the §7 notes.
 5. Button: "Send <amount>" for both.
 
-**Source list sheet:** same rows for every state; picking a source keeps the
-review's layout (only values change).
+**Source list and Speed sheets:** the same choice sheet (§9), same rows for
+every state; picking a row keeps the review's layout (only values change).
 
 **Amount step:** one balance line, "N available · Max", for whichever source §7
 selected.
 
 **Status and receipt:** one title, "Bitcoin sent" (pending glyph and
 "Confirming" / the mint's "Processing" as the status line), and the same rows
-in the same order: Amount, To, Network fee, Total, From, then the extras at the
-end (transaction ID and explorer for Savings).
+in the same order: Amount, To (the 8…6 cut, as on the review's To header),
+Network fee, Total, From, then the extras at the end (transaction ID and
+explorer for Savings).
 
 **Receive (Bitcoin address):** the same sheet and height for both sources: QR,
 **To** route row, Address (copy), Amount (or "Any amount"), View in explorer,
@@ -407,7 +425,59 @@ menu. Picking a source cross-fades the QR and values in place.
 **Verify:** a UI test per platform switches the source on Send review and on
 Receive through the source list, and asserts that the screen's height and each
 row's y-position are unchanged (tolerance 1 pt/dp); it also opens the source
-list in both states and checks it has the same rows and height.
+list in both states and checks it has the same rows and height, picks a speed
+in the Speed sheet (the fee re-prices, nothing moves) and reaches coin control
+from it.
+
+## 9. Quiet by default (2026-12-12)
+
+The on-chain wallet should be invisible until it matters. A person paying a
+Bitcoin address sees what they see on every other send: who, how much, what
+it costs, and one button. Everything else is one tap deeper.
+
+**What is on the review, and why.**
+
+| Row | Answers | Tap |
+|---|---|---|
+| From | Where does the money come from? | "Pay from" sheet |
+| Arrives | When will it get there? | "Speed" sheet |
+| Network fee | What does it cost? | none |
+| Total | What leaves my wallet? | none |
+
+A Lightning review has Network fee and Total; a Bitcoin-address review adds
+only the two rows that are true of Bitcoin and of nothing else: it can come
+from two places, and it takes time. Fee rates, sat/vB, custom rates and coin
+selection are expert controls: present, complete, and out of the way.
+
+**One choice sheet.** Every choice on a payment (source, speed) uses the same
+sheet, the app's own content-fit list (the mint picker's pattern), never a
+second style:
+
+- Titled ("Pay from", "Receive to", "Speed"), with the drag handle; it hugs
+  its rows instead of stopping at half height over empty space, and opens
+  fully at accessibility text sizes.
+- Choice rows: title, one supporting line, an optional quiet trailing fact,
+  and a checkmark slot that is always reserved. Rows are at least 56 pt/dp
+  tall; the title is one line, the supporting text one line in ordinary
+  cases and never more than two at default text sizes.
+- Optional links under a hairline (Custom, Coins): title, current value,
+  chevron. A link replaces the sheet with its own (custom rate, coin control).
+- One footnote at the end for what would otherwise be repeated on every row.
+- Picking a choice gives the selection haptic, closes the sheet and changes
+  values on the screen underneath in place.
+
+iOS: `PaymentChoiceSheet` (`NavigationStack` + measured height detent,
+`compactBottomSheetSurface`). Android: `PaymentChoiceSheet`
+(`ModalBottomSheet`, `ListItem` rows).
+
+**Words.** Rows say what a person wants to know, in their terms: "Arrives ~1
+hr", not "Fee tier: Normal"; "Fee up to 1,554 sat", not a bare number beside a
+balance. A number never appears without saying what it is ("fee up to 1,022
+sat", after the balance it comes out of).
+
+**States.** Every row holds its place in every state: waiting shows the
+pending value at final height ("Checking…" for Arrives), a failure shows in
+the note line, never as a different screen.
 
 ## Android implementation notes (2026-12-10)
 

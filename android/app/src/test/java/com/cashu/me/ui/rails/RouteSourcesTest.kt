@@ -20,9 +20,10 @@ import org.junit.Test
 
 /**
  * The route row and the source list (docs/product/onchain-wallet.md §1, §7):
- * Spending's mints then Savings, each with its tradeoff and balance, a real
- * fee only, the check on the plan's selection, and the reason on a source
- * that can't pay; the §7 notes in Spending / Savings words.
+ * Spending's mints then Savings, each with what it can spend, a real fee
+ * only, the check on the plan's selection, and the reason on a source that
+ * can't pay, with the trade-off said once in the footnote; the §7 notes in
+ * Spending / Savings words.
  */
 class RouteSourcesTest {
     private object OnchainDetail : RailQuoteDetail
@@ -61,13 +62,18 @@ class RouteSourcesTest {
         sendRouteSources(plan, mints, available = { if (it == PaymentRailID.Onchain) savingsBalance else 0L }, formatSats = sats)
 
     @Test
-    fun `both sources can pay - mints first, then Savings, each with its tradeoff and real fee`() {
+    fun `both sources can pay - mints first, then Savings, each with its balance and real fee`() {
         val list = sources(plan(PaymentPrivacy.Private, cashuQuoted(), onchainQuoted))
         assertEquals(listOf("Spending · Testnut", "Savings"), list.map { it.title })
-        assertEquals("Through your mint · 849719 sat available", list[0].supporting)
-        assertEquals("Public on the Bitcoin network · 79438 sat available", list[1].supporting)
-        assertEquals("Up to 1022 sat", list[0].fee)
-        assertEquals("281 sat", list[1].fee)
+        assertEquals("849719 sat available", list[0].supporting)
+        assertEquals("79438 sat available", list[1].supporting)
+        assertEquals("Fee up to 1022 sat", list[0].fee)
+        assertEquals("Fee 281 sat", list[1].fee)
+        assertEquals(
+            "849719 sat available · fee up to 1022 sat",
+            RouteSourceCopy.supportingLine("849719 sat available", list[0].fee),
+        )
+        assertEquals("Arrives at your mint", RouteSourceCopy.supportingLine("Arrives at your mint", null))
         assertEquals(listOf(true, false), list.map { it.selected })
         assertTrue(list.all { it.enabled })
         assertEquals(RouteSourceKey.spending(testnut.url), list[0].key)
@@ -132,7 +138,7 @@ class RouteSourcesTest {
         val rich = small.copy(balance = 100_000)
         val withRich = sources(plan(PaymentPrivacy.Private, cashuQuoted(), onchainQuoted), mints = listOf(testnut, rich))
         assertTrue(withRich[1].enabled)
-        assertEquals("Through your mint · 100000 sat available", withRich[1].supporting)
+        assertEquals("100000 sat available", withRich[1].supporting)
         assertNull(withRich[1].fee)
     }
 
@@ -140,10 +146,26 @@ class RouteSourcesTest {
     fun `Receive lists the mints that hand out an address, then Savings`() {
         val list = receiveRouteSources(listOf(testnut), savingsAvailable = true, selected = RouteSourceKey.Savings)
         assertEquals(listOf("Spending · Testnut", "Savings"), list.map { it.title })
-        assertEquals(listOf("Arrives at your mint", "Your own address, public on the Bitcoin network"), list.map { it.supporting })
+        assertEquals(listOf("Arrives at your mint", "Your own address"), list.map { it.supporting })
         assertEquals(listOf(false, true), list.map { it.selected })
         assertTrue(list.all { it.fee == null && it.enabled })
         assertEquals(1, receiveRouteSources(listOf(testnut), savingsAvailable = false, selected = null).size)
+    }
+
+    @Test
+    fun `the trade-off is said once, under the list`() {
+        assertEquals(
+            "Spending pays through your mint. Savings pays from your own Bitcoin, and its payments are public on the Bitcoin network.",
+            RouteSourceCopy.listFootnote(RouteDirection.Send),
+        )
+        assertEquals(
+            "Spending arrives at your mint. Savings arrives at your own address, which is public on the Bitcoin network.",
+            RouteSourceCopy.listFootnote(RouteDirection.Receive),
+        )
+        // No row repeats it.
+        val rows = sources(plan(PaymentPrivacy.Private, cashuQuoted(), onchainQuoted)) +
+            receiveRouteSources(listOf(testnut), savingsAvailable = true, selected = null)
+        assertTrue(rows.none { "public" in it.supporting.lowercase() || "through" in it.supporting.lowercase() })
     }
 
     @Test

@@ -29,7 +29,8 @@ enum OnchainBitcoinReview {
         let options = context.options
         let tier: FeeTier? = { if case .tier(let tier) = options.fee { return tier }; return nil }()
         let customRate: UInt64? = { if case .custom(let rate) = options.fee { return rate }; return nil }()
-        let hint = feeHint(tier: tier ?? .normal, customRate: customRate, rail: rail)
+        let estimates = rail.feeEstimates
+        let value = speedValue(tier: tier ?? .normal, customRate: customRate, rail: rail)
         let quote = candidate?.result.quote
 
         var problem: String?
@@ -50,45 +51,36 @@ enum OnchainBitcoinReview {
         return BitcoinReviewRows(
             speed: .init(
                 selected: customRate == nil ? (tier ?? .normal) : nil,
-                enabled: Set(FeeTier.allCases),
-                hint: hint.text,
-                spokenHint: hint.spoken,
+                value: value.text,
+                spokenValue: value.spoken,
+                options: FeeTier.fastestFirst.map { tier in
+                    .init(tier: tier, detail: estimates.map { "\($0.rate(for: tier)) sat/vB" })
+                },
                 offersCustom: true,
-                customRate: customRate
+                customRate: customRate,
+                footnote: "A higher fee confirms sooner."
             ),
             networkFee: quote.map { feeText($0.feeSat, settings: settings) },
             total: quote.map { AmountFormatter.sats($0.totalSat, useBitcoinSymbol: useSymbol) },
-            detailLabel: "Coins",
-            detailValue: coins,
-            detailHint: "Chooses which coins pay for this",
-            detailAction: .chooseCoins,
+            coins: coins,
             problem: problem
         )
     }
 
+    /// The Arrives row's value. Never an invented rate: it says what's
+    /// happening until the server's estimates arrive, and says so if they
+    /// don't.
     @MainActor
-    private static func feeHint(tier: FeeTier, customRate: UInt64?, rail: OnchainPaymentRail) -> (text: String, spoken: String) {
+    private static func speedValue(tier: FeeTier, customRate: UInt64?, rail: OnchainPaymentRail) -> (text: String, spoken: String) {
         if let customRate {
-            return ("Custom · \(customRate) sat/vB", "Custom, \(customRate) sats per virtual byte")
+            return ("Custom · \(customRate) sat/vB", "custom fee rate, \(customRate) sats per virtual byte")
         }
-        guard let rate = rail.feeEstimates?.rate(for: tier) else {
-            // Never an invented rate: say what's happening until the
-            // server's estimates arrive, and say so if they don't.
-            if rail.feeEstimatesFailed {
-                return (
-                    "Fee rates unavailable. Set a custom fee rate.",
-                    "\(tier.title). Fee rates unavailable. Set a custom fee rate."
-                )
-            }
-            return (
-                "Arrives in \(tier.arrivalHint) · Checking fee rate…",
-                "\(tier.title), arrives in \(tier.spokenArrivalHint). Checking the fee rate."
-            )
+        guard rail.feeEstimates != nil else {
+            return rail.feeEstimatesFailed
+                ? ("Set a fee rate", "fee rates unavailable. Set a custom fee rate.")
+                : ("Checking…", "checking the fee rate")
         }
-        return (
-            "Arrives in \(tier.arrivalHint) · \(rate) sat/vB",
-            "\(tier.title), arrives in \(tier.spokenArrivalHint), \(rate) sats per virtual byte"
-        )
+        return (tier.arrivalHint, "in \(tier.spokenArrivalHint)")
     }
 
     @MainActor

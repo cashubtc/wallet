@@ -40,6 +40,19 @@ class BitcoinSendDetailsTest {
     }
 
     @Test
+    fun `To shows the address in the 8…6 cut, whichever rail pays`() {
+        val shown = SendPaymentDetailValue.Text("bc1qcr8t…306fyu")
+        assertEquals(shown, mint().rows.first { it.key == SendPaymentDetailKey.Destination }.value)
+        assertEquals(shown, onchain().rows.first { it.key == SendPaymentDetailKey.Destination }.value)
+        // The broadcast's rows keep it.
+        val sent = onchainSendPaymentDetails(
+            RailSendResult(PaymentRailID.Onchain, amountSat = 10_000, feeSat = 250, txid = "a".repeat(64), explorerUrl = null),
+            onchain(),
+        )
+        assertEquals(shown, sent.rows.first { it.key == SendPaymentDetailKey.Destination }.value)
+    }
+
+    @Test
     fun `the mint's result keeps the rows and the Total label`() {
         val paid = mint().withMeltResult(MeltPaymentResult(preimage = null, amount = 10_000, feePaid = 600, mintUrl = "https://big.example"))
         assertEquals(order, paid.keys)

@@ -4,9 +4,11 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.Rails.Cashu.CashuMeltDetail
 import com.cashu.me.Core.Rails.Cashu.CashuQuoteOptions
+import com.cashu.me.Core.Rails.Cashu.MintOnchainFeeTiers
 import com.cashu.me.Core.Rails.FeeSelection
 import com.cashu.me.Core.Rails.FeeTier
 import com.cashu.me.Core.Rails.FeeTierRates
+import com.cashu.me.Core.Rails.Onchain.OnchainOutpoint
 import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
 import com.cashu.me.Core.Rails.Onchain.OnchainQuoteOptions
 import com.cashu.me.Core.Rails.PaymentPrivacy
@@ -46,7 +48,7 @@ class BitcoinReviewModelTest {
         payable: Boolean = true,
         // A wallet with Savings: the review has its From route row.
         routeRow: (@androidx.compose.runtime.Composable () -> Unit)? = {},
-        planningPrivacy: PaymentPrivacy = PaymentPrivacy.Private,
+        canPickMint: Boolean = true,
     ) = RailReviewContext(
         amountSats = 10_000,
         decoded = PaymentRequestDecodeResult.Onchain(address),
@@ -66,8 +68,7 @@ class BitcoinReviewModelTest {
         onRetry = {},
         onChangeAmount = null,
         onPickMint = {},
-        canPickMint = true,
-        planningPrivacy = planningPrivacy,
+        canPickMint = canPickMint,
     )
 
     private val meltQuote = MeltQuoteInfo(
@@ -99,27 +100,136 @@ class BitcoinReviewModelTest {
             assertEquals(10_000L, model.amountSat)
             assertNotNull(model.networkFee)
             assertNotNull(model.total)
-            assertNotNull(model.source.value)
+            // With the route row, From names the source: no Mint row.
+            assertNull(model.mint)
             assertNull(model.note)
             assertTrue(model.sendEnabled)
+            // Arrives says when, in words and aloud.
+            assertEquals(FeeTier.Normal, model.speed.selected)
+            assertEquals("~1 hr", model.speed.value)
+            assertEquals("in about an hour", model.speed.spokenValue)
+            assertTrue(model.speed.canChange)
         }
         assertTrue(cashu.networkFee!!.startsWith("Up to "))
         assertFalse(onchain.networkFee!!.startsWith("Up to "))
-        // The last row: the mint's name (chosen in the source list, so no
-        // chevron while there is a route row), or Savings' coins.
-        assertEquals("Mint", cashu.source.label)
-        assertEquals("Big", cashu.source.value)
-        assertNull(cashu.source.onClick)
-        assertEquals("Coins", onchain.source.label)
-        assertEquals("Automatic", onchain.source.value)
-        assertNotNull(onchain.source.onClick)
-        // Speed: the mint's offered tiers, the wallet's three.
-        assertEquals(FeeTier.Normal, cashu.speed.selected)
-        assertEquals(setOf(FeeTier.Normal, FeeTier.Slow), cashu.speed.enabled)
+        // Speed: the mint's offered tiers, the wallet's three, fastest first.
+        assertEquals(listOf(FeeTier.Normal, FeeTier.Slow), cashu.speed.options.map { it.tier })
+        assertEquals(listOf(FeeTier.Fast, FeeTier.Normal, FeeTier.Slow), onchain.speed.options.map { it.tier })
+        assertEquals(listOf("5 sat/vB", "2 sat/vB", "1 sat/vB"), onchain.speed.options.map { it.detail })
+        assertEquals("Your mint sets these fees.", cashu.speed.footnote)
+        assertEquals("A higher fee confirms sooner.", onchain.speed.footnote)
+        // A custom rate and coin control are Savings' own, one tap deeper.
         assertNull(cashu.speed.onCustom)
-        assertEquals(FeeTier.Normal, onchain.speed.selected)
-        assertEquals(FeeTier.entries.toSet(), onchain.speed.enabled)
+        assertNull(cashu.speed.coins)
+        assertNull(cashu.speed.onCoins)
         assertNotNull(onchain.speed.onCustom)
+        assertNull(onchain.speed.customRate)
+        assertEquals("Automatic", onchain.speed.coins)
+        assertNotNull(onchain.speed.onCoins)
+    }
+
+    @Test
+    fun `Spending's speeds are the mint's options, fastest first, each with its reserve`() {
+        val quote = meltQuote.copy(
+            feeReserve = 500,
+            estimatedBlocks = 6,
+            onchainFeeOptions = listOf(OnchainMeltFeeOption(6, 500), OnchainMeltFeeOption(1, 900)),
+        )
+        val detail = cashuDetail.copy(meltQuote = quote)
+        val quoted = RailQuoteResult.Quoted(
+            RailQuote(PaymentRailID.Cashu, PaymentPrivacy.Private, 10_000, 500, true, 10_500, detail),
+        )
+        val state = BitcoinReviewState()
+        val model = cashuBitcoinReviewModel(quoted, detail, context(routeRow = null), state)
+        fun sats(amount: Long) = AmountFormatter().formatWalletSats(amount, false)
+        // The mint's options, fastest first; Slow isn't offered, so it isn't listed.
+        assertEquals(listOf(FeeTier.Fast, FeeTier.Normal), model.speed.options.map { it.tier })
+        assertEquals(listOf("Fee up to ${sats(900)}", "Fee up to ${sats(500)}"), model.speed.options.map { it.detail })
+        // The quote's own target, and the Arrives row says when.
+        assertEquals(FeeTier.Normal, model.speed.selected)
+        assertEquals("~1 hr", model.speed.value)
+        // Two options: the row opens the Speed sheet.
+        assertTrue(model.speed.canChange)
+        assertNull(model.speed.onCustom)
+        assertNull(model.speed.coins)
+        assertTrue(model.networkFee!!.startsWith("Up to "))
+        // Without a route row the first row names the mint, and chooses it.
+        assertEquals("Big", model.mint?.name)
+        assertNotNull(model.mint?.onClick)
+        // With the route row, From names the mint and the source list chooses it.
+        assertNull(cashuBitcoinReviewModel(quoted, detail, context(), BitcoinReviewState()).mint)
+
+        // Picking a speed prices that tier at the same mint.
+        model.speed.onSelect(FeeTier.Fast)
+        assertEquals(CashuQuoteOptions(selectedMintUrl = mint.url, feeTier = FeeTier.Fast), requested.single())
+        val picked = cashuBitcoinReviewModel(quoted, detail, context(requoting = true), state)
+        assertEquals(FeeTier.Fast, picked.speed.selected)
+        assertEquals("~10 min", picked.speed.value)
+    }
+
+    @Test
+    fun `a tier with several options names the reserve its quote takes`() {
+        val offered = listOf(OnchainMeltFeeOption(3, 700), OnchainMeltFeeOption(6, 400), OnchainMeltFeeOption(144, 300))
+        val detail = cashuDetail.copy(meltQuote = meltQuote.copy(onchainFeeOptions = offered))
+        val model = cashuBitcoinReviewModel(cashuQuoted, detail, context(), BitcoinReviewState())
+        fun sats(amount: Long) = AmountFormatter().formatWalletSats(amount, false)
+        assertEquals(listOf(FeeTier.Normal, FeeTier.Slow), model.speed.options.map { it.tier })
+        // The option a quote for Normal selects, so the sheet and the review agree.
+        val quotedIndex = MintOnchainFeeTiers.selectIndex(offered, FeeTier.Normal)!!
+        assertEquals("Fee up to ${sats(offered[quotedIndex].feeReserve)}", model.speed.options.first().detail)
+    }
+
+    @Test
+    fun `one mint option only names its speed, and an unknown one says so`() {
+        val single = cashuDetail.copy(meltQuote = meltQuote.copy(onchainFeeOptions = listOf(OnchainMeltFeeOption(6, 900))))
+        val model = cashuBitcoinReviewModel(cashuQuoted, single, context(), BitcoinReviewState())
+        assertEquals("~1 hr", model.speed.value)
+        assertFalse(model.speed.canChange)
+
+        // The mint is being asked: Arrives waits in words, not as a skeleton.
+        val asking = cashuBitcoinReviewModel(
+            cashuQuoted, cashuDetail.copy(meltQuote = null), context(requoting = true), BitcoinReviewState(),
+        )
+        assertEquals("Checking…", asking.speed.value)
+        assertNull(asking.speed.selected)
+        // The mint didn't say how long its option takes.
+        val unknown = cashuDetail.copy(meltQuote = meltQuote.copy(estimatedBlocks = null, onchainFeeOptions = emptyList()))
+        assertEquals("—", cashuBitcoinReviewModel(cashuQuoted, unknown, context(), BitcoinReviewState()).speed.value)
+    }
+
+    @Test
+    fun `Savings' Arrives row names a custom rate, and asks for one on standard rates`() {
+        val custom = onchainDetail.copy(options = OnchainQuoteOptions(fee = FeeSelection.Custom(5.0)))
+        val customModel = onchainBitcoinReviewModel(onchainQuoted, custom, context(), BitcoinReviewState())
+        assertNull(customModel.speed.selected)
+        assertEquals("Custom · 5 sat/vB", customModel.speed.value)
+        assertEquals("custom fee rate, 5 sats per virtual byte", customModel.speed.spokenValue)
+        assertEquals("5 sat/vB", customModel.speed.customRate)
+
+        val coins = onchainDetail.copy(
+            options = OnchainQuoteOptions(coins = listOf(OnchainOutpoint("a".repeat(64), 0), OnchainOutpoint("b".repeat(64), 1))),
+        )
+        assertEquals("2 coins", onchainBitcoinReviewModel(onchainQuoted, coins, context(), BitcoinReviewState()).speed.coins)
+
+        // Estimates failed: standard rates price the payment, Arrives promises
+        // nothing, and the note line offers to try again.
+        val failed = onchainDetail.copy(rates = FeeTierRates.Fallback, ratesFailed = true)
+        val failedModel = onchainBitcoinReviewModel(onchainQuoted, failed, context(), BitcoinReviewState())
+        assertEquals("Set a fee rate", failedModel.speed.value)
+        assertTrue(failedModel.speed.canChange)
+        assertEquals("Couldn't load network fee estimates, so standard rates are shown.", failedModel.note?.text)
+        assertEquals("Try again", failedModel.note?.actionLabel)
+        failedModel.note?.onAction?.invoke()
+        assertEquals(OnchainQuoteOptions(ratesAttempt = 1), requested.single())
+
+        // A server without estimates: the same row, nothing to retry.
+        val none = onchainDetail.copy(rates = FeeTierRates.Fallback)
+        val noneModel = onchainBitcoinReviewModel(onchainQuoted, none, context(), BitcoinReviewState())
+        assertEquals("Set a fee rate", noneModel.speed.value)
+        assertNull(noneModel.note?.actionLabel)
+        // A custom rate is the user's own, whatever the estimates did.
+        val failedCustom = failed.copy(options = OnchainQuoteOptions(fee = FeeSelection.Custom(3.0)))
+        assertEquals("Custom · 3 sat/vB", onchainBitcoinReviewModel(onchainQuoted, failedCustom, context(), BitcoinReviewState()).speed.value)
     }
 
     @Test
@@ -181,17 +291,29 @@ class BitcoinReviewModelTest {
         assertEquals(10_000L, pending.amountSat)
         assertNull(pending.networkFee)
         assertNull(pending.total)
-        assertNull(pending.source.value)
-        assertEquals("Mint", pending.source.label)
+        // Arrives waits in words, with nothing to choose yet.
+        assertEquals("Checking…", pending.speed.value)
+        assertFalse(pending.speed.canChange)
         assertFalse(pending.sendEnabled)
-        assertEquals("Coins", pendingBitcoinReviewModel(context(planningPrivacy = PaymentPrivacy.Standard)).source.label)
+        // The Mint row stands in for the route row only while there is none.
+        assertNull(pending.mint)
+        val noSavings = pendingBitcoinReviewModel(context(routeRow = null))
+        assertNotNull(noSavings.mint)
+        assertNull(noSavings.mint?.name)
     }
 
     @Test
     fun `the mint is chosen in the source list, or on the Mint row while there is no Savings`() {
         val withRoute = cashuBitcoinReviewModel(cashuQuoted, cashuDetail, context(), BitcoinReviewState())
-        assertNull(withRoute.source.onClick)
+        assertNull(withRoute.mint)
         val noSavings = cashuBitcoinReviewModel(cashuQuoted, cashuDetail, context(routeRow = null), BitcoinReviewState())
-        assertNotNull(noSavings.source.onClick)
+        assertEquals("Big", noSavings.mint?.name)
+        assertNotNull(noSavings.mint?.onClick)
+        // One mint: the row names it, with nothing to choose.
+        val oneMint = cashuBitcoinReviewModel(
+            cashuQuoted, cashuDetail, context(routeRow = null, canPickMint = false), BitcoinReviewState(),
+        )
+        assertEquals("Big", oneMint.mint?.name)
+        assertNull(oneMint.mint?.onClick)
     }
 }

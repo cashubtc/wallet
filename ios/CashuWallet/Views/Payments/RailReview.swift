@@ -430,7 +430,8 @@ extension RailStatusRows {
         }
         return [
             .init(label: "Amount", isAmount: true, value: amount),
-            .init(label: "To", value: destination),
+            // The 8…6 cut, as on the review's To header and the receipt.
+            .init(label: "To", value: PaymentRequestDecoder.middleTruncated(destination)),
             .init(label: "Network fee", value: fee),
             .init(label: "Total", value: total),
             .init(label: "From", value: from),
@@ -481,37 +482,55 @@ enum RailReviewAction: String, Identifiable {
     case chooseCoins
     /// On-chain: a custom fee rate.
     case customFee
+    /// How fast it confirms: the wallet's fee tiers or the mint's options.
+    case speed
 
     var id: String { rawValue }
 }
 
 /// Every value a Bitcoin-address review shows. Each rail fills it; one
-/// anatomy renders it (`BitcoinAddressReviewBody`), so flipping Private
+/// anatomy renders it (`BitcoinAddressReviewBody`), so picking another source
 /// changes values, never rows.
 struct BitcoinReviewRows: Equatable {
     struct Speed: Equatable {
+        /// One speed on offer, for the Speed sheet.
+        struct Option: Equatable, Identifiable {
+            let tier: FeeTier
+            /// What it costs, from real numbers only: the wallet's rate
+            /// ("12 sat/vB") or the mint's reserve ("Fee up to ₿1,554").
+            var detail: String? = nil
+            var id: String { tier.rawValue }
+        }
+
         /// nil while unknown or when a custom rate is set.
         var selected: FeeTier?
-        /// Tiers this rail can pay at; the others are disabled.
-        var enabled: Set<FeeTier>
-        var hint: String
-        var spokenHint: String
+        /// The Arrives row's value: "~1 hr", "Custom · 5 sat/vB", "Checking…".
+        var value: String
+        var spokenValue: String
+        /// The speeds this source can pay at, fastest first.
+        var options: [Option]
         /// On-chain: a custom rate is one tap deeper.
         var offersCustom: Bool = false
         var customRate: UInt64? = nil
+        /// Under the Speed sheet's rows.
+        var footnote: String
+
+        /// With one speed and nothing to set, the row only names it.
+        var canChange: Bool { options.count > 1 || offersCustom }
+        var enabled: Set<FeeTier> { Set(options.map(\.tier)) }
     }
 
     var speed: Speed
     /// nil while priced again or not known.
     var networkFee: String?
     var total: String?
-    /// The review's last row: "Coins" (Savings) or "Mint" (Spending).
-    var detailLabel: String
-    var detailValue: String
-    var detailHint: String
-    /// Coin control for Savings; for Spending only while no route row
-    /// chooses the mint.
-    var detailAction: RailReviewAction?
+    /// Savings: what coin control is set to ("Automatic", "2 coins"), reached
+    /// from the Speed sheet. nil for Spending.
+    var coins: String? = nil
+    /// Spending without a route row (no Savings): the review's first row
+    /// names the mint instead, with a chevron when another mint can pay.
+    var mintName: String? = nil
+    var canChooseMint = false
     /// The rail's own words when it can't pay (short, or not priced).
     var problem: String?
 
@@ -543,13 +562,20 @@ enum EcashBitcoinReview {
         var melt: MeltQuoteInfo?
         if case .ecashMelt(let quote)? = result?.quote?.payload ?? result?.shortfall?.detail?.payload { melt = quote }
 
-        let offered = Set((melt?.onchainFeeOptions ?? []).map(\.tier))
-        let selected = context.options.mintFeeTier.flatMap { offered.contains($0) ? $0 : nil }
+        // One row per tier the mint offers, fastest first, with the reserve
+        // of the option picking it quotes (the tier's cheapest).
+        var byTier: [FeeTier: OnchainMeltFeeOption] = [:]
+        for option in melt?.onchainFeeOptions ?? [] {
+            if let known = byTier[option.tier], known.feeReserve <= option.feeReserve { continue }
+            byTier[option.tier] = option
+        }
+        let options = FeeTier.fastestFirst.compactMap { tier in
+            byTier[tier].map { BitcoinReviewRows.Speed.Option(tier: tier, detail: "Fee up to \(sats($0.feeReserve))") }
+        }
+        let selected = context.options.mintFeeTier.flatMap { byTier[$0] == nil ? nil : $0 }
             ?? melt?.estimatedBlocks.map(FeeTier.init(estimatedBlocks:))
-        let hint = selected.map { ("Arrives in \($0.arrivalHint) · Fee set by your mint", "Arrives in \($0.spokenArrivalHint). Fee set by your mint") }
-            ?? (melt == nil && (candidate == nil || context.isRefreshing)
-                ? ("Checking the mint's fee…", "Checking the mint's fee")
-                : ("Fee set by your mint", "Fee set by your mint"))
+        let value: (String, String) = selected.map { ($0.arrivalHint, $0.spokenArrivalHint) }
+            ?? (melt == nil && (candidate == nil || context.isRefreshing) ? ("Checking…", "Checking the mint's fee") : ("—", "Not known"))
 
         let summary = melt.map { MeltPaymentSummary(quote: $0) }
         let mint = melt.flatMap { context.mintForURL($0.mintUrl) } ?? context.fallbackMint
@@ -565,23 +591,33 @@ enum EcashBitcoinReview {
         }
 
         return BitcoinReviewRows(
-            speed: .init(selected: selected, enabled: offered, hint: hint.0, spokenHint: hint.1),
+            speed: .init(
+                selected: selected,
+                value: value.0,
+                spokenValue: value.1,
+                options: options,
+                footnote: "Your mint sets these fees."
+            ),
             networkFee: summary?.feeText(format: sats),
             total: summary?.totalText(format: sats),
-            detailLabel: "Mint",
-            detailValue: mint?.name ?? "—",
-            detailHint: "Chooses the mint that pays",
-            detailAction: context.canChangeMint && !context.mintChosenInSourceList ? .chooseMint : nil,
+            mintName: context.mintChosenInSourceList ? nil : (mint?.name ?? "—"),
+            canChooseMint: context.canChangeMint && !context.mintChosenInSourceList,
             problem: problem
         )
     }
 }
 
+extension FeeTier {
+    /// The Speed sheet's order.
+    static let fastestFirst: [FeeTier] = [.fast, .normal, .slow]
+}
+
 /// Send → Review for a Bitcoin address, the same anatomy whichever source
-/// pays: compact hero, then the From route row, Speed, Network fee, Total and
-/// Coins or Mint, one reserved note line, and "Send ₿N". Only values change
-/// between sources (content transitions); a re-quote shows pending values at
-/// final height.
+/// pays: compact hero, then four quiet rows (From, Arrives, Network fee,
+/// Total), one reserved note line, and "Send ₿N". The choices most people
+/// never make (speed, a custom rate, coins) are one tap deeper, in the Speed
+/// sheet. Only values change between sources (content transitions); a
+/// re-quote shows pending values at final height.
 struct BitcoinAddressReviewBody<RouteRow: View>: View {
     struct Commit {
         let title: String
@@ -618,26 +654,44 @@ struct BitcoinAddressReviewBody<RouteRow: View>: View {
                 VStack(spacing: 0) {
                     routeRow()
                         .disabled(isWorking)
-                    speedRow
-                    PaymentDetailTextRow(
-                        label: "Network fee",
-                        value: rows.networkFee ?? "—",
-                        isPending: isPending || rows.networkFee == nil && rows.problem == nil
-                    )
-                    PaymentDetailTextRow(
-                        label: "Total",
-                        value: rows.total ?? "—",
-                        isPending: isPending || rows.total == nil && rows.problem == nil
-                    )
-                    // Coins and Mint hold the same height, chevron or not.
+                    // Without Savings there is no route row: the first row
+                    // names the mint, as on every other send.
+                    if let mintName = rows.mintName {
+                        PaymentSourceDetailRow(
+                            label: "Mint",
+                            value: mintName,
+                            accessibilityHint: "Chooses the mint that pays",
+                            action: rows.canChooseMint ? { open(.chooseMint) } : nil
+                        )
+                        .disabled(isWorking)
+                        .accessibilityIdentifier("cashu.send.review.detail")
+                    }
                     PaymentSourceDetailRow(
-                        label: rows.detailLabel,
-                        value: rows.detailValue,
-                        accessibilityHint: rows.detailHint,
-                        action: rows.detailAction.map { action in { open(action) } }
+                        label: "Arrives",
+                        value: rows.speed.value,
+                        accessibilityLabel: "Arrives, \(rows.speed.spokenValue)",
+                        accessibilityHint: "Changes how fast the payment confirms",
+                        inputLabels: ["Arrives", "Speed"],
+                        action: rows.speed.canChange ? { open(.speed) } : nil
                     )
                     .disabled(isWorking)
-                    .accessibilityIdentifier("cashu.send.review.detail")
+                    .accessibilityIdentifier("cashu.send.review.speed")
+                    // The same row as From and Arrives, so all four share one
+                    // height and their values one right edge.
+                    PaymentSourceDetailRow(
+                        label: "Network fee",
+                        value: rows.networkFee ?? "—",
+                        accessibilityLabel: "Network fee, \(rows.networkFee ?? "not known")",
+                        isPending: isPending || rows.networkFee == nil && rows.problem == nil,
+                        action: nil
+                    )
+                    PaymentSourceDetailRow(
+                        label: "Total",
+                        value: rows.total ?? "—",
+                        accessibilityLabel: "Total, \(rows.total ?? "not known")",
+                        isPending: isPending || rows.total == nil && rows.problem == nil,
+                        action: nil
+                    )
                     noteLine
                 }
                 .contentTransition(.opacity)
@@ -663,7 +717,9 @@ struct BitcoinAddressReviewBody<RouteRow: View>: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cashu.send.review")
         .sheet(item: $sheet) { action in
-            RailReviewSheet(action: action, context: context)
+            RailReviewSheet(action: action, rows: rows, context: context) { next in
+                sheet = next
+            }
         }
     }
 
@@ -673,45 +729,6 @@ struct BitcoinAddressReviewBody<RouteRow: View>: View {
         } else {
             sheet = action
         }
-    }
-
-    private var speedRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SpeedSegmentedControl(
-                selected: rows.speed.selected,
-                enabled: isWorking ? [] : rows.speed.enabled,
-                onSelect: { tier in
-                    HapticFeedback.selection()
-                    context.selectSpeed(tier)
-                }
-            )
-            .opacity(rows.speed.customRate == nil ? 1 : 0.6)
-            .accessibilityLabel("Speed")
-            .accessibilityValue(rows.speed.spokenHint)
-
-            HStack(spacing: 8) {
-                Text(rows.speed.hint)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 0)
-                // Same line on both rails: a rate of its own is on-chain only.
-                Button("Custom") { open(.customFee) }
-                    .font(.footnote.weight(.medium))
-                    .opacity(rows.speed.offersCustom ? 1 : 0)
-                    .disabled(!rows.speed.offersCustom || isWorking)
-                    .accessibilityHidden(!rows.speed.offersCustom)
-                    .accessibilityLabel("Custom fee rate")
-                    .accessibilityValue(rows.speed.customRate.map { "\($0) sats per virtual byte" } ?? "Off")
-                    .accessibilityHint("Sets your own fee rate")
-            }
-        }
-        .padding(.vertical, PaymentDetailMetrics.verticalPadding)
-        .paymentDetailColumn()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("cashu.send.review.speed")
     }
 
     /// One line, always reserved, for the plan's note or the rail's problem.
@@ -730,52 +747,20 @@ struct BitcoinAddressReviewBody<RouteRow: View>: View {
     }
 }
 
-/// Slow / Normal / Fast as the native segmented control, with tiers a rail
-/// doesn't offer disabled.
-struct SpeedSegmentedControl: UIViewRepresentable {
-    let selected: FeeTier?
-    let enabled: Set<FeeTier>
-    let onSelect: (FeeTier) -> Void
-
-    func makeUIView(context: Context) -> UISegmentedControl {
-        let control = UISegmentedControl(items: FeeTier.allCases.map(\.title))
-        control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
-        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return control
-    }
-
-    func updateUIView(_ control: UISegmentedControl, context: Context) {
-        context.coordinator.onSelect = onSelect
-        for (index, tier) in FeeTier.allCases.enumerated() {
-            control.setEnabled(enabled.contains(tier), forSegmentAt: index)
-        }
-        let index = selected.flatMap { FeeTier.allCases.firstIndex(of: $0) } ?? UISegmentedControl.noSegment
-        if control.selectedSegmentIndex != index { control.selectedSegmentIndex = index }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
-
-    final class Coordinator: NSObject {
-        var onSelect: (FeeTier) -> Void
-        init(onSelect: @escaping (FeeTier) -> Void) { self.onSelect = onSelect }
-
-        @objc func changed(_ control: UISegmentedControl) {
-            guard FeeTier.allCases.indices.contains(control.selectedSegmentIndex) else { return }
-            onSelect(FeeTier.allCases[control.selectedSegmentIndex])
-        }
-    }
-}
-
 /// The sheets a review's rows open, from the rail that owns them.
 private struct RailReviewSheet: View {
     let action: RailReviewAction
+    let rows: BitcoinReviewRows
     let context: RailReviewContext
+    /// A link in the Speed sheet opens the next sheet in its place.
+    let open: (RailReviewAction) -> Void
 
     @EnvironmentObject private var rails: PaymentRailRegistry
 
     var body: some View {
         switch action {
+        case .speed:
+            speedSheet
         case .customFee:
             OnchainCustomFeeSheet(
                 estimates: rails.onchain.feeEstimates,
@@ -794,6 +779,56 @@ private struct RailReviewSheet: View {
         case .chooseMint:
             EmptyView()
         }
+    }
+
+    /// "Speed": the tiers on offer, fastest first, then what only Savings
+    /// has (a custom rate, coin control).
+    private var speedSheet: some View {
+        var links: [PaymentChoiceLink] = []
+        if rows.speed.offersCustom {
+            links.append(PaymentChoiceLink(
+                id: RailReviewAction.customFee.rawValue,
+                title: "Custom",
+                value: rows.speed.customRate.map { "\($0) sat/vB" },
+                hint: "Sets your own fee rate",
+                identifier: "cashu.send.speed.custom"
+            ))
+        }
+        if let coins = rows.coins {
+            links.append(PaymentChoiceLink(
+                id: RailReviewAction.chooseCoins.rawValue,
+                title: "Coins",
+                value: coins,
+                hint: "Chooses which coins pay for this",
+                identifier: "cashu.send.speed.coins"
+            ))
+        }
+        return PaymentChoiceSheet(
+            title: "Speed",
+            rows: rows.speed.options.map { option in
+                PaymentChoiceRow(
+                    id: option.tier.rawValue,
+                    title: option.tier.title,
+                    supporting: "Arrives in \(option.tier.arrivalHint)",
+                    trailing: option.detail,
+                    isSelected: rows.speed.selected == option.tier,
+                    spokenTitle: "\(option.tier.title), arrives in \(option.tier.spokenArrivalHint)",
+                    inputLabels: [option.tier.title],
+                    identifier: "cashu.send.speed.\(option.tier.rawValue)"
+                )
+            },
+            links: links,
+            footnote: rows.speed.footnote,
+            identifier: "cashu.send.speeds",
+            onPick: { id in
+                guard let tier = FeeTier(rawValue: id) else { return }
+                context.selectSpeed(tier)
+            },
+            onLink: { id in
+                guard let next = RailReviewAction(rawValue: id) else { return }
+                open(next)
+            }
+        )
     }
 }
 

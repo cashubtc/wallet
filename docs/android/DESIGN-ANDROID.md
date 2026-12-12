@@ -323,15 +323,18 @@ like a port, make the Android-native choice instead.
   from, Spending, Testnut" / "Receive to, Savings", and the action "show where
   this payment can come from" / "can go" (TalkBack says it after "Double tap
   to", so §1's hint is worded as an action). Tapping it opens
-  `SourceListSheet`: a `CashuModalBottomSheet` (Material `ModalBottomSheet`)
-  titled "Pay from" / "Receive to" with one `ListItem` per source, each of
-  your mints that can pay (or receive) on-chain as "Spending · <mint>", then
-  "Savings". Rows are `selectable` with `Role.RadioButton` in a
-  `selectableGroup`; supporting text is the tradeoff and balance ("Through
-  your mint · N sat available", "Public on the Bitcoin network · N sat
-  available"; Receive: "Arrives at your mint", "Your own address, public on
-  the Bitcoin network"); the trailing fee shows only from a real quote ("Up to
-  N sat" for a mint, "N sat" for Savings) next to a check slot reserved on
+  `SourceListSheet`, built on `ui/rails/PaymentChoiceSheet` (2026-12-12): a
+  `CashuModalBottomSheet` (Material `ModalBottomSheet`) titled "Pay from" /
+  "Receive to" with one `ListItem` per source, each of your mints that can
+  pay (or receive) on-chain as "Spending · <mint>", then "Savings". Rows are
+  `selectable` with `Role.RadioButton` in a `selectableGroup`; the one
+  supporting line is the balance, then the fee from a real quote only, in
+  words ("849,719 sat available · fee up to 1,022 sat", "79,438 sat
+  available · fee 281 sat"; Receive: "Arrives at your mint", "Your own
+  address"); the trade-off is said once in the sheet's footnote ("Spending
+  pays through your mint. Savings pays from your own Bitcoin, and its
+  payments are public on the Bitcoin network."); nothing trails a row but
+  the check slot, reserved on
   every row. A source the router marked unaffordable or failed stays listed,
   disabled (content at 38%), its reason replacing the supporting text ("Not
   enough · N sat available", or the failure's first sentence); a mint the
@@ -342,8 +345,11 @@ like a port, make the Android-native choice instead.
   no chevron and no action. The row isn't composed for Lightning, ecash or
   while Savings is unavailable: there the Bitcoin review's last row "Mint"
   keeps its chevron to the mint picker (more than one mint), and Receive's
-  "To" row names the mint, inert. The on-chain Review's fee tiers are a
-  `SingleChoiceSegmentedButtonRow`; Custom fee, Coins and Speed up are
+  "To" row names the mint, inert. `PaymentChoiceSheet` is the one sheet for
+  every payment choice (source, speed): centred title, `ListItem` rows at
+  least 56 dp tall with one supporting line, an optional trailing fact and a
+  reserved check slot, optional links under a `HorizontalDivider` (title,
+  value, chevron) and one footnote. Custom fee, Coins and Speed up are
   `CashuModalBottomSheet`s.
   Why: the wallet decides and says so in one quiet row; a list of sources
   with their balance and fee is Android's native picker for this, holds a
@@ -403,25 +409,31 @@ like a port, make the Android-native choice instead.
   `rails.onchain`, `BdkOnchain` or `org.bitcoindevkit`.
   Why: the router, not the screen, decides how money moves; a third rail
   joins the ordering and the generic review without screen changes.
-- **One look for both sources** (2026-12-10, updated 2026-12-11,
-  onchain-wallet.md §8): a Bitcoin address reviews in one anatomy,
+- **One look for both sources** (2026-12-10, rebuilt 2026-12-12,
+  onchain-wallet.md §8 and §9): a Bitcoin address reviews in one anatomy,
   `ui/rails/BitcoinAddressReview`, whichever source pays: the compact hero
-  (`BitcoinReviewTopFraction`, `BitcoinReviewHeroHeight`), then the From route
-  row, Speed (Slow / Normal / Fast `SingleChoiceSegmentedButtonRow`, the
-  arrival hint, Custom and Try again at the end of the "Speed" line), Network
-  fee, Total, Coins / Mint, one note line and "Send <amount>". Each rail only supplies values (`cashuBitcoinReviewModel`,
-  `onchainBitcoinReviewModel`), rendered from one call site: the mint's Speed
-  tiers are its on-chain `fee_options` by `estimated_blocks` (≤ 2 Fast, ≤ 12
-  Normal, else Slow; tiers it doesn't offer disabled; Custom laid out but
-  invisible), its fee "Up to N", "Mint" with the mint's name (no chevron: the
-  mint is chosen in the source list); the wallet's tiers, exact fee, "Coins"
-  with "Automatic" / "N coins" (chevron: coin control). Every row is one line
-  at a fixed height (`BitcoinValueRow`; the note line is always two lines
-  tall), values cross-fade
+  (`BitcoinReviewTopFraction`, `BitcoinReviewHeroHeight`), then four rows,
+  From (the route row; Mint without Savings), Arrives, Network fee and
+  Total, one note line and "Send <amount>". There is no segmented control,
+  no Custom button and no Coins or Mint last row. Each rail only supplies
+  values (`cashuBitcoinReviewModel`, `onchainBitcoinReviewModel`), rendered
+  from one call site. Arrives says when ("~1 hr", "Custom · 5 sat/vB",
+  "Checking…", "Set a fee rate") and, when there is something to choose,
+  opens `SpeedSheet` (a `PaymentChoiceSheet` titled "Speed"): Fast, Normal,
+  Slow, fastest first, each "Arrives in ~10 min" with the wallet's rate ("5
+  sat/vB") or the mint's reserve for its cheapest option at that speed ("Fee
+  up to 900 sat"; the mint's `fee_options` by `estimated_blocks`, ≤ 2 Fast,
+  ≤ 12 Normal, else Slow; a speed it doesn't offer isn't listed); for
+  Savings the links Custom and Coins ("Automatic" / "N coins"), and the
+  footnote "A higher fee confirms sooner." / "Your mint sets these fees."
+  Every row is one line at a fixed height (`BitcoinValueRow`, the chevron's
+  place reserved so the values share one right edge; the note line is always
+  two lines tall), values cross-fade
   (`AnimatedContent` + `quietFade`), and a pending value is a `SkeletonValue`
-  in its row: planning, a flip, a Speed, mint or coin choice never show a
-  spinner face, never reflow, never resize the sheet. The note line holds the
-  §7 notes, the source's shortfall (caution) or failure (error, with Retry).
+  in its row: planning, another source, a speed, mint or coin choice never
+  show a spinner face, never reflow, never resize the sheet. The note line
+  holds the §7 notes, the source's shortfall (caution) or failure (error,
+  with Retry; "Try again" when fee estimates failed).
   While the mint isn't the selected source it is only evaluated from its
   balance, never asked (it never learns the destination, §7 step 2); picking
   it fetches its quote then, its rows pending in place

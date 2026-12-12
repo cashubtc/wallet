@@ -1,33 +1,12 @@
 package com.cashu.me.ui.rails
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.Core.Rails.Cashu.CashuMeltDetail
 import com.cashu.me.Core.Rails.PaymentPrivacy
 import com.cashu.me.Core.Rails.PaymentRailID
@@ -35,14 +14,7 @@ import com.cashu.me.Core.Rails.RailQuoteResult
 import com.cashu.me.Core.Rails.RouteNote
 import com.cashu.me.Core.Rails.RouteOption
 import com.cashu.me.Core.Rails.RoutePlan
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Models.MintInfo
-import com.cashu.me.ui.components.CashuModalBottomSheet
-import com.cashu.me.ui.components.CompactSheetContent
-import com.cashu.me.ui.components.FlowSheetTitle
-import com.cashu.me.ui.components.rememberSheetDismissAction
-import com.cashu.me.ui.theme.CashuTheme
 
 /*
  * Savings and Spending (docs/product/onchain-wallet.md §1): the wallet picks
@@ -86,9 +58,9 @@ data class RouteSource(
     val key: RouteSourceKey,
     /** "Spending · Testnut" / "Savings": the list row's title and the route row's value. */
     val title: String,
-    /** The tradeoff and balance, or the reason the source can't be picked. */
+    /** What it can spend (or where it arrives), or the reason the source can't be picked. */
     val supporting: String,
-    /** The fee from a real quote ("Up to 1,022 sat", "281 sat"); never an invented number. */
+    /** The fee from a real quote ("Fee up to 1,022 sat", "Fee 281 sat"); never an invented number. */
     val fee: String? = null,
     val selected: Boolean = false,
     val enabled: Boolean = true,
@@ -100,11 +72,28 @@ object RouteSourceCopy {
 
     fun spending(mintName: String?): String = mintName?.takeIf { it.isNotBlank() }?.let { "$Spending · $it" } ?: Spending
 
-    fun sendSpendingSupporting(available: String) = "Through your mint · $available available"
-    fun sendSavingsSupporting(available: String) = "Public on the Bitcoin network · $available available"
+    /**
+     * One line per row: what the source can spend. The trade-off is said
+     * once, under the list ([listFootnote]).
+     */
+    fun sendSupporting(available: String) = "$available available"
     const val ReceiveSpendingSupporting = "Arrives at your mint"
-    const val ReceiveSavingsSupporting = "Your own address, public on the Bitcoin network"
+    const val ReceiveSavingsSupporting = "Your own address"
     fun notEnough(available: String) = "Not enough · $available available"
+
+    /** A quote's fee in words: "Fee up to 1,022 sat" (a mint's reserve) or "Fee 281 sat". */
+    fun fee(amount: String, isUpperBound: Boolean) = if (isUpperBound) "Fee up to $amount" else "Fee $amount"
+
+    /** The row's one supporting line: "849,719 sat available · fee up to 1,022 sat". */
+    fun supportingLine(supporting: String, fee: String?): String =
+        if (fee == null) supporting else "$supporting · ${fee.replaceFirstChar { it.lowercase() }}"
+
+    /** The trade-off between the sources, said once under the list. */
+    fun listFootnote(direction: RouteDirection): String = if (direction == RouteDirection.Send) {
+        "Spending pays through your mint. Savings pays from your own Bitcoin, and its payments are public on the Bitcoin network."
+    } else {
+        "Spending arrives at your mint. Savings arrives at your own address, which is public on the Bitcoin network."
+    }
 
     /** "Pay from, Spending, Testnut" / "Receive to, Savings". */
     fun spokenRoute(direction: RouteDirection, value: String): String =
@@ -155,16 +144,14 @@ fun sendRouteSources(
             val title = RouteSourceCopy.spending(mint.name)
             val isSelected = selected?.railId == PaymentRailID.Cashu && selected.mintUrl == mint.url
             sources += if (mint.url == pricedMint) {
-                optionSource(key, title, cashu, mint.balance, isSelected, formatSats) {
-                    RouteSourceCopy.sendSpendingSupporting(it)
-                }
+                optionSource(key, title, cashu, mint.balance, isSelected, formatSats)
             } else {
                 val affordable = amount > 0 && amount <= mint.balance
                 RouteSource(
                     key = key,
                     title = title,
                     supporting = if (affordable) {
-                        RouteSourceCopy.sendSpendingSupporting(formatSats(mint.balance))
+                        RouteSourceCopy.sendSupporting(formatSats(mint.balance))
                     } else {
                         RouteSourceCopy.notEnough(formatSats(mint.balance))
                     },
@@ -183,7 +170,7 @@ fun sendRouteSources(
             balance = available(option.railId),
             selected = selected?.railId == option.railId,
             formatSats = formatSats,
-        ) { RouteSourceCopy.sendSavingsSupporting(it) }
+        )
     }
     return sources
 }
@@ -195,15 +182,14 @@ private fun optionSource(
     balance: Long,
     selected: Boolean,
     formatSats: (Long) -> String,
-    supporting: (String) -> String,
 ): RouteSource = when (val result = option.result) {
     is RailQuoteResult.Quoted -> RouteSource(
         key = key,
         title = title,
-        supporting = supporting(formatSats(balance)),
+        supporting = RouteSourceCopy.sendSupporting(formatSats(balance)),
         // An estimate (the mint not asked yet) has no fee to show.
         fee = result.quote.takeUnless { option.estimated }?.let { quote ->
-            if (quote.feeIsUpperBound) "Up to ${formatSats(quote.feeSat)}" else formatSats(quote.feeSat)
+            RouteSourceCopy.fee(formatSats(quote.feeSat), quote.feeIsUpperBound)
         },
         selected = selected,
     )
@@ -328,18 +314,20 @@ fun RouteRow(
             contentDescription = value?.let { RouteSourceCopy.spokenRoute(direction, it) },
             onClickLabel = direction.actionLabel,
             role = Role.Button,
+            // A single source has no chevron but keeps its place.
+            reserveTrailingSlot = true,
         )
     }
 }
 
 /**
- * The source list (§1): a Material bottom sheet of [ListItem]s titled "Pay
- * from" or "Receive to". Each row shows the source, its tradeoff and balance
- * (or why it can't be picked), the fee when a real quote has one, and a check
- * on the selected row. Picking a row closes the sheet, then [onSelect] runs.
- * The rows are the same in every state, so the sheet keeps its height.
+ * The source list (§1): the shared choice sheet (§9) titled "Pay from" or
+ * "Receive to". Each row shows the source, what it can spend (or why it
+ * can't be picked), the fee when a real quote has one, and a check on the
+ * selected row; the trade-off between the sources is said once, in the
+ * footnote. Picking a row closes the sheet, then [onSelect] runs. The rows
+ * are the same in every state, so the sheet keeps its height.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SourceListSheet(
     direction: RouteDirection,
@@ -347,108 +335,23 @@ fun SourceListSheet(
     onSelect: (RouteSource) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val dismiss = rememberSheetDismissAction(sheetState)
-    CashuModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetGesturesEnabled = !dismiss.isDismissing,
-        containerColor = CashuTheme.colors.compactSheetContainer,
-    ) {
-        CompactSheetContent {
-            SourceList(
-                direction = direction,
-                sources = sources,
-                onSelect = { source -> dismiss { onSelect(source) } },
-                modifier = Modifier.navigationBarsPadding(),
-            )
-        }
-    }
-}
-
-/** The sheet's content: its title and one [ListItem] per source. */
-@Composable
-internal fun SourceList(
-    direction: RouteDirection,
-    sources: List<RouteSource>,
-    onSelect: (RouteSource) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberWalletHaptics()
-    Column(modifier = modifier.fillMaxWidth().testTag(RouteSourceTags.List)) {
-        FlowSheetTitle(title = direction.listTitle)
-        Column(Modifier.fillMaxWidth().selectableGroup()) {
-            sources.forEach { source ->
-                SourceListItem(
-                    source = source,
-                    onClick = {
-                        haptics.perform(WalletHaptic.Selection)
-                        onSelect(source)
-                    },
-                )
-            }
-        }
-        Spacer(Modifier.height(CashuTheme.spacing.default))
-    }
-}
-
-@Composable
-private fun SourceListItem(source: RouteSource, onClick: () -> Unit) {
-    val alpha = if (source.enabled) 1f else 0.38f
-    ListItem(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectable(
+    PaymentChoiceSheet(
+        title = direction.listTitle,
+        rows = sources.map { source ->
+            PaymentChoiceRow(
+                id = RouteSourceTags.source(source.key),
+                title = source.title,
+                // The fee follows the balance on the supporting line, so a
+                // long mint name keeps the title's whole width.
+                supporting = RouteSourceCopy.supportingLine(source.supporting, source.fee),
                 selected = source.selected,
                 enabled = source.enabled,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
-            .testTag(RouteSourceTags.source(source.key)),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = {
-            Text(
-                text = source.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
             )
         },
-        supportingContent = {
-            Text(
-                text = source.supporting,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
-            )
-        },
-        trailingContent = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-            ) {
-                source.fee?.let { fee ->
-                    Text(
-                        text = fee,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
-                        maxLines = 1,
-                    )
-                }
-                // Reserved on every row, so the fee column lines up and a
-                // new selection moves only the check.
-                Box(Modifier.size(CashuTheme.spacing.section), contentAlignment = Alignment.Center) {
-                    if (source.selected) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(CashuTheme.spacing.section),
-                        )
-                    }
-                }
-            }
-        },
+        onPick = { id -> sources.firstOrNull { RouteSourceTags.source(it.key) == id }?.let(onSelect) },
+        onDismiss = onDismiss,
+        footnote = RouteSourceCopy.listFootnote(direction),
+        tag = RouteSourceTags.List,
     )
 }
 

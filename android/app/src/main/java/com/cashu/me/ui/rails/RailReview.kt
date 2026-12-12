@@ -11,6 +11,8 @@ import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestParser
 import com.cashu.me.Core.Rails.Cashu.CashuMeltDetail
 import com.cashu.me.Core.Rails.Cashu.CashuQuoteOptions
+import com.cashu.me.Core.Rails.Cashu.MintOnchainFeeTiers
+import com.cashu.me.Core.Rails.FeeTier
 import com.cashu.me.Core.Rails.PaymentPrivacy
 import com.cashu.me.Core.Rails.RailQuoteResult
 import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
@@ -68,13 +70,12 @@ internal class RailReviewContext(
     val onChangeAmount: (() -> Unit)?,
     /**
      * Opens the mint picker: a Lightning review's mint row, and a Bitcoin
-     * review's Mint row only while there is no route row (no Savings), since
-     * the source list is where a mint is chosen otherwise.
+     * review's Mint row, which stands in for the route row only while there
+     * is none (no Savings), since the source list is where a mint is chosen
+     * otherwise.
      */
     val onPickMint: () -> Unit,
     val canPickMint: Boolean,
-    /** The source a plan still being made starts from: which last row its pending rows show. */
-    val planningPrivacy: PaymentPrivacy = PaymentPrivacy.Private,
 )
 
 /**
@@ -104,7 +105,10 @@ internal fun RailReview(option: RouteOption?, context: RailReviewContext) {
         }
         // One call site for every rail and the pending state, so a source pick or a
         // re-quote only changes values, which cross-fade in place.
-        BitcoinAddressReview(model, context)
+        BitcoinAddressReview(model, context, onSpeed = { state.speedOpen = true })
+        if (state.speedOpen && model.speed.canChange) {
+            SpeedSheet(model.speed, onDismiss = { state.speedOpen = false })
+        }
         if (detail is OnchainQuoteDetail) OnchainReviewSheets(state, detail, context)
         return
     }
@@ -117,6 +121,7 @@ internal fun RailReview(option: RouteOption?, context: RailReviewContext) {
 /** What the Bitcoin-address review remembers between quotes: a choice not yet priced, and its sheets. */
 internal class BitcoinReviewState {
     var pendingOptions by mutableStateOf<RailQuoteOptions?>(null)
+    var speedOpen by mutableStateOf(false)
     var customFeeOpen by mutableStateOf(false)
     var coinControlOpen by mutableStateOf(false)
 
@@ -128,25 +133,33 @@ internal class BitcoinReviewState {
     }
 }
 
-/** The rows while the plan is being priced: the same anatomy, every value pending. */
+/**
+ * The rows while the plan is being priced: the same anatomy, every value
+ * pending. Arrives says so in words; nothing can be chosen yet.
+ */
 internal fun pendingBitcoinReviewModel(context: RailReviewContext) = BitcoinReviewModel(
     amountSat = context.amountSats,
-    speed = SpeedModel(selected = null, enabled = emptySet(), hint = "", onSelect = {}),
+    speed = SpeedModel(
+        selected = null,
+        value = CheckingSpeedValue,
+        spokenValue = "checking the fee",
+        options = emptyList(),
+        footnote = "",
+        onSelect = {},
+    ),
     networkFee = null,
     total = null,
-    source = SourceDetail(
-        label = if (context.planningPrivacy == PaymentPrivacy.Private) MintRowLabel else CoinsRowLabel,
-        value = null,
-    ),
+    mint = MintRowModel(name = null).takeIf { context.routeRow == null },
     note = reviewNote(context, own = null),
     sendEnabled = false,
 )
 
 /**
- * Spending's values (§8): Speed from the mint's on-chain fee options (tiers
- * it doesn't offer disabled), the fee reserve as "Up to", and the Mint row
- * with the mint's name. The mint is chosen in the source list; only without
- * a route row (no Savings) does the Mint row open the mint picker.
+ * Spending's values (§8): Arrives from the mint's on-chain fee options (one
+ * speed per tier it offers, each with its reserve, for the Speed sheet) and
+ * the fee reserve as "Up to". The mint is chosen in the source list; only
+ * without a route row (no Savings) does the review name it in a Mint row,
+ * which opens the mint picker when another mint can pay.
  */
 internal fun cashuBitcoinReviewModel(
     result: RailQuoteResult,
@@ -169,21 +182,30 @@ internal fun cashuBitcoinReviewModel(
         )
         is RailQuoteResult.Failed -> ReviewNote(result.message, NoticeSeverity.Error, "Retry", context.onRetry)
     }
+    // One speed per tier the mint offers, with the reserve a quote for that
+    // tier takes, fastest first.
+    val offered = detail.meltQuote?.onchainFeeOptions.orEmpty()
+    val options = FeeTier.fastestFirst.mapNotNull { tier ->
+        MintOnchainFeeTiers.option(offered, tier)?.let { SpeedOption(tier, "Fee up to ${sats(it.feeReserve)}") }
+    }
     return BitcoinReviewModel(
         amountSat = meltQuote?.amount ?: context.amountSats,
         speed = SpeedModel(
             selected = selected,
-            enabled = detail.offeredTiers,
-            hint = selected?.arrivalHint ?: "Set by your mint",
+            value = selected?.arrivalHint
+                ?: if (detail.meltQuote == null && waiting) CheckingSpeedValue else UnknownSpeedValue,
+            spokenValue = selected?.let { "in ${it.spokenArrivalHint}" }
+                ?: if (detail.meltQuote == null && waiting) "checking the mint's fee" else "not known",
+            options = options,
+            footnote = "Your mint sets these fees.",
             onSelect = { tier -> state.choose(current.copy(feeTier = tier), current, context) },
         ),
         networkFee = meltQuote?.let { "Up to ${sats(it.feeReserve)}" } ?: unpriced,
         total = meltQuote?.let { "${sats(it.totalAmount)} + mint fees" } ?: unpriced,
-        source = SourceDetail(
-            label = MintRowLabel,
-            value = detail.mint?.name ?: detail.mintUrl?.let(::mintHost) ?: "Unavailable",
-            onClick = context.onPickMint.takeIf { context.routeRow == null && context.canPickMint },
-        ),
+        mint = MintRowModel(
+            name = detail.mint?.name ?: detail.mintUrl?.let(::mintHost) ?: "Unavailable",
+            onClick = context.onPickMint.takeIf { context.canPickMint },
+        ).takeIf { context.routeRow == null },
         note = reviewNote(context, own),
         sendEnabled = result is RailQuoteResult.Quoted && context.payable && !waiting,
     )
@@ -244,7 +266,13 @@ private fun railOwnPaymentDetails(
 }
 
 internal const val MintRowLabel = "Mint"
-internal const val CoinsRowLabel = "Coins"
+internal const val ArrivesRowLabel = "Arrives"
+
+/** The Arrives row while rates or the mint's quote are on their way. */
+internal const val CheckingSpeedValue = "Checking…"
+
+/** The Arrives row when the mint didn't say how long its option takes. */
+internal const val UnknownSpeedValue = "—"
 
 private fun mintHost(url: String): String =
     runCatching { java.net.URI.create(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: url

@@ -49,12 +49,24 @@ data class RailActivity(
 
 /**
  * The fee choices on the on-chain Review (§5): Slow / Normal / Fast, each a
- * confirmation target and the arrival hint shown under the picker.
+ * confirmation target and the arrival hint the Arrives row and the Speed
+ * sheet show.
  */
-enum class FeeTier(val title: String, val targetBlocks: Int, val arrivalHint: String) {
-    Slow("Slow", 144, "~1 day"),
-    Normal("Normal", 6, "~1 hr"),
-    Fast("Fast", 1, "~10 min"),
+enum class FeeTier(
+    val title: String,
+    val targetBlocks: Int,
+    val arrivalHint: String,
+    /** Spoken form of [arrivalHint]. */
+    val spokenArrivalHint: String,
+) {
+    Slow("Slow", 144, "~1 day", "about a day"),
+    Normal("Normal", 6, "~1 hr", "about an hour"),
+    Fast("Fast", 1, "~10 min", "about 10 minutes");
+
+    companion object {
+        /** The Speed sheet's order. */
+        val fastestFirst: List<FeeTier> = listOf(Fast, Normal, Slow)
+    }
 }
 
 /** A fee picked on Review: a tier, or a custom sat/vB rate. */

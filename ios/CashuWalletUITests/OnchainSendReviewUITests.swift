@@ -61,7 +61,7 @@ final class OnchainSendReviewUITests: UITestBase {
         let send = app.buttons["cashu.send.onchain.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         XCTAssertTrue(send.label.hasPrefix("Send") || send.label.hasPrefix("Try"), "One commit for both sources: \(send.label)")
-        XCTAssertEqual(detailRow.label, "Mint", "Spending's last row names the mint")
+        XCTAssertFalse(detailRow.exists, "From names the mint: no separate Mint row")
 
         let before = layout(send: send)
         attach("Review, Spending")
@@ -70,18 +70,22 @@ final class OnchainSendReviewUITests: UITestBase {
         XCTAssertTrue(spendingSource.isSelected, "Spending carries the checkmark")
         assertDisabledWithReason(spendingSource)
         XCTAssertTrue(savingsSource.isEnabled, "Savings can pay")
-        XCTAssertTrue((savingsSource.value as? String)?.contains("Public on the Bitcoin network") == true,
+        XCTAssertTrue((savingsSource.value as? String)?.contains("available") == true,
                       String(describing: savingsSource.value))
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "public on the Bitcoin network")).firstMatch.exists,
+            "The trade-off is said once, under the list"
+        )
         attach("Pay from, Spending selected")
         tapWhenReady(savingsSource)
         XCTAssertTrue(app.navigationBars["Pay from"].waitForNonExistence(timeout: 5), "Picking a source closes the list")
 
         XCTAssertTrue(waitForLabel(of: routeRow, "Pay from, Savings"), "The route row names Savings")
         require(feeRow(containing: "846"), "Normal pays 6 sat/vB", timeout: 10)
-        XCTAssertTrue(app.buttons["Normal"].isSelected, "Normal is the default speed")
+        XCTAssertTrue(waitForLabel(of: speedRow, "Arrives, in about an hour"), "Normal is the default speed")
         XCTAssertTrue(send.waitUntilEnabled(true, timeout: 10), "The Savings payment can be sent")
         XCTAssertTrue(send.label.hasPrefix("Send"), send.label)
-        XCTAssertEqual(detailRow.label, "Coins", "Savings' last row is coin control")
+        XCTAssertFalse(app.buttons["Normal"].exists, "Speeds are one tap deeper, not on the review")
 
         let after = layout(send: send)
         attach("Review, Savings")
@@ -94,10 +98,15 @@ final class OnchainSendReviewUITests: UITestBase {
         attach("Pay from, Savings selected")
         closeSourceList(title: "Pay from")
 
-        let fast = app.buttons["Fast"]
-        tapWhenReady(fast)
-        require(feeRow(containing: "1,692"), "Tapping Fast must price the fast tier (12 sat/vB)")
-        XCTAssertTrue(fast.isSelected, "Fast should read as selected")
+        // Speed is one tap deeper: the Arrives row opens the Speed sheet.
+        tapWhenReady(speedRow)
+        XCTAssertTrue(app.navigationBars["Speed"].waitForExistence(timeout: 5), "Arrives should open Speed")
+        XCTAssertTrue(app.buttons["cashu.send.speed.normal"].isSelected, "Normal carries the checkmark")
+        attach("Speed, Savings")
+        tapWhenReady(app.buttons["cashu.send.speed.fast"])
+        XCTAssertTrue(app.navigationBars["Speed"].waitForNonExistence(timeout: 5), "Picking a speed closes the sheet")
+        require(feeRow(containing: "1,692"), "Fast must price the fast tier (12 sat/vB)")
+        XCTAssertTrue(waitForLabel(of: speedRow, "Arrives, in about 10 minutes"), "The row says when Fast arrives")
         assertSameLayout(before, layout(send: send))
 
         // Fee and total are on screen above the Send button, not under it.
@@ -106,8 +115,10 @@ final class OnchainSendReviewUITests: UITestBase {
         XCTAssertLessThanOrEqual(total.frame.maxY, send.frame.minY, "Total must sit above Send")
         XCTAssertTrue(total.isHittable, "Total must be visible without scrolling")
 
-        // Coins opens coin control.
-        let coins = app.buttons["cashu.send.review.detail"]
+        // Coin control sits under the speeds.
+        tapWhenReady(speedRow)
+        let coins = app.buttons["cashu.send.speed.coins"]
+        XCTAssertTrue(coins.waitForExistence(timeout: 5), "Coins is listed under the speeds")
         XCTAssertEqual(coins.value as? String, "Automatic")
         tapWhenReady(coins)
         XCTAssertTrue(app.navigationBars["Coins"].waitForExistence(timeout: 5), "Coins should open coin control")
@@ -205,6 +216,7 @@ final class OnchainSendReviewUITests: UITestBase {
     private typealias Layout = [(name: String, frame: CGRect)]
 
     private var detailRow: XCUIElement { app.descendants(matching: .any)["cashu.send.review.detail"] }
+    private var speedRow: XCUIElement { app.descendants(matching: .any)["cashu.send.review.speed"] }
 
     /// The review's frame and each row's position.
     private func layout(send: XCUIElement) -> Layout {
@@ -214,8 +226,8 @@ final class OnchainSendReviewUITests: UITestBase {
         let fee = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Network fee")).firstMatch
         let total = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Total")).firstMatch
         let elements: [(String, XCUIElement)] = [
-            ("review", review), ("From", route), ("Speed", speed), ("Network fee", fee),
-            ("Total", total), ("Coins/Mint", detailRow), ("Send", send),
+            ("review", review), ("From", route), ("Arrives", speed), ("Network fee", fee),
+            ("Total", total), ("Send", send),
         ]
         return elements.map { name, element in
             XCTAssertTrue(element.waitForExistence(timeout: 10), "\(name) should be on the review")
@@ -258,11 +270,11 @@ final class OnchainSendReviewUITests: UITestBase {
         return SourceList(frame: list.frame, rows: [spendingSource.label, savingsSource.label])
     }
 
+    /// Closes the list by tapping the row that is already selected, which
+    /// changes nothing.
     private func closeSourceList(title: String) {
-        app.swipeDown(velocity: .fast)
-        if app.navigationBars[title].exists {
-            app.navigationBars[title].swipeDown(velocity: .fast)
-        }
+        let selected = savingsSource.isSelected ? savingsSource : spendingSource
+        tapWhenReady(selected)
         XCTAssertTrue(app.navigationBars[title].waitForNonExistence(timeout: 5), "\(title) should close")
     }
 
@@ -279,7 +291,8 @@ final class OnchainSendReviewUITests: UITestBase {
         XCTAssertFalse(row.isEnabled, "\(row.label) can't pay, so it's disabled", file: file, line: line)
         let reason = row.value as? String ?? ""
         XCTAssertFalse(reason.isEmpty, "\(row.label) says why", file: file, line: line)
-        XCTAssertFalse(reason.hasPrefix("Through your mint"), "the reason replaces the supporting text: \(reason)", file: file, line: line)
+        XCTAssertFalse(reason.hasSuffix("available") && !reason.hasPrefix("Not enough"),
+                       "the reason replaces the balance line: \(reason)", file: file, line: line)
     }
 
     private func waitForLabel(of element: XCUIElement, _ label: String, timeout: TimeInterval = 10) -> Bool {

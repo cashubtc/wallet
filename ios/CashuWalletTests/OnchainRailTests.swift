@@ -698,7 +698,11 @@ final class PrivacyDefaultPersistenceTests: XCTestCase {
         XCTAssertEqual(PaymentSourceCopy.accessibilityHint(.send), "Shows where this payment can come from")
         XCTAssertEqual(PaymentSourceCopy.accessibilityHint(.receive), "Shows where this payment can go")
         XCTAssertEqual(PaymentSourceCopy.receiveSpending, "Arrives at your mint")
-        XCTAssertEqual(PaymentSourceCopy.receiveSavings, "Your own address, public on the Bitcoin network")
+        XCTAssertEqual(PaymentSourceCopy.receiveSavings, "Your own address")
+        // The trade-off is said once, under the list.
+        XCTAssertTrue(PaymentSourceCopy.listFootnote(.send).contains("public on the Bitcoin network"))
+        XCTAssertTrue(PaymentSourceCopy.listFootnote(.receive).contains("public on the Bitcoin network"))
+        XCTAssertFalse((PaymentSourceCopy.listFootnote(.send) + PaymentSourceCopy.listFootnote(.receive)).lowercased().contains("private"))
         XCTAssertEqual(PaymentSourceCopy.firstSentence("Couldn't reach the mint. Try again later."), "Couldn't reach the mint.")
         XCTAssertEqual(PaymentSourceCopy.firstSentence("The mint didn't answer"), "The mint didn't answer.")
     }

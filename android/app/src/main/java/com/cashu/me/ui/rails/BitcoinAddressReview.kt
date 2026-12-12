@@ -21,19 +21,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -64,35 +59,61 @@ internal class BitcoinReviewModel(
     val speed: SpeedModel,
     val networkFee: String?,
     val total: String?,
-    /** The last row: Coins (Savings) or Mint (Spending), same height either way. */
-    val source: SourceDetail,
+    /**
+     * Spending without a route row (no Savings): the review's first row names
+     * the mint instead. Null where the From row names the source.
+     */
+    val mint: MintRowModel? = null,
     val note: ReviewNote?,
     val sendEnabled: Boolean,
 )
 
-/** The Speed row: Slow / Normal / Fast, the arrival hint, and the rail's extra actions. */
+/**
+ * The Arrives row and the Speed sheet it opens (§5, §9): when the payment is
+ * likely to confirm, the speeds this source can pay at, and what only
+ * Savings has (a custom rate, coin control).
+ */
 internal class SpeedModel(
     /** The selected tier; null for a custom rate or while unknown. */
     val selected: FeeTier?,
-    /** The tiers this rail offers now; the others are disabled. */
-    val enabled: Set<FeeTier>,
-    val hint: String,
+    /** The Arrives row's value: "~1 hr", "Custom · 5 sat/vB", "Checking…". */
+    val value: String,
+    /** [value] as TalkBack says it after "Arrives, ". */
+    val spokenValue: String,
+    /** The speeds this source can pay at, fastest first. */
+    val options: List<SpeedOption>,
+    /** Under the Speed sheet's rows. */
+    val footnote: String,
     val onSelect: (FeeTier) -> Unit,
-    /** "Custom" one tap deeper (on-chain); null keeps its place, invisible. */
-    val customLabel: String = "Custom",
+    /** Savings: the custom rate that is set ("5 sat/vB"), the Custom link's value. */
+    val customRate: String? = null,
+    /** Savings: a custom rate is one tap deeper. */
     val onCustom: (() -> Unit)? = null,
-    /** "Try again" on failed fee estimates. */
-    val onRetry: (() -> Unit)? = null,
+    /** Savings: what coin control is set to ("Automatic", "2 coins"). */
+    val coins: String? = null,
+    val onCoins: (() -> Unit)? = null,
+) {
+    /** With one speed and nothing to set, the row only names it. */
+    val canChange: Boolean get() = options.size > 1 || onCustom != null
+}
+
+/** One speed on offer, for the Speed sheet. */
+internal data class SpeedOption(
+    val tier: FeeTier,
+    /**
+     * What it costs, from real numbers only: the wallet's rate ("12 sat/vB")
+     * or the mint's reserve ("Fee up to 1,554 sat").
+     */
+    val detail: String? = null,
 )
 
 /**
- * The review's last row (§8): "Coins" with "Automatic" / "N coins" and a
- * chevron to coin control (Savings), or "Mint" with the mint's name and no
- * chevron (Spending; the mint is chosen in the source list).
+ * The Mint row of a wallet without Savings (§8): the mint's name (null while
+ * the plan is priced), with a chevron to the mint picker when another mint
+ * can pay.
  */
-internal class SourceDetail(
-    val label: String,
-    val value: String?,
+internal class MintRowModel(
+    val name: String?,
     val onClick: (() -> Unit)? = null,
 )
 
@@ -106,14 +127,19 @@ internal class ReviewNote(
 
 /**
  * Send → Review for a Bitcoin address, both sources (§8): one anatomy at one
- * height. The hero amount, then the From route row, Speed, Network fee,
- * Total and Coins / Mint, one reserved note line and "Send <amount>". Every
- * row is one line at a fixed size and always present, so picking another
- * source (or a re-quote) changes only values, which cross-fade in place:
- * nothing reflows and the sheet never resizes.
+ * height. The hero amount, then four quiet rows (From, Arrives, Network fee,
+ * Total), one reserved note line and "Send <amount>". The choices most people
+ * never make (speed, a custom rate, coins) are one tap deeper, in the Speed
+ * sheet [onSpeed] opens. Every row is one line at a fixed size and always
+ * present, so picking another source (or a re-quote) changes only values,
+ * which cross-fade in place: nothing reflows and the sheet never resizes.
  */
 @Composable
-internal fun BitcoinAddressReview(model: BitcoinReviewModel, context: RailReviewContext) {
+internal fun BitcoinAddressReview(
+    model: BitcoinReviewModel,
+    context: RailReviewContext,
+    onSpeed: () -> Unit = {},
+) {
     val formatter = context.formatter
     BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag(BitcoinReviewTags.Root)) {
         val scaffoldHeight = maxHeight
@@ -163,19 +189,51 @@ internal fun BitcoinAddressReview(model: BitcoinReviewModel, context: RailReview
                         .fillMaxWidth()
                         .padding(top = CashuTheme.spacing.snug),
                 ) {
-                    context.routeRow?.let { row ->
-                        Box(Modifier.testTag(BitcoinReviewTags.Route)) { row() }
+                    val routeRow = context.routeRow
+                    val mint = model.mint
+                    if (routeRow != null) {
+                        Box(Modifier.testTag(BitcoinReviewTags.Route)) { routeRow() }
+                    } else if (mint != null) {
+                        // Without Savings there is no route row: the first
+                        // row names the mint, as on every other send.
+                        BitcoinValueRow(
+                            label = MintRowLabel,
+                            value = mint.name,
+                            tag = BitcoinReviewTags.Source,
+                            onClick = mint.onClick,
+                            trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight.takeIf { mint.onClick != null },
+                            monospaced = false,
+                            onClickLabel = "choose the mint that pays",
+                            role = Role.Button,
+                            reserveTrailingSlot = true,
+                        )
                     }
-                    SpeedBlock(model.speed)
-                    BitcoinValueRow(label = "Network fee", value = model.networkFee, tag = BitcoinReviewTags.NetworkFee)
-                    BitcoinValueRow(label = "Total", value = model.total, tag = BitcoinReviewTags.Total)
+                    val speed = model.speed
+                    // A pending speed says so in words ("Checking…"), so the
+                    // row never waits as a skeleton.
                     BitcoinValueRow(
-                        label = model.source.label,
-                        value = model.source.value,
-                        tag = BitcoinReviewTags.Source,
-                        onClick = model.source.onClick,
-                        trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight.takeIf { model.source.onClick != null },
+                        label = ArrivesRowLabel,
+                        value = speed.value,
+                        tag = BitcoinReviewTags.Speed,
+                        onClick = onSpeed.takeIf { speed.canChange },
+                        trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight.takeIf { speed.canChange },
                         monospaced = false,
+                        contentDescription = "$ArrivesRowLabel, ${speed.spokenValue}",
+                        onClickLabel = "change speed",
+                        role = Role.Button,
+                        reserveTrailingSlot = true,
+                    )
+                    BitcoinValueRow(
+                        label = "Network fee",
+                        value = model.networkFee,
+                        tag = BitcoinReviewTags.NetworkFee,
+                        reserveTrailingSlot = true,
+                    )
+                    BitcoinValueRow(
+                        label = "Total",
+                        value = model.total,
+                        tag = BitcoinReviewTags.Total,
+                        reserveTrailingSlot = true,
                     )
                     NoteLine(model.note)
                 }
@@ -191,66 +249,68 @@ internal fun BitcoinAddressReview(model: BitcoinReviewModel, context: RailReview
     }
 }
 
-/** "Speed" with Custom (and Try again) at its end, the segmented tiers, then the arrival hint. */
+/**
+ * "Speed" (§5, §9): the shared choice sheet with the tiers on offer, fastest
+ * first, then what only Savings has (a custom rate, coin control) and one
+ * footnote. Picking a tier closes the sheet and re-prices the review; a link
+ * closes it and opens its own sheet in its place.
+ */
 @Composable
-private fun SpeedBlock(speed: SpeedModel) {
-    Column(
-        modifier = Modifier
-            .paymentDetailWidth()
-            .padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.snug)
-            .testTag(BitcoinReviewTags.Speed),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Speed",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            speed.onRetry?.let { retry ->
-                GhostButton(text = "Try again", onClick = retry, context = TextButtonContext.Compact)
-            }
-            // Always laid out, so both rails' Speed rows are the same height;
-            // a rail without a custom rate leaves it invisible and silent.
-            val custom = speed.onCustom
-            GhostButton(
-                text = speed.customLabel,
-                onClick = { custom?.invoke() },
-                context = TextButtonContext.Compact,
-                enabled = custom != null,
-                modifier = if (custom == null) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
+internal fun SpeedSheet(speed: SpeedModel, onDismiss: () -> Unit) {
+    val links = buildList {
+        if (speed.onCustom != null) {
+            add(
+                PaymentChoiceLink(
+                    id = SpeedSheetTags.Custom,
+                    title = "Custom",
+                    value = speed.customRate,
+                    actionLabel = "set your own fee rate",
+                ),
             )
         }
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().testTag(BitcoinReviewTags.SpeedTiers)) {
-            val tiers = FeeTier.entries
-            tiers.forEachIndexed { index, tier ->
-                SegmentedButton(
-                    selected = speed.selected == tier,
-                    onClick = { speed.onSelect(tier) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = tiers.size),
-                    enabled = tier in speed.enabled,
-                    label = { Text(tier.title, maxLines = 1) },
-                )
-            }
-        }
-        AnimatedContent(
-            targetState = speed.hint,
-            transitionSpec = { quietFade() },
-            label = "bitcoin-review-speed-hint",
-        ) { hint ->
-            Text(
-                text = hint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { liveRegion = LiveRegionMode.Polite },
+        if (speed.onCoins != null) {
+            add(
+                PaymentChoiceLink(
+                    id = SpeedSheetTags.Coins,
+                    title = "Coins",
+                    value = speed.coins,
+                    actionLabel = "choose which coins pay for this",
+                ),
             )
         }
     }
+    PaymentChoiceSheet(
+        title = "Speed",
+        rows = speed.options.map { option ->
+            val tier = option.tier
+            PaymentChoiceRow(
+                id = SpeedSheetTags.tier(tier),
+                title = tier.title,
+                supporting = "Arrives in ${tier.arrivalHint}",
+                trailing = option.detail,
+                selected = speed.selected == tier,
+                contentDescription = listOfNotNull(
+                    "${tier.title}, arrives in ${tier.spokenArrivalHint}",
+                    option.detail,
+                ).joinToString(", "),
+            )
+        },
+        onPick = { id ->
+            onDismiss()
+            FeeTier.entries.firstOrNull { SpeedSheetTags.tier(it) == id }?.let(speed.onSelect)
+        },
+        onDismiss = onDismiss,
+        links = links,
+        onLink = { id ->
+            onDismiss()
+            when (id) {
+                SpeedSheetTags.Custom -> speed.onCustom?.invoke()
+                SpeedSheetTags.Coins -> speed.onCoins?.invoke()
+            }
+        },
+        footnote = speed.footnote,
+        tag = SpeedSheetTags.List,
+    )
 }
 
 /**
@@ -272,6 +332,11 @@ internal fun BitcoinValueRow(
     /** What TalkBack says a double tap does. */
     onClickLabel: String? = null,
     role: Role? = null,
+    /**
+     * Keeps the chevron's place when the row has none, so a review's values
+     * share one right edge whether or not their row can be tapped.
+     */
+    reserveTrailingSlot: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -329,6 +394,8 @@ internal fun BitcoinValueRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
+        } else if (reserveTrailingSlot) {
+            Spacer(Modifier.size(20.dp))
         }
     }
 }
@@ -373,12 +440,22 @@ object BitcoinReviewTags {
     const val Root = "cashu.send.btc-review"
     const val Hero = "cashu.send.btc-review.hero"
     const val Route = "cashu.send.btc-review.route"
+    /** The Arrives row, which opens the Speed sheet. */
     const val Speed = "cashu.send.btc-review.speed"
-    const val SpeedTiers = "cashu.send.btc-review.speed.tiers"
     const val NetworkFee = "cashu.send.btc-review.fee"
     const val Total = "cashu.send.btc-review.total"
+    /** The Mint row, in the route row's place while there is no Savings. */
     const val Source = "cashu.send.btc-review.source"
     const val Note = "cashu.send.btc-review.note"
+}
+
+/** Test tags of the Speed sheet: its list, one row per tier, and Savings' links. */
+object SpeedSheetTags {
+    const val List = "cashu.send.speeds"
+    const val Custom = "cashu.send.speed.custom"
+    const val Coins = "cashu.send.speed.coins"
+
+    fun tier(tier: FeeTier): String = "cashu.send.speed.${tier.name.lowercase()}"
 }
 
 /** The hero sits higher and shorter than a Lightning review's so the rows fit above Send. */

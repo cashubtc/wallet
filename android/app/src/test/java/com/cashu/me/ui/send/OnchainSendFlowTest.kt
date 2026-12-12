@@ -55,7 +55,8 @@ class OnchainSendFlowTest {
         val values = sent.rows.associate { it.key to it.value }
         assertEquals(SendPaymentDetailValue.Sats(250), values[SendPaymentDetailKey.NetworkFee])
         assertEquals(SendPaymentDetailValue.Sats(30_250), values[SendPaymentDetailKey.Total])
-        assertEquals(SendPaymentDetailValue.Text(address), values[SendPaymentDetailKey.Destination])
+        // The 8…6 cut, as on the review's To header and the receipt.
+        assertEquals(SendPaymentDetailValue.Text("tb1qw508…xpjzsx"), values[SendPaymentDetailKey.Destination])
     }
 
     @Test

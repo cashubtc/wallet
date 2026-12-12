@@ -26,7 +26,7 @@ struct PaymentSourceOption: Identifiable, Equatable {
     let title: String
     /// What choosing it means, or why it can't (then the row is disabled).
     let supportingText: String
-    /// The fee from a real quote ("Up to 1,022 sat", "281 sat"); never invented.
+    /// The fee from a real quote ("Fee up to 1,022 sat", "Fee 281 sat"); never invented.
     var fee: String? = nil
     var isSelected = false
     /// Why this source can't take the payment; non-nil disables the row.
@@ -91,14 +91,20 @@ enum PaymentSourceCopy {
     }
 
     static let receiveSpending = "Arrives at your mint"
-    static let receiveSavings = "Your own address, public on the Bitcoin network"
+    static let receiveSavings = "Your own address"
 
+    /// One line per row: what the source can spend. The trade-off is said
+    /// once, under the list (`listFootnote`).
     @MainActor
     static func sendSupporting(_ privacy: PaymentPrivacy, availableSat: UInt64) -> String {
-        let available = "\(sats(availableSat)) available"
-        return privacy == .private
-            ? "Through your mint · \(available)"
-            : "Public on the Bitcoin network · \(available)"
+        "\(sats(availableSat)) available"
+    }
+
+    /// The trade-off between the sources, said once under the list.
+    static func listFootnote(_ direction: PaymentSourceDirection) -> String {
+        direction == .send
+            ? "Spending pays through your mint. Savings pays from your own Bitcoin, and its payments are public on the Bitcoin network."
+            : "Spending arrives at your mint. Savings arrives at your own address, which is public on the Bitcoin network."
     }
 
     /// A source that can't cover the amount, in the list.
@@ -120,9 +126,16 @@ enum PaymentSourceCopy {
         guard let quote else { return nil }
         switch quote.feeKind {
         case .unknown: return nil
-        case .upTo: return "Up to \(sats(quote.feeSat))"
-        case .exact: return sats(quote.feeSat)
+        case .upTo: return "Fee up to \(sats(quote.feeSat))"
+        case .exact: return "Fee \(sats(quote.feeSat))"
         }
+    }
+
+    /// The row's one supporting line: "849,719 sat available · fee up to
+    /// 1,022 sat".
+    static func supportingLine(_ supporting: String, fee: String?) -> String {
+        guard let fee, let first = fee.first else { return supporting }
+        return "\(supporting) · \(first.lowercased())\(fee.dropFirst())"
     }
 
     /// A failure's first sentence only, so a note or a list row keeps to its
@@ -282,6 +295,9 @@ struct PaymentSourceDetailRow: View {
     var accessibilityLabel: String? = nil
     var accessibilityHint: String? = nil
     var inputLabels: [String] = []
+    /// The value is being worked out again: it keeps its width, unseen,
+    /// under a mini spinner, so the row holds still.
+    var isPending = false
     let action: (() -> Void)?
 
     var body: some View {
@@ -302,6 +318,7 @@ struct PaymentSourceDetailRow: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilityLabel ?? label)
                 .accessibilityValue(accessibilityLabel == nil ? value : "")
+                .accessibilityAddTraits(.isStaticText)
         }
     }
 
@@ -337,6 +354,12 @@ struct PaymentSourceDetailRow: View {
             .lineLimit(1)
             .truncationMode(.middle)
             .contentTransition(.opacity)
+            .opacity(isPending ? 0 : 1)
+            .overlay(alignment: .trailing) {
+                if isPending {
+                    ProgressView().controlSize(.mini)
+                }
+            }
         // Reserved either way, so the value never shifts sideways.
         Image(systemName: "chevron.right")
             .font(.footnote)
@@ -349,79 +372,229 @@ struct PaymentSourceDetailRow: View {
 
 // MARK: - Source list
 
-/// "Pay from" / "Receive to": a native sheet with an inset-grouped list, one
-/// row per source. Picking a row closes the sheet; the screen re-plans with
-/// that source for this payment only.
+/// "Pay from" / "Receive to": the app's content-fit choice sheet, one row per
+/// source and the trade-off said once underneath. Picking a row closes the
+/// sheet; the screen re-plans with that source for this payment only.
 struct PaymentSourceSheet: View {
     let direction: PaymentSourceDirection
     let options: [PaymentSourceOption]
     let onPick: (PaymentSourceOption) -> Void
 
-    @Environment(\.dismiss) private var dismiss
-
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(options) { option in
-                        Button {
-                            HapticFeedback.selection()
-                            dismiss()
-                            if !option.isSelected { onPick(option) }
-                        } label: {
-                            PaymentSourceListRow(option: option)
-                        }
-                        .disabled(!option.isEnabled)
-                        // The Button stays the element, so VoiceOver and
-                        // tests see a disabled row as dimmed.
-                        .accessibilityLabel(option.title.replacingOccurrences(of: " · ", with: ", "))
-                        .accessibilityValue([option.supportingText, option.fee.map { "Fee \($0)" }]
-                            .compactMap { $0 }.joined(separator: ", "))
-                        .accessibilityAddTraits(option.isSelected ? .isSelected : [])
-                        .accessibilityInputLabels([option.title, PaymentSourceCopy.name(option.privacy)])
-                        .accessibilityIdentifier("cashu.payment.source.\(option.privacy == .private ? "spending" : "savings")")
-                    }
-                }
+        PaymentChoiceSheet(
+            title: PaymentSourceCopy.listTitle(direction),
+            rows: options.map { option in
+                PaymentChoiceRow(
+                    id: option.id,
+                    title: option.title,
+                    // The fee follows the balance on the supporting line, so
+                    // a long mint name keeps the title's whole width.
+                    supporting: PaymentSourceCopy.supportingLine(option.supportingText, fee: option.fee),
+                    isSelected: option.isSelected,
+                    isEnabled: option.isEnabled,
+                    spokenTitle: option.title.replacingOccurrences(of: " · ", with: ", "),
+                    inputLabels: [option.title, PaymentSourceCopy.name(option.privacy)],
+                    identifier: "cashu.payment.source.\(option.privacy == .private ? "spending" : "savings")"
+                )
+            },
+            footnote: PaymentSourceCopy.listFootnote(direction),
+            identifier: "cashu.payment.sources",
+            onPick: { id in
+                guard let option = options.first(where: { $0.id == id }), !option.isSelected else { return }
+                onPick(option)
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle(PaymentSourceCopy.listTitle(direction))
-            .navigationBarTitleDisplayMode(.inline)
-            .accessibilityIdentifier("cashu.payment.sources")
-        }
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
+        )
     }
 }
 
-private struct PaymentSourceListRow: View {
-    let option: PaymentSourceOption
+// MARK: - Choice sheet
+
+/// One row of a `PaymentChoiceSheet`.
+struct PaymentChoiceRow: Identifiable, Equatable {
+    let id: String
+    let title: String
+    /// One secondary line under the title.
+    var supporting: String? = nil
+    /// A quiet trailing fact (a fee, a rate).
+    var trailing: String? = nil
+    var isSelected = false
+    var isEnabled = true
+    var spokenTitle: String? = nil
+    var inputLabels: [String] = []
+    var identifier: String? = nil
+}
+
+/// A row under the choices that opens something deeper (Custom, Coins).
+struct PaymentChoiceLink: Identifiable, Equatable {
+    let id: String
+    let title: String
+    var value: String? = nil
+    var hint: String? = nil
+    var identifier: String? = nil
+}
+
+/// The one sheet every payment choice uses (source, speed): a short titled
+/// list that hugs its rows, a checkmark on the current choice, an optional
+/// group of deeper links and one footnote. Picking a row closes the sheet.
+struct PaymentChoiceSheet: View {
+    let title: String
+    let rows: [PaymentChoiceRow]
+    var links: [PaymentChoiceLink] = []
+    var footnote: String? = nil
+    var identifier: String? = nil
+    let onPick: (String) -> Void
+    var onLink: (String) -> Void = { _ in }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var contentHeight: CGFloat = 0
+
+    /// Drag indicator, inline title bar and the room under the last line.
+    private static let chrome: CGFloat = 84
+
+    private var detents: Set<PresentationDetent> {
+        let estimate = CGFloat(rows.count + links.count) * 64 + (footnote == nil ? 0 : 64)
+        let height = (contentHeight > 0 ? contentHeight : estimate) + Self.chrome
+        // Large text can outgrow any fixed height: let it open fully.
+        return dynamicTypeSize.isAccessibilitySize ? [.height(height), .large] : [.height(height)]
+    }
 
     var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(rows) { row in
+                        choiceButton(row)
+                    }
+                    if !links.isEmpty {
+                        Rectangle()
+                            .fill(Color(.separator))
+                            .frame(height: 0.5)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 4)
+                        ForEach(links) { link in
+                            linkButton(link)
+                        }
+                    }
+                    if let footnote {
+                        Text(footnote)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                            .padding(.bottom, 4)
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    contentHeight = height
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(identifier ?? "cashu.payment.choices")
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents(detents)
+        .presentationDragIndicator(.visible)
+        .compactBottomSheetSurface()
+    }
+
+    private func choiceButton(_ row: PaymentChoiceRow) -> some View {
+        let value = [row.supporting, row.trailing].compactMap { $0 }.joined(separator: ", ")
+        return Button {
+            HapticFeedback.selection()
+            dismiss()
+            onPick(row.id)
+        } label: {
+            choiceLabel(row)
+        }
+        .buttonStyle(.plain)
+        .disabled(!row.isEnabled)
+        .accessibilityLabel(row.spokenTitle ?? row.title)
+        .accessibilityValue(value)
+        .accessibilityAddTraits(row.isSelected ? .isSelected : [])
+        .accessibilityInputLabels(row.inputLabels.isEmpty ? [row.title] : row.inputLabels)
+        .accessibilityIdentifier(row.identifier ?? row.id)
+    }
+
+    private func linkButton(_ link: PaymentChoiceLink) -> some View {
+        Button {
+            // The caller swaps this sheet for the next.
+            HapticFeedback.selection()
+            onLink(link.id)
+        } label: {
+            linkLabel(link)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(link.title)
+        .accessibilityValue(link.value ?? "")
+        .accessibilityHint(link.hint ?? "")
+        .accessibilityIdentifier(link.identifier ?? link.id)
+    }
+
+    private func choiceLabel(_ row: PaymentChoiceRow) -> some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(option.title)
+                Text(row.title)
                     .font(.body)
-                    .foregroundStyle(option.isEnabled ? .primary : .secondary)
+                    .foregroundStyle(row.isEnabled ? .primary : .secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(option.supportingText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .fixedSize(horizontal: false, vertical: true)
+                if let supporting = row.supporting {
+                    Text(supporting)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                }
             }
             Spacer(minLength: 8)
-            if let fee = option.fee {
-                Text(fee)
+            if let trailing = row.trailing {
+                Text(trailing)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
+            // Reserved either way, so nothing shifts when the choice moves.
             Image(systemName: "checkmark")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
-                .opacity(option.isSelected ? 1 : 0)
+                .opacity(row.isSelected ? 1 : 0)
+                .accessibilityHidden(true)
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+    }
+
+    private func linkLabel(_ link: PaymentChoiceLink) -> some View {
+        HStack(spacing: 12) {
+            Text(link.title)
+                .font(.body)
+            Spacer(minLength: 8)
+            if let value = link.value {
+                Text(value)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(minHeight: 48)
         .contentShape(Rectangle())
     }
 }
@@ -433,14 +606,14 @@ private struct PaymentSourceListRow: View {
             direction: .send,
             options: [
                 PaymentSourceOption(kind: .spending(mintURL: "a"), title: "Spending · Testnut",
-                                    supportingText: "Through your mint · 849,719 sat available",
-                                    fee: "Up to 1,022 sat", isSelected: true),
+                                    supportingText: "849,719 sat available",
+                                    fee: "Fee up to 1,022 sat", isSelected: true),
                 PaymentSourceOption(kind: .spending(mintURL: "b"), title: "Spending · Coinmint",
                                     supportingText: "Not enough · 12,000 sat available",
                                     disabledReason: "Not enough · 12,000 sat available"),
                 PaymentSourceOption(kind: .savings, title: "Savings",
-                                    supportingText: "Public on the Bitcoin network · 79,438 sat available",
-                                    fee: "281 sat"),
+                                    supportingText: "79,438 sat available",
+                                    fee: "Fee 281 sat"),
             ],
             onPick: { _ in }
         )

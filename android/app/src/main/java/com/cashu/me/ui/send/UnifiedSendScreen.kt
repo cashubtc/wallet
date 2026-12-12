@@ -1373,7 +1373,6 @@ fun UnifiedSendScreen(
                                             // One mint means nothing to choose between, so the row
                                             // drops its chevron and stops opening a picker.
                                             canPickMint = paymentMintChoices.size > 1,
-                                            planningPrivacy = sendPreference,
                                         ),
                                     )
                                 }

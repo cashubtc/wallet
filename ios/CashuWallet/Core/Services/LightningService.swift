@@ -671,7 +671,7 @@ class LightningService: ObservableObject {
         }
     }
 
-    /// `feeTier` picks the mint's fee option for that speed (by its
+    /// `feeTier` picks the mint's cheapest fee option for that speed (by its
     /// confirmation target, `FeeTier(estimatedBlocks:)`); nil, or a speed
     /// the mint doesn't offer, takes its first option.
     func createOnchainMeltQuote(
@@ -713,8 +713,12 @@ class LightningService: ObservableObject {
             guard let firstOption = quoteOptions.first else {
                 throw WalletError.networkError("Mint returned no on-chain melt fee options.")
             }
+            // The cheapest option at that speed, as on Android
+            // (`MintOnchainFeeTiers.selectIndex`) and as the Speed sheet shows.
             let quoteOption = feeTier.flatMap { tier in
-                quoteOptions.first { $0.estimatedBlocks.map(FeeTier.init(estimatedBlocks:)) == tier }
+                quoteOptions
+                    .filter { $0.estimatedBlocks.map(FeeTier.init(estimatedBlocks:)) == tier }
+                    .min { $0.feeReserve.value < $1.feeReserve.value }
             } ?? firstOption
 
             let quote = try await wallet.selectOnchainMeltQuote(quote: quoteOption)

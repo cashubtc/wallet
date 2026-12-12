@@ -55,23 +55,24 @@ import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.paymentDetailWidth
 import com.cashu.me.ui.rails.BitcoinReviewModel
 import com.cashu.me.ui.rails.BitcoinReviewState
-import com.cashu.me.ui.rails.CoinsRowLabel
-import com.cashu.me.ui.rails.SourceDetail
 import com.cashu.me.ui.rails.railShortfallText
 import com.cashu.me.ui.rails.RailReviewContext
 import com.cashu.me.ui.rails.ReviewNote
 import com.cashu.me.ui.rails.SpeedModel
+import com.cashu.me.ui.rails.SpeedOption
+import com.cashu.me.ui.rails.firstSentence
 import com.cashu.me.ui.rails.reviewNote
 import com.cashu.me.ui.send.PaymentConfirmationAmount
 import com.cashu.me.ui.theme.CashuTheme
 import kotlinx.coroutines.CancellationException
 
 /**
- * Savings' values for the shared Bitcoin-address review (§5, §8): the
- * wallet's fee tiers (all three, Custom one tap deeper, "Try again" when
- * estimates failed), the exact fee, and Coins ("Automatic" / "N coins")
- * whose chevron opens coin control. A choice shows at once; its quote, which
- * pins the inputs Send then signs, follows.
+ * Savings' values for the shared Bitcoin-address review (§5, §8): Arrives
+ * from the wallet's fee tiers, and the exact fee. The Speed sheet lists all
+ * three tiers with their rates, then Custom and Coins ("Automatic" / "N
+ * coins"), each opening its own sheet. A choice shows at once; its quote,
+ * which pins the inputs Send then signs, follows. Failed fee estimates are
+ * said in the note line, with "Try again".
  */
 internal fun onchainBitcoinReviewModel(
     result: RailQuoteResult,
@@ -86,44 +87,66 @@ internal fun onchainBitcoinReviewModel(
     val priced = (result as? RailQuoteResult.Quoted)?.quote?.takeUnless { waiting }
     val unpriced = if (waiting) null else "Unavailable"
     fun choose(next: OnchainQuoteOptions) = state.choose(next, detail.options, context)
+    val retryRates = { choose(options.copy(ratesAttempt = options.ratesAttempt + 1)) }
     val own = when {
         waiting -> null
         result is RailQuoteResult.Unaffordable -> ReviewNote(
             onchainShortfallText(sats(result.availableSat)),
             NoticeSeverity.Caution,
         )
-        result is RailQuoteResult.Failed -> ReviewNote(
-            result.message,
-            NoticeSeverity.Error,
-            "Retry",
-        ) { choose(options.copy(ratesAttempt = options.ratesAttempt + 1)) }
+        result is RailQuoteResult.Failed -> ReviewNote(result.message, NoticeSeverity.Error, "Retry", retryRates)
+        // Its first sentence only: "Try again" sits beside it, so the note
+        // keeps to its two lines.
+        detail.ratesFailed -> feeRatesNote(detail.rates, failed = true)?.let {
+            ReviewNote(firstSentence(it), NoticeSeverity.Caution, "Try again", retryRates)
+        }
         else -> feeRatesNote(detail.rates, detail.ratesFailed)?.let { ReviewNote(it, NoticeSeverity.Caution) }
     }
     val coins = options.coins
+    val arrives = onchainSpeedValue(options.fee, detail.rates, detail.ratesFailed)
     return BitcoinReviewModel(
         amountSat = priced?.amountSat ?: context.amountSats.takeUnless { detail.sendMax } ?: detail.spendableSat,
         speed = SpeedModel(
             selected = (options.fee as? FeeSelection.Tier)?.tier,
-            enabled = FeeTier.entries.toSet(),
-            hint = feeSelectionHint(options.fee, detail.rates),
+            value = arrives.first,
+            spokenValue = arrives.second,
+            options = FeeTier.fastestFirst.map { tier ->
+                SpeedOption(tier, TransactionDisplay.formatFeeRate(detail.rates.rate(tier)))
+            },
+            footnote = "A higher fee confirms sooner.",
             onSelect = { tier -> choose(options.copy(fee = FeeSelection.Tier(tier))) },
-            customLabel = "Custom",
+            customRate = (options.fee as? FeeSelection.Custom)?.let { TransactionDisplay.formatFeeRate(it.satPerVb) },
             onCustom = { state.customFeeOpen = true },
-            onRetry = { choose(options.copy(ratesAttempt = options.ratesAttempt + 1)) }.takeIf { detail.ratesFailed },
+            coins = coins?.let { if (it.size == 1) "1 coin" else "${it.size} coins" } ?: "Automatic",
+            onCoins = { state.coinControlOpen = true },
         ),
         networkFee = priced?.let { sats(it.feeSat) } ?: unpriced,
         total = priced?.let { sats(it.totalSat) } ?: unpriced,
-        source = SourceDetail(
-            label = CoinsRowLabel,
-            value = coins?.let { if (it.size == 1) "1 coin" else "${it.size} coins" } ?: "Automatic",
-            onClick = { state.coinControlOpen = true },
-        ),
         note = reviewNote(context, own),
         sendEnabled = priced != null && context.payable,
     )
 }
 
-/** The on-chain review's sheets: Custom fee and coin control. */
+/**
+ * The Arrives row's value and how TalkBack says it after "Arrives, ". A tier
+ * promises its arrival only on the server's own estimates: on standard rates
+ * (the server gave none, or couldn't be reached) the row asks for a rate
+ * instead, and the note line says why.
+ */
+internal fun onchainSpeedValue(selection: FeeSelection, rates: FeeTierRates, ratesFailed: Boolean): Pair<String, String> =
+    when (selection) {
+        is FeeSelection.Custom -> {
+            val rate = TransactionDisplay.formatFeeRate(selection.satPerVb)
+            "Custom · $rate" to "custom fee rate, ${rate.removeSuffix(" sat/vB")} sats per virtual byte"
+        }
+        is FeeSelection.Tier -> if (ratesFailed || rates.isFallback) {
+            "Set a fee rate" to "fee rates unavailable. Set a custom fee rate."
+        } else {
+            selection.tier.arrivalHint to "in ${selection.tier.spokenArrivalHint}"
+        }
+    }
+
+/** The on-chain review's sheets, each opened from the Speed sheet: Custom fee and coin control. */
 @Composable
 internal fun OnchainReviewSheets(
     state: BitcoinReviewState,

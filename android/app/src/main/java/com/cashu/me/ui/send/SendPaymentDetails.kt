@@ -184,7 +184,13 @@ internal fun bitcoinSendPaymentDetails(
 ): SendPaymentDetails = SendPaymentDetails(
     listOf(
         satsRow(SendPaymentDetailKey.Amount, "Amount", amount),
-        textRow(SendPaymentDetailKey.Destination, "To", address, valueMonospaced = true),
+        // The 8…6 cut, as on the review's To header and the receipt.
+        textRow(
+            SendPaymentDetailKey.Destination,
+            "To",
+            com.cashu.me.Core.PaymentRequestDecoder.middleTruncated(address),
+            valueMonospaced = true,
+        ),
         SendPaymentDetailRow(SendPaymentDetailKey.NetworkFee, "Network fee", networkFee, valueMonospaced = true),
         SendPaymentDetailRow(SendPaymentDetailKey.Total, "Total", total, valueMonospaced = true),
         textRow(SendPaymentDetailKey.From, "From", from),
