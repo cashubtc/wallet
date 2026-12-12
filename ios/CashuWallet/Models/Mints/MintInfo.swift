@@ -92,6 +92,21 @@ struct MintPreviewInfo {
     let methods: [PaymentMethodKind]
 }
 
+struct OnchainMintTerms {
+    let minimum: UInt64?
+    let maximum: UInt64?
+    let confirmations: Int?
+
+    func validate(amount: UInt64) throws {
+        if let minimum, amount < minimum {
+            throw WalletError.networkError("This mint requires at least \(minimum) sats per deposit.")
+        }
+        if let maximum, amount > maximum {
+            throw WalletError.networkError("This mint accepts up to \(maximum) sats per deposit.")
+        }
+    }
+}
+
 extension MintInfo {
     /// Compares every persisted field except `lastUpdated`, so an unchanged
     /// NUT-06 refresh does not rewrite storage or re-emit UI state.
@@ -170,6 +185,10 @@ extension MintInfo {
         mintUnits.contains("sat") ? "sat" : (mintUnits.sorted().first ?? "sat")
     }
 
+    var supportsBitcoinDeposit: Bool {
+        mintUnits.contains("sat") && supportedMintMethods.contains(.onchain)
+    }
+
     /// Returns `unit` when the mint can mint it, otherwise `defaultMintUnit`.
     func resolvedMintUnit(_ unit: String?) -> String {
         guard let unit, mintUnits.contains(unit) else { return defaultMintUnit }
@@ -198,13 +217,30 @@ extension MintInfo {
     /// deposit, read from its raw `/v1/info` (NUT-04 on-chain `options`).
     /// The CDK bindings do not carry the field. nil when not advertised.
     static func onchainMintConfirmations(fromInfoJSON data: Data) -> Int? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let nuts = root["nuts"] as? [String: Any],
-              let nut04 = nuts["4"] as? [String: Any],
-              let methods = nut04["methods"] as? [[String: Any]] else { return nil }
+        guard let methods = mintSettings(from: data)?["methods"] as? [[String: Any]] else { return nil }
         let onchain = methods.filter { ($0["method"] as? String)?.lowercased() == "onchain" }
         let preferred = onchain.first { ($0["unit"] as? String)?.lowercased() == "sat" } ?? onchain.first
         guard let method = preferred else { return nil }
+        return confirmations(for: method)
+    }
+
+    static func onchainMintTerms(fromInfoJSON data: Data) -> OnchainMintTerms? {
+        guard let settings = mintSettings(from: data), settings["disabled"] as? Bool != true,
+              let methods = settings["methods"] as? [[String: Any]],
+              let method = methods.first(where: {
+                  ($0["method"] as? String)?.lowercased() == "onchain" &&
+                  ($0["unit"] as? String)?.lowercased() == "sat"
+              }) else { return nil }
+        return OnchainMintTerms(minimum: method["min_amount"] as? UInt64, maximum: method["max_amount"] as? UInt64,
+                                confirmations: confirmations(for: method))
+    }
+
+    private static func mintSettings(from data: Data) -> [String: Any]? {
+        let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (root?["nuts"] as? [String: Any])?["4"] as? [String: Any]
+    }
+
+    private static func confirmations(for method: [String: Any]) -> Int? {
         let value = (method["options"] as? [String: Any])?["confirmations"] ?? method["confirmations"]
         guard let count = (value as? NSNumber)?.intValue, count > 0 else { return nil }
         return count
@@ -213,13 +249,26 @@ extension MintInfo {
     /// Fetches `onchainMintConfirmations` for a mint. Failure returns nil so
     /// the caller keeps what it had.
     static func fetchOnchainMintConfirmations(mintURL: String) async -> Int? {
+        guard let data = try? await fetchMintInfoData(mintURL: mintURL) else { return nil }
+        return onchainMintConfirmations(fromInfoJSON: data)
+    }
+
+    static func fetchOnchainMintTerms(mintURL: String) async throws -> OnchainMintTerms {
+        let data = try await fetchMintInfoData(mintURL: mintURL)
+        guard let terms = onchainMintTerms(fromInfoJSON: data) else {
+            throw WalletError.networkError("This mint doesn’t accept Bitcoin deposits in sats.")
+        }
+        return terms
+    }
+
+    private static func fetchMintInfoData(mintURL: String) async throws -> Data {
         let base = mintURL.hasSuffix("/") ? String(mintURL.dropLast()) : mintURL
-        guard let url = URL(string: base + "/v1/info") else { return nil }
+        guard let url = URL(string: base + "/v1/info") else { throw URLError(.badURL) }
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return onchainMintConfirmations(fromInfoJSON: data)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return data
     }
 }
 

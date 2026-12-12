@@ -22,6 +22,7 @@ enum WalletSheet: Identifiable {
     case sendEcash
     case receiveLightning
     case receiveBitcoin
+    case moveBitcoinToEcash(mintURL: String?, amount: UInt64?)
     case connectMint
     case discoverMints
 
@@ -42,6 +43,7 @@ enum WalletSheet: Identifiable {
         case .sendEcash: return "sendEcash"
         case .receiveLightning: return "receiveLightning"
         case .receiveBitcoin: return "receiveBitcoin"
+        case .moveBitcoinToEcash: return "moveBitcoinToEcash"
         case .connectMint: return "connectMint"
         case .discoverMints: return "discoverMints"
         }

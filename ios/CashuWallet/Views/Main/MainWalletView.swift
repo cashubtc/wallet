@@ -225,6 +225,14 @@ struct MainWalletView: View {
                 .padding(.top, 16)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
+
+            if walletManager.canReceiveBitcoin, (walletManager.bitcoinSnapshot?.confirmed ?? 0) > 0 {
+                Button("Move to ecash") {
+                    navigationManager.activeWalletSheet = .moveBitcoinToEcash(mintURL: nil, amount: nil)
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.bottom, 16)
+            }
         }
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
@@ -906,7 +914,8 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             CashuPaymentRequestPayView(
                 request: summary,
                 onComplete: { navigationManager.activeWalletSheet = nil },
-                onViewHistory: viewHistoryFromSheet
+                onViewHistory: viewHistoryFromSheet,
+                onBitcoinTopUp: openBitcoinTopUp
             )
             .environmentObject(walletManager)
             .presentationDetents([.large])
@@ -927,7 +936,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         case .sendEcash:
             // Swapped into the sheet from Send's method row, so there is no
             // stack to pop: X and swipe-down both abandon to the wallet.
-            SendView()
+            SendView(onBitcoinTopUp: openBitcoinTopUp)
                 .environmentObject(walletManager)
                 .presentationDetents([.large])
         case .receiveLightning:
@@ -940,6 +949,14 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .canvasSheetBackground()
+        case .moveBitcoinToEcash(let mintURL, let amount):
+            MoveBitcoinToEcashView(
+                mintURL: mintURL, amount: amount,
+                onClose: { navigationManager.activeWalletSheet = nil },
+                onViewHistory: viewHistoryFromSheet
+            )
+            .environmentObject(walletManager)
+            .presentationDetents([.large])
         case .connectMint:
             // Same surface the Send sheet shows when there are no mints — the
             // detents and canvas background live inside it.
@@ -991,10 +1008,15 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             },
             onEditDestination: onEditDestination,
             onTransferToMint: onTransferToMint,
+            onBitcoinTopUp: openBitcoinTopUp,
             onViewHistory: viewHistoryFromSheet,
             initialRouteExplanation: initialRouteExplanation
         )
         .environmentObject(walletManager)
+    }
+
+    private func openBitcoinTopUp(mintURL: String, amount: UInt64?) {
+        navigationManager.present(.sheet(.moveBitcoinToEcash(mintURL: mintURL, amount: amount)))
     }
 
     private func routedSendSheet(

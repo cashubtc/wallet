@@ -77,8 +77,29 @@ actor BitcoinWallet {
         fileprivate let psbt: Psbt
     }
 
+    struct MintDeposit: Codable, Equatable, Sendable {
+        let mintURL: String
+        let quoteID: String
+        let expiry: UInt64?
+
+        var isExpired: Bool {
+            guard let expiry, expiry > 0 else { return false }
+            return Date.now.timeIntervalSince1970 >= Double(expiry)
+        }
+
+        func checkExpiry() throws {
+            if isExpired { throw SendError.expiredDeposit }
+        }
+    }
+
+    struct DepositReview {
+        let send: SendReview
+        let deposit: MintDeposit
+        let confirmations: Int?
+    }
+
     enum SendError: LocalizedError {
-        case wrongNetwork, invalidAmount, unsupportedRequest, feeUnavailable, inputsChanged, couldNotSign
+        case wrongNetwork, invalidAmount, unsupportedRequest, feeUnavailable, inputsChanged, couldNotSign, expiredDeposit
 
         var errorDescription: String? {
             switch self {
@@ -88,6 +109,7 @@ actor BitcoinWallet {
             case .feeUnavailable: "Couldn’t get a miner fee estimate. Try again."
             case .inputsChanged: "Your available Bitcoin changed. Review the payment again."
             case .couldNotSign: "Couldn’t sign the Bitcoin payment."
+            case .expiredDeposit: "The mint quote expired. Review a new transfer."
             }
         }
     }
@@ -102,13 +124,14 @@ actor BitcoinWallet {
         }
     }
 
-    private struct PendingSend: Codable {
-        let bytes: Data
-        let inputs: [String]
+    private struct PendingSend: Codable, Equatable {
+        var bytes: Data?
+        var inputs: [String]
         let address: String
         let amount: UInt64
         let fee: UInt64
         let date: Date
+        let deposit: MintDeposit?
     }
 
     private let queue = DispatchSerialQueue(label: "BitcoinWallet", qos: .utility)
@@ -144,11 +167,18 @@ actor BitcoinWallet {
         let store = try open(mnemonic: mnemonic)
         try store.wallet.applyUpdate(update: update)
         _ = try store.wallet.persist(persister: store.persister)
-        if !pendingSends.isEmpty {
+        if pendingSends.values.contains(where: { $0.bytes != nil }) {
             let settled = store.wallet.transactions().filter { Self.isConfirmed($0.chainPosition) }
             let spent = Set(settled.flatMap { $0.transaction.input().map { $0.previousOutput.sendID } })
-            let outstanding = pendingSends.filter { spent.isDisjoint(with: $0.value.inputs) }
-            if outstanding.count != pendingSends.count {
+            let outstanding = pendingSends.compactMapValues { send -> PendingSend? in
+                guard !spent.isDisjoint(with: send.inputs) else { return send }
+                guard send.deposit != nil else { return nil }
+                var settled = send
+                settled.bytes = nil
+                settled.inputs = []
+                return settled
+            }
+            if outstanding != pendingSends {
                 try savePendingSends(outstanding, at: store.pendingSendURL)
             }
         }
@@ -211,9 +241,13 @@ actor BitcoinWallet {
         return try SendReview(address: recipient.description, amount: amount, fee: psbt.fee(), feeRate: feeRate, owner: self, psbt: psbt)
     }
 
-    func approveSend(_ review: SendReview, mnemonic: String) throws -> String {
+    func approveSend(_ review: SendReview, mnemonic: String, deposit: MintDeposit? = nil) throws -> String {
+        try deposit?.checkExpiry()
         let store = try open(mnemonic: mnemonic)
         guard review.owner === self else { throw SendError.inputsChanged }
+        if let deposit, pendingSends.values.contains(where: { $0.deposit?.quoteID == deposit.quoteID }) {
+            throw SendError.inputsChanged
+        }
         guard try store.wallet.sign(psbt: review.psbt) else { throw SendError.couldNotSign }
         let transaction = try review.psbt.extractTx()
         let txid = transaction.computeTxid().description
@@ -223,7 +257,7 @@ actor BitcoinWallet {
         guard eligible.isSuperset(of: inputs), reserved.isDisjoint(with: inputs) else { throw SendError.inputsChanged }
         var updated = pendingSends
         updated[txid] = PendingSend(bytes: transaction.serialize(), inputs: inputs, address: review.address,
-                                    amount: review.amount, fee: review.fee, date: .now)
+                                    amount: review.amount, fee: review.fee, date: .now, deposit: deposit)
         try savePendingSends(updated, at: store.pendingSendURL)
         return txid
     }
@@ -234,13 +268,14 @@ actor BitcoinWallet {
         broadcast: @escaping @Sendable (EsploraClient, Transaction) throws -> Void = { try $0.broadcast(transaction: $1) }
     ) async throws -> Bool {
         _ = try open(mnemonic: mnemonic)
-        guard let pending = pendingSends[txid] else { return true }
+        guard let pending = pendingSends[txid], let bytes = pending.bytes else { return true }
         guard broadcasting.insert(txid).inserted else { return false }
         defer { broadcasting.remove(txid) }
         return try await withEsplora { client in
             let id = try Txid.fromString(hex: txid)
             if try client.getTx(txid: id) == nil {
-                try broadcast(client, Transaction(transactionBytes: pending.bytes))
+                try pending.deposit?.checkExpiry()
+                try broadcast(client, Transaction(transactionBytes: bytes))
             }
             return true
         }
@@ -309,7 +344,9 @@ actor BitcoinWallet {
             }
             let txid = entry.transaction.computeTxid().description
             seen.insert(txid)
-            if let pending = pendingSends[txid] { return pendingTransaction(txid, pending, canRetry: false) }
+            if let pending = pendingSends[txid] {
+                return sendTransaction(txid, pending, status: status, canRetry: false)
+            }
             let outgoing = sent > received
             let net = outgoing ? sent - received : received - sent
             let fee = outgoing ? (try? wallet.calculateFee(tx: entry.transaction).toSat()) ?? 0 : 0
@@ -334,15 +371,18 @@ actor BitcoinWallet {
             confirmed: confirmed - min(held, confirmed),
             pending: balance.trustedPending.toSat() + balance.untrustedPending.toSat() + balance.immature.toSat(),
             transactions: transactions + pendingSends.compactMap { txid, pending in
-                seen.contains(txid) ? nil : pendingTransaction(txid, pending, canRetry: true)
+                guard pending.bytes != nil, !seen.contains(txid) else { return nil }
+                return sendTransaction(txid, pending, status: .pending, canRetry: pending.deposit?.isExpired != true)
             }
         )
     }
 
-    private func pendingTransaction(_ txid: String, _ pending: PendingSend, canRetry: Bool) -> WalletTransaction {
-        WalletTransaction(id: "bitcoin:\(chain.rawValue):\(txid)", amount: pending.amount, type: .outgoing,
-                          kind: .onchain, date: pending.date, status: .pending, preimage: txid,
-                          invoice: pending.address, fee: pending.fee, bitcoinChain: chain, canRetryBitcoinBroadcast: canRetry)
+    private func sendTransaction(_ txid: String, _ send: PendingSend, status: WalletTransaction.TransactionStatus,
+                                 canRetry: Bool) -> WalletTransaction {
+        WalletTransaction(id: "bitcoin:\(chain.rawValue):\(txid)", amount: send.amount, type: .outgoing,
+                          kind: .onchain, date: send.date, status: status, mintUrl: send.deposit?.mintURL, preimage: txid,
+                          invoice: send.address, fee: send.fee, bitcoinChain: chain, canRetryBitcoinBroadcast: canRetry,
+                          bitcoinDepositQuoteID: send.deposit?.quoteID)
     }
 
     private struct Store {
@@ -408,9 +448,31 @@ extension WalletManager {
         return try await wallet.prepareSend(mnemonic: mnemonic, address: address, amount: amount)
     }
 
-    func sendBitcoin(_ review: BitcoinWallet.SendReview) async throws -> Bool {
+    func reviewBitcoinDeposit(mintURL: String, amount: UInt64) async throws -> BitcoinWallet.DepositReview {
         guard let mnemonic, let wallet = try bitcoinWalletForUse() else { throw WalletError.notInitialized }
-        let txid = try await wallet.approveSend(review, mnemonic: mnemonic)
+        let terms = try await MintInfo.fetchOnchainMintTerms(mintURL: mintURL)
+        try terms.validate(amount: amount)
+        try Task.checkCancellation()
+        guard bitcoinWallet === wallet else { throw CancellationError() }
+        let draft = try await createMintQuote(amount: nil, method: .onchain, targetMintURL: mintURL)
+        guard let quote = await lightningService.storedMintQuote(quoteId: draft.id) else {
+            throw WalletError.networkError("Couldn’t save the mint quote. Try again.")
+        }
+        let deposit = BitcoinWallet.MintDeposit(mintURL: quote.mintURL ?? mintURL, quoteID: quote.id, expiry: quote.expiry)
+        try deposit.checkExpiry()
+        let send = try await wallet.prepareSend(
+            mnemonic: mnemonic, address: PaymentRequestParser.normalizeBitcoinRequest(quote.request), amount: amount
+        )
+        return BitcoinWallet.DepositReview(send: send, deposit: deposit, confirmations: terms.confirmations)
+    }
+
+    func hasIssuedBitcoinDeposit(quoteID: String) -> Bool {
+        transactionService.transactions.contains { $0.type == .incoming && $0.status == .completed && $0.quoteId == quoteID }
+    }
+
+    func sendBitcoin(_ review: BitcoinWallet.SendReview, deposit: BitcoinWallet.MintDeposit? = nil) async throws -> Bool {
+        guard let mnemonic, let wallet = try bitcoinWalletForUse() else { throw WalletError.notInitialized }
+        let txid = try await wallet.approveSend(review, mnemonic: mnemonic, deposit: deposit)
         let snapshot = try await wallet.cachedSnapshot(mnemonic: mnemonic)
         guard bitcoinWallet === wallet else { throw CancellationError() }
         bitcoinSnapshot = snapshot

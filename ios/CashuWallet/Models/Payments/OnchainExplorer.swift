@@ -331,7 +331,7 @@ enum OnchainExplorer {
 
     private static func descriptor(for address: String?, mintURL: String?) -> ExplorerDescriptor? {
         let mintHost = mintURL.flatMap { URL(string: $0)?.host?.lowercased() }
-        if mintHost == "onchain.cashudevkit.org" {
+        if mintHost == "onchain.cashudevkit.org" || mintHost == "mutiny.cashudevkit.org" {
             return ExplorerDescriptor(
                 webBaseURL: "https://mutinynet.com",
                 apiBaseURL: "https://mutinynet.com/api"

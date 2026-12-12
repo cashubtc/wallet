@@ -2,6 +2,8 @@ import SwiftUI
 import CoreNFC
 
 struct SendView: View {
+    var onBitcoinTopUp: ((String, UInt64?) -> Void)? = nil
+
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
@@ -297,8 +299,12 @@ struct SendView: View {
             .accessibilityValue(isGenerating ? "In progress" : "")
             .padding(.horizontal)
             .padding(.top, 16)
-            .padding(.bottom, 16)
+            if isSatSend && isInsufficientBalance {
+                BitcoinTopUpButton(mint: displaySendMint, required: amountSats, onTopUp: onBitcoinTopUp)
+                    .padding(.horizontal)
+            }
         }
+        .padding(.bottom, 16)
         // The lock chip is a block arriving under the amount, so it rides
         // the reflow role rather than a one-off spring.
         .animation(CashuMotion.reflow, value: lockWithP2PK)
@@ -1165,6 +1171,7 @@ struct UnifiedSendView: View {
     /// Opens Transfer toward the mint (by URL) that can pay this destination
     /// once funded, carrying the destination so Transfer can hand it back.
     private let onTransferToMint: ((String, SendAmountDestination) -> Void)?
+    private let onBitcoinTopUp: ((String, UInt64?) -> Void)?
     /// Closes the sheet on the History tab, where an unconfirmed payment resolves.
     private let onViewHistory: (() -> Void)?
     /// True for the routed payment sheet (`initialAmountDestination != nil`):
@@ -1232,6 +1239,7 @@ struct UnifiedSendView: View {
     /// the Waiting for Mint face, or a payment the mint is settling. The face
     /// follows it until it is final, then shows success or failure.
     @State private var awaitedMeltQuoteID: String?
+    @State private var meltRequiredBalance: UInt64?
     @State private var meltRetryNeedsFreshQuote = false
     /// Persisted across confirmation → processing/success/failure so a
     /// rail-changing or recovery route cannot disappear as wallet state updates.
@@ -1252,6 +1260,7 @@ struct UnifiedSendView: View {
     @State private var didStartInitialConfirm = false
 
     private func presentError(_ message: String, severity: ErrorSeverity = .error) {
+        meltRequiredBalance = nil
         errorMessage = message
         errorSeverity = severity
         errorShowsMintAction = false
@@ -1262,6 +1271,11 @@ struct UnifiedSendView: View {
     }
 
     private func presentError(from error: Error, tracksMeltSettlement: Bool = true) {
+        if case NFCPaymentError.insufficientBalance(let required, _) = error {
+            meltRequiredBalance = required
+        } else {
+            meltRequiredBalance = nil
+        }
         sendRecovery = error as? PendingSendRecovery
         let walletMessage = error.walletMessage
         errorMessage = walletMessage.text
@@ -1381,6 +1395,7 @@ struct UnifiedSendView: View {
         onRoutePayment: @escaping (SendAmountDestination, CashuRequestRouteExplanation?) -> Void,
         onEditDestination: (() -> Void)? = nil,
         onTransferToMint: ((String, SendAmountDestination) -> Void)? = nil,
+        onBitcoinTopUp: ((String, UInt64?) -> Void)? = nil,
         onViewHistory: (() -> Void)? = nil,
         initialRouteExplanation: CashuRequestRouteExplanation? = nil
     ) {
@@ -1394,6 +1409,7 @@ struct UnifiedSendView: View {
         self.onRoutePayment = onRoutePayment
         self.onEditDestination = onEditDestination
         self.onTransferToMint = onTransferToMint
+        self.onBitcoinTopUp = onBitcoinTopUp
         self.onViewHistory = onViewHistory
 
         routedPresentation = initialAmountDestination != nil
@@ -2010,8 +2026,12 @@ struct UnifiedSendView: View {
                     .settlesBeforeTaps()
                     .padding(.horizontal)
                     .padding(.top, 12)
-                    .padding(.bottom, 16)
+                    if amountExceedsMintBalance {
+                        bitcoinTopUpButton(for: currentAmountMint, required: amountSats)
+                            .padding(.horizontal)
+                    }
                 }
+                .padding(.bottom, 16)
                 // The large detent gets the anchored layout. While the sheet is
                 // still growing from its compact input detent, the intrinsic
                 // content scrolls instead of being compressed into an overlap.
@@ -2198,6 +2218,12 @@ struct UnifiedSendView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            if case .capableMintsEmpty(_, let mintURL?) = block {
+                bitcoinTopUpButton(for: walletManager.mints.first { $0.url == mintURL }, required: nil)
+                    .padding(.horizontal)
+                    .padding(.bottom, 16)
+            }
+
             if let title = block.transferActionTitle,
                case .capableMintsEmpty(_, let mintURL?) = block,
                let locked, let onTransferToMint {
@@ -2348,8 +2374,12 @@ struct UnifiedSendView: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.bottom, 16)
+            if shortfall {
+                bitcoinTopUpButton(for: activeMeltMint, required: shortQuote?.totalAmount ?? meltRequiredBalance)
+                    .padding(.horizontal)
+            }
         }
+        .padding(.bottom, 16)
         .animation(CashuMotion.reflow, value: meltQuote != nil)
         .animation(CashuMotion.reflow, value: errorMessage != nil)
     }
@@ -2828,6 +2858,10 @@ struct UnifiedSendView: View {
             }
             .padding(.horizontal)
         } footer: {
+            if needsAcquire {
+                bitcoinTopUpButton(for: selectedPaymentMint, required: paymentAmountForCreq)
+                    .padding(.horizontal)
+            }
             Button(action: payCreq) {
                 Text(creqPayButtonTitle)
             }
@@ -2851,6 +2885,10 @@ struct UnifiedSendView: View {
                 .environmentObject(walletManager)
             }
         }
+    }
+
+    private func bitcoinTopUpButton(for mint: MintInfo?, required: UInt64?) -> some View {
+        BitcoinTopUpButton(mint: mint, required: required, onTopUp: onBitcoinTopUp)
     }
 
     private func payCreq() {
@@ -3554,6 +3592,192 @@ struct BitcoinSendView<MintFlow: View>: View {
 
     private func formatted(_ sats: UInt64) -> String {
         AmountFormatter.sats(sats, useBitcoinSymbol: false)
+    }
+}
+
+struct BitcoinTopUpButton: View {
+    @EnvironmentObject private var walletManager: WalletManager
+
+    let mint: MintInfo?
+    let required: UInt64?
+    let onTopUp: ((String, UInt64?) -> Void)?
+
+    var body: some View {
+        if let mint, mint.supportsBitcoinDeposit, let onTopUp, walletManager.canReceiveBitcoin,
+           (walletManager.bitcoinSnapshot?.confirmed ?? 0) > 0 {
+            Button("Top up with Bitcoin") {
+                let shortfall = required.flatMap { $0 > mint.balance ? $0 - mint.balance : nil }
+                onTopUp(mint.url, shortfall)
+            }
+            .flatSheetSecondaryButton()
+        }
+    }
+}
+
+struct MoveBitcoinToEcashView: View {
+    @EnvironmentObject private var walletManager: WalletManager
+    @State private var selectedMint: MintInfo?
+    @State private var showsMintPicker = false
+    @State private var amount: String
+    @State private var review: BitcoinWallet.DepositReview?
+    @State private var isReviewing = false
+    @State private var isSending = false
+    @State private var accepted: Bool?
+    @State private var notice: String?
+
+    let mintURL: String?
+    let onClose: () -> Void
+    let onViewHistory: () -> Void
+
+    init(mintURL: String?, amount: UInt64?, onClose: @escaping () -> Void, onViewHistory: @escaping () -> Void) {
+        self.mintURL = mintURL
+        self.onClose = onClose
+        self.onViewHistory = onViewHistory
+        _amount = State(initialValue: amount.map(String.init) ?? "")
+    }
+
+    private var mints: [MintInfo] { walletManager.mints.filter(\.supportsBitcoinDeposit) }
+
+    private var mint: MintInfo? {
+        let url = selectedMint?.url ?? mintURL ?? walletManager.activeMint?.url
+        return mints.first { $0.url == url } ?? mints.first
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let review, isSending || accepted != nil {
+                    status(review)
+                } else if let review {
+                    confirmation(review)
+                } else if let mint {
+                    amountEntry(mint)
+                } else {
+                    NativeEmptyState(title: "No deposit mint", systemImage: "bitcoinsign.bank.building",
+                                     description: "Add a Mutinynet mint that accepts Bitcoin deposits.")
+                }
+            }
+            .navigationTitle("Move to ecash")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !isSending, accepted == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        if review != nil {
+                            ConnectMintBackButton { review = nil }
+                        } else {
+                            SheetCloseButton(action: onClose)
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showsMintPicker) {
+                MintSelectorSheet(selectedMint: $selectedMint, mints: mints)
+                    .environmentObject(walletManager)
+            }
+        }
+        .task(id: isReviewing) {
+            guard isReviewing, let mint, let sats = UInt64(amount) else { return }
+            defer { isReviewing = false }
+            do {
+                let draft = try await walletManager.reviewBitcoinDeposit(mintURL: mint.url, amount: sats)
+                try Task.checkCancellation()
+                review = draft
+            } catch is CancellationError {
+                return
+            } catch {
+                notice = error is WalletError ? error.userFacingWalletMessage : BitcoinWallet.sendErrorMessage(error)
+            }
+        }
+        .interactiveDismissDisabled(isSending)
+        .walletSheetSurface(fillsScreen: true)
+    }
+
+    private func amountEntry(_ mint: MintInfo) -> some View {
+        AmountEntryColumn {
+            Spacer(minLength: 16)
+            Text(sats(UInt64(amount) ?? 0)).cashuText(.amountConfirm)
+            PaymentDetailTextRow(label: "Available Bitcoin", value: sats(walletManager.bitcoinSnapshot?.confirmed ?? 0))
+            AmountEntryMintSelector(direction: .destination, mint: mint,
+                                    onChooseMint: mints.count > 1 ? { showsMintPicker = true } : nil)
+                .disabled(isReviewing)
+            Text("Mutinynet · Test Bitcoin").foregroundStyle(.secondary)
+            if let notice { InlineNotice(message: notice, severity: .caution) }
+            Spacer(minLength: 16)
+            NumberPadAmountInput(amountString: $amount, unit: .sats)
+                .disabled(isReviewing)
+            Button {
+                notice = nil
+                isReviewing = true
+            } label: {
+                LoadingButtonLabel(title: "Continue", isLoading: isReviewing)
+            }
+            .flatSheetSecondaryButton()
+            .disabled(isReviewing || (UInt64(amount) ?? 0) == 0)
+            .padding(.vertical, 16)
+        }
+        .padding(.horizontal)
+    }
+
+    private func confirmation(_ review: BitcoinWallet.DepositReview) -> some View {
+        PayFlowScaffold {
+            Text(sats(review.send.amount)).cashuText(.amountConfirm)
+        } details: {
+            VStack(spacing: 0) {
+                PaymentDetailTextRow(label: "From", value: "Bitcoin wallet · Mutinynet")
+                PaymentDetailTextRow(label: "To", value: mintName(review))
+                PaymentDetailTextRow(label: "Miner fee", value: sats(review.send.fee))
+                PaymentDetailTextRow(label: "Total", value: sats(review.send.amount + review.send.fee))
+                PaymentDetailTextRow(label: "Confirmations", value: review.confirmations.map(String.init) ?? "Set by the mint")
+            }
+            .padding(.horizontal)
+        } footer: {
+            Button("Move to ecash") {
+                guard !isSending else { return }
+                isSending = true
+                Task {
+                    defer { isSending = false }
+                    do {
+                        accepted = try await walletManager.sendBitcoin(review.send, deposit: review.deposit)
+                    } catch {
+                        self.review = nil
+                        notice = BitcoinWallet.sendErrorMessage(error)
+                    }
+                }
+            }
+            .flatSheetSecondaryButton()
+            .padding(.horizontal)
+            .padding(.bottom, 16)
+        }
+    }
+
+    private func status(_ review: BitcoinWallet.DepositReview) -> some View {
+        let issued = walletManager.hasIssuedBitcoinDeposit(quoteID: review.deposit.quoteID)
+        return PaymentStatusView(
+            details: [.init(label: "Amount", isAmount: true, value: sats(review.send.amount)),
+                      .init(label: "Mint", value: mintName(review)),
+                      .init(label: "Miner fee", value: sats(review.send.fee))],
+            phase: accepted == nil ? .processing : .success,
+            processingTitle: "Sending Bitcoin…",
+            successTitle: issued ? "Ecash added" : (accepted == true ? "Waiting for the mint" : "Broadcast pending"),
+            settlementPending: !issued,
+            settlementMessage: accepted == true ? "The mint issues ecash after its required confirmations." :
+                "Check this transfer in History before sending again.",
+            successCTA: accepted.map { _ in .init(title: "View in History", action: onViewHistory) },
+            onDone: onClose,
+            onRetry: onViewHistory
+        )
+        .task(id: accepted) {
+            guard accepted != nil else { return }
+            await walletManager.monitorDisplayedMintQuote(quoteID: review.deposit.quoteID, homeHaptic: false)
+        }
+    }
+
+    private func mintName(_ review: BitcoinWallet.DepositReview) -> String {
+        MintInfo.displayName(for: review.deposit.mintURL, in: walletManager.mints)
+    }
+
+    private func sats(_ amount: UInt64) -> String {
+        AmountFormatter.sats(amount, useBitcoinSymbol: false)
     }
 }
 

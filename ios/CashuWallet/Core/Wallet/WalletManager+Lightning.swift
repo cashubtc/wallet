@@ -46,7 +46,8 @@ extension WalletManager {
 
     func existingOnchainMintQuote(mintURL: String? = nil) async throws -> MintQuoteInfo? {
         try await operationCoordinator.perform(kind: .mintQuote) {
-            let quote = try await self.lightningService.existingOnchainMintQuote(mintURL: mintURL)
+            let deposits = Set(self.bitcoinSnapshot?.transactions.compactMap(\.bitcoinDepositQuoteID) ?? [])
+            let quote = try await self.lightningService.existingOnchainMintQuote(mintURL: mintURL, excluding: deposits)
             if let quote { self.rememberMintQuoteForScheduling(quote) }
             return quote
         }

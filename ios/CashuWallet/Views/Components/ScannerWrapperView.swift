@@ -616,6 +616,7 @@ struct CashuPaymentRequestPayView: View {
     var onComplete: (() -> Void)?
     /// Closes the sheet on the History tab, where an unconfirmed payment resolves.
     var onViewHistory: (() -> Void)?
+    var onBitcoinTopUp: ((String, UInt64?) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var walletManager: WalletManager
@@ -729,6 +730,11 @@ struct CashuPaymentRequestPayView: View {
                                 NumberPadAmountInput(amountString: $customAmountString, unit: entryUnit)
                             }
                             .padding(.horizontal, NumberPadMetrics.gutter)
+                        }
+
+                        if needsAcquire {
+                            BitcoinTopUpButton(mint: selectedPaymentMint, required: paymentAmount, onTopUp: onBitcoinTopUp)
+                                .padding(.horizontal)
                         }
 
                         Button(action: payRequest) {
