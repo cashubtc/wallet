@@ -57,6 +57,7 @@ struct WalletTransaction: Identifiable, Sendable {
 
     var bitcoinChain: BitcoinWallet.Chain? = nil
     var canRetryBitcoinBroadcast = false
+    var bitcoinDepositQuoteID: String? = nil
 
     func blockExplorerURL(proof: String?) -> URL? {
         guard kind == .onchain else { return nil }
@@ -114,6 +115,7 @@ struct WalletTransaction: Identifiable, Sendable {
     /// Expired unpaid invoices are included so a late-paid NUT-04
     /// quote can still mint after the invoice timer.
     var mintQuoteIdForStatusRefresh: String? {
+        if let bitcoinDepositQuoteID { return bitcoinDepositQuoteID }
         // A transfer still arriving is waiting on its destination quote.
         if let transfer { return status == .pending ? transfer.destinationQuoteID : nil }
         guard type == .incoming else { return nil }
@@ -155,7 +157,7 @@ struct WalletTransaction: Identifiable, Sendable {
     /// Keep re-checking the quote while this receipt is open. Separate from the
     /// QR: a deposit in the mempool has no QR but is still on its way.
     var monitorsMintQuoteWhileOpen: Bool {
-        mintQuoteIdForStatusRefresh != nil && status == .pending
+        bitcoinDepositQuoteID != nil || (mintQuoteIdForStatusRefresh != nil && status == .pending)
     }
 
     /// Sent ecash the user took back. CDK closes a reclaimed send as failed,
@@ -191,6 +193,7 @@ struct WalletTransaction: Identifiable, Sendable {
     /// paid"). Single source of truth for the History/Home rows and the
     /// transaction detail nav title.
     var displayTitle: String {
+        if bitcoinDepositQuoteID != nil { return "Bitcoin to ecash" }
         if transfer != nil { return "Transfer" }
         if isPendingReceiveToken { return "Ecash to claim" }
         // Nothing has been received while the invoice awaits payment.

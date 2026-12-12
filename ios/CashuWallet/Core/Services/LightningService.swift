@@ -312,10 +312,10 @@ class LightningService: ObservableObject {
 
     /// Returns an existing unpaid onchain quote at the active mint, or nil if none exists.
     /// Used to avoid generating a fresh deposit address on every visit to the onchain receive screen.
-    func existingOnchainMintQuote(mintURL: String? = nil) async throws -> MintQuoteInfo? {
+    func existingOnchainMintQuote(mintURL: String? = nil, excluding quoteIDs: Set<String> = []) async throws -> MintQuoteInfo? {
         guard let db = walletDatabase(),
               let mintURL = mintURL ?? getActiveMint()?.url else { return nil }
-        let pendingQuotes = try await db.getUnissuedMintQuotes()
+        let pendingQuotes = try await db.getUnissuedMintQuotes().filter { !quoteIDs.contains($0.id) }
         guard let match = MintQuoteDomain.reusableOnchainAddress(in: pendingQuotes, mintURL: mintURL) else {
             return nil
         }

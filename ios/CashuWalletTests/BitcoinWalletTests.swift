@@ -84,6 +84,127 @@ final class BitcoinWalletTests: XCTestCase {
         } catch BitcoinWallet.SendError.wrongNetwork {}
     }
 
+    func testOnchainMintTermsRequireSatDepositsAndValidateLimits() throws {
+        let info = """
+        {"nuts":{"4":{"disabled":false,"methods":[
+            {"method":"onchain","unit":"usd","min_amount":50},
+            {"method":"onchain","unit":"sat","min_amount":1000,"max_amount":500000,"options":{"confirmations":2}}
+        ]}}}
+        """
+        let terms = try XCTUnwrap(MintInfo.onchainMintTerms(fromInfoJSON: Data(info.utf8)))
+        XCTAssertEqual(terms.confirmations, 2)
+        XCTAssertThrowsError(try terms.validate(amount: 999))
+        XCTAssertNoThrow(try terms.validate(amount: 1_000))
+        XCTAssertThrowsError(try terms.validate(amount: 500_001))
+        XCTAssertNil(MintInfo.onchainMintTerms(fromInfoJSON: Data(info.replacingOccurrences(of: "false", with: "true").utf8)))
+    }
+
+    @MainActor
+    func testRegtestBitcoinDepositReopensAndIssuesOnceAtMintThreshold() async throws {
+        guard (try? await fixture("health")["bitcoin_wallet"] as? Bool) == true else {
+            throw XCTSkip("Start CI/run-quote-recovery-regtest.sh --with-esplora")
+        }
+        let mintURL = "http://127.0.0.1:3341"
+        let seed = try Cdk.generateMnemonic()
+        let sender = makeWallet(.regtest)
+        let address = try await sender.receiveAddress(mnemonic: seed, new: false)
+        _ = try await fixture("fund", body: ["address": address])
+        _ = try await fixture("mine", body: [:])
+        let original = try await sync(sender, mnemonic: seed) { $0.confirmed == 21_000 }
+
+        func openEcashWallet() async throws -> WalletManager {
+            let db = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("ecash.db").path)
+            let repo = try WalletRepository(mnemonic: seed, store: customWalletStore(db: db))
+            try await repo.createWallet(mintUrl: MintUrl(url: mintURL), unit: .sat, targetProofCount: nil)
+            let manager = WalletManager(walletStore: WalletStore(storage: InMemoryStorage()))
+            manager.db = db
+            manager.walletRepository = repo
+            manager.isRuntimeReady = true
+            let mint = MintInfo(url: mintURL, name: "Regtest mint", isActive: true, balance: 0,
+                                supportedMintMethods: [.onchain])
+            manager.mints = [mint]
+            manager.activeMint = mint
+            return manager
+        }
+
+        let amount: UInt64 = 3_000
+        let deposit: BitcoinWallet.MintDeposit
+        let review: BitcoinWallet.SendReview
+        let txid: String
+        do {
+            let manager = try await openEcashWallet()
+            let terms = try await MintInfo.fetchOnchainMintTerms(mintURL: mintURL)
+            XCTAssertEqual(terms.confirmations, 3)
+            try terms.validate(amount: amount)
+            let quote = try await manager.createMintQuote(amount: nil, method: .onchain, targetMintURL: mintURL)
+            XCTAssertTrue(quote.isAmountless)
+            deposit = BitcoinWallet.MintDeposit(mintURL: mintURL, quoteID: quote.id, expiry: quote.expiry)
+            review = try await sender.prepareSend(mnemonic: seed,
+                address: PaymentRequestParser.normalizeBitcoinRequest(quote.request), amount: amount, feeRate: 2)
+
+            let expired = BitcoinWallet.MintDeposit(mintURL: mintURL, quoteID: quote.id, expiry: 1)
+            do {
+                _ = try await sender.approveSend(review, mnemonic: seed, deposit: expired)
+                XCTFail("Expected an expired quote to require a new review")
+            } catch BitcoinWallet.SendError.expiredDeposit {}
+            let beforeApproval = try await sender.cachedSnapshot(mnemonic: seed)
+            XCTAssertEqual(beforeApproval.confirmed, original.confirmed)
+
+            txid = try await sender.approveSend(review, mnemonic: seed, deposit: deposit)
+            let reserved = try await sender.cachedSnapshot(mnemonic: seed)
+            XCTAssertEqual(reserved.confirmed, 0)
+            XCTAssertEqual(reserved.transactions.first { $0.preimage == txid }?.bitcoinDepositQuoteID, quote.id)
+            let broadcast = try await sender.broadcastSend(txid: txid, mnemonic: seed)
+            XCTAssertTrue(broadcast)
+            await sender.close()
+        }
+
+        let reopened = makeWallet(.regtest)
+        let manager = try await openEcashWallet()
+        let restored = try await reopened.cachedSnapshot(mnemonic: seed)
+        XCTAssertEqual(restored.confirmed, 0)
+        XCTAssertEqual(restored.transactions.first { $0.preimage == txid }?.bitcoinDepositQuoteID, deposit.quoteID)
+        let mempool = await manager.refreshPendingMintQuote(quoteId: deposit.quoteID, force: true)
+        XCTAssertEqual(mempool?.quote.amountIssued, 0)
+        XCTAssertEqual(manager.balance, 0)
+
+        _ = try await fixture("mine", body: [:])
+        let change = original.confirmed - amount - review.fee
+        let confirmed = try await sync(reopened, mnemonic: seed) { $0.confirmed == change }
+        XCTAssertEqual(confirmed.transactions.first { $0.preimage == txid }?.status, .completed)
+        XCTAssertEqual(confirmed.transactions.first { $0.preimage == txid }?.bitcoinDepositQuoteID, deposit.quoteID)
+        let early = await manager.refreshPendingMintQuote(quoteId: deposit.quoteID, force: true)
+        XCTAssertEqual(early?.quote.amountIssued, 0)
+        XCTAssertEqual(manager.balance, 0)
+
+        _ = try await fixture("mine", body: [:])
+        let beforeThreshold = await manager.refreshPendingMintQuote(quoteId: deposit.quoteID, force: true)
+        XCTAssertEqual(beforeThreshold?.quote.amountPaid, 0)
+        XCTAssertEqual(beforeThreshold?.quote.amountIssued, 0)
+        XCTAssertEqual(manager.balance, 0)
+
+        _ = try await fixture("mine", body: [:])
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        repeat {
+            await manager.syncPendingMintQuotes(force: true)
+            if manager.balance == amount { break }
+            try await Task.sleep(for: .milliseconds(500))
+        } while ContinuousClock.now < deadline
+
+        await manager.syncPendingMintQuotes(force: true)
+        XCTAssertEqual(manager.balance, amount)
+        XCTAssertTrue(manager.hasIssuedBitcoinDeposit(quoteID: deposit.quoteID))
+        let issued = try await manager.checkMintQuote(quoteId: deposit.quoteID)
+        XCTAssertEqual(issued.amountPaid, amount)
+        XCTAssertEqual(issued.amountIssued, amount)
+        XCTAssertEqual(confirmed.addingConfirmed(to: manager.balancesByUnit)["sat"], original.confirmed - review.fee)
+        XCTAssertEqual(confirmed.transactions.filter { $0.preimage == txid }.count, 1)
+
+        await reopened.close()
+        let settled = try await makeWallet(.regtest).cachedSnapshot(mnemonic: seed)
+        XCTAssertEqual(settled.transactions.first { $0.preimage == txid }?.bitcoinDepositQuoteID, deposit.quoteID)
+    }
+
     func testRegtestSendReconcilesLostBroadcastResponseAfterReopen() async throws {
         guard (try? await fixture("health")["bitcoin_wallet"] as? Bool) == true else {
             throw XCTSkip("Start CI/run-quote-recovery-regtest.sh --with-esplora")

@@ -133,7 +133,11 @@ class WalletManager: ObservableObject {
         guard let bitcoinSnapshot, !bitcoinSnapshot.transactions.isEmpty else {
             return transactionService.transactions
         }
-        return (transactionService.transactions + bitcoinSnapshot.transactions).sorted { $0.date > $1.date }
+        let deposits = Set(bitcoinSnapshot.transactions.compactMap(\.bitcoinDepositQuoteID))
+        let mintTransactions = transactionService.transactions.filter {
+            !$0.isUnfundedAddress || !deposits.contains($0.quoteId ?? $0.id)
+        }
+        return (mintTransactions + bitcoinSnapshot.transactions).sorted { $0.date > $1.date }
     }
 
     /// False until the first transaction load, and again after a reset.

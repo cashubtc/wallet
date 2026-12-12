@@ -457,6 +457,10 @@ struct TransactionDetailView: View {
         if pendingDeposit == nil {
             rows.append(("Status", statusFieldValue, nil))
         }
+        if let quoteID = transaction.bitcoinDepositQuoteID {
+            let issued = walletManager.hasIssuedBitcoinDeposit(quoteID: quoteID)
+            rows.append(("Ecash", issued ? "Added" : "Waiting for the mint", nil))
+        }
         rows.append(("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil))
         if transaction.fee > 0 {
             rows.append(("Fee", formattedNativeFee, nil))
