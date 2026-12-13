@@ -225,14 +225,6 @@ struct MainWalletView: View {
                 .padding(.top, 16)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
-
-            if walletManager.canReceiveBitcoin, (walletManager.bitcoinSnapshot?.confirmed ?? 0) > 0 {
-                Button("Move to ecash") {
-                    navigationManager.activeWalletSheet = .moveBitcoinToEcash(mintURL: nil, amount: nil)
-                }
-                .font(.subheadline.weight(.semibold))
-                .padding(.bottom, 16)
-            }
         }
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
@@ -544,53 +536,54 @@ struct MainWalletView: View {
         AccessibilityNotification.Announcement(announcement).post()
     }
 
-    // MARK: - Action Buttons (Receive + Send)
+    // MARK: - Action Buttons
 
-    /// Scan moved to the toolbar; the action row is a two-button pair.
-    /// On iOS 26 these use Apple's native neutral Liquid Glass button style
-    /// (`.buttonStyle(.glass)`), wrapped in a `GlassEffectContainer` so the two
-    /// adjacent capsules sample light consistently. The native style owns its own
-    /// interactive press/morph, so a single gesture drives each button. iOS 18–25
-    /// falls back to the in-house `glassButton()` capsule.
     @ViewBuilder
     private var actionButtons: some View {
         if #available(iOS 26, *) {
-            GlassEffectContainer(spacing: 12) {
-                // At accessibility sizes a half-width button cannot hold its
-                // word and breaks it across lines, so the pair stacks, as the
-                // app's other button pairs do.
-                actionStack {
-                    actionButton(
-                        "Receive",
-                        identifier: "wallet-action-receive",
-                        hint: HomeActionAccessibility.receiveHint
-                    ) { navigationManager.openFromHome(.receive) }
-
-                    actionButton(
-                        "Send",
-                        identifier: "wallet-action-send",
-                        hint: HomeActionAccessibility.sendHint
-                    ) { navigationManager.openFromHome(.send(prefill: nil)) }
-                }
-            }
-            .disabled(!walletManager.isRuntimeReady)
+            GlassEffectContainer(spacing: 12) { actionColumns }
+                .disabled(!walletManager.isRuntimeReady)
         } else {
-            actionStack {
-                Button { navigationManager.openFromHome(.receive) } label: {
-                    Text("Receive")
-                }
-                .glassButton()
-                .accessibilityIdentifier("wallet-action-receive")
-                .accessibilityHint(HomeActionAccessibility.receiveHint)
+            actionColumns
+                .disabled(!walletManager.isRuntimeReady)
+        }
+    }
 
-                Button { navigationManager.openFromHome(.send(prefill: nil)) } label: {
-                    Text("Send")
+    private var actionColumns: some View {
+        actionStack {
+            if walletManager.canReceiveBitcoin, (walletManager.bitcoinSnapshot?.confirmed ?? 0) > 0 {
+                VStack(spacing: 12) {
+                    receiveButton
+                    actionButton("Move to ecash", identifier: "wallet-action-move-to-ecash", hint: "Move Bitcoin to a mint as ecash") {
+                        navigationManager.openFromHome(.moveBitcoinToEcash(mintURL: nil, amount: nil))
+                    }
                 }
-                .glassButton()
-                .accessibilityIdentifier("wallet-action-send")
-                .accessibilityHint(HomeActionAccessibility.sendHint)
+            } else {
+                receiveButton
             }
-            .disabled(!walletManager.isRuntimeReady)
+
+            if walletManager.canReceiveBitcoin, !walletManager.bitcoinPayoutMints.isEmpty {
+                VStack(spacing: 12) {
+                    sendButton
+                    actionButton("Move to Bitcoin", identifier: "wallet-action-move-to-bitcoin", hint: "Move mint ecash to your Bitcoin wallet") {
+                        navigationManager.openFromHome(.moveEcashToBitcoin)
+                    }
+                }
+            } else {
+                sendButton
+            }
+        }
+    }
+
+    private var receiveButton: some View {
+        actionButton("Receive", identifier: "wallet-action-receive", hint: HomeActionAccessibility.receiveHint) {
+            navigationManager.openFromHome(.receive)
+        }
+    }
+
+    private var sendButton: some View {
+        actionButton("Send", identifier: "wallet-action-send", hint: HomeActionAccessibility.sendHint) {
+            navigationManager.openFromHome(.send(prefill: nil))
         }
     }
 
@@ -599,28 +592,32 @@ struct MainWalletView: View {
         if typeSize.isAccessibilitySize {
             VStack(spacing: 12, content: content)
         } else {
-            HStack(spacing: 12, content: content)
+            HStack(alignment: .top, spacing: 12, content: content)
         }
     }
 
-    /// A single home action button rendered with Apple's native neutral
-    /// Liquid Glass style, sized to fill half the action row.
-    @available(iOS 26, *)
     private func actionButton(
         _ title: String,
         identifier: String,
         hint: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+        Group {
+            if #available(iOS 26, *) {
+                Button(action: action) {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .buttonBorderShape(.capsule)
+            } else {
+                Button(action: action) { Text(title) }
+                    .glassButton()
+            }
         }
-        .buttonStyle(.glass)
-        .controlSize(.large)
-        .buttonBorderShape(.capsule)
         .accessibilityIdentifier(identifier)
         .accessibilityHint(hint)
     }
@@ -952,6 +949,13 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         case .moveBitcoinToEcash(let mintURL, let amount):
             MoveBitcoinToEcashView(
                 mintURL: mintURL, amount: amount,
+                onClose: { navigationManager.activeWalletSheet = nil },
+                onViewHistory: viewHistoryFromSheet
+            )
+            .environmentObject(walletManager)
+            .presentationDetents([.large])
+        case .moveEcashToBitcoin:
+            MoveEcashToBitcoinView(
                 onClose: { navigationManager.activeWalletSheet = nil },
                 onViewHistory: viewHistoryFromSheet
             )

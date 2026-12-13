@@ -185,7 +185,8 @@ extension WalletManager {
     func meltTokens(
         quoteId: String,
         mintUrl: String? = nil,
-        selection: MeltProofSelection = .automatic
+        selection: MeltProofSelection = .automatic,
+        beforeConfirmation: (() async throws -> Void)? = nil
     ) async throws -> MeltPaymentResult {
         let confirmation: LightningService.MeltConfirmation
         do {
@@ -199,7 +200,8 @@ extension WalletManager {
                     return try await self.lightningService.meltTokens(
                         quoteId: quoteId,
                         mintUrl: mintUrl,
-                        selection: selection
+                        selection: selection,
+                        beforeConfirmation: beforeConfirmation
                     )
                 } catch {
                     await self.captureWalletFailureDiagnostics(

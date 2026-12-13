@@ -906,7 +906,8 @@ extension WalletManager {
         pendingBalance = 0
         let previousBitcoinWallet = bitcoinWallet
         bitcoinWallet = nil
-        bitcoinSnapshot = nil
+        rawBitcoinSnapshot = nil
+        bitcoinPayoutSettlements = [:]
         isSyncingBitcoin = false
         activeUnit = "sat"
         errorMessage = nil

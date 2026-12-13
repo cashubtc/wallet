@@ -41,10 +41,21 @@ func meltOptionsForLightningRequest(
 enum MeltProofSelection: Equatable {
     /// CDK picks the proofs, swapping first when it needs exact inputs.
     case automatic
+    case reviewed(MeltPreparationFees)
     /// Every unspent proof goes in directly, with no pre-melt swap. A max
     /// cross-mint quote sizes its amount on the input fee of exactly this proof
     /// set, so a swap would charge a second fee the balance no longer covers.
     case allUnspentSkippingSwap(expectedInputFee: UInt64)
+}
+
+struct MeltPreparationFees: Equatable {
+    let input: UInt64
+    let swap: UInt64
+
+    init(_ melt: PreparedMelt) {
+        input = melt.inputFee().value
+        swap = melt.swapFee().value
+    }
 }
 
 /// The proofs on hand no longer cost what the quote was sized for, so melting
@@ -719,6 +730,30 @@ class LightningService: ObservableObject {
         }
     }
 
+    func reviewOnchainPayout(address: String, amount: UInt64, mint: MintInfo) async throws -> (MeltQuoteInfo, MeltPreparationFees) {
+        guard let repo = walletRepository() else { throw WalletError.notInitialized }
+        let wallet = try await repo.getWallet(mintUrl: MintUrl(url: mint.url), unit: .sat)
+        let options = try await wallet.quoteOnchainMeltOptions(address: address, amount: Amount(value: amount), maxFeeAmount: nil)
+        for option in options {
+            let total = try Self.requiredMeltAmount(amount: option.amount.value, feeReserve: option.feeReserve.value)
+            guard total <= mint.balance else { continue }
+            let quote = try await wallet.selectOnchainMeltQuote(quote: option)
+            let prepared: PreparedMelt
+            do {
+                prepared = try await wallet.prepareMelt(quoteId: quote.id)
+            } catch where error.isInsufficientBalanceError {
+                continue
+            }
+            let fees = MeltPreparationFees(prepared)
+            let preparationFee = prepared.totalFee().value
+            try await prepared.cancel()
+            if preparationFee <= mint.balance - total {
+                return (meltQuoteInfo(from: quote, paymentMethod: .onchain, fallbackMintUrl: mint.url), fees)
+            }
+        }
+        throw WalletError.networkError("This mint balance can’t cover the amount and fees.")
+    }
+
     /// Candidate order, overflow-safe affordability and last-error propagation are shared
     /// by every payment rail; the closure only creates the rail-specific quote.
     func firstAffordableMeltQuote(
@@ -981,7 +1016,8 @@ class LightningService: ObservableObject {
     func meltTokens(
         quoteId: String,
         mintUrl preferredMintUrl: String? = nil,
-        selection: MeltProofSelection = .automatic
+        selection: MeltProofSelection = .automatic,
+        beforeConfirmation: (() async throws -> Void)? = nil
     ) async throws -> MeltConfirmation {
         guard let repo = walletRepository() else {
             throw WalletError.notInitialized
@@ -1000,7 +1036,7 @@ class LightningService: ObservableObject {
         let preparedMelt: PreparedMelt
         do {
             switch selection {
-            case .automatic:
+            case .automatic, .reviewed:
                 preparedMelt = try await wallet.prepareMelt(quoteId: quoteId)
             case .allUnspentSkippingSwap:
                 let proofs = try await wallet.getProofsByStates(states: [.unspent])
@@ -1049,39 +1085,47 @@ class LightningService: ObservableObject {
 
         let swapFee: UInt64
         let preparationFee: UInt64
+        let feeChange: MeltInputFeeChanged?
         switch selection {
-        case .automatic:
+        case .automatic, .reviewed:
             swapFee = preparedMelt.swapFee().value
             preparationFee = preparedMelt.totalFee().value
+            if case .reviewed(let expected) = selection, MeltPreparationFees(preparedMelt) != expected {
+                feeChange = MeltInputFeeChanged(expected: expected.input + expected.swap, actual: preparationFee)
+            } else {
+                feeChange = nil
+            }
         case .allUnspentSkippingSwap(let inputFee):
             swapFee = 0
             preparationFee = inputFee
+            let actual = preparedMelt.inputFeeWithoutSwap().value
+            feeChange = inputFee == actual ? nil : MeltInputFeeChanged(expected: inputFee, actual: actual)
         }
         let operationID = preparedMelt.operationId()
         AppLogger.wallet.info(
             "wallet-op melt prepared operation=\(WalletOperationCoordinator.privacySafeIdentifier(operationID), privacy: .public) quote=\(WalletOperationCoordinator.privacySafeIdentifier(quoteId), privacy: .public)"
         )
 
-        if case .allUnspentSkippingSwap(let expectedInputFee) = selection {
-            let inputFee = preparedMelt.inputFeeWithoutSwap().value
-            if inputFee != expectedInputFee {
-                do {
-                    try await preparedMelt.cancel()
-                } catch {
-                    // The reservation outlived a failed cancel, so the quote is
-                    // not reusable until recovery has released it.
-                    return try await resolveMeltAfterAmbiguousFailure(
-                        wallet: wallet,
-                        quoteId: quoteId,
-                        mintURLString: mintURLString,
-                        operationID: operationID,
-                        fallbackQuote: storedMeltQuote,
-                        swapFee: swapFee,
-                        preparationFee: preparationFee
-                    )
-                }
-                throw MeltInputFeeChanged(expected: expectedInputFee, actual: inputFee)
+        do {
+            if let feeChange { throw feeChange }
+            try await beforeConfirmation?()
+        } catch {
+            do {
+                try await preparedMelt.cancel()
+            } catch {
+                // The reservation outlived a failed cancel, so the quote is
+                // not reusable until recovery has released it.
+                return try await resolveMeltAfterAmbiguousFailure(
+                    wallet: wallet,
+                    quoteId: quoteId,
+                    mintURLString: mintURLString,
+                    operationID: operationID,
+                    fallbackQuote: storedMeltQuote,
+                    swapFee: swapFee,
+                    preparationFee: preparationFee
+                )
             }
+            throw error
         }
 
         do {
@@ -1490,7 +1534,8 @@ class LightningService: ObservableObject {
             feeReserve: quote.feeReserve.value,
             paymentMethod: paymentMethod,
             state: MeltQuoteState(quote.state),
-            expiry: displayExpiry(quote.expiry)
+            expiry: displayExpiry(quote.expiry),
+            estimatedBlocks: quote.estimatedBlocks
         )
     }
 
