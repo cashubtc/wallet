@@ -735,6 +735,9 @@ class LightningService: ObservableObject {
         let wallet = try await repo.getWallet(mintUrl: MintUrl(url: mint.url), unit: .sat)
         let options = try await wallet.quoteOnchainMeltOptions(address: address, amount: Amount(value: amount), maxFeeAmount: nil)
         for option in options {
+            guard option.request == address, option.amount.value == amount else {
+                throw WalletError.networkError("The mint quote doesn’t match the requested Bitcoin payout.")
+            }
             let total = try Self.requiredMeltAmount(amount: option.amount.value, feeReserve: option.feeReserve.value)
             guard total <= mint.balance else { continue }
             let quote = try await wallet.selectOnchainMeltQuote(quote: option)

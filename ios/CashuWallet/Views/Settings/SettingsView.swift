@@ -41,6 +41,9 @@ struct SettingsView: View {
                 }
 
                 sectionGroup(title: "Payments") {
+                    navRow("Bitcoin wallet", icon: "bitcoinsign.circle") {
+                        BitcoinSettingsView(preferences: walletManager.bitcoinPreferences)
+                    }
                     navRow("Contactless", icon: "wave.3.right") {
                         ContactlessSettingsView()
                     }
@@ -532,6 +535,94 @@ struct QRPayload: Identifiable {
     let copiedMessage: String
 }
 
+private struct BitcoinSettingsView: View {
+    @EnvironmentObject private var walletManager: WalletManager
+    @State private var enabled: Bool
+    @State private var server: String
+    @State private var remind: Bool
+    @State private var threshold: String
+
+    init(preferences: BitcoinWallet.Preferences) {
+        _enabled = State(initialValue: preferences.enabled)
+        _server = State(initialValue: preferences.server)
+        _remind = State(initialValue: preferences.reminderThreshold != nil)
+        _threshold = State(initialValue: preferences.reminderThreshold.map(String.init) ?? "")
+    }
+
+    private var draft: BitcoinWallet.Preferences? {
+        var preferences = walletManager.bitcoinPreferences
+        preferences.enabled = enabled
+        if enabled {
+            guard let url = BitcoinWallet.Preferences.serverURL(server) else { return nil }
+            preferences.server = url
+            preferences.reminderThreshold = remind ? UInt64(threshold) : nil
+            if remind && (preferences.reminderThreshold ?? 0) == 0 { return nil }
+        }
+        return preferences
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Enable Bitcoin wallet", isOn: $enabled)
+                LabeledContent("Network", value: walletManager.bitcoinChain.description)
+            } footer: {
+                Text("Your recovery phrase also controls this Bitcoin wallet. Turning it off hides its balance and stops syncing.")
+            }
+            if enabled {
+                Section {
+                    BitcoinServerField(server: $server)
+                    Button("Use default server") { server = walletManager.bitcoinChain.defaultServer }
+                } header: {
+                    Text("Esplora server")
+                } footer: {
+                    Text("This server can link your IP address, wallet addresses and transactions. A recovery scan queries more addresses. Changing servers applies to future requests.")
+                }
+                Section {
+                    Toggle("Ecash balance reminder", isOn: $remind)
+                    if remind {
+                        LabeledContent("Above (sats)") {
+                            TextField("Amount", text: $threshold)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel("Ecash threshold in sats")
+                        }
+                    }
+                } footer: {
+                    Text("Show a reminder on Wallet when your available ecash exceeds this amount. Each transfer needs your approval.")
+                }
+            }
+            Section {
+                Button("Save") {
+                    guard let draft else { return }
+                    Task { await walletManager.applyBitcoinPreferences(draft) }
+                }
+                .disabled(draft == nil || draft == walletManager.bitcoinPreferences || walletManager.isSyncingBitcoin)
+            }
+            if walletManager.canReceiveBitcoin {
+                Section {
+                    BitcoinSyncStatus()
+                    Button("Sync now") { Task { await walletManager.syncBitcoinWallet() } }
+                        .disabled(walletManager.isSyncingBitcoin || draft != walletManager.bitcoinPreferences)
+                    Button("Deep rescan") {
+                        var preferences = walletManager.bitcoinPreferences
+                        preferences.scanGap = 100
+                        Task { await walletManager.applyBitcoinPreferences(preferences) }
+                    }
+                    .disabled(walletManager.isSyncingBitcoin || draft != walletManager.bitcoinPreferences)
+                } header: {
+                    Text("Recovery")
+                } footer: {
+                    Text("Recovery checks receive and change addresses until it finds 20 unused addresses in a row on each branch. A deep rescan checks gaps of 100. For ecash, keep your mint URLs and deposit quote IDs with your backup.")
+                }
+            }
+        }
+        .navigationTitle("Bitcoin wallet")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+    }
+}
+
 // MARK: - Restore Wallet View
 
 struct RestoreWalletView: View {
@@ -736,6 +827,8 @@ struct RestoreWalletView: View {
                     }
                     .padding(.horizontal)
 
+                    BitcoinRestoreOption(restore: $restore)
+                        .padding(.horizontal)
                     restoreMintList
 
                     if let mintError {
@@ -759,12 +852,10 @@ struct RestoreWalletView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
                 Button(action: startRestoreFlow) {
-                    Text(restore.mintsToRestore.isEmpty
-                         ? "Restore"
-                         : "Restore from \(restore.mintsToRestore.count) mint\(restore.mintsToRestore.count == 1 ? "" : "s")")
+                    Text(restore.restoreButtonTitle)
                 }
                 .glassButton()
-                .disabled(restore.mintsToRestore.isEmpty)
+                .disabled(!restore.canRestore)
                 // Each step's CTA sits where the last step's was, so it waits
                 // out the step swap, as onboarding's restore does.
                 .settlesBeforeTaps()
@@ -812,19 +903,7 @@ struct RestoreWalletView: View {
     // MARK: - Restore Progress / Results (forward-only)
 
     private var restoreTotalRecovered: UInt64 {
-        restore.restorePhases.values.reduce(UInt64(0)) { acc, phase in
-            if case .recovered(let result) = phase { return acc + result.unspent }
-            return acc
-        }
-    }
-
-    private var restoreAllSettled: Bool {
-        restore.restorePhases.values.allSatisfy { phase in
-            switch phase {
-            case .recovered, .failed: return true
-            case .pending, .restoring: return false
-            }
-        }
+        restore.recoveredTotal(confirmedBitcoin: walletManager.bitcoinSnapshot?.confirmed)
     }
 
     /// First mint currently restoring — used to keep it scrolled into view.
@@ -836,7 +915,8 @@ struct RestoreWalletView: View {
     }
 
     private var restoreSubhead: String {
-        if !restoreAllSettled { return "Recovering funds from your mints…" }
+        if let status = restore.bitcoinStatus(error: walletManager.bitcoinSyncError) { return status }
+        if !restore.allSettled { return "Recovering funds from your mints…" }
         return restoreTotalRecovered > 0
             ? "Here's what we recovered."
             : "No funds found on these mints."
@@ -849,7 +929,7 @@ struct RestoreWalletView: View {
                     .padding(.horizontal)
             }
             VStack(spacing: 6) {
-                Text(restoreAllSettled ? "Restore Complete" : "Restoring…")
+                Text(restore.allSettled ? "Restore Complete" : "Restoring…")
                     .font(.title2.weight(.semibold))
                     .contentTransition(.opacity)
 
@@ -872,11 +952,12 @@ struct RestoreWalletView: View {
             .padding(.top, 12)
             .padding(.bottom, 16)
             .animation(CashuMotion.settle, value: restoreTotalRecovered)
-            .animation(CashuMotion.settle, value: restoreAllSettled)
+            .animation(CashuMotion.settle, value: restore.allSettled)
 
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
+                        if restore.includeBitcoin { BitcoinSyncStatus() }
                         ForEach(restore.restoringMints, id: \.self) { url in
                             restoreProgressRow(url: url, phase: restore.restorePhases[url] ?? .pending)
                                 .id(url)
@@ -902,7 +983,7 @@ struct RestoreWalletView: View {
                     Text("Continue")
                 }
                 .glassButton()
-                .disabled(!restoreAllSettled)
+                .disabled(!restore.allSettled)
                 .settlesBeforeTaps()
                 .padding(.horizontal)
             }
@@ -955,6 +1036,7 @@ struct RestoreWalletView: View {
 
             do {
                 try await walletManager.initializeRestoredWallet(mnemonic: cleanedMnemonic)
+                restore.bitcoinServer = walletManager.bitcoinPreferences.server
                 backGate.stepChanged()
                 step = .mints
             } catch {
@@ -1070,6 +1152,7 @@ struct RestoreWalletView: View {
     /// runs the recovery and shows per-mint progress + results.
     private func startRestoreFlow() {
         mintFieldFocused = false
+        restore.scanningBitcoin = restore.includeBitcoin
         restore.restoringMints = restore.mintsToRestore
         restore.restorePhases = Dictionary(uniqueKeysWithValues: restore.mintsToRestore.map { ($0, .pending) })
         step = .progress
@@ -1077,6 +1160,12 @@ struct RestoreWalletView: View {
     }
 
     private func runRestore() {
+        if restore.scanningBitcoin {
+            Task {
+                await walletManager.restoreBitcoinWallet(server: restore.bitcoinServer)
+                restore.scanningBitcoin = false
+            }
+        }
         Task { @MainActor in
             for url in restore.restoringMints {
                 if case .recovered = restore.restorePhases[url] { continue }   // keep successes on retry-all

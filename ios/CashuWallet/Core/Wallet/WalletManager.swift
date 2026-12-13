@@ -22,13 +22,14 @@ class WalletManager: ObservableObject {
     @Published var balancesByUnit: [String: UInt64] = [:]
 
     @Published var rawBitcoinSnapshot: BitcoinWallet.Snapshot?
+    @Published var bitcoinPreferences: BitcoinWallet.Preferences
+    @Published var bitcoinSyncError: BitcoinWallet.SyncError?
     var bitcoinPayoutSettlements: [String: BitcoinWallet.PayoutSettlement] = [:]
     var bitcoinWallet: BitcoinWallet?
-    var isSyncingBitcoin = false
+    @Published var isSyncingBitcoin = false
 
     var bitcoinSnapshot: BitcoinWallet.Snapshot? {
-        guard let bitcoinWallet else { return rawBitcoinSnapshot }
-        return rawBitcoinSnapshot?.projectingPayouts(bitcoinPayoutSettlements, chain: bitcoinWallet.chain)
+        rawBitcoinSnapshot?.projectingPayouts(bitcoinPayoutSettlements, chain: bitcoinChain)
     }
 
     /// True when the wallet holds spendable ecash in *any* unit (sat or
@@ -184,6 +185,7 @@ class WalletManager: ObservableObject {
     
     init(walletStore: WalletStore = WalletStore()) {
         self.walletStore = walletStore
+        bitcoinPreferences = walletStore.bitcoinPreferences
         processedQuotes = Set(walletStore.loadProcessedNPCQuotes())
         bindServiceChanges()
         configureNWCManager()

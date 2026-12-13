@@ -64,6 +64,124 @@ final class BitcoinWalletTests: XCTestCase {
         XCTAssertEqual(bitcoin.addingConfirmed(to: [:]), ["sat": 100])
     }
 
+    @MainActor
+    func testBitcoinPreferencesFollowWalletAndReminderUsesOnlyEcash() async {
+        let store = WalletStore(storage: InMemoryStorage())
+        let manager = WalletManager(walletStore: store)
+        XCTAssertEqual(manager.bitcoinPreferences.enabled, BitcoinWallet.Chain.app == .mutinynet)
+        XCTAssertNil(manager.bitcoinPreferences.reminderThreshold)
+        let preferences = BitcoinWallet.Preferences(enabled: true, server: "https://node.example/api", reminderThreshold: 100)
+        store.bitcoinPreferences = preferences
+        let reopened = WalletManager(walletStore: store)
+        XCTAssertEqual(reopened.bitcoinPreferences, preferences)
+        reopened.mnemonic = mnemonic
+        reopened.isRuntimeReady = true
+        reopened.rawBitcoinSnapshot = .init(confirmed: 1_000)
+        reopened.mints = [MintInfo(url: "https://mint.example", name: "Mint", isActive: true, balance: 101,
+                                   supportedMeltMethods: [.onchain])]
+        reopened.balance = 100
+        XCTAssertFalse(reopened.showEcashReminder)
+        reopened.balance = 101
+        XCTAssertTrue(reopened.showEcashReminder)
+        var disabled = preferences
+        disabled.enabled = false
+        await reopened.applyBitcoinPreferences(disabled)
+        XCTAssertFalse(reopened.canReceiveBitcoin)
+        XCTAssertNil(reopened.bitcoinSnapshot)
+        XCTAssertFalse(reopened.showEcashReminder)
+        store.removeAllWalletData()
+        XCTAssertEqual(store.bitcoinPreferences, BitcoinWallet.Preferences())
+    }
+
+    func testRestoreSelectionSupportsBitcoinAloneAndWithMints() {
+        var restore = RestoreFlowState()
+        XCTAssertFalse(restore.canRestore)
+        restore.includeBitcoin = true
+        XCTAssertTrue(restore.canRestore)
+        XCTAssertEqual(restore.restoreButtonTitle, "Restore Bitcoin")
+        restore.scanningBitcoin = true
+        XCTAssertFalse(restore.allSettled)
+        restore.scanningBitcoin = false
+        XCTAssertTrue(restore.allSettled)
+        XCTAssertEqual(restore.recoveredTotal(confirmedBitcoin: 200), 200)
+        XCTAssertEqual(restore.bitcoinStatus(error: .unavailable), "Bitcoin recovery needs another attempt.")
+        restore.mintsToRestore = ["https://mint.example"]
+        XCTAssertEqual(restore.restoreButtonTitle, "Restore Bitcoin and ecash")
+        restore.bitcoinServer = "http://node.example"
+        XCTAssertFalse(restore.canRestore)
+        restore.includeBitcoin = false
+        XCTAssertTrue(restore.canRestore)
+        XCTAssertEqual(restore.restoreButtonTitle, "Restore from 1 mint")
+        XCTAssertEqual(restore.recoveredTotal(confirmedBitcoin: 200), 0)
+    }
+
+    func testEsploraServerAcceptsHTTPSBasePaths() {
+        XCTAssertEqual(BitcoinWallet.Preferences.serverURL(" https://node.example:8443/api/ "), "https://node.example:8443/api")
+        for input in ["http://node.example", "https://", "https://user@node.example", "https://node.example?x=1",
+                      "https://node.example/#path", "https://node.example:65536"] {
+            XCTAssertNil(BitcoinWallet.Preferences.serverURL(input))
+        }
+    }
+
+    @MainActor
+    func testRegtestRestoreDiscoversChangeAndDeepGapAndRetainsOfflineBalance() async throws {
+        guard (try? await fixture("health")["bitcoin_wallet"] as? Bool) == true else {
+            throw XCTSkip("Start CI/run-quote-recovery-regtest.sh --with-esplora")
+        }
+        let seed = try Cdk.generateMnemonic()
+        let source = makeWallet(.regtest)
+        let first = try await source.receiveAddress(mnemonic: seed, new: false)
+        _ = try await fixture("fund", body: ["address": first])
+        _ = try await fixture("mine", body: [:])
+        _ = try await sync(source, mnemonic: seed) { $0.confirmed == 21_000 }
+        let recipient = try await makeWallet(.regtest).receiveAddress(mnemonic: Cdk.generateMnemonic(), new: false)
+        let payment = try await source.prepareSend(mnemonic: seed, address: recipient, amount: 4_000, feeRate: 2)
+        let txid = try await source.approveSend(payment, mnemonic: seed)
+        _ = try await source.broadcastSend(txid: txid, mnemonic: seed)
+        for _ in 0..<30 { _ = try await source.receiveAddress(mnemonic: seed, new: true) }
+        let distant = try await source.receiveAddress(mnemonic: seed, new: true)
+        _ = try await fixture("fund", body: ["address": distant])
+        _ = try await fixture("mine", body: [:])
+        let change = 17_000 - payment.fee
+        _ = try await sync(source, mnemonic: seed) { $0.confirmed == change + 21_000 }
+        await source.close()
+
+        let restoredDirectory = directory.appendingPathComponent("restore")
+        let restored = BitcoinWallet(chain: .regtest, server: BitcoinWallet.Chain.regtest.defaultServer, directory: restoredDirectory)
+        let standard = try await restored.refresh(mnemonic: seed, stopGap: 20)
+        XCTAssertEqual(standard.confirmed, change)
+        XCTAssertEqual(standard.transactions.first { $0.preimage == txid }?.fee, payment.fee)
+        let deep = try await restored.refresh(mnemonic: seed, stopGap: 100)
+        XCTAssertEqual(deep.confirmed, change + 21_000)
+        XCTAssertEqual(deep.transactions.count, 3)
+        let next = try await restored.receiveAddress(mnemonic: seed, new: false)
+        XCTAssertNotEqual(next, distant)
+        await restored.close()
+
+        let manager = WalletManager(walletStore: WalletStore(storage: InMemoryStorage()))
+        manager.mnemonic = seed
+        manager.isRuntimeReady = true
+        manager.bitcoinWallet = BitcoinWallet(chain: .regtest, server: "http://127.0.0.1:1", directory: restoredDirectory)
+        await manager.syncBitcoinWallet()
+        XCTAssertEqual(manager.bitcoinSyncError, .unavailable)
+        XCTAssertEqual(manager.bitcoinSnapshot?.confirmed, deep.confirmed)
+        await manager.bitcoinWallet?.close()
+        manager.bitcoinWallet = BitcoinWallet(chain: .regtest, server: BitcoinWallet.Chain.regtest.defaultServer, directory: restoredDirectory)
+        await manager.syncBitcoinWallet()
+        XCTAssertNil(manager.bitcoinSyncError)
+        XCTAssertEqual(manager.bitcoinSnapshot?.confirmed, deep.confirmed)
+        await manager.bitcoinWallet?.close()
+
+        for chain in [BitcoinWallet.Chain.mainnet, .mutinynet] {
+            let wrong = makeWallet(chain)
+            do {
+                _ = try await wrong.refresh(mnemonic: seed, stopGap: 20)
+                XCTFail("Expected the server checkpoint to be rejected")
+            } catch BitcoinWallet.SyncError.wrongChain {}
+            await wrong.close()
+        }
+    }
+
     func testBitcoinRequestPreservesExactBIP21Amount() throws {
         let address = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
         XCTAssertNil(try BitcoinWallet.PaymentRequest(address).amount)
@@ -303,7 +421,11 @@ final class BitcoinWalletTests: XCTestCase {
         let manager = try await openEcashWallet()
         let restored = try await reopened.cachedSnapshot(mnemonic: seed)
         XCTAssertEqual(restored.confirmed, 0)
-        XCTAssertEqual(restored.transactions.first { $0.preimage == txid }?.bitcoinDepositQuoteID, deposit.quoteID)
+        let payment = try XCTUnwrap(restored.transactions.first { $0.preimage == txid })
+        XCTAssertEqual(payment.bitcoinDepositQuoteID, deposit.quoteID)
+        let details = TransactionTechnicalDetails(transaction: payment)
+        XCTAssertTrue(details.copyAllText.contains("Quote ID: \(deposit.quoteID)"))
+        XCTAssertTrue(details.copyAllText.contains("Type: Mint quote"))
         let mempool = await manager.refreshPendingMintQuote(quoteId: deposit.quoteID, force: true)
         XCTAssertEqual(mempool?.quote.amountIssued, 0)
         XCTAssertEqual(manager.balance, 0)
@@ -343,6 +465,25 @@ final class BitcoinWalletTests: XCTestCase {
         await reopened.close()
         let settled = try await makeWallet(.regtest).cachedSnapshot(mnemonic: seed)
         XCTAssertEqual(settled.transactions.first { $0.preimage == txid }?.bitcoinDepositQuoteID, deposit.quoteID)
+
+        // Recover both balances from just the seed and mint URL in fresh stores.
+        let fresh = WalletManager(walletStore: WalletStore(storage: InMemoryStorage()))
+        let db = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("recovered.db").path)
+        fresh.db = db
+        fresh.walletRepository = try WalletRepository(mnemonic: seed, store: customWalletStore(db: db))
+        fresh.mnemonic = seed
+        fresh.isRuntimeReady = true
+        fresh.bitcoinWallet = BitcoinWallet(chain: .regtest, server: BitcoinWallet.Chain.regtest.defaultServer,
+                                            directory: directory.appendingPathComponent("recovered"))
+        async let bitcoin: Void = fresh.restoreBitcoinWallet(server: fresh.bitcoinPreferences.server)
+        let ecash = try await fresh.restoreFromMint(url: mintURL)
+        await bitcoin
+        XCTAssertEqual(ecash.unspent, amount)
+        XCTAssertEqual(fresh.balance, amount)
+        XCTAssertEqual(fresh.bitcoinSnapshot?.confirmed, change)
+        XCTAssertNil(fresh.bitcoinPreferences.scanGap)
+        XCTAssertNil(fresh.bitcoinSyncError)
+        await fresh.bitcoinWallet?.close()
     }
 
     func testRegtestSendReconcilesLostBroadcastResponseAfterReopen() async throws {

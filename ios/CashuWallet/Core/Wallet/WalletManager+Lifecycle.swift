@@ -462,6 +462,7 @@ extension WalletManager {
     }
 
     private func installLaunchRuntime(_ runtime: WalletLaunchRuntime, mnemonic: String) {
+        bitcoinPreferences = walletStore.bitcoinPreferences
         db = runtime.db
         walletRepository = runtime.repository
         NostrMintBackupService.shared.walletRepository = runtime.repository
@@ -736,12 +737,13 @@ extension WalletManager {
             secrets: secrets
         )
         let replacementURLs = try walletDatabaseBoundaryURLs()
+        let bitcoinDirectory = try walletDirectoryURL(create: false).appendingPathComponent("bitcoin", isDirectory: true)
         let snapshotData = try PropertyListEncoder().encode(snapshot)
         // Release the wallet database connections before copying their files.
         await resetRuntimeState()
         do {
             try await Task.detached(priority: .userInitiated) {
-                try await WalletReplacementCheckpoint.flushDatabases(in: replacementURLs)
+                try await WalletReplacementCheckpoint.flushDatabases(in: replacementURLs + [bitcoinDirectory])
                 try DurableWalletReplacement(storage: KeychainService(), urls: replacementURLs).begin(state: snapshotData)
             }.value
             removeWalletBoundaryDefaults(defaultsSnapshot)
@@ -861,6 +863,7 @@ extension WalletManager {
     }
 
     private func initializeWalletRepository(mnemonic: String) throws {
+        bitcoinPreferences = walletStore.bitcoinPreferences
         let databaseURL = try walletDatabaseURL()
         let repository = try initializeRepositoryWithRecovery(mnemonic: mnemonic, databaseURL: databaseURL)
         
@@ -907,6 +910,8 @@ extension WalletManager {
         let previousBitcoinWallet = bitcoinWallet
         bitcoinWallet = nil
         rawBitcoinSnapshot = nil
+        bitcoinPreferences = BitcoinWallet.Preferences()
+        bitcoinSyncError = nil
         bitcoinPayoutSettlements = [:]
         isSyncingBitcoin = false
         activeUnit = "sat"

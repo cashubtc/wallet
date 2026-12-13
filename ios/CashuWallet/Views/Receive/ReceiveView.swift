@@ -385,10 +385,11 @@ struct BitcoinReceiveView: View {
                 }
             } details: {
                 VStack(spacing: 12) {
-                    if let chain = walletManager.bitcoinWallet?.chain {
-                        Text("\(chain.label) · Test Bitcoin")
-                            .cashuText(.metadata)
-                            .foregroundStyle(.secondary)
+                    Text(walletManager.bitcoinChain.description)
+                        .cashuText(.metadata)
+                        .foregroundStyle(.secondary)
+                    if let error = walletManager.bitcoinSyncError {
+                        InlineNotice(message: error.localizedDescription + " Balance may be out of date.", severity: .caution)
                     }
                     if let address {
                         Text(address)

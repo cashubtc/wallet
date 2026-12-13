@@ -433,9 +433,17 @@ struct MainWalletView: View {
                     .minimumScaleFactor(0.5)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
+            } else if walletManager.bitcoinSyncError != nil {
+                Text("Bitcoin balance may be out of date")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             } else if !settings.hideBalances, let pending = walletManager.bitcoinSnapshot?.pending, pending > 0 {
                 Text("\(pending.formatted()) sats pending")
                     .font(.body)
+                    .foregroundStyle(.secondary)
+            } else if !settings.hideBalances, walletManager.showEcashReminder {
+                Text("Ecash above your reminder limit")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else if !settings.hideBalances, let secondary = display.secondary {
                 // At the accessibility sizes a long fiat figure (won, forint)
