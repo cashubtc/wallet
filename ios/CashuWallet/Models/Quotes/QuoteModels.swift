@@ -304,6 +304,7 @@ struct MeltQuoteInfo: Identifiable {
     let paymentMethod: PaymentMethodKind
     var state: MeltQuoteState
     let expiry: UInt64?
+    var estimatedBlocks: UInt32? = nil
     
     var totalAmount: UInt64 {
         let total = amount.addingReportingOverflow(feeReserve)

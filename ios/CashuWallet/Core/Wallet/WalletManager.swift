@@ -21,9 +21,15 @@ class WalletManager: ObservableObject {
     /// `balance` mirrors `balancesByUnit["sat"]`.
     @Published var balancesByUnit: [String: UInt64] = [:]
 
-    @Published var bitcoinSnapshot: BitcoinWallet.Snapshot?
+    @Published var rawBitcoinSnapshot: BitcoinWallet.Snapshot?
+    var bitcoinPayoutSettlements: [String: BitcoinWallet.PayoutSettlement] = [:]
     var bitcoinWallet: BitcoinWallet?
     var isSyncingBitcoin = false
+
+    var bitcoinSnapshot: BitcoinWallet.Snapshot? {
+        guard let bitcoinWallet else { return rawBitcoinSnapshot }
+        return rawBitcoinSnapshot?.projectingPayouts(bitcoinPayoutSettlements, chain: bitcoinWallet.chain)
+    }
 
     /// True when the wallet holds spendable ecash in *any* unit (sat or
     /// otherwise). Send gates on this rather than `balance` (sats only) so a
@@ -134,8 +140,10 @@ class WalletManager: ObservableObject {
             return transactionService.transactions
         }
         let deposits = Set(bitcoinSnapshot.transactions.compactMap(\.bitcoinDepositQuoteID))
+        let payouts = Set(bitcoinSnapshot.payouts.map(\.quoteID))
         let mintTransactions = transactionService.transactions.filter {
-            !$0.isUnfundedAddress || !deposits.contains($0.quoteId ?? $0.id)
+            (!$0.isUnfundedAddress || !deposits.contains($0.quoteId ?? $0.id)) &&
+                !($0.type == .outgoing && $0.kind == .onchain && payouts.contains($0.quoteId ?? $0.id))
         }
         return (mintTransactions + bitcoinSnapshot.transactions).sorted { $0.date > $1.date }
     }

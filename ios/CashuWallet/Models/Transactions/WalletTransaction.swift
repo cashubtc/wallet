@@ -2,7 +2,7 @@ import Foundation
 
 struct WalletTransaction: Identifiable, Sendable {
     let id: String
-    let amount: UInt64
+    var amount: UInt64
     let type: TransactionType
     let kind: TransactionKind
     let date: Date
@@ -58,6 +58,7 @@ struct WalletTransaction: Identifiable, Sendable {
     var bitcoinChain: BitcoinWallet.Chain? = nil
     var canRetryBitcoinBroadcast = false
     var bitcoinDepositQuoteID: String? = nil
+    var bitcoinPayoutQuoteID: String? = nil
 
     func blockExplorerURL(proof: String?) -> URL? {
         guard kind == .onchain else { return nil }
@@ -194,6 +195,7 @@ struct WalletTransaction: Identifiable, Sendable {
     /// transaction detail nav title.
     var displayTitle: String {
         if bitcoinDepositQuoteID != nil { return "Bitcoin to ecash" }
+        if bitcoinPayoutQuoteID != nil { return "Ecash to Bitcoin" }
         if transfer != nil { return "Transfer" }
         if isPendingReceiveToken { return "Ecash to claim" }
         // Nothing has been received while the invoice awaits payment.

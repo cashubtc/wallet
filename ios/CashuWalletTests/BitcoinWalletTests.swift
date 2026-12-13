@@ -99,6 +99,146 @@ final class BitcoinWalletTests: XCTestCase {
         XCTAssertNil(MintInfo.onchainMintTerms(fromInfoJSON: Data(info.replacingOccurrences(of: "false", with: "true").utf8)))
     }
 
+    func testPayoutProjectionUsesExactOutpointAndPreservesOtherBatchOutputs() {
+        let first = BitcoinWallet.Payout(quoteID: "first", mintURL: "https://mint.example", address: "one", amount: 2_000, date: .now)
+        let second = BitcoinWallet.Payout(quoteID: "second", mintURL: "https://mint.example", address: "two", amount: 3_000, date: .now)
+        let batch = WalletTransaction(id: "batch", amount: 6_000, type: .incoming, kind: .onchain,
+                                      date: .now, status: .completed, preimage: "tx")
+        let snapshot = BitcoinWallet.Snapshot(confirmed: 8_000, transactions: [batch], payouts: [first, second], payoutOutputs: [
+            .init(quoteID: "first", txid: "tx", vout: 0, confirmed: true, heldSats: 2_000),
+            .init(quoteID: "first", txid: "different", vout: 0, confirmed: true, heldSats: 2_000),
+            .init(quoteID: "second", txid: "tx", vout: 2, confirmed: true, heldSats: 3_000)
+        ])
+        let pending = snapshot.projectingPayouts([:], chain: .regtest)
+        XCTAssertEqual(pending.confirmed, 1_000)
+        XCTAssertEqual(pending.pending, 7_000)
+        XCTAssertNil(pending.transactions.first { $0.bitcoinPayoutQuoteID == first.quoteID }?.preimage)
+
+        let settled = snapshot.projectingPayouts([first.quoteID: .init(status: .completed, proof: "tx:0", fee: 87)], chain: .regtest)
+        XCTAssertEqual(settled.confirmed, 5_000)
+        XCTAssertEqual(settled.transactions.first { $0.id == "batch" }?.amount, 1_000)
+        let payout = settled.transactions.first { $0.bitcoinPayoutQuoteID == first.quoteID }
+        XCTAssertEqual(payout?.preimage, "tx")
+        XCTAssertEqual(payout?.status, .completed)
+        XCTAssertEqual(payout?.fee, 87)
+
+        let mismatch = snapshot.projectingPayouts([first.quoteID: .init(status: .completed, proof: "tx:1", fee: 87)], chain: .regtest)
+        XCTAssertEqual(mismatch.transactions.first { $0.bitcoinPayoutQuoteID == first.quoteID }?.status, .pending)
+    }
+
+    @MainActor
+    func testRegtestEcashPayoutReopensAndSettlesOnce() async throws {
+        guard (try? await fixture("health")["bitcoin_wallet"] as? Bool) == true else {
+            throw XCTSkip("Start CI/run-quote-recovery-regtest.sh --with-esplora")
+        }
+        let mintURL = "http://127.0.0.1:3340"
+        let seed = try Cdk.generateMnemonic()
+        let fundingWallet = makeWallet(.regtest)
+        let fundingSeed = try Cdk.generateMnemonic()
+        let fundingAddress = try await fundingWallet.receiveAddress(mnemonic: fundingSeed, new: false)
+        _ = try await fixture("fund", body: ["address": fundingAddress])
+        _ = try await fixture("mine", body: [:])
+        _ = try await sync(fundingWallet, mnemonic: fundingSeed) { $0.confirmed == 21_000 }
+
+        func openWallet() async throws -> WalletManager {
+            let db = try WalletSqliteDatabase(filePath: directory.appendingPathComponent("payout.db").path)
+            let repo = try WalletRepository(mnemonic: seed, store: customWalletStore(db: db))
+            try await repo.createWallet(mintUrl: MintUrl(url: mintURL), unit: .sat, targetProofCount: nil)
+            let manager = WalletManager(walletStore: WalletStore(storage: InMemoryStorage()))
+            manager.db = db
+            manager.walletRepository = repo
+            manager.isRuntimeReady = true
+            manager.mnemonic = seed
+            manager.bitcoinWallet = makeWallet(.regtest)
+            let mint = MintInfo(url: mintURL, name: "Regtest mint", isActive: true, balance: 0,
+                                supportedMintMethods: [.onchain], supportedMeltMethods: [.onchain])
+            manager.mints = [mint]
+            manager.activeMint = mint
+            await manager.refreshBalance()
+            return manager
+        }
+
+        let amount: UInt64 = 3_000
+        let initialEcash: UInt64 = 15_000
+        let id: String
+        let maxDebit: UInt64
+        do {
+            let manager = try await openWallet()
+            let deposit = try await manager.createMintQuote(amount: nil, method: .onchain, targetMintURL: mintURL)
+            let send = try await fundingWallet.prepareSend(mnemonic: fundingSeed,
+                address: PaymentRequestParser.normalizeBitcoinRequest(deposit.request), amount: initialEcash, feeRate: 2)
+            let txid = try await fundingWallet.approveSend(send, mnemonic: fundingSeed)
+            _ = try await fundingWallet.broadcastSend(txid: txid, mnemonic: fundingSeed)
+            for _ in 0..<3 { _ = try await fixture("mine", body: [:]) }
+            for _ in 0..<30 {
+                await manager.syncPendingMintQuotes(force: true)
+                if manager.balance == initialEcash { break }
+                try await Task.sleep(for: .seconds(1))
+            }
+            XCTAssertEqual(manager.balance, initialEcash)
+
+            let terms = try await MintInfo.fetchOnchainPayoutTerms(mintURL: mintURL)
+            let minimum = try XCTUnwrap(terms.minimum)
+            XCTAssertThrowsError(try terms.validate(amount: minimum - 1, action: "payout"))
+            if let maximum = terms.maximum { XCTAssertThrowsError(try terms.validate(amount: maximum + 1, action: "payout")) }
+
+            let canceled = try await manager.reviewBitcoinPayout(mintURL: mintURL, amount: amount)
+            await manager.refreshBalance()
+            XCTAssertEqual(manager.balance, initialEcash)
+            XCTAssertFalse(manager.transactions.contains { $0.bitcoinPayoutQuoteID == canceled.quote.id })
+
+            let review = try await manager.reviewBitcoinPayout(mintURL: mintURL, amount: amount)
+            XCTAssertNotEqual(review.address, canceled.address)
+            XCTAssertNotNil(review.quote.estimatedBlocks)
+            XCTAssertGreaterThan(review.quote.feeReserve, 0)
+            XCTAssertEqual(review.maximumDebit, amount + review.quote.feeReserve + review.fees.input + review.fees.swap)
+            let fault = try await fixture("drop-next-payout-response", body: [:])
+            let previousDrops = try XCTUnwrap(fault["dropped"] as? Int)
+            try await manager.moveEcashToBitcoin(review)
+            let responses = try await fixture("payout-responses")
+            XCTAssertEqual(responses["dropped"] as? Int, previousDrops + 1)
+            id = review.quote.id
+            maxDebit = review.maximumDebit
+            XCTAssertEqual(manager.transactions.first { $0.bitcoinPayoutQuoteID == id }?.status, .pending)
+            XCTAssertLessThan(manager.balance, initialEcash)
+            await manager.bitcoinWallet?.close()
+        }
+
+        let reopened = try await openWallet()
+        let wallet = try XCTUnwrap(reopened.bitcoinWallet)
+        let restored = try await wallet.cachedSnapshot(mnemonic: seed)
+        XCTAssertEqual(restored.payouts.map(\.quoteID), [id])
+        let seen = try await sync(wallet, mnemonic: seed) { !$0.payoutOutputs.isEmpty }
+        XCTAssertEqual(seen.confirmed, 0)
+        _ = try await fixture("mine", body: [:])
+        reopened.rawBitcoinSnapshot = try await sync(wallet, mnemonic: seed) { $0.confirmed == amount }
+        XCTAssertEqual(reopened.bitcoinSnapshot?.confirmed, 0)
+        XCTAssertEqual(reopened.bitcoinSnapshot?.pending, amount)
+        do {
+            _ = try await wallet.prepareSend(mnemonic: seed, address: fundingAddress, amount: 1_000, feeRate: 2)
+            XCTFail("The confirmed output is still held for ecash settlement")
+        } catch {
+            XCTAssertTrue(BitcoinWallet.sendErrorMessage(error).contains("miner fee"))
+        }
+
+        for _ in 0..<2 { _ = try await fixture("mine", body: [:]) }
+        for _ in 0..<30 {
+            await reopened.syncPendingMeltQuotes()
+            if reopened.bitcoinSnapshot?.confirmed == amount { break }
+            try await Task.sleep(for: .seconds(1))
+        }
+        await reopened.syncPendingMeltQuotes()
+        await reopened.syncBitcoinWallet()
+        let receipt = try XCTUnwrap(reopened.transactions.first { $0.bitcoinPayoutQuoteID == id })
+        XCTAssertEqual(receipt.status, .completed)
+        XCTAssertNotNil(receipt.preimage)
+        XCTAssertEqual(reopened.bitcoinSnapshot?.confirmed, amount)
+        XCTAssertEqual(reopened.balance, initialEcash - amount - receipt.fee)
+        XCTAssertLessThanOrEqual(amount + receipt.fee, maxDebit)
+        XCTAssertEqual(reopened.transactions.filter { $0.preimage == receipt.preimage && $0.kind == .onchain }.count, 1)
+        await wallet.close()
+    }
+
     @MainActor
     func testRegtestBitcoinDepositReopensAndIssuesOnceAtMintThreshold() async throws {
         guard (try? await fixture("health")["bitcoin_wallet"] as? Bool) == true else {

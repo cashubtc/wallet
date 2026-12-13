@@ -97,12 +97,12 @@ struct OnchainMintTerms {
     let maximum: UInt64?
     let confirmations: Int?
 
-    func validate(amount: UInt64) throws {
+    func validate(amount: UInt64, action: String = "deposit") throws {
         if let minimum, amount < minimum {
-            throw WalletError.networkError("This mint requires at least \(minimum) sats per deposit.")
+            throw WalletError.networkError("This mint requires at least \(minimum) sats per \(action).")
         }
         if let maximum, amount > maximum {
-            throw WalletError.networkError("This mint accepts up to \(maximum) sats per deposit.")
+            throw WalletError.networkError("This mint accepts up to \(maximum) sats per \(action).")
         }
     }
 }
@@ -224,8 +224,8 @@ extension MintInfo {
         return confirmations(for: method)
     }
 
-    static func onchainMintTerms(fromInfoJSON data: Data) -> OnchainMintTerms? {
-        guard let settings = mintSettings(from: data), settings["disabled"] as? Bool != true,
+    static func onchainMintTerms(fromInfoJSON data: Data, payout: Bool = false) -> OnchainMintTerms? {
+        guard let settings = mintSettings(from: data, nut: payout ? "5" : "4"), settings["disabled"] as? Bool != true,
               let methods = settings["methods"] as? [[String: Any]],
               let method = methods.first(where: {
                   ($0["method"] as? String)?.lowercased() == "onchain" &&
@@ -235,9 +235,9 @@ extension MintInfo {
                                 confirmations: confirmations(for: method))
     }
 
-    private static func mintSettings(from data: Data) -> [String: Any]? {
+    private static func mintSettings(from data: Data, nut: String = "4") -> [String: Any]? {
         let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return (root?["nuts"] as? [String: Any])?["4"] as? [String: Any]
+        return (root?["nuts"] as? [String: Any])?[nut] as? [String: Any]
     }
 
     private static func confirmations(for method: [String: Any]) -> Int? {
@@ -257,6 +257,14 @@ extension MintInfo {
         let data = try await fetchMintInfoData(mintURL: mintURL)
         guard let terms = onchainMintTerms(fromInfoJSON: data) else {
             throw WalletError.networkError("This mint doesn’t accept Bitcoin deposits in sats.")
+        }
+        return terms
+    }
+
+    static func fetchOnchainPayoutTerms(mintURL: String) async throws -> OnchainMintTerms {
+        let data = try await fetchMintInfoData(mintURL: mintURL)
+        guard let terms = onchainMintTerms(fromInfoJSON: data, payout: true) else {
+            throw WalletError.networkError("This mint doesn’t offer Bitcoin payouts in sats.")
         }
         return terms
     }

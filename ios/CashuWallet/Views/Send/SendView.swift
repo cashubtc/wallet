@@ -3854,6 +3854,176 @@ struct MoveBitcoinToEcashView: View {
     }
 }
 
+struct MoveEcashToBitcoinView: View {
+    @EnvironmentObject private var walletManager: WalletManager
+    @State private var selectedMint: MintInfo?
+    @State private var showsMintPicker = false
+    @State private var amount = ""
+    @State private var review: BitcoinWallet.PayoutReview?
+    @State private var isReviewing = false
+    @State private var isSubmitting = false
+    @State private var submitted = false
+    @State private var notice: String?
+
+    let onClose: () -> Void
+    let onViewHistory: () -> Void
+
+    private var mints: [MintInfo] { walletManager.bitcoinPayoutMints }
+    private var mint: MintInfo? {
+        let url = selectedMint?.url ?? walletManager.activeMint?.url
+        return mints.first { $0.url == url } ?? mints.first
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let review, isSubmitting || submitted {
+                    status(review)
+                } else if let review {
+                    confirmation(review)
+                } else if let mint {
+                    amountEntry(mint)
+                } else {
+                    NativeEmptyState(title: "No payout mint", systemImage: "bitcoinsign.bank.building",
+                                     description: "Fund a Mutinynet mint that offers Bitcoin payouts.")
+                }
+            }
+            .navigationTitle("Move to Bitcoin")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !isSubmitting, !submitted {
+                    ToolbarItem(placement: .topBarLeading) {
+                        if review != nil {
+                            ConnectMintBackButton { review = nil }
+                        } else {
+                            SheetCloseButton(action: onClose)
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showsMintPicker) {
+                MintSelectorSheet(selectedMint: $selectedMint, mints: mints)
+                    .environmentObject(walletManager)
+            }
+        }
+        .task(id: isReviewing) {
+            guard isReviewing, let mint, let sats = UInt64(amount) else { return }
+            defer { isReviewing = false }
+            do {
+                let draft = try await walletManager.reviewBitcoinPayout(mintURL: mint.url, amount: sats)
+                try Task.checkCancellation()
+                review = draft
+            } catch is CancellationError {
+                return
+            } catch {
+                notice = error.userFacingWalletMessage
+            }
+        }
+        .interactiveDismissDisabled(isSubmitting)
+        .walletSheetSurface(fillsScreen: true)
+    }
+
+    private func amountEntry(_ mint: MintInfo) -> some View {
+        AmountEntryColumn {
+            Spacer(minLength: 16)
+            Text(sats(UInt64(amount) ?? 0)).cashuText(.amountConfirm)
+            PaymentDetailTextRow(label: "Available ecash", value: sats(mint.balance))
+            AmountEntryMintSelector(direction: .source, mint: mint,
+                                    onChooseMint: mints.count > 1 ? { showsMintPicker = true } : nil)
+                .disabled(isReviewing)
+            Text("Mutinynet · Test Bitcoin").foregroundStyle(.secondary)
+            if let notice { InlineNotice(message: notice, severity: .caution) }
+            Spacer(minLength: 16)
+            NumberPadAmountInput(amountString: $amount, unit: .sats)
+                .disabled(isReviewing)
+            Button {
+                notice = nil
+                isReviewing = true
+            } label: {
+                LoadingButtonLabel(title: "Continue", isLoading: isReviewing)
+            }
+            .flatSheetSecondaryButton()
+            .disabled(isReviewing || (UInt64(amount) ?? 0) == 0)
+            .padding(.vertical, 16)
+        }
+        .padding(.horizontal)
+    }
+
+    private func confirmation(_ review: BitcoinWallet.PayoutReview) -> some View {
+        PayFlowScaffold {
+            Text(sats(review.quote.amount)).cashuText(.amountConfirm)
+        } details: {
+            VStack(spacing: 0) {
+                PaymentDetailTextRow(label: "From", value: mintName(review))
+                PaymentDetailTextRow(label: "To", value: "Bitcoin wallet · Mutinynet")
+                PaymentDetailTextRow(label: "Bitcoin address", value: review.address)
+                PaymentDetailTextRow(label: "Network fee reserve", value: sats(review.quote.feeReserve))
+                PaymentDetailTextRow(label: "Ecash input fee", value: sats(review.fees.input))
+                if review.fees.swap > 0 {
+                    PaymentDetailTextRow(label: "Ecash swap fee", value: sats(review.fees.swap))
+                }
+                PaymentDetailTextRow(label: "Maximum debit", value: sats(review.maximumDebit))
+                PaymentDetailTextRow(label: "Estimated blocks", value: review.quote.estimatedBlocks.map(String.init) ?? "Unavailable")
+            }
+            .padding(.horizontal)
+        } footer: {
+            Button("Move to Bitcoin") {
+                guard !isSubmitting else { return }
+                isSubmitting = true
+                Task {
+                    defer { isSubmitting = false }
+                    do {
+                        try await walletManager.moveEcashToBitcoin(review)
+                        submitted = true
+                    } catch {
+                        self.review = nil
+                        notice = error is MeltInputFeeChanged ? "The ecash fee changed. Review the transfer again." : error.userFacingWalletMessage
+                    }
+                }
+            }
+            .flatSheetSecondaryButton()
+            .padding(.horizontal)
+            .padding(.bottom, 16)
+        }
+    }
+
+    private func status(_ review: BitcoinWallet.PayoutReview) -> some View {
+        let row = walletManager.bitcoinSnapshot?.transactions.first { $0.bitcoinPayoutQuoteID == review.quote.id }
+        let completed = row?.status == .completed
+        let phase: PaymentStatusView.Phase = if isSubmitting {
+            .processing
+        } else if row?.status == .failed {
+            .failure(message: "The mint couldn’t complete this transfer. Check it in History.", isTerminal: true)
+        } else {
+            .success
+        }
+        return PaymentStatusView(
+            details: [.init(label: "Amount", isAmount: true, value: sats(review.quote.amount)),
+                      .init(label: "Mint", value: mintName(review)),
+                      .init(label: "To", value: "Bitcoin wallet · Mutinynet")],
+            phase: phase,
+            processingTitle: "Requesting payout…",
+            successTitle: completed ? "Bitcoin added" : (row?.statusNote ?? "Waiting for the mint"),
+            settlementPending: !completed,
+            settlementMessage: "Follow this transfer in History.",
+            successCTA: .init(title: "View in History", action: onViewHistory),
+            onDone: onClose,
+            onRetry: onViewHistory
+        )
+        .task(id: submitted) {
+            if submitted { await walletManager.monitorBitcoinPayout(quoteID: review.quote.id) }
+        }
+    }
+
+    private func mintName(_ review: BitcoinWallet.PayoutReview) -> String {
+        MintInfo.displayName(for: review.quote.mintUrl, in: walletManager.mints)
+    }
+
+    private func sats(_ amount: UInt64) -> String {
+        AmountFormatter.sats(amount, useBitcoinSymbol: false)
+    }
+}
+
 /// The rail a locked melt destination pays over.
 enum MeltMode: String, CaseIterable {
     case lightning

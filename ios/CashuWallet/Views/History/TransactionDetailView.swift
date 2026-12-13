@@ -98,6 +98,11 @@ struct TransactionDetailView: View {
 
     var body: some View {
         StoredReceiveView(quoteID: seed.liveReceiveQuoteID) { receipt }
+            .task(id: scenePhase) {
+                if scenePhase == .active, let quoteID = seed.bitcoinPayoutQuoteID {
+                    await walletManager.monitorBitcoinPayout(quoteID: quoteID)
+                }
+            }
     }
 
     private var receipt: some View {
@@ -435,6 +440,7 @@ struct TransactionDetailView: View {
             case .onchain:   return "Confirmed"
             }
         case .pending:
+            if transaction.bitcoinPayoutQuoteID != nil { return transaction.displayStatusText }
             // An incoming deposit names its stage — the same words its History
             // row and the receive sheet use (DESIGN.md → On-chain receive status).
             if transaction.kind == .onchain, transaction.type == .incoming,
@@ -462,7 +468,7 @@ struct TransactionDetailView: View {
             rows.append(("Ecash", issued ? "Added" : "Waiting for the mint", nil))
         }
         rows.append(("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil))
-        if transaction.fee > 0 {
+        if transaction.fee > 0 || (transaction.bitcoinPayoutQuoteID != nil && transaction.status == .completed) {
             rows.append(("Fee", formattedNativeFee, nil))
         }
         if let transfer = transaction.transfer {
