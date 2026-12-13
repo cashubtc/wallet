@@ -3578,8 +3578,8 @@ struct BitcoinSendView<MintFlow: View>: View {
         ScrollView {
             VStack(spacing: 12) {
                 PaymentDetailTextRow(label: "To", value: payment.address)
-                MethodActionRow(icon: "bitcoinsign", title: "Bitcoin wallet", subtitle: "Mutinynet · Test Bitcoin",
-                                accessibilityLabel: "Bitcoin wallet. Mutinynet test Bitcoin") { source = .wallet }
+                MethodActionRow(icon: "bitcoinsign", title: "Bitcoin wallet", subtitle: walletManager.bitcoinChain.description,
+                                accessibilityLabel: "Bitcoin wallet. \(walletManager.bitcoinChain.description)") { source = .wallet }
                 MethodActionRow(icon: "banknote", title: "Via mint", subtitle: "Pay with ecash",
                                 accessibilityLabel: "Via mint. Pay with ecash") { source = .mint }
             }
@@ -3595,7 +3595,7 @@ struct BitcoinSendView<MintFlow: View>: View {
                 .cashuText(.amountConfirm)
                 .padding(.top, 16)
             PaymentDetailTextRow(label: "Available Bitcoin", value: formatted(walletManager.bitcoinSnapshot?.confirmed ?? 0))
-            Text("Mutinynet · Test Bitcoin").foregroundStyle(.secondary)
+            Text(walletManager.bitcoinChain.description).foregroundStyle(.secondary)
             if let notice { InlineNotice(message: notice, severity: .caution) }
             Spacer(minLength: 16)
             if payment.amount == nil {
@@ -3620,7 +3620,7 @@ struct BitcoinSendView<MintFlow: View>: View {
             Text(formatted(review.amount)).cashuText(.amountConfirm)
         } details: {
             VStack(spacing: 0) {
-                PaymentDetailTextRow(label: "From", value: "Bitcoin wallet · Mutinynet")
+                PaymentDetailTextRow(label: "From", value: "Bitcoin wallet · \(walletManager.bitcoinChain.label)")
                 PaymentDetailTextRow(label: "To", value: review.address)
                 PaymentDetailTextRow(label: "Fee rate", value: "\(review.feeRate) sat/vB")
                 PaymentDetailTextRow(label: "Miner fee", value: formatted(review.fee))
@@ -3727,7 +3727,7 @@ struct MoveBitcoinToEcashView: View {
                     amountEntry(mint)
                 } else {
                     NativeEmptyState(title: "No deposit mint", systemImage: "bitcoinsign.bank.building",
-                                     description: "Add a Mutinynet mint that accepts Bitcoin deposits.")
+                                     description: "Add a mint on \(walletManager.bitcoinChain.label) that accepts Bitcoin deposits.")
                 }
             }
             .navigationTitle("Move to ecash")
@@ -3773,7 +3773,7 @@ struct MoveBitcoinToEcashView: View {
             AmountEntryMintSelector(direction: .destination, mint: mint,
                                     onChooseMint: mints.count > 1 ? { showsMintPicker = true } : nil)
                 .disabled(isReviewing)
-            Text("Mutinynet · Test Bitcoin").foregroundStyle(.secondary)
+            Text(walletManager.bitcoinChain.description).foregroundStyle(.secondary)
             if let notice { InlineNotice(message: notice, severity: .caution) }
             Spacer(minLength: 16)
             NumberPadAmountInput(amountString: $amount, unit: .sats)
@@ -3796,7 +3796,7 @@ struct MoveBitcoinToEcashView: View {
             Text(sats(review.send.amount)).cashuText(.amountConfirm)
         } details: {
             VStack(spacing: 0) {
-                PaymentDetailTextRow(label: "From", value: "Bitcoin wallet · Mutinynet")
+                PaymentDetailTextRow(label: "From", value: "Bitcoin wallet · \(walletManager.bitcoinChain.label)")
                 PaymentDetailTextRow(label: "To", value: mintName(review))
                 PaymentDetailTextRow(label: "Miner fee", value: sats(review.send.fee))
                 PaymentDetailTextRow(label: "Total", value: sats(review.send.amount + review.send.fee))
@@ -3885,7 +3885,7 @@ struct MoveEcashToBitcoinView: View {
                     amountEntry(mint)
                 } else {
                     NativeEmptyState(title: "No payout mint", systemImage: "bitcoinsign.bank.building",
-                                     description: "Fund a Mutinynet mint that offers Bitcoin payouts.")
+                                     description: "Fund a mint on \(walletManager.bitcoinChain.label) that offers Bitcoin payouts.")
                 }
             }
             .navigationTitle("Move to Bitcoin")
@@ -3931,7 +3931,7 @@ struct MoveEcashToBitcoinView: View {
             AmountEntryMintSelector(direction: .source, mint: mint,
                                     onChooseMint: mints.count > 1 ? { showsMintPicker = true } : nil)
                 .disabled(isReviewing)
-            Text("Mutinynet · Test Bitcoin").foregroundStyle(.secondary)
+            Text(walletManager.bitcoinChain.description).foregroundStyle(.secondary)
             if let notice { InlineNotice(message: notice, severity: .caution) }
             Spacer(minLength: 16)
             NumberPadAmountInput(amountString: $amount, unit: .sats)
@@ -3955,7 +3955,7 @@ struct MoveEcashToBitcoinView: View {
         } details: {
             VStack(spacing: 0) {
                 PaymentDetailTextRow(label: "From", value: mintName(review))
-                PaymentDetailTextRow(label: "To", value: "Bitcoin wallet · Mutinynet")
+                PaymentDetailTextRow(label: "To", value: "Bitcoin wallet · \(walletManager.bitcoinChain.label)")
                 PaymentDetailTextRow(label: "Bitcoin address", value: review.address)
                 PaymentDetailTextRow(label: "Network fee reserve", value: sats(review.quote.feeReserve))
                 PaymentDetailTextRow(label: "Ecash input fee", value: sats(review.fees.input))
@@ -4000,7 +4000,7 @@ struct MoveEcashToBitcoinView: View {
         return PaymentStatusView(
             details: [.init(label: "Amount", isAmount: true, value: sats(review.quote.amount)),
                       .init(label: "Mint", value: mintName(review)),
-                      .init(label: "To", value: "Bitcoin wallet · Mutinynet")],
+                      .init(label: "To", value: "Bitcoin wallet · \(walletManager.bitcoinChain.label)")],
             phase: phase,
             processingTitle: "Requesting payout…",
             successTitle: completed ? "Bitcoin added" : (row?.statusNote ?? "Waiting for the mint"),

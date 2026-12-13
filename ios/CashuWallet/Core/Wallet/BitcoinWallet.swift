@@ -5,6 +5,31 @@ actor BitcoinWallet {
     enum Chain: String, Sendable {
         case mainnet, mutinynet, regtest
 
+        #if DEBUG
+        static let app: Self = .mutinynet
+        #else
+        static let app: Self = .mainnet
+        #endif
+
+        var defaultServer: String {
+            switch self {
+            case .mainnet: "https://blockstream.info/api"
+            case .mutinynet: "https://mutinynet.com/api"
+            case .regtest: "http://127.0.0.1:3002"
+            }
+        }
+
+        var description: String { self == .mainnet ? label : "\(label) · Test Bitcoin" }
+
+        // Mutinynet and ordinary signet share their genesis and address format.
+        var checkpoint: (height: UInt32, hash: String) {
+            switch self {
+            case .mainnet: (0, "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f")
+            case .mutinynet: (1, "000002855893a0a9b24eaffc5efc770558a326fee4fc10c9da22fc19cd2954f9")
+            case .regtest: (0, "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206")
+            }
+        }
+
         var network: Network {
             switch self {
             case .mainnet: .bitcoin
@@ -27,6 +52,22 @@ actor BitcoinWallet {
             case .mutinynet: URL(string: "https://mutinynet.com/tx/\(txid)")
             case .regtest: nil
             }
+        }
+    }
+
+    struct Preferences: Codable, Equatable {
+        var enabled = Chain.app == .mutinynet
+        var server = Chain.app.defaultServer
+        var reminderThreshold: UInt64?
+        var scanGap: UInt64?
+
+        static func serverURL(_ input: String) -> String? {
+            let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let url = URL(string: value, encodingInvalidCharacters: false),
+                  url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+                  url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+                  url.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+            return value.hasSuffix("/") ? String(value.dropLast()) : value
         }
     }
 
@@ -92,8 +133,15 @@ actor BitcoinWallet {
         }
     }
 
-    enum SyncError: Error {
-        case wrongChain
+    enum SyncError: LocalizedError {
+        case wrongChain, unavailable
+
+        var errorDescription: String? {
+            switch self {
+            case .wrongChain: "This server is on a different Bitcoin network."
+            case .unavailable: "Couldn’t sync Bitcoin. Check the server and your connection."
+            }
+        }
     }
 
     struct PaymentRequest: Sendable {
@@ -239,14 +287,20 @@ actor BitcoinWallet {
         snapshot(try open(mnemonic: mnemonic).wallet)
     }
 
-    func refresh(mnemonic: String) async throws -> Snapshot {
-        let request: SyncRequest
+    func refresh(mnemonic: String, stopGap: UInt64? = nil) async throws -> Snapshot {
+        let update: Update
         do {
             let wallet = try open(mnemonic: mnemonic).wallet
-            guard wallet.derivationIndex(keychain: .external) != nil else { return snapshot(wallet) }
-            request = try wallet.startSyncWithRevealedSpks().build()
+            if let stopGap {
+                let request = try wallet.startFullScan().build()
+                update = try await withEsplora { try $0.fullScan(request: request, stopGap: stopGap, parallelRequests: 4) }
+            } else {
+                guard wallet.derivationIndex(keychain: .external) != nil || wallet.derivationIndex(keychain: .internal) != nil
+                else { return snapshot(wallet) }
+                let request = try wallet.startSyncWithRevealedSpks().build()
+                update = try await withEsplora { try $0.sync(request: request, parallelRequests: 4) }
+            }
         }
-        let update = try await withEsplora { try $0.sync(request: request, parallelRequests: 4) }
         try Task.checkCancellation()
         let store = try open(mnemonic: mnemonic)
         try store.wallet.applyUpdate(update: update)
@@ -276,9 +330,8 @@ actor BitcoinWallet {
             DispatchQueue.global(qos: .utility).async { [chain, server] in
                 continuation.resume(with: Result {
                     let client = EsploraClient(url: server)
-                    // Both signets share a genesis block and address format.
-                    if chain == .mutinynet,
-                       try client.getBlockHash(blockHeight: 1).description != "000002855893a0a9b24eaffc5efc770558a326fee4fc10c9da22fc19cd2954f9" {
+                    let checkpoint = chain.checkpoint
+                    guard try client.getBlockHash(blockHeight: checkpoint.height).description == checkpoint.hash else {
                         throw SyncError.wrongChain
                     }
                     return try operation(client)
@@ -576,11 +629,14 @@ private extension OutPoint {
 
 extension WalletManager {
     var canReceiveBitcoin: Bool {
-        #if DEBUG
-        isRuntimeReady && mnemonic != nil && !IntegrationTestConfig.isEnabled
-        #else
-        false
-        #endif
+        isRuntimeReady && mnemonic != nil && bitcoinPreferences.enabled && !IntegrationTestConfig.isEnabled
+    }
+
+    var bitcoinChain: BitcoinWallet.Chain { bitcoinWallet?.chain ?? .app }
+
+    var showEcashReminder: Bool {
+        guard canReceiveBitcoin, let threshold = bitcoinPreferences.reminderThreshold else { return false }
+        return balance > threshold && !bitcoinPayoutMints.isEmpty
     }
 
     var bitcoinPayoutMints: [MintInfo] {
@@ -688,24 +744,70 @@ extension WalletManager {
         return accepted
     }
 
+    func restoreBitcoinWallet(server: String) async {
+        guard let url = BitcoinWallet.Preferences.serverURL(server) else { return }
+        var preferences = bitcoinPreferences
+        preferences.enabled = true
+        preferences.server = url
+        preferences.scanGap = preferences.scanGap ?? 20
+        await applyBitcoinPreferences(preferences)
+    }
+
+    func applyBitcoinPreferences(_ preferences: BitcoinWallet.Preferences) async {
+        guard let mnemonic, isRuntimeReady else { return }
+        var next = preferences
+        let serverChanged = next.server != bitcoinPreferences.server
+        if next.enabled && (!bitcoinPreferences.enabled || serverChanged) {
+            next.scanGap = next.scanGap ?? 20
+        }
+        bitcoinPreferences = next
+        walletStore.bitcoinPreferences = next
+        if !next.enabled || serverChanged || (next.scanGap != nil && isSyncingBitcoin) {
+            let previous = bitcoinWallet
+            bitcoinWallet = nil
+            isSyncingBitcoin = true
+            if !next.enabled {
+                rawBitcoinSnapshot = nil
+                bitcoinSyncError = nil
+            }
+            await previous?.close()
+            guard self.mnemonic == mnemonic else { return }
+            isSyncingBitcoin = false
+        }
+        if next.enabled { await syncBitcoinWallet() }
+    }
+
     func syncBitcoinWallet() async {
         guard canReceiveBitcoin, let mnemonic, !isSyncingBitcoin else { return }
+        let wallet: BitcoinWallet
         do {
-            guard let wallet = try bitcoinWalletForUse() else { return }
-            isSyncingBitcoin = true
-            defer { if bitcoinWallet === wallet { isSyncingBitcoin = false } }
-
+            guard let active = try bitcoinWalletForUse() else { return }
+            wallet = active
+        } catch {
+            bitcoinSyncError = .unavailable
+            return
+        }
+        isSyncingBitcoin = true
+        defer { if bitcoinWallet === wallet { isSyncingBitcoin = false } }
+        do {
             if bitcoinSnapshot == nil {
                 let cached = try await wallet.cachedSnapshot(mnemonic: mnemonic)
                 guard bitcoinWallet === wallet else { return }
                 rawBitcoinSnapshot = cached
             }
             try Task.checkCancellation()
-            let snapshot = try await wallet.refresh(mnemonic: mnemonic)
+            let snapshot = try await wallet.refresh(mnemonic: mnemonic, stopGap: bitcoinPreferences.scanGap)
             guard bitcoinWallet === wallet else { return }
             rawBitcoinSnapshot = snapshot
+            bitcoinSyncError = nil
+            if bitcoinPreferences.scanGap != nil {
+                bitcoinPreferences.scanGap = nil
+                walletStore.bitcoinPreferences = bitcoinPreferences
+            }
         } catch is CancellationError {
         } catch {
+            guard bitcoinWallet === wallet else { return }
+            bitcoinSyncError = error as? BitcoinWallet.SyncError ?? .unavailable
             AppLogger.wallet.warning("Could not sync Bitcoin wallet")
         }
     }
@@ -714,7 +816,7 @@ extension WalletManager {
         guard canReceiveBitcoin else { return nil }
         if let bitcoinWallet { return bitcoinWallet }
         let directory = try walletDirectoryURL(create: true).appendingPathComponent("bitcoin", isDirectory: true)
-        let wallet = BitcoinWallet(chain: .mutinynet, server: "https://mutinynet.com/api", directory: directory)
+        let wallet = BitcoinWallet(chain: .app, server: bitcoinPreferences.server, directory: directory)
         bitcoinWallet = wallet
         return wallet
     }

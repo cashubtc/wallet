@@ -12,6 +12,13 @@ final class WalletStore {
         set { setOptional(newValue, forKey: StorageKeys.activeMintUrl) }
     }
 
+    private var bitcoinKey: String { StorageKeys.walletDataPrefix + "bitcoin." + BitcoinWallet.Chain.app.rawValue }
+
+    var bitcoinPreferences: BitcoinWallet.Preferences {
+        get { value(forKey: bitcoinKey) ?? BitcoinWallet.Preferences() }
+        set { set(newValue, forKey: bitcoinKey) }
+    }
+
     func loadMints() -> [MintInfo] {
         let mints: [MintInfo] = value(forKey: StorageKeys.mints, legacyKeys: [StorageKeys.Legacy.mints]) ?? []
         let removed: [String] = value(forKey: StorageKeys.removedMintUrls) ?? []

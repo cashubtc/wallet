@@ -13,11 +13,29 @@ final class SettingsUITests: UITestBase {
         // already applied. Other tests start lazily on their first navigation.
         if app.state == .notRunning { app.launch() }
         waitForMainTab()
-        let settings = app.buttons["wallet-settings-button"]
-        tapWhenReady(settings)
+        openSettingsLink(app.buttons["wallet-settings-button"])
+    }
+
+    private func openSettingsLink(_ link: XCUIElement) {
+        XCTAssertTrue(link.waitUntilEnabledAndHittable(timeout: 10))
+        link.press(forDuration: 0.1)
     }
 
     // MARK: - Tests
+
+    func testBitcoinSettingsRejectsHTTPServer() {
+        navigateToSettings()
+        openSettingsLink(app.buttons["Bitcoin wallet"])
+        let server = app.textFields["Esplora server URL"]
+        XCTAssertTrue(server.waitForExistence(timeout: 5))
+        XCTAssertEqual(server.value as? String, "https://mutinynet.com/api")
+        XCTAssertEqual(app.switches["Ecash balance reminder"].firstMatch.value as? String, "0")
+        focusTextField(server)
+        let length = (server.value as? String)?.count ?? 0
+        server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: length) + "http://node.example")
+        XCTAssertTrue(app.staticTexts["Enter an HTTPS URL without credentials, query, or fragment."].exists)
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+    }
 
     func testDepositRecoveryConfirmationHasContentOnFirstTapWithoutOpeningOptions() {
         navigateToSettings()
