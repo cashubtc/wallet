@@ -130,7 +130,7 @@ extension WalletManager {
         }
     }
 
-    /// While the app is active, re-check pending quotes every
+    /// While the app is active, sync Bitcoin and re-check pending quotes every
     /// `pendingQuotePollInterval` so a payment lands on its own — e.g. a
     /// BOLT12 offer paid from another wallet while Home sits open — instead of
     /// waiting for pull-to-refresh. The mint sync stays cooldown-gated (the
@@ -144,9 +144,11 @@ extension WalletManager {
             while !Task.isCancelled {
                 guard let interval = self?.pendingQuotePollInterval else { break }
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-                guard !Task.isCancelled else { break }
-                await self?.syncPendingMintQuotesIfStale()
-                await self?.syncPendingMeltQuotes()
+                guard !Task.isCancelled, let self else { break }
+                async let bitcoin: Void = self.syncBitcoinWallet()
+                await syncPendingMintQuotesIfStale()
+                await syncPendingMeltQuotes()
+                await bitcoin
             }
         }
     }

@@ -4010,9 +4010,6 @@ struct MoveEcashToBitcoinView: View {
             onDone: onClose,
             onRetry: onViewHistory
         )
-        .task(id: submitted) {
-            if submitted { await walletManager.monitorBitcoinPayout(quoteID: review.quote.id) }
-        }
     }
 
     private func mintName(_ review: BitcoinWallet.PayoutReview) -> String {

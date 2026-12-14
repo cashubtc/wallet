@@ -56,7 +56,8 @@ struct WalletTransaction: Identifiable, Sendable {
     var paymentMethod: PaymentMethodKind? = nil
 
     var bitcoinChain: BitcoinWallet.Chain? = nil
-    var canRetryBitcoinBroadcast = false
+    enum BitcoinSendAction { case retryBroadcast, releaseDeposit }
+    var bitcoinSendAction: BitcoinSendAction? = nil
     var bitcoinDepositQuoteID: String? = nil
     var bitcoinPayoutQuoteID: String? = nil
 
@@ -110,6 +111,9 @@ struct WalletTransaction: Identifiable, Sendable {
     var isUnsettled: Bool {
         status == .pending || status == .expired
     }
+
+    var detailQuoteID: String? { bitcoinDepositQuoteID ?? quoteId }
+    var isMintQuote: Bool { bitcoinDepositQuoteID != nil || type == .incoming }
 
     /// Mint-quote id to re-check when opening this row's detail, if any.
     /// Incoming unsettled mint quotes and reusable offers (not ecash or melts).

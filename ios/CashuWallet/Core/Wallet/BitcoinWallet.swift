@@ -47,9 +47,10 @@ actor BitcoinWallet {
         }
 
         func explorerURL(txid: String) -> URL? {
-            switch self {
-            case .mainnet: URL(string: "https://mempool.space/tx/\(txid)")
-            case .mutinynet: URL(string: "https://mutinynet.com/tx/\(txid)")
+            guard let id = txid.split(separator: ":", maxSplits: 1).first else { return nil }
+            return switch self {
+            case .mainnet: URL(string: "https://mempool.space/tx/\(id)")
+            case .mutinynet: URL(string: "https://mutinynet.com/tx/\(id)")
             case .regtest: nil
             }
         }
@@ -275,7 +276,7 @@ actor BitcoinWallet {
     private var closed = false
     private var pendingSends: [String: PendingSend] = [:]
     private var payouts: [String: Payout] = [:]
-    private var broadcasting: Set<String> = []
+    private var activeSends: Set<String> = []
 
     init(chain: Chain, server: String, directory: URL) {
         self.chain = chain
@@ -407,8 +408,8 @@ actor BitcoinWallet {
     ) async throws -> Bool {
         _ = try open(mnemonic: mnemonic)
         guard let pending = pendingSends[txid], let bytes = pending.bytes else { return true }
-        guard broadcasting.insert(txid).inserted else { return false }
-        defer { broadcasting.remove(txid) }
+        guard activeSends.insert(txid).inserted else { return false }
+        defer { activeSends.remove(txid) }
         return try await withEsplora { client in
             let id = try Txid.fromString(hex: txid)
             if try client.getTx(txid: id) == nil {
@@ -417,6 +418,31 @@ actor BitcoinWallet {
             }
             return true
         }
+    }
+
+    func releaseExpiredDeposit(txid: String, mnemonic: String) async throws -> Snapshot? {
+        let store = try open(mnemonic: mnemonic)
+        guard let send = pendingSends[txid], let bytes = send.bytes, send.deposit?.isExpired == true,
+              activeSends.insert(txid).inserted else { return nil }
+        defer { activeSends.remove(txid) }
+
+        // Expiry alone says nothing about whether the signed payment reached the network.
+        let unspent = try await withEsplora { client in
+            let transaction = try Transaction(transactionBytes: bytes)
+            guard try client.getTx(txid: transaction.computeTxid()) == nil else { return false }
+            return try transaction.input().allSatisfy { input in
+                let output = input.previousOutput
+                return try client.getOutputStatus(txid: output.txid, vout: UInt64(output.vout))?.spent == false
+            }
+        }
+        try Task.checkCancellation()
+        guard unspent, !closed, pendingSends[txid] == send else { return nil }
+        let available = store.wallet.listUnspent().filter { Self.isConfirmed($0.chainPosition) }
+        guard Set(available.map { $0.outpoint.sendID }).isSuperset(of: send.inputs) else { return nil }
+        var updated = pendingSends
+        updated.removeValue(forKey: txid)
+        try savePendingSends(updated, at: store.pendingSendURL)
+        return snapshot(store.wallet)
     }
 
     private func reservedInputs(in wallet: BitcoinDevKit.Wallet, settledPayouts: Set<String>? = nil) -> Set<String> {
@@ -529,7 +555,7 @@ actor BitcoinWallet {
             }
             seen.insert(txid)
             if let pending = pendingSends[txid] {
-                return sendTransaction(txid, pending, status: status, canRetry: false)
+                return sendTransaction(txid, pending, status: status)
             }
             let outgoing = sent > received
             let net = outgoing ? sent - received : received - sent
@@ -555,7 +581,8 @@ actor BitcoinWallet {
             pending: balance.trustedPending.toSat() + balance.untrustedPending.toSat() + balance.immature.toSat(),
             transactions: transactions + pendingSends.compactMap { txid, pending in
                 guard pending.bytes != nil, !seen.contains(txid) else { return nil }
-                return sendTransaction(txid, pending, status: .pending, canRetry: pending.deposit?.isExpired != true)
+                let expired = pending.deposit?.isExpired == true
+                return sendTransaction(txid, pending, status: .pending, action: expired ? .releaseDeposit : .retryBroadcast)
             },
             payouts: Array(payouts.values),
             payoutOutputs: payoutOutputs
@@ -576,10 +603,10 @@ actor BitcoinWallet {
     }
 
     private func sendTransaction(_ txid: String, _ send: PendingSend, status: WalletTransaction.TransactionStatus,
-                                 canRetry: Bool) -> WalletTransaction {
+                                 action: WalletTransaction.BitcoinSendAction? = nil) -> WalletTransaction {
         WalletTransaction(id: "bitcoin:\(chain.rawValue):\(txid)", amount: send.amount, type: .outgoing,
                           kind: .onchain, date: send.date, status: status, mintUrl: send.deposit?.mintURL, preimage: txid,
-                          invoice: send.address, fee: send.fee, bitcoinChain: chain, canRetryBitcoinBroadcast: canRetry,
+                          invoice: send.address, fee: send.fee, bitcoinChain: chain, bitcoinSendAction: action,
                           bitcoinDepositQuoteID: send.deposit?.quoteID)
     }
 
@@ -680,15 +707,6 @@ extension WalletManager {
         await syncBitcoinWallet()
     }
 
-    func monitorBitcoinPayout(quoteID: String) async {
-        while !Task.isCancelled,
-              bitcoinSnapshot?.transactions.first(where: { $0.bitcoinPayoutQuoteID == quoteID })?.status == .pending {
-            await syncPendingMeltQuotes()
-            await syncBitcoinWallet()
-            try? await Task.sleep(for: .seconds(15))
-        }
-    }
-
     func bitcoinReceiveAddress(new: Bool) async throws -> String {
         guard let mnemonic, let wallet = try bitcoinWalletForUse() else { throw WalletError.notInitialized }
         let address = try await wallet.receiveAddress(mnemonic: mnemonic, new: new)
@@ -731,6 +749,17 @@ extension WalletManager {
         guard bitcoinWallet === wallet else { throw CancellationError() }
         rawBitcoinSnapshot = snapshot
         return await broadcastBitcoinSend(txid: txid, wallet: wallet, mnemonic: mnemonic)
+    }
+
+    func releaseExpiredBitcoinDeposit(txid: String) async -> Bool {
+        guard let mnemonic, let wallet = try? bitcoinWalletForUse() else { return false }
+        guard let snapshot = try? await wallet.releaseExpiredDeposit(txid: txid, mnemonic: mnemonic) else {
+            if bitcoinWallet === wallet { await syncBitcoinWallet() }
+            return false
+        }
+        guard bitcoinWallet === wallet else { return false }
+        rawBitcoinSnapshot = snapshot
+        return true
     }
 
     func retryBitcoinSend(txid: String) async -> Bool {

@@ -377,6 +377,27 @@ final class WalletAuditRegressionTests: XCTestCase {
         XCTAssertEqual(quote.totalAmount, .max)
     }
 
+    func testPayoutReviewRetainsPreparationOwnerForForegroundRecovery() async throws {
+        let database = try WalletSqliteDatabase.newInMemory()
+        let wallet = try OnchainStatusWallet(database: database)
+        let repository = try OnchainStatusRepository(wallet: wallet, database: database)
+        let mint = MintInfo(url: "https://mint.example", name: "Test mint", isActive: true, balance: 10_100,
+                            supportedMeltMethods: [.onchain])
+        let service = LightningService(walletRepository: { repository }, walletDatabase: { database }, getActiveMint: { mint })
+        let owner = UUID().uuidString.lowercased()
+        let address = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"
+        let quote = MeltQuote(id: "onchain-melt", mintUrl: MintUrl(url: mint.url), amount: Amount(value: 1_000),
+                              unit: .sat, request: address, feeReserve: Amount(value: 2_065), state: .unpaid,
+                              expiry: 0, paymentProof: nil, estimatedBlocks: nil, feeIndex: 1, paymentMethod: .onchain,
+                              usedByOperation: owner, version: 0)
+        try await database.addMeltQuote(quote: quote)
+        do {
+            _ = try await service.reviewOnchainPayout(address: address, amount: 1_000, mint: mint)
+            XCTFail("Expected interrupted preparation")
+        } catch URLError.networkConnectionLost {}
+        XCTAssertTrue(service.abandonedReservationOwners.contains(owner))
+    }
+
     func testOnchainMeltSelectsFirstAffordableFeeOption() async throws {
         let database = try WalletSqliteDatabase.newInMemory()
         let wallet = try OnchainStatusWallet(database: database)
@@ -884,6 +905,10 @@ private final class OnchainStatusWallet: Wallet, @unchecked Sendable {
                       estimatedBlocks: nil, feeIndex: UInt32(index), paymentMethod: .onchain,
                       usedByOperation: nil, version: 0)
         }
+    }
+
+    override func prepareMelt(quoteId: String) async throws -> PreparedMelt {
+        throw URLError(.networkConnectionLost)
     }
 
     override func selectOnchainMeltQuote(quote: MeltQuote) async throws -> MeltQuote {

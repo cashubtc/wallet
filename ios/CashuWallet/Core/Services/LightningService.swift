@@ -730,6 +730,31 @@ class LightningService: ObservableObject {
         }
     }
 
+    /// CDK can persist a reservation before preparation returns its handle.
+    private func recoverMeltPreparation(wallet: Wallet, quoteID: String, mintURL: String) async throws -> String? {
+        let owner: String?
+        do {
+            guard let database = walletDatabase() else { throw WalletError.notInitialized }
+            owner = try await database.getMeltQuote(quoteId: quoteID)?.usedByOperation
+        } catch {
+            throw MeltPaymentRecoveryError.unresolved(quoteID: quoteID, mintURL: mintURL, operationID: "unknown")
+        }
+        guard let owner else { return nil }
+        try await recoverMeltReservation(wallet: wallet, operationID: owner)
+        return owner
+    }
+
+    private func recoverMeltReservation(wallet: Wallet, operationID: String) async throws {
+        abandonedReservationOwners.insert(operationID)
+        do {
+            _ = try await recoverAbandonedReservations(wallet: wallet)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // The foreground sweep retries owners that remain reserved.
+        }
+    }
+
     func reviewOnchainPayout(address: String, amount: UInt64, mint: MintInfo) async throws -> (MeltQuoteInfo, MeltPreparationFees) {
         guard let repo = walletRepository() else { throw WalletError.notInitialized }
         let wallet = try await repo.getWallet(mintUrl: MintUrl(url: mint.url), unit: .sat)
@@ -744,12 +769,20 @@ class LightningService: ObservableObject {
             let prepared: PreparedMelt
             do {
                 prepared = try await wallet.prepareMelt(quoteId: quote.id)
-            } catch where error.isInsufficientBalanceError {
-                continue
+            } catch {
+                let owner = try await recoverMeltPreparation(wallet: wallet, quoteID: quote.id, mintURL: mint.url)
+                if owner == nil && error.isInsufficientBalanceError { continue }
+                throw error
             }
             let fees = MeltPreparationFees(prepared)
             let preparationFee = prepared.totalFee().value
-            try await prepared.cancel()
+            let operationID = prepared.operationId()
+            do {
+                try await prepared.cancel()
+            } catch {
+                try await recoverMeltReservation(wallet: wallet, operationID: operationID)
+                throw error
+            }
             if preparationFee <= mint.balance - total {
                 return (meltQuoteInfo(from: quote, paymentMethod: .onchain, fallbackMintUrl: mint.url), fees)
             }
@@ -1046,37 +1079,9 @@ class LightningService: ObservableObject {
                 preparedMelt = try await wallet.prepareMeltProofs(quoteId: quoteId, proofs: proofs)
             }
         } catch {
-            // Preparation can reserve proofs before its native future reports an
-            // error. If CDK persisted an operation, resolve it exactly like an
-            // interrupted confirmation instead of treating the quote as reusable.
-            guard let database = walletDatabase() else {
-                throw MeltPaymentRecoveryError.unresolved(
-                    quoteID: quoteId,
-                    mintURL: mintURLString,
-                    operationID: "unknown"
-                )
-            }
-            var reservedOperationID: String?
-            do {
-                let reservedQuote = try await database.getMeltQuote(quoteId: quoteId)
-                reservedOperationID = reservedQuote?.usedByOperation
-            } catch {
-                // A failed read cannot establish that prepareMelt left no
-                // reservation. Keep the outcome ambiguous and block a
-                // potentially duplicate retry until status can be checked.
-                throw MeltPaymentRecoveryError.unresolved(
-                    quoteID: quoteId,
-                    mintURL: mintURLString,
-                    operationID: "unknown"
-                )
-            }
-            guard let operationID = reservedOperationID else {
+            guard let operationID = try await recoverMeltPreparation(wallet: wallet, quoteID: quoteId, mintURL: mintURLString) else {
                 throw error
             }
-            abandonedReservationOwners.insert(operationID)
-            do {
-                _ = try await recoverAbandonedReservations(wallet: wallet)
-            } catch is CancellationError { throw CancellationError() } catch { }
             return try await resolveMeltAfterAmbiguousFailure(
                 wallet: wallet,
                 quoteId: quoteId,
