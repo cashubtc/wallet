@@ -98,11 +98,6 @@ struct TransactionDetailView: View {
 
     var body: some View {
         StoredReceiveView(quoteID: seed.liveReceiveQuoteID) { receipt }
-            .task(id: scenePhase) {
-                if scenePhase == .active, let quoteID = seed.bitcoinPayoutQuoteID {
-                    await walletManager.monitorBitcoinPayout(quoteID: quoteID)
-                }
-            }
     }
 
     private var receipt: some View {
@@ -315,20 +310,32 @@ struct TransactionDetailView: View {
     @ViewBuilder
     private var receiptActions: some View {
         if offersManualClaimCheck || copyableContent != nil || pendingReceive != nil
-            || pendingDeposit?.needsAttention == true || transaction.canRetryBitcoinBroadcast {
+            || pendingDeposit?.needsAttention == true || transaction.bitcoinSendAction != nil {
             VStack(spacing: 12) {
-                if transaction.canRetryBitcoinBroadcast, let txid = transaction.preimage {
-                    if bitcoinRetryFailed {
+                if let action = transaction.bitcoinSendAction, let txid = transaction.preimage {
+                    if action == .releaseDeposit {
+                        InlineNotice(message: bitcoinRetryFailed
+                            ? "Couldn’t verify that the Bitcoin is unspent. Try again after syncing."
+                            : "The quote expired. Check that the Bitcoin is unspent before releasing it. A payment already sent can still confirm.",
+                            severity: .caution)
+                    } else if bitcoinRetryFailed {
                         InlineNotice(message: "Broadcast is still pending.", severity: .caution)
                     }
                     Button {
                         isRetryingBitcoin = true
                         Task {
-                            bitcoinRetryFailed = await !walletManager.retryBitcoinSend(txid: txid)
+                            switch action {
+                            case .retryBroadcast:
+                                bitcoinRetryFailed = await !walletManager.retryBitcoinSend(txid: txid)
+                            case .releaseDeposit:
+                                bitcoinRetryFailed = await !walletManager.releaseExpiredBitcoinDeposit(txid: txid)
+                                if !bitcoinRetryFailed { dismiss() }
+                            }
                             isRetryingBitcoin = false
                         }
                     } label: {
-                        LoadingButtonLabel(title: "Retry broadcast", isLoading: isRetryingBitcoin)
+                        LoadingButtonLabel(title: action == .releaseDeposit ? "Check and release Bitcoin" : "Retry broadcast",
+                                           isLoading: isRetryingBitcoin)
                     }
                     .flatSheetSecondaryButton()
                     .disabled(isRetryingBitcoin)
@@ -461,7 +468,7 @@ struct TransactionDetailView: View {
         if pendingDeposit == nil {
             rows.append(("Status", statusFieldValue, nil))
         }
-        if let quoteID = transaction.bitcoinDepositQuoteID {
+        if let quoteID = transaction.bitcoinDepositQuoteID, transaction.bitcoinSendAction != .releaseDeposit {
             let issued = walletManager.hasIssuedBitcoinDeposit(quoteID: quoteID)
             rows.append(("Ecash", issued ? "Added" : "Waiting for the mint", nil))
         }

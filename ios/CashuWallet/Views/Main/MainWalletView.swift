@@ -899,7 +899,8 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                     .environmentObject(walletManager)
                     .presentationDetents([.large])
                 } else {
-                    routedSendSheet(normalized, explanation: explanation)
+                    let amount = (try? BitcoinWallet.PaymentRequest(request))?.amount
+                    routedSendSheet(normalized, explanation: explanation, amount: amount)
                 }
             } else {
                 routedSendSheet(destination, explanation: explanation)

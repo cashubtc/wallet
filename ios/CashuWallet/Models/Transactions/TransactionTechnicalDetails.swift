@@ -83,11 +83,10 @@ struct TransactionTechnicalDetails: Equatable {
             quoteMethod: mintQuote?.paymentMethod ?? meltQuote?.paymentMethod
         ))]
 
-        if let quoteId = transaction.bitcoinDepositQuoteID ?? transaction.quoteId {
-            let isMint = transaction.type == .incoming || transaction.bitcoinDepositQuoteID != nil
+        if let quoteId = transaction.detailQuoteID {
             var rows = [
                 Self.reference("Quote ID", quoteId),
-                Self.plain("Type", isMint ? "Mint quote" : "Melt quote"),
+                Self.plain("Type", transaction.isMintQuote ? "Mint quote" : "Melt quote"),
             ]
             if let request = (mintQuote?.request ?? meltQuote?.request ?? transaction.invoice)
                 .flatMap({ $0.isEmpty ? nil : $0 }) {
