@@ -1573,8 +1573,12 @@ sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
 
 - **Savings:** Savings balance, Incoming (only when something is), sync
   status in words ("Scanning the chain…", "Synced 2 min ago").
-- **Defaults:** "Pay from" and "Receive to", each a native `Picker` in
-  `.menu` style with Spending and Savings. Footer: "Spending pays through
+- **Defaults:** "Pay from" (`arrow.up.right`) and "Receive to"
+  (`arrow.down.left`), each a row like the screen's others: icon, title, the
+  current source on the right with `chevron.up.chevron.down`. The row is the
+  label of a `Menu` holding a `Picker` with Spending and Savings. Not a bare
+  `.menu` `Picker`: outside a `List` it drops its label and shows only the
+  value, centred. Footer: "Spending pays through
   your mint. Savings uses your own Bitcoin; its payments are public on the
   Bitcoin network. You can change it on each payment."
 - **Server:** Esplora or Electrum URL, "Test connection", "Use the default

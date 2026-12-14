@@ -277,9 +277,10 @@ pending rows and then confirm.
 **Settings → Savings** (only while Savings is available; the row's supporting
 text is "Your own Bitcoin: server, coins, backup"):
 - Savings balance
-- Defaults: "Pay from" and "Receive to", each a native picker (iOS `Picker` with
-  `.menu` style; Android `ListItem` opening a single-choice dialog) with Spending
-  and Savings. Footer: "Spending pays through your mint. Savings uses your own
+- Defaults: "Pay from" and "Receive to", each a settings row like the others
+  (icon, title, the current source on the right) that opens a native picker
+  with Spending and Savings: iOS a `Menu` holding a `Picker`; Android a
+  `ListItem` opening a single-choice dialog. Footer: "Spending pays through your mint. Savings uses your own
   Bitcoin; its payments are public on the Bitcoin network. You can change it on
   each payment."
 - Server: Esplora/Electrum URL, with the privacy footer above; "Test connection"

@@ -40,22 +40,41 @@ private struct BitcoinSettingsContent: View {
         .bottomSheetBackdropHost()
     }
 
-    /// One direction's remembered source, as a native menu picker.
+    /// One direction's remembered source: a settings row (icon, title, value)
+    /// that opens a native menu with the two sources. A bare menu `Picker`
+    /// outside a `List` drops its label and shows only the value, centred.
     private func sourcePreferencePicker(
         title: String,
+        icon: String,
         preference: Binding<PaymentPrivacy>,
         identifier: String
     ) -> some View {
-        Picker(selection: preference) {
-            Text(PaymentSourceCopy.spending).tag(PaymentPrivacy.private)
-            Text(PaymentSourceCopy.savings).tag(PaymentPrivacy.standard)
+        Menu {
+            Picker(title, selection: preference) {
+                Text(PaymentSourceCopy.spending).tag(PaymentPrivacy.private)
+                Text(PaymentSourceCopy.savings).tag(PaymentPrivacy.standard)
+            }
         } label: {
-            Text(title)
+            HStack(spacing: 14) {
+                SettingsRowIcon(systemName: icon)
+                Text(title)
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Text(PaymentSourceCopy.name(preference.wrappedValue))
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.body)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
         }
-        .pickerStyle(.menu)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 8)
-        .frame(minHeight: 44)
+        .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
+        .accessibilityLabel(title)
+        .accessibilityValue(PaymentSourceCopy.name(preference.wrappedValue))
         .accessibilityIdentifier(identifier)
     }
 
@@ -80,11 +99,13 @@ private struct BitcoinSettingsContent: View {
         SettingsSectionGroup("Defaults") {
             sourcePreferencePicker(
                 title: PaymentSourceCopy.listTitle(.send),
+                icon: "arrow.up.right",
                 preference: $settings.sendPrivacyPreference,
                 identifier: "settings-savings-pay-from"
             )
             sourcePreferencePicker(
                 title: PaymentSourceCopy.listTitle(.receive),
+                icon: "arrow.down.left",
                 preference: $settings.receivePrivacyPreference,
                 identifier: "settings-savings-receive-to"
             )

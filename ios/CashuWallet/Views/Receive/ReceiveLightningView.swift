@@ -42,6 +42,8 @@ struct ReceiveLightningView: View {
     @State private var receiveMintURL: String?
     /// The "Receive to" source list is open.
     @State private var showingReceiveSources = false
+    /// A pick from the "Receive to" list, applied once the list has gone.
+    @State private var pendingReceiveSource: PaymentSourceOption?
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var npcService = NPCService.shared
@@ -52,6 +54,8 @@ struct ReceiveLightningView: View {
     /// BOLT12 only: when true the offer is amountless (sender chooses).
     @State private var isAmountless = false
     @State private var showMethodPicker = false
+    /// A pick from the method picker, applied once the picker has gone.
+    @State private var pendingMethodOption: ReceiveMethodOption?
     @State private var showLightningAddress = false
     @State private var mintQuote: MintQuoteInfo?
     @State private var isCreatingRequest = false
@@ -208,6 +212,18 @@ struct ReceiveLightningView: View {
     /// A source was picked under the QR: show its address, making it the
     /// first time it's needed. Only this receive changes; the preference is
     /// saved when the user commits to the shown address.
+    private func applyPendingReceiveSource() {
+        guard let option = pendingReceiveSource else { return }
+        pendingReceiveSource = nil
+        pickReceiveSource(option)
+    }
+
+    private func applyPendingMethodOption() {
+        guard let option = pendingMethodOption else { return }
+        pendingMethodOption = nil
+        applyMethodOption(option)
+    }
+
     private func pickReceiveSource(_ option: PaymentSourceOption) {
         let privacy = option.privacy
         if privacy != currentReceivePrivacy {
@@ -359,8 +375,11 @@ struct ReceiveLightningView: View {
         .sheet(isPresented: $showShareSheet) {
             ShareSheet(items: [qrShareText])
         }
-        .sheet(isPresented: $showingReceiveSources) {
-            PaymentSourceSheet(direction: .receive, options: receiveSourceOptions, onPick: pickReceiveSource)
+        // Applied on dismiss, not on pick: a new address landing while the
+        // list is still sliding away changes this sheet's detent mid-dismissal,
+        // and UIKit drops that change, leaving the card stuck full height.
+        .sheet(isPresented: $showingReceiveSources, onDismiss: applyPendingReceiveSource) {
+            PaymentSourceSheet(direction: .receive, options: receiveSourceOptions) { pendingReceiveSource = $0 }
         }
         .sheet(isPresented: $showTechnicalDetails) {
             if let quote {
@@ -623,11 +642,12 @@ struct ReceiveLightningView: View {
                 LightningAddressReceiveView(address: npcService.lightningAddress)
                     .canvasSheetBackground()
             }
-            .sheet(isPresented: $showMethodPicker) {
+            // Applied on dismiss for the same reason as the "Receive to" list.
+            .sheet(isPresented: $showMethodPicker, onDismiss: applyPendingMethodOption) {
                 MethodPickerSheet(
                     selectedOption: selectedOption,
                     options: availableMethodOptions,
-                    onSelect: { applyMethodOption($0) }
+                    onSelect: { pendingMethodOption = $0 }
                 )
             }
             .sheet(isPresented: $showUnitPicker) {

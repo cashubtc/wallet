@@ -16,6 +16,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.CallMade
+import androidx.compose.material.icons.automirrored.outlined.CallReceived
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Dns
@@ -48,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Row
@@ -202,8 +205,8 @@ fun BitcoinSettingsScreen(
                 item("default-${default.name}") {
                     NavRow(
                         title = default.title,
-                        subtitle = sourceName(default.current(settings)),
-                        showChevron = false,
+                        leadingIcon = default.icon,
+                        trailingValue = sourceName(default.current(settings)),
                         onClick = { defaultDialog = default },
                         modifier = Modifier.testTag(default.testTag),
                     )
@@ -614,9 +617,9 @@ private fun NetworkSheet(
 }
 
 /** The two remembered sources (§1), each a row under Defaults. */
-internal enum class RouteDefault(val title: String, val testTag: String) {
-    PayFrom("Pay from", "cashu.settings.savings.pay-from"),
-    ReceiveTo("Receive to", "cashu.settings.savings.receive-to");
+internal enum class RouteDefault(val title: String, val icon: ImageVector, val testTag: String) {
+    PayFrom("Pay from", Icons.AutoMirrored.Outlined.CallMade, "cashu.settings.savings.pay-from"),
+    ReceiveTo("Receive to", Icons.AutoMirrored.Outlined.CallReceived, "cashu.settings.savings.receive-to");
 
     fun current(settings: SettingsState): PaymentPrivacy = when (this) {
         PayFrom -> settings.sendPrivacyPreference

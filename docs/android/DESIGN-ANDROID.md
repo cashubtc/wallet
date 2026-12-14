@@ -488,7 +488,8 @@ like a port, make the Android-native choice instead.
   Payments as "Savings", supporting text "Your own Bitcoin: server, coins,
   backup". A pushed screen of `ListItem` rows: "Savings balance" (Savings'
   spendable balance), Defaults ("Pay from" and "Receive to", each a
-  `ListItem` whose supporting text is the current source and which opens a
+  `NavRow` with a leading icon (`CallMade` / `CallReceived`, auto-mirrored)
+  and the current source as its trailing value, like Network; it opens a
   single-choice `AlertDialog` of `RadioButton` rows, Spending and Savings; a
   tap picks and closes, Cancel is a compact `GhostButton`) with the footer
   "Spending pays through your mint. Savings uses your own Bitcoin; its

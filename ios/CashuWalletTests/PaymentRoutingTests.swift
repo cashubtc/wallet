@@ -1170,7 +1170,7 @@ final class PaymentSourceListTests: XCTestCase {
             spendingMints: [testnut], selectedMintURL: testnut.url, savingsAvailable: true, selected: .standard
         )
         XCTAssertEqual(options.map(\.title), ["Spending · Testnut", "Savings"])
-        XCTAssertEqual(options.map(\.supportingText), ["Arrives at your mint", "Your own address, public on the Bitcoin network"])
+        XCTAssertEqual(options.map(\.supportingText), ["Arrives at your mint", "Your own address"])
         XCTAssertTrue(options.allSatisfy { $0.fee == nil && $0.isEnabled })
         XCTAssertEqual(PaymentSourceList.selectedTitle(in: options), "Savings")
     }
