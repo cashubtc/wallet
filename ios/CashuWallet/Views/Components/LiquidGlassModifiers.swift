@@ -1270,6 +1270,26 @@ extension View {
     }
 }
 
+/// The same wait, kept by the action rather than by hit testing. A fast
+/// second tap can be hit-tested against the screen before it redraws and
+/// still run the action of the control that replaced it, so a control whose
+/// job changes with the step also checks this gate when it fires. The step
+/// change stamps it at the moment the state changes, not when the screen
+/// catches up.
+@MainActor
+final class StepTapGate {
+    private var changedAt: ContinuousClock.Instant?
+
+    func stepChanged() {
+        changedAt = .now
+    }
+
+    var isSettled: Bool {
+        guard let changedAt else { return true }
+        return ContinuousClock.now - changedAt >= SharedAxis.duration
+    }
+}
+
 private struct SettlesBeforeTaps<Trigger: Hashable>: ViewModifier {
     let trigger: Trigger
     /// The trigger the control has settled for. A new trigger reads as

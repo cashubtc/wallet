@@ -8,6 +8,8 @@ struct OnboardingView: View {
 
     @State private var restore = RestoreFlowState()
     @State private var currentStep: OnboardingStep = .welcome
+    /// Stamped on every step change; the chassis checks it when a button fires.
+    @State private var chassisGate = StepTapGate()
     @State private var seedFieldFocused = false
     @State private var isCreating = false
     @State private var isRestoring = false
@@ -149,7 +151,7 @@ struct OnboardingView: View {
             // The chassis container never animates (brief §3) — only its text
             // and labels cross-fade in place, choreographed inside
             // OnboardingChassisView with value-scoped animations.
-            OnboardingChassisView(model: chassisModel, step: currentStep) {
+            OnboardingChassisView(model: chassisModel, step: currentStep, gate: chassisGate) {
                 chassisAccessory
             }
             // The chassis ground: solid on scrolling steps (content must not
@@ -367,6 +369,7 @@ struct OnboardingView: View {
     }
 
     private func advance(to step: OnboardingStep) {
+        chassisGate.stepChanged()
         resetAppeared(for: step)
         withAnimation(CashuMotion.stepSwap) {
             currentStep = step
@@ -375,6 +378,7 @@ struct OnboardingView: View {
     }
 
     private func retreat(to step: OnboardingStep) {
+        chassisGate.stepChanged()
         resetAppeared(for: step)
         withAnimation(CashuMotion.stepSwap) {
             currentStep = step

@@ -43,6 +43,9 @@ struct OnboardingChassisView<Accessory: View>: View {
     /// The step the actions belong to. A slot that keeps its place while its
     /// label changes for the next step waits out the swap before taking a tap.
     var step: AnyHashable = 0
+    /// Stamped by the step change itself, so a second tap that lands before
+    /// the screen redraws can't run the next step's action (StepTapGate).
+    var gate: StepTapGate? = nil
     @ViewBuilder var accessory: Accessory
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -81,11 +84,16 @@ struct OnboardingChassisView<Accessory: View>: View {
 
     // MARK: Slots
 
+    private func fire(_ action: OnboardingChassisAction) {
+        guard gate?.isSettled ?? true else { return }
+        action.action()
+    }
+
     @ViewBuilder
     private func capsuleSlot(_ action: OnboardingChassisAction?) -> some View {
         if let action {
             let content = CapsuleContent(action)
-            Button(action: action.action) {
+            Button(action: { fire(action) }) {
                 ZStack {
                     // Footprint reservation — the capsule must not resize as
                     // the spinner takes over from the label. Same device as
@@ -136,7 +144,7 @@ struct OnboardingChassisView<Accessory: View>: View {
         if let action {
             HStack {
                 Spacer(minLength: 0)
-                Button(action: action.action) {
+                Button(action: { fire(action) }) {
                     Text(action.label)
                         .id(action.label)
                         .transition(contentMorph(radius: 1.5))

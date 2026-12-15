@@ -541,6 +541,8 @@ struct RestoreWalletView: View {
 
     @State private var restore = RestoreFlowState()
     @State private var step: RestoreStep = .seed
+    /// Back's job changes with the step in the same spot; see StepTapGate.
+    @State private var backGate = StepTapGate()
     @State private var seedFieldFocused = false
     @State private var isRestoringSeed = false
     @State private var seedError: String?
@@ -953,6 +955,7 @@ struct RestoreWalletView: View {
 
             do {
                 try await walletManager.initializeRestoredWallet(mnemonic: cleanedMnemonic)
+                backGate.stepChanged()
                 step = .mints
             } catch {
                 seedError = "Couldn't open the wallet. \(error.userFacingWalletMessage)"
@@ -1121,6 +1124,7 @@ struct RestoreWalletView: View {
     }
 
     private func handleBackNavigation() {
+        guard backGate.isSettled else { return }
         HapticFeedback.selection()
         if step == .seed {
             dismiss()
@@ -1132,6 +1136,7 @@ struct RestoreWalletView: View {
     private func goBackToSeed() {
         restore.mintsToRestore.removeAll()
         mintError = nil
+        backGate.stepChanged()
         step = .seed
     }
 
