@@ -659,6 +659,11 @@ private struct ContentFitDetent: ViewModifier {
     let navigationBar: Bool
     let step: AnyHashable?
     let stepResize: Duration?
+    /// The newest height for the step the sheet is moving to, held until the
+    /// move ends (see `apply`). State, because the settle task runs on the
+    /// view value it started with, whose `contentHeight` is the one from
+    /// before the step measured itself.
+    @State private var heldDetent: PresentationDetent?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -805,11 +810,25 @@ private struct ContentFitDetent: ViewModifier {
             .presentationDetents(detents, selection: $selection)
             .onAppear { apply(detent) }
             .onChange(of: detent) { _, newDetent in apply(newDetent) }
+            // A height can change in the same update as the step (the request
+            // growing as its rows arrive); make sure it reaches `apply`.
+            .onChange(of: contentHeight) { apply(detent) }
             // Keyed on the move counter so a second push/pop cancels the first
             // one's settle instead of pruning the set out from under it.
             .task(id: moves) {
                 guard moving, let stepResize else { return }
                 try? await Task.sleep(for: stepResize + .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                // A height that arrived mid-move was held (see `apply`): move
+                // onto it now, with the old height still in the set so the
+                // animation runs, then settle.
+                if let held = heldDetent, held != selection {
+                    withAnimation(.smooth(duration: stepResize.seconds)) { selection = held }
+                    try? await Task.sleep(for: stepResize + .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                    knownPerStep[step] = held
+                }
+                heldDetent = nil
                 moving = false
             }
     }
@@ -820,6 +839,14 @@ private struct ContentFitDetent: ViewModifier {
     /// sliding up, so animating it would make every content-fit sheet in the app
     /// visibly grow as it opens.
     private func apply(_ newDetent: PresentationDetent) {
+        // The step's own height can change while the sheet is still moving to
+        // it (Receive's request grows as its expiry row appears). UIKit drops a
+        // new selection mid-move and the sheet settled short, its last row
+        // under the button. Hold it; the move's settle (see `body`) moves on.
+        if moving, stepResize != nil, step == lastStep {
+            heldDetent = newDetent
+            return
+        }
         defer {
             lastStep = step
             if stepResize != nil { knownPerStep[step] = newDetent }
@@ -830,6 +857,7 @@ private struct ContentFitDetent: ViewModifier {
         }
         moving = true
         moves += 1
+        heldDetent = nil
         withAnimation(.smooth(duration: stepResize.seconds)) { selection = newDetent }
     }
 }
