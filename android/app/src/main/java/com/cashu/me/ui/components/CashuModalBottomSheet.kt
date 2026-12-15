@@ -1,8 +1,10 @@
 package com.cashu.me.ui.components
 
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -86,18 +88,6 @@ fun CashuModalBottomSheet(
         CompositionLocalProvider(LocalDensity provides sheetDensity) {
             ModalBottomSheet(
                 onDismissRequest = onDismissRequest,
-                // A sheet on its way down answers no presses. Its content stays
-                // live until the window goes, so a row on a flow sheet closing
-                // for a hand-off (a pasted token on its way to the claim page)
-                // started a second flow, or replaced where the first was going.
-                // A sheet caught and pulled back up takes presses again at once.
-                // It also leaves the accessibility tree, as a leaving face does
-                // (see inertWhileLeaving): a TalkBack double-tap is no press.
-                modifier = Modifier
-                    .takesPressesWhile(sheetState) {
-                        hasBeenVisible[0] && sheetState.targetValue == SheetValue.Hidden
-                    }
-                    .then(if (closing) Modifier.clearAndSetSemantics {} else Modifier),
                 sheetState = sheetState,
                 containerColor = containerColor,
                 scrimColor = CashuTheme.colors.sheetScrim,
@@ -105,9 +95,31 @@ fun CashuModalBottomSheet(
                 properties = properties,
                 contentWindowInsets = contentWindowInsets,
             ) {
-                val columnScope = this
-                // Buttons and content transitions retain the normal effects springs.
-                WithMotionScheme(baseMotion) { columnScope.content() }
+                // A sheet on its way down answers no presses. Its content stays
+                // live until the window goes, so a row on a flow sheet closing
+                // for a hand-off (a pasted token on its way to the claim page)
+                // started a second flow, or replaced where the first was going.
+                // A sheet caught and pulled back up takes presses again at once.
+                // It also leaves the accessibility tree, as a leaving face does
+                // (see inertWhileLeaving): a TalkBack double-tap is no press.
+                //
+                // The guard wraps the content, never the sheet's own modifier:
+                // Material lays that modifier out at the top of the window, as
+                // tall as the sheet, and only moves what is inside it down to
+                // the sheet. There it caught the taps meant for the dim area
+                // above a tall sheet, and tapping outside Receive left it open.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .takesPressesWhile(sheetState) {
+                            hasBeenVisible[0] && sheetState.targetValue == SheetValue.Hidden
+                        }
+                        .then(if (closing) Modifier.clearAndSetSemantics {} else Modifier),
+                ) {
+                    val columnScope = this
+                    // Buttons and content transitions retain the normal effects springs.
+                    WithMotionScheme(baseMotion) { columnScope.content() }
+                }
             }
         }
     }
