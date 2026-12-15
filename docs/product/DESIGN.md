@@ -1572,36 +1572,35 @@ backup", present only while Savings is available (a Cashu-only wallet never
 sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
 + footers):
 
-- **Savings:** Savings balance, Incoming (only when something is), sync
-  status in words ("Scanning the chain…", "Synced 2 min ago").
+- **Savings:** "Enable savings" toggle (always reachable under Settings →
+  Payments; off by default until toggled on or an on-chain mint is added, and
+  locked on while holding Bitcoin), plus Savings balance, Incoming (only when
+  something is), and sync status in words ("Scanning the chain…", "Synced 2
+  min ago"). Defaults to Bitcoin mainnet when enabled without an on-chain
+  mint.
 - **Defaults:** "Pay from" (`arrow.up.right`) and "Receive to"
   (`arrow.down.left`), each a row like the screen's others: icon, title, the
   current source on the right with `chevron.up.chevron.down`. The row is the
   label of a `Menu` holding a `Picker` with Spending and Savings. Not a bare
   `.menu` `Picker`: outside a `List` it drops its label and shows only the
   value, centred. Every pick-one-value row on the Savings screens uses the
-  same row (`SettingsMenuPickerRow`), e.g. Advanced → Network (`network`
-  icon, "Automatic" or the network). Not `.inline` either: outside a `List`
-  it falls back to a wheel. One setting, one place: the debug switch
-  (`ladybug`) has no network picker of its own and uses Advanced → Network
-  (Automatic means Signet). Footer: "Spending pays through
-  your mint. Savings uses your own Bitcoin; its payments are public on the
-  Bitcoin network. You can change it on each payment."
+  same row (`SettingsMenuPickerRow`). Not `.inline` either: outside a `List`
+  it falls back to a wheel. Footer: "Spending pays through your mint. Savings
+  uses your own Bitcoin; its payments are public on the Bitcoin network. You
+  can change it on each payment."
 - **Server:** Esplora or Electrum URL, "Test connection", "Use the default
   server". Footer, on both the row and its page: "Your Bitcoin addresses and
   balance are visible to this server. Use your own for full privacy."
   Why: the default server learns the wallet's addresses; saying so where the
   server is chosen is the honest place.
-- **Coins:** native list, one switch per coin to freeze it; "Export public
-  descriptor" with Copy and Share. Footer: "Lets apps watch this wallet. It
-  can't spend."
-- **Advanced:** Network (Automatic from the mint, or an override; a
-  `SettingsMenuPickerRow`) and "Rescan wallet" behind the shared confirmation
-  sheet.
-- **Debug builds only:** "Use on-chain without an on-chain mint", for testing
-  on mutinynet. No network picker of its own: it uses Advanced → Network, and
-  Automatic means Signet. Debug builds show the Savings row
-  outside UI tests so this switch is reachable.
+- **Coins:** native list, one switch per coin to freeze it.
+- **Backup:** "Export public descriptor" with Copy and Share, and "Rescan
+  wallet" behind the shared confirmation sheet.
+- **Debug builds only (Developer):** Network picker (`SettingsMenuPickerRow`,
+  Automatic uses the configured default — Bitcoin mainnet unless overridden via
+  `-onchainDefaultNetwork` / `ONCHAIN_DEFAULT_NETWORK` / `-PonchainNetwork` —
+  or the on-chain mint's network) so developers can switch to Signet
+  (mutinynet) without exposing network selection to release users.
 
 ### Notifications
 

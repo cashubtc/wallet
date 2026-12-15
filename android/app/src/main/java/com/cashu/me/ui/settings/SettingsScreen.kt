@@ -96,10 +96,9 @@ fun SettingsScreen(
         }
     }
     var confirmDelete by remember { mutableStateOf(false) }
-    // Settings → Bitcoin exists only while the on-chain rail does (debug
-    // builds always show it, so the rail can be forced on for testing).
+    // Settings → Savings is always reachable so users can turn Savings on or off.
     val onchainState by collectOnchainRailState()
-    val showsBitcoin = onchainState?.isAvailable == true || (BuildConfig.DEBUG && onchainState != null)
+    val showsBitcoin = onchainState != null
     var currencyPickerOpen by remember { mutableStateOf(false) }
 
     Scaffold(

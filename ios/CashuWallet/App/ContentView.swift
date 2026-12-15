@@ -428,9 +428,11 @@ struct PrivacyCoverView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     ContentView()
         .environmentObject(WalletManager())
         .environmentObject(PaymentRailRegistry.preview())
         .environmentObject(NavigationManager())
 }
+#endif

@@ -12,8 +12,8 @@ final class OnchainRailSettings {
 
     enum Keys {
         static let servers = "settings.onchain.servers"
+        static let savingsEnabled = "settings.onchain.savingsEnabled"
         static let networkOverride = "settings.onchain.networkOverride"
-        static let debugForceEnabled = "settings.onchain.debugForceEnabled"
         static let retainedNetworks = "wallet.onchain.retainedNetworks"
         static let fullScanCompleted = "wallet.onchain.fullScanCompleted"
         /// Networks whose wallet held a balance when last open.
@@ -29,8 +29,10 @@ final class OnchainRailSettings {
         static let networkProbeQuotes = "wallet.onchain.networkProbeQuotes"
 
         /// Debug launch arguments (`-onchainDebugForceNetwork signet`,
-        /// `-onchainDebugEsploraURL <url>`), read from the argument domain.
+        /// `-onchainDefaultNetwork signet`, `-onchainDebugEsploraURL <url>`),
+        /// read from the argument domain.
         static let launchForceNetwork = "onchainDebugForceNetwork"
+        static let launchDefaultNetwork = "onchainDefaultNetwork"
         static let launchEsploraURL = "onchainDebugEsploraURL"
     }
 
@@ -78,31 +80,59 @@ final class OnchainRailSettings {
         return network.defaultServer
     }
 
-    // MARK: Network
+    // MARK: Savings preference
 
+    /// User preference from Settings → Savings → "Enable savings".
+    /// `nil` means default (off unless an on-chain mint or retained funds activate it);
+    /// `true` turns Savings on without an on-chain mint (on `defaultNetwork`);
+    /// `false` turns Savings off when it holds no balance.
+    var savingsEnabled: Bool? {
+        get { try? storage.get(forKey: Keys.savingsEnabled) }
+        set { storage.saveOptionalValue(newValue, forKey: Keys.savingsEnabled) }
+    }
+
+    // MARK: Developer network configuration (DEBUG only)
+
+    /// Default network when Savings is enabled without an on-chain mint.
+    /// Always Bitcoin mainnet in release builds; configurable in DEBUG via
+    /// `-onchainDefaultNetwork signet` or `ONCHAIN_DEFAULT_NETWORK=signet`.
+    var defaultNetwork: OnchainNetwork {
+        #if DEBUG
+        if let raw = launchArguments.string(forKey: Keys.launchDefaultNetwork)
+            ?? ProcessInfo.processInfo.environment["ONCHAIN_DEFAULT_NETWORK"]
+            ?? Bundle.main.object(forInfoDictionaryKey: "ONCHAIN_DEFAULT_NETWORK") as? String,
+           let parsed = OnchainNetwork(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+            return parsed
+        }
+        return .bitcoin
+        #else
+        return .bitcoin
+        #endif
+    }
+
+    /// DEBUG-only explicit network override from Settings → Savings → Developer.
+    /// Release builds never expose or honour a network override.
     var networkOverride: OnchainNetwork? {
         get {
+            #if DEBUG
             let raw: String? = try? storage.get(forKey: Keys.networkOverride)
             return raw.flatMap(OnchainNetwork.init(rawValue:))
+            #else
+            return nil
+            #endif
         }
-        set { storage.saveOptionalValue(newValue?.rawValue, forKey: Keys.networkOverride) }
+        set {
+            #if DEBUG
+            storage.saveOptionalValue(newValue?.rawValue, forKey: Keys.networkOverride)
+            #endif
+        }
     }
 
-    // MARK: Debug
-
-    var debugForceEnabled: Bool {
-        get { (try? storage.get(forKey: Keys.debugForceEnabled)) ?? false }
-        set { storage.saveValue(newValue, forKey: Keys.debugForceEnabled) }
-    }
-
-
-    /// Forced availability, debug builds only. The launch argument wins over
-    /// the Settings switch. The switch has no network of its own: it uses
-    /// Advanced → Network, and Automatic (no mint to follow) means Signet.
+    /// Forced availability from a DEBUG launch argument (`-onchainDebugForceNetwork`),
+    /// used by UI tests and developer launch schemes.
     var debugForcedNetwork: OnchainNetwork? {
         #if DEBUG
-        if let launch = debugLaunchForcedNetwork { return launch }
-        return debugForceEnabled ? (networkOverride ?? .signet) : nil
+        return debugLaunchForcedNetwork
         #else
         return nil
         #endif

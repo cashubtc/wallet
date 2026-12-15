@@ -49,9 +49,7 @@ struct SettingsView: View {
                     navRow("Lightning", icon: "bolt.fill") {
                         lightningDetailView
                     }
-                    if showsBitcoinSettings {
-                        savingsRow
-                    }
+                    savingsRow
                     navRow("Locked Ecash", icon: "lock.fill") {
                         p2pkDetailView
                     }
@@ -119,16 +117,6 @@ struct SettingsView: View {
         // Softens this page while any sheet reported from its subtree is up —
         // the same canvas blur Home and History wear behind their sheets.
         .bottomSheetBackdropHost()
-    }
-
-    /// Only while on-chain payments exist. Debug builds also show it outside
-    /// UI tests, so the debug switch that turns them on is reachable.
-    private var showsBitcoinSettings: Bool {
-        #if DEBUG
-        return rails.isOnchainAvailable || !IntegrationTestConfig.isEnabled
-        #else
-        return rails.isOnchainAvailable
-        #endif
     }
 
     // MARK: - Section + Row Helpers
@@ -1780,6 +1768,7 @@ struct ImportNsecSheet: View {
     }
 }
 
+#if DEBUG
 #Preview {
     NavigationStack {
         SettingsView()
@@ -1787,3 +1776,4 @@ struct ImportNsecSheet: View {
             .environmentObject(PaymentRailRegistry.preview())
     }
 }
+#endif

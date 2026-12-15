@@ -475,22 +475,22 @@ like a port, make the Android-native choice instead.
 - **Settings → Savings** (2026-12-10, renamed 2026-12-11): listed under
   Payments as "Savings", supporting text "Your own Bitcoin: server, coins,
   backup". A pushed screen of `ListItem` rows: "Savings balance" (Savings'
-  spendable balance), Defaults ("Pay from" and "Receive to", each a
+  spendable balance), always reachable under Settings → Payments with an
+  "Enable savings" `ToggleRow` (off by default until toggled on or an
+  on-chain mint is added; defaults to Bitcoin mainnet and stays locked on
+  while holding Bitcoin), Defaults ("Pay from" and "Receive to", each a
   `NavRow` with a leading icon (`CallMade` / `CallReceived`, auto-mirrored)
-  and the current source as its trailing value, like Network; it opens a
-  single-choice `AlertDialog` of `RadioButton` rows, Spending and Savings; a
-  tap picks and closes, Cancel is a compact `GhostButton`) with the footer
+  and the current source as its trailing value; opens a `CashuModalBottomSheet`
+  with `SelectionRow`s for Spending and Savings) with the footer
   "Spending pays through your mint. Savings uses your own Bitcoin; its
   payments are public on the Bitcoin network. You can change it on each
-  payment.", Server, Coins, Export public descriptor, Advanced; listed only
-  while Savings is available; debug
-  builds always list it so "Use on-chain without an on-chain mint" can be
-  reached (a `ToggleRow` with `BugReport`). The switch has no network of
-  its own: it uses Network above, and Automatic means Signet (mutinynet).
+  payment.", Server, Coins, and Backup (Export public descriptor and Rescan
+  wallet). Debug builds add a Developer section with a Network picker (and
+  accept `-PonchainNetwork=signet` in Gradle) so developers can test on
+  Signet (mutinynet) without exposing network switching to release users.
   Coins are `ListItem`s with a trailing Frozen `Switch`. While an
   on-chain mint's network is still being read off its deposit address, the
   status line says "Asking your mint which Bitcoin network it uses…".
-  Why: a Cashu-only wallet shows no settings for a feature it doesn't have.
 - **Home balance, spoken** (2026-12-11, onchain-wallet.md §2): once Savings
   is available, the balance hero's TalkBack label adds the split after the
   amount, "Spending 849,719 sats, Savings 79,438 sats"

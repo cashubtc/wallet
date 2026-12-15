@@ -13,21 +13,29 @@ object OnchainRailActivation {
     data class Input(
         /** False until the seed and wallet runtime are ready. */
         val walletReady: Boolean,
+        /**
+         * User preference from Settings → Savings → "Enable savings".
+         * null = automatic (off until enabled or an on-chain mint is added);
+         * true = explicitly enabled; false = explicitly disabled (ignored while funded).
+         */
+        val savingsEnabled: Boolean? = null,
         val mints: List<MintInfo>,
         /**
          * Each on-chain mint's network as read from its deposit address,
          * keyed by [mintKey]. A mint missing here doesn't activate the rail.
          */
         val mintNetworks: Map<String, OnchainNetwork> = emptyMap(),
-        /** Settings → Bitcoin → Advanced → Network, when the user overrode it. */
+        /** Debug builds only: developer network override in Settings → Savings → Developer. */
         val networkOverride: OnchainNetwork? = null,
-        /** Debug builds only: "Use on-chain without an on-chain mint". */
+        /** Default network when enabled without an on-chain mint (Bitcoin mainnet in release). */
+        val defaultNetwork: OnchainNetwork = OnchainNetwork.Bitcoin,
+        /** Debug builds / tests only: forces availability on this network. */
         val debugForcedNetwork: OnchainNetwork? = null,
         /** Networks whose BDK wallet has held a balance or history (kept per wallet). */
         val retainedNetworks: Set<OnchainNetwork> = emptySet(),
         /** Networks whose BDK wallet holds a balance now (as of its last sync). */
         val fundedNetworks: Set<OnchainNetwork> = emptySet(),
-        /** Settings → Bitcoin → Server per network, when the user set one. */
+        /** Settings → Savings → Server per network, when the user set one. */
         val customServers: Map<OnchainNetwork, OnchainChainServer> = emptyMap(),
     )
 
@@ -35,13 +43,19 @@ object OnchainRailActivation {
         /** A held mint advertises NUT-04/05 `onchain`. */
         OnchainMint,
 
+        /** User turned "Enable savings" on in Settings → Savings. */
+        UserEnabled,
+
         /** No on-chain mint now, but this wallet holds funds or history there: funds are never hidden. */
         RetainedFunds,
 
-        /** Debug toggle. */
+        /** Debug launch/test override. */
         DebugForced,
 
-        /** Cashu-only wallet: no switch, no Bitcoin settings, no chain server traffic. */
+        /** User turned "Enable savings" off and holds no balance. */
+        Disabled,
+
+        /** Cashu-only wallet: no switch, no sync, no chain server traffic. */
         NoOnchainMint,
 
         /** An on-chain mint is held, but its network isn't known yet: no guessing. */
@@ -57,21 +71,14 @@ object OnchainRailActivation {
         val server: OnchainChainServer?,
     ) {
         val isAvailable: Boolean
-            get() = network != null && reason in setOf(Reason.OnchainMint, Reason.RetainedFunds, Reason.DebugForced)
+            get() = network != null &&
+                reason in setOf(Reason.OnchainMint, Reason.UserEnabled, Reason.RetainedFunds, Reason.DebugForced)
     }
 
     /** True when [mint] advertises the on-chain method for minting or melting. */
     fun isOnchainMint(mint: MintInfo): Boolean =
         mint.supportedMintMethods.orEmpty().contains(PaymentMethodKind.Onchain) ||
             mint.supportedMeltMethods.orEmpty().contains(PaymentMethodKind.Onchain)
-
-    /**
-     * The debug switch ("Use on-chain without an on-chain mint") has no network
-     * of its own: it uses Advanced → Network, and Automatic (no mint to
-     * follow) means Signet. Any stored value just means the switch is on.
-     */
-    fun debugForcedNetwork(storedSwitch: String?, networkOverride: OnchainNetwork?): OnchainNetwork? =
-        if (storedSwitch == null) null else networkOverride ?: OnchainNetwork.Signet
 
     /** How a mint URL keys [Input.mintNetworks] and the stored cache. */
     fun mintKey(mintUrl: String): String =
@@ -82,10 +89,27 @@ object OnchainRailActivation {
         input.debugForcedNetwork?.let { forced ->
             return Decision(Reason.DebugForced, forced, serverFor(forced, input))
         }
+        // User explicitly turned Savings off: stay off unless funds exist.
+        if (input.savingsEnabled == false) {
+            if (input.fundedNetworks.isEmpty()) return Decision(Reason.Disabled, null, null)
+            val fundedNetwork = input.networkOverride
+                ?: input.fundedNetworks.minByOrNull { it.ordinal }
+                ?: return Decision(Reason.Disabled, null, null)
+            return Decision(Reason.RetainedFunds, fundedNetwork, serverFor(fundedNetwork, input))
+        }
         val onchainMints = input.mints.filter(::isOnchainMint)
-        if (onchainMints.isNotEmpty()) {
-            // The user's explicit choice in Settings → Bitcoin → Advanced wins.
-            input.networkOverride?.let { return Decision(Reason.OnchainMint, it, serverFor(it, input)) }
+        val hasActiveSource = input.savingsEnabled == true ||
+            onchainMints.isNotEmpty() ||
+            input.fundedNetworks.isNotEmpty() ||
+            input.retainedNetworks.isNotEmpty()
+        // Debug-only explicit developer network override wins whenever Savings is active.
+        if (hasActiveSource && input.networkOverride != null) {
+            val reason = when {
+                onchainMints.isNotEmpty() -> Reason.OnchainMint
+                input.savingsEnabled == true -> Reason.UserEnabled
+                else -> Reason.RetainedFunds
+            }
+            return Decision(reason, input.networkOverride, serverFor(input.networkOverride, input))
         }
         // Only mints whose network was read from their own address count.
         val mintNetworks = onchainMints.mapNotNull { input.mintNetworks[mintKey(it.url)] }
@@ -104,10 +128,12 @@ object OnchainRailActivation {
         // The mint is gone (or its network isn't known yet), but the coins
         // are not: keep showing them, a network that holds a balance before
         // one with only history.
-        val retained = input.networkOverride?.takeIf { it in input.retainedNetworks || it in input.fundedNetworks }
-            ?: input.fundedNetworks.minByOrNull { it.ordinal }
+        val retained = input.fundedNetworks.minByOrNull { it.ordinal }
             ?: input.retainedNetworks.minByOrNull { it.ordinal }
         if (retained != null) return Decision(Reason.RetainedFunds, retained, serverFor(retained, input))
+        if (input.savingsEnabled == true) {
+            return Decision(Reason.UserEnabled, input.defaultNetwork, serverFor(input.defaultNetwork, input))
+        }
         if (onchainMints.isNotEmpty()) return Decision(Reason.DetectingNetwork, null, null)
         return Decision(Reason.NoOnchainMint, null, null)
     }

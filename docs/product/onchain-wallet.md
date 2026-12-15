@@ -278,22 +278,23 @@ pending rows and then confirm.
 
 **Settings → Savings** (only while Savings is available; the row's supporting
 text is "Your own Bitcoin: server, coins, backup"):
-- Savings balance
+- Enable savings toggle (off by default until turned on or an on-chain mint
+  is added; defaults to Bitcoin mainnet and stays locked on while holding funds)
+- Savings balance (+ Incoming when pending)
 - Defaults: "Pay from" and "Receive to", each a settings row like the others
   (icon, title, the current source on the right) that opens a native picker
   with Spending and Savings: iOS a `Menu` holding a `Picker`; Android a
-  `ListItem` opening a single-choice dialog. Footer: "Spending pays through your mint. Savings uses your own
+  `NavRow` opening a `CashuModalBottomSheet`. Footer: "Spending pays through your mint. Savings uses your own
   Bitcoin; its payments are public on the Bitcoin network. You can change it on
   each payment."
 - Server: Esplora/Electrum URL, with the privacy footer above; "Test connection"
 - Coins: UTXO list with freeze/unfreeze
-- Export public descriptor (copy / share; footer: "Lets apps watch this wallet.
-  It can't spend.")
-- Advanced: Network (auto from the mint; override; a row with the current
-  value that opens the choices), Rescan wallet
-- Debug builds only: "Use on-chain without an on-chain mint" (forces the rail
-  available; it uses Advanced → Network, and Automatic means Signet, i.e.
-  mutinynet). No separate debug network setting.
+- Backup: Export public descriptor (copy / share) and Rescan wallet
+- Debug builds only (Developer): Network picker (defaulting to Bitcoin mainnet,
+  configurable via Gradle `-PonchainNetwork=signet` or Xcode launch/env
+  `-onchainDefaultNetwork signet` / `-onchainDebugForceNetwork signet`) so
+  developers can test on Signet (mutinynet) without exposing network selection
+  to release users.
 
 ## 6. Testing
 

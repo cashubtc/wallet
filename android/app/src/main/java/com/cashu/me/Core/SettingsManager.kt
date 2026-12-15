@@ -74,10 +74,12 @@ data class SettingsState(
     val sendPrivacyPreference: PaymentPrivacy = PaymentPrivacy.Private,
     /** The privacy Receive's on-chain address starts with; … → Receiving. */
     val receivePrivacyPreference: PaymentPrivacy = PaymentPrivacy.Private,
-    /** Network raw name → encoded custom server (Settings → Bitcoin → Server). */
+    /** Network raw name → encoded custom server (Settings → Savings → Server). */
     val onchainServers: Map<String, String> = emptyMap(),
+    /** User preference from Settings → Savings → "Enable savings" (null = automatic). */
+    val onchainSavingsEnabled: Boolean? = null,
+    /** Debug builds only: developer network override. */
     val onchainNetworkOverride: String? = null,
-    val onchainDebugForcedNetwork: String? = null,
     val onchainRetainedNetworks: Set<String> = emptySet(),
     /** Networks whose on-chain wallet held a balance at its last sync: never hidden. */
     val onchainFundedNetworks: Set<String> = emptySet(),
@@ -339,12 +341,12 @@ class SettingsManager internal constructor(
         settingsStore.setOnchainServer(networkRaw, encoded)
     }
 
-    fun setOnchainNetworkOverride(networkRaw: String?) = update {
-        settingsStore.onchainNetworkOverride = networkRaw
+    fun setOnchainSavingsEnabled(enabled: Boolean?) = update {
+        settingsStore.onchainSavingsEnabled = enabled
     }
 
-    fun setOnchainDebugForcedNetwork(networkRaw: String?) = update {
-        settingsStore.onchainDebugForcedNetwork = networkRaw
+    fun setOnchainNetworkOverride(networkRaw: String?) = update {
+        settingsStore.onchainNetworkOverride = networkRaw
     }
 
     /** Remembers that this wallet holds on-chain funds or history on [networkRaw]. */
@@ -651,8 +653,8 @@ class SettingsManager internal constructor(
             onchainServers = OnchainNetworkNames.mapNotNull { network ->
                 settingsStore.onchainServer(network)?.let { network to it }
             }.toMap(),
+            onchainSavingsEnabled = settingsStore.onchainSavingsEnabled,
             onchainNetworkOverride = settingsStore.onchainNetworkOverride,
-            onchainDebugForcedNetwork = settingsStore.onchainDebugForcedNetwork,
             onchainRetainedNetworks = settingsStore.onchainRetainedNetworks,
             onchainFundedNetworks = settingsStore.onchainFundedNetworks,
             onchainMintNetworks = settingsStore.onchainMintNetworks,

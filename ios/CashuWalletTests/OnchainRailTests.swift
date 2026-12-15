@@ -8,25 +8,60 @@ final class OnchainRailActivationTests: XCTestCase {
     /// deposit address (nil: not detected yet).
     private func input(
         ready: Bool = true,
+        savingsEnabled: Bool? = nil,
         mints: KeyValuePairs<String, OnchainNetwork?> = [:],
         override: OnchainNetwork? = nil,
+        defaultNetwork: OnchainNetwork = .bitcoin,
         retained: Set<OnchainNetwork> = [],
+        funded: Set<OnchainNetwork> = [],
         forced: OnchainNetwork? = nil
     ) -> OnchainRailActivation.Input {
         OnchainRailActivation.Input(
             isWalletReady: ready,
+            savingsEnabled: savingsEnabled,
             onchainMintURLs: mints.map(\.key),
             mintNetworks: Dictionary(uniqueKeysWithValues: mints.compactMap { url, network in
                 network.map { (MintURLIdentity.normalized(url), $0) }
             }),
             networkOverride: override,
+            defaultNetwork: defaultNetwork,
             retainedNetworks: retained,
-            debugForcedNetwork: forced
+            debugForcedNetwork: forced,
+            fundedNetworks: funded
         )
     }
 
     func testUnavailableWithoutAnOnchainMintOrFunds() {
         XCTAssertNil(OnchainRailActivation.resolve(input()))
+    }
+
+    func testEnableSavingsActivatesMainnetByDefaultAndRespectsDeveloperDefault() {
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(savingsEnabled: true)),
+            .init(network: .bitcoin, reason: .userEnabled)
+        )
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(savingsEnabled: true, defaultNetwork: .signet)),
+            .init(network: .signet, reason: .userEnabled)
+        )
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(savingsEnabled: true, override: .testnet)),
+            .init(network: .testnet, reason: .userEnabled)
+        )
+    }
+
+    func testDisablingSavingsTurnsItOffWhenEmptyButNeverHidesFunds() {
+        XCTAssertNil(
+            OnchainRailActivation.resolve(input(savingsEnabled: false, mints: ["https://onchain.cashudevkit.org": .signet]))
+        )
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(
+                savingsEnabled: false,
+                mints: ["https://onchain.cashudevkit.org": .signet],
+                funded: [.bitcoin]
+            )),
+            .init(network: .bitcoin, reason: .retainedFunds)
+        )
     }
 
     func testUnavailableUntilTheWalletIsReady() {
@@ -223,15 +258,14 @@ final class OnchainNetworkMappingTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = OnchainRailSettings(storage: InMemoryStorage(), launchArguments: defaults)
         XCTAssertNil(settings.debugForcedNetwork)
+        XCTAssertEqual(settings.defaultNetwork, .bitcoin, "mainnet by default")
 
-        settings.debugForceEnabled = true
-        XCTAssertEqual(settings.debugForcedNetwork, .signet, "Automatic with no mint to follow means Signet")
-        settings.networkOverride = .testnet
-        XCTAssertEqual(settings.debugForcedNetwork, .testnet, "one network setting: Advanced → Network")
+        defaults.set("signet", forKey: OnchainRailSettings.Keys.launchDefaultNetwork)
+        XCTAssertEqual(settings.defaultNetwork, .signet, "developer launch arg selects mutinynet default")
 
         defaults.set("signet", forKey: OnchainRailSettings.Keys.launchForceNetwork)
         defaults.set("https://mutinynet.com/api", forKey: OnchainRailSettings.Keys.launchEsploraURL)
-        XCTAssertEqual(settings.debugForcedNetwork, .signet, "the launch argument wins")
+        XCTAssertEqual(settings.debugForcedNetwork, .signet, "the launch argument forces the rail")
         XCTAssertEqual(settings.effectiveServer(for: .signet), .esplora("https://mutinynet.com/api"))
     }
     #endif

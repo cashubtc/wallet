@@ -48,6 +48,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            buildConfigField("String", "ONCHAIN_DEFAULT_NETWORK", "\"bitcoin\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -55,6 +56,9 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
+            // Developers can build against mutinynet with -PonchainNetwork=signet.
+            val onchainNetwork = providers.gradleProperty("onchainNetwork").getOrElse("bitcoin")
+            buildConfigField("String", "ONCHAIN_DEFAULT_NETWORK", "\"$onchainNetwork\"")
         }
     }
 

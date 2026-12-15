@@ -117,8 +117,10 @@ class OnchainPaymentRail(
     private val databaseFile: (OnchainNetwork) -> File?,
     private val mnemonic: () -> String?,
     private val scope: CoroutineScope,
-    /** Debug builds only: honours "Use on-chain without an on-chain mint". */
+    /** Debug builds only: honours developer network overrides and cleartext servers. */
     private val allowDebugForce: Boolean = false,
+    /** Default network when Savings is enabled without an on-chain mint (mainnet in release). */
+    private val defaultNetwork: OnchainNetwork = OnchainNetwork.Bitcoin,
     /** False in deterministic UI tests: the wallet opens but never reaches a server. */
     private val syncEnabled: Boolean = true,
     private val now: () -> Long = System::currentTimeMillis,
@@ -220,6 +222,7 @@ class OnchainPaymentRail(
 
     private fun activationInput(wallet: WalletState, prefs: SettingsState) = OnchainRailActivation.Input(
         walletReady = true,
+        savingsEnabled = prefs.onchainSavingsEnabled,
         // Only what activation reads, so balance refreshes don't re-decide.
         mints = wallet.mints.filter(OnchainRailActivation::isOnchainMint).map {
             MintInfo(
@@ -232,15 +235,8 @@ class OnchainPaymentRail(
         mintNetworks = prefs.onchainMintNetworks.mapNotNull { (mint, raw) ->
             OnchainNetwork.fromRaw(raw)?.let { mint to it }
         }.toMap(),
-        networkOverride = OnchainNetwork.fromRaw(prefs.onchainNetworkOverride),
-        debugForcedNetwork = if (allowDebugForce) {
-            OnchainRailActivation.debugForcedNetwork(
-                prefs.onchainDebugForcedNetwork,
-                OnchainNetwork.fromRaw(prefs.onchainNetworkOverride),
-            )
-        } else {
-            null
-        },
+        networkOverride = if (allowDebugForce) OnchainNetwork.fromRaw(prefs.onchainNetworkOverride) else null,
+        defaultNetwork = if (allowDebugForce) defaultNetwork else OnchainNetwork.Bitcoin,
         retainedNetworks = prefs.onchainRetainedNetworks.mapNotNullTo(HashSet(), OnchainNetwork::fromRaw),
         fundedNetworks = prefs.onchainFundedNetworks.mapNotNullTo(HashSet(), OnchainNetwork::fromRaw),
         customServers = prefs.onchainServers.mapNotNull { (network, encoded) ->

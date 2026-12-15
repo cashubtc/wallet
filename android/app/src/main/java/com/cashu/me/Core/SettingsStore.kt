@@ -154,20 +154,25 @@ class SettingsStore(
         if (encoded == null) store.remove(key) else store.putString(key, encoded)
     }
 
+    /** User preference from Settings → Savings → "Enable savings"; null = default/automatic. */
+    var onchainSavingsEnabled: Boolean?
+        get() = when (store.string(StorageKeys.settingsOnchainSavingsEnabled)) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+        set(value) = if (value == null) {
+            store.remove(StorageKeys.settingsOnchainSavingsEnabled)
+        } else {
+            store.putString(StorageKeys.settingsOnchainSavingsEnabled, value.toString())
+        }
+
     var onchainNetworkOverride: String?
         get() = store.string(StorageKeys.settingsOnchainNetworkOverride)
         set(value) = if (value == null) {
             store.remove(StorageKeys.settingsOnchainNetworkOverride)
         } else {
             store.putString(StorageKeys.settingsOnchainNetworkOverride, value)
-        }
-
-    var onchainDebugForcedNetwork: String?
-        get() = store.string(StorageKeys.settingsOnchainDebugForcedNetwork)
-        set(value) = if (value == null) {
-            store.remove(StorageKeys.settingsOnchainDebugForcedNetwork)
-        } else {
-            store.putString(StorageKeys.settingsOnchainDebugForcedNetwork, value)
         }
 
     var onchainRetainedNetworks: Set<String>

@@ -19,7 +19,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.CallMade
 import androidx.compose.material.icons.automirrored.outlined.CallReceived
 import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Refresh
@@ -107,6 +106,10 @@ const val BitcoinServerPrivacyFooter =
 /** Footer under the descriptor export (§5). */
 const val DescriptorExportFooter = "Lets apps watch this wallet. It can't spend."
 
+/** Footer under Backup (export + rescan). */
+const val BackupSectionFooter =
+    "Export lets apps watch this wallet without spending. Rescan reads the blockchain again if a payment is missing."
+
 /** The Defaults footer (§5): what each source means, and that it is per payment. */
 const val SourceDefaultsFooter =
     "Spending pays through your mint. Savings uses your own Bitcoin; its payments are public on the " +
@@ -123,10 +126,12 @@ internal fun sourceName(privacy: PaymentPrivacy): String = when (privacy) {
 }
 
 /**
- * Settings → Savings (§5), shown while Savings is available (and in debug
- * builds, so it can be forced on for testing): the Savings balance, Defaults
- * ("Pay from" and "Receive to"), Server, Coins, the watch-only export and
- * Advanced.
+ * Settings → Savings (§5), always reachable under Settings → Payments: the
+ * "Enable savings" toggle (mainnet by default; auto-enables if an on-chain
+ * mint is added and stays on while holding Bitcoin), Savings balance, Defaults
+ * ("Pay from" and "Receive to"), Server, Coins, and Backup (descriptor export
+ * and rescan). Debug builds also show a Developer Network picker for testing
+ * on Signet (mutinynet).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,17 +154,25 @@ fun BitcoinSettingsScreen(
     val savingsBalance by rail.balance.collectAsState()
     val formatter = remember { AmountFormatter() }
     val network = state.network
-    val overridden = OnchainNetwork.fromRaw(settings.onchainNetworkOverride)
-    val debugForced = OnchainRailActivation.debugForcedNetwork(settings.onchainDebugForcedNetwork, overridden)
-        .takeIf { isDebugBuild }
-    val otherFundedNetworksNote = remember(network, settings.onchainFundedNetworks) {
+    val defaultNetwork = remember(isDebugBuild) {
+        if (isDebugBuild) {
+            OnchainNetwork.fromRaw(com.cashu.me.BuildConfig.ONCHAIN_DEFAULT_NETWORK) ?: OnchainNetwork.Bitcoin
+        } else {
+            OnchainNetwork.Bitcoin
+        }
+    }
+    val overridden = if (isDebugBuild) OnchainNetwork.fromRaw(settings.onchainNetworkOverride) else null
+    val hasFunds = savingsBalance.spendableSat + savingsBalance.pendingIncomingSat > 0 ||
+        settings.onchainFundedNetworks.isNotEmpty()
+    val otherFundedNetworksNote = remember(network, settings.onchainFundedNetworks, isDebugBuild) {
+        if (!isDebugBuild) return@remember null
         val active = network ?: return@remember null
         val others = OnchainNetwork.entries.filter { it != active && it.raw in settings.onchainFundedNetworks }
         if (others.isEmpty()) {
             null
         } else {
             val names = others.joinToString(", ") { it.displayName }
-            "You also have Savings funds on $names. Switch Network in Advanced to access them."
+            "You also have Savings funds on $names. Switch Network below to access them."
         }
     }
 
@@ -181,13 +194,31 @@ fun BitcoinSettingsScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(bottom = CashuTheme.spacing.section),
         ) {
-            item("status") {
-                SettingsFooterText(
-                    text = bitcoinStatusLine(state),
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            item("enable-savings") {
+                ToggleRow(
+                    title = "Enable savings",
+                    subtitle = when {
+                        state.isAvailable && hasFunds -> "Savings stays on while it holds Bitcoin."
+                        state.isAvailable -> "Your own on-chain Bitcoin wallet, derived from your seed phrase."
+                        else -> "Hold and spend your own on-chain Bitcoin alongside your Cashu mints."
+                    },
+                    leadingIcon = Icons.Outlined.CurrencyBitcoin,
+                    checked = state.isAvailable,
+                    enabled = !(state.isAvailable && hasFunds),
+                    onCheckedChange = { enabled ->
+                        if (!enabled && hasFunds) return@ToggleRow
+                        settingsManager.setOnchainSavingsEnabled(enabled)
+                    },
+                    modifier = Modifier.testTag(EnableSavingsRowTag),
                 )
             }
             if (state.isAvailable) {
+                item("status") {
+                    SettingsFooterText(
+                        text = bitcoinStatusLine(state),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 item("savings-balance") {
                     ListItem(
                         modifier = Modifier.testTag(SavingsBalanceRowTag),
@@ -278,7 +309,20 @@ fun BitcoinSettingsScreen(
                         onClick = { descriptorOpen = true },
                     )
                 }
-                item("export-footer") { SettingsFooterText(DescriptorExportFooter) }
+                item("rescan") {
+                    NavRow(
+                        title = "Rescan wallet",
+                        leadingIcon = Icons.Outlined.Refresh,
+                        subtitle = "Reads this wallet's history from the chain again",
+                        loading = state.phase == OnchainRailState.Phase.Scanning,
+                        enabled = !state.isBusy,
+                        showChevron = false,
+                        onClick = { confirmRescan = true },
+                    )
+                }
+                item("backup-footer") { SettingsFooterText(BackupSectionFooter) }
+            }
+            if (isDebugBuild) {
                 otherFundedNetworksNote?.let { note ->
                     item("other-funded-networks") {
                         InlineNotice(
@@ -291,48 +335,21 @@ fun BitcoinSettingsScreen(
                         )
                     }
                 }
-            }
-            item("advanced-header") { SectionHeader("Advanced") }
-            item("network") {
-                NavRow(
-                    title = "Network",
-                    leadingIcon = Icons.Outlined.AccountTree,
-                    trailingValue = when {
-                        overridden != null -> overridden.displayName
-                        // The debug switch with Automatic: the sheet ticks Automatic.
-                        debugForced != null -> "Automatic · ${debugForced.displayName}"
-                        network != null -> "${network.displayName} (from your mint)"
-                        else -> "From your mint"
-                    },
-                    onClick = { networkOpen = true },
-                )
-            }
-            if (state.isAvailable) {
-                item("rescan") {
+                item("developer-header") { SectionHeader("Developer") }
+                item("network") {
                     NavRow(
-                        title = "Rescan wallet",
-                        leadingIcon = Icons.Outlined.Refresh,
-                        subtitle = "Reads this wallet's history from the chain again",
-                        loading = state.phase == OnchainRailState.Phase.Scanning,
-                        enabled = !state.isBusy,
-                        showChevron = false,
-                        onClick = { confirmRescan = true },
+                        title = "Network",
+                        leadingIcon = Icons.Outlined.AccountTree,
+                        trailingValue = when {
+                            overridden != null -> overridden.displayName
+                            else -> "Automatic (${defaultNetwork.displayName})"
+                        },
+                        onClick = { networkOpen = true },
                     )
                 }
-            }
-            if (isDebugBuild) {
-                item("debug-header") { SectionHeader("Debug") }
-                item("debug-force") {
-                    ToggleRow(
-                        title = "Use on-chain without an on-chain mint",
-                        subtitle = "Debug builds only. Uses the Network above; Automatic means Signet (mutinynet).",
-                        leadingIcon = Icons.Outlined.BugReport,
-                        checked = debugForced != null,
-                        onCheckedChange = { on ->
-                            settingsManager.setOnchainDebugForcedNetwork(
-                                if (on) OnchainNetwork.Signet.raw else null,
-                            )
-                        },
+                item("developer-footer") {
+                    SettingsFooterText(
+                        "Debug builds only. Automatic uses ${defaultNetwork.displayName} (or your on-chain mint's network).",
                     )
                 }
             }
@@ -368,13 +385,13 @@ fun BitcoinSettingsScreen(
     if (descriptorOpen) {
         DescriptorSheet(rail = rail, onDismiss = { descriptorOpen = false })
     }
-    if (networkOpen) {
+    if (networkOpen && isDebugBuild) {
         NetworkSheet(
             title = "Network",
-            footer = "Automatic follows your on-chain mint. Each network keeps its own wallet.",
+            footer = "Debug builds only. Automatic uses ${defaultNetwork.displayName} (or your on-chain mint's network). Each network keeps its own wallet.",
             options = listOf<OnchainNetwork?>(null) + OnchainNetwork.entries,
             selected = overridden,
-            label = { it?.displayName ?: "Automatic (from your mint)" },
+            label = { it?.displayName ?: "Automatic (${defaultNetwork.displayName})" },
             onSelect = { choice ->
                 networkOpen = false
                 settingsManager.setOnchainNetworkOverride(choice?.raw)
@@ -702,3 +719,4 @@ private fun SourceDefaultSheet(
 }
 
 internal const val SavingsBalanceRowTag = "cashu.settings.savings.balance"
+internal const val EnableSavingsRowTag = "cashu.settings.savings.enable"

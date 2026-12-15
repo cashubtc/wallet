@@ -118,6 +118,12 @@ class AppContainer(
         mnemonic = { secureStorage.loadString(StorageKeys.secureWalletMnemonic) },
         scope = railScope,
         allowDebugForce = BuildConfig.DEBUG,
+        defaultNetwork = if (BuildConfig.DEBUG) {
+            com.cashu.me.Core.Rails.Onchain.OnchainNetwork.fromRaw(BuildConfig.ONCHAIN_DEFAULT_NETWORK)
+                ?: com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Bitcoin
+        } else {
+            com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Bitcoin
+        },
         syncEnabled = runtimePolicy.syncOnchainRail,
         recordFunds = { network, funded -> settingsManager.setOnchainNetworkFunded(network.raw, funded) },
         // The network comes from the mint's own deposit address, never its hostname.

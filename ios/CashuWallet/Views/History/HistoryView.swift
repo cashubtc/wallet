@@ -730,8 +730,10 @@ private struct HistorySearchMount: ViewModifier {
     }
 }
 
+#if DEBUG
 #Preview {
     HistoryView()
         .environmentObject(WalletManager())
         .environmentObject(PaymentRailRegistry.preview())
 }
+#endif

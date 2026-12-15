@@ -1005,9 +1005,11 @@ private struct TopInsetHeightKey: PreferenceKey {
     }
 }
 
+#if DEBUG
 #Preview {
     MainWalletView()
         .environmentObject(WalletManager())
         .environmentObject(PaymentRailRegistry.preview())
         .environmentObject(NavigationManager())
 }
+#endif

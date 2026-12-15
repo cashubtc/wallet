@@ -106,9 +106,10 @@ object StorageKeys {
     const val settingsPrivatePaymentsDefault = "settings.privatePaymentsDefault"
     /** Per network: "esplora|url" or "electrum|url" (`OnchainChainServer.encoded`). */
     const val settingsOnchainServerPrefix = "settings.onchain.server."
+    /** User preference from Settings → Savings → "Enable savings" ("true" | "false"; absent = automatic). */
+    const val settingsOnchainSavingsEnabled = "settings.onchain.savingsEnabled"
+    /** Debug builds only: developer network override in Settings → Savings → Developer. */
     const val settingsOnchainNetworkOverride = "settings.onchain.networkOverride"
-    /** Debug builds only: forces the rail available without an on-chain mint. */
-    const val settingsOnchainDebugForcedNetwork = "settings.onchain.debugForcedNetwork"
     /** Wallet-scoped: networks whose BDK wallet has held funds or history. */
     const val settingsOnchainRetainedNetworks = "settings.onchain.retainedNetworks"
     const val settingsOnchainFundedNetworks = "settings.onchain.fundedNetworks"

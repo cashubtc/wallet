@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Settings → Savings: the wallet's own on-chain Bitcoin. Shown only while
-/// Savings is available (debug builds also show it without, for the debug
-/// switch). Balance, the Pay from / Receive to defaults, the chain server,
-/// coins, the watch-only descriptor, and Advanced (onchain-wallet.md §5).
+/// Settings → Savings: the wallet's own on-chain Bitcoin. Always reachable
+/// under Settings → Payments with a simple "Enable savings" toggle (mainnet
+/// by default; auto-enables if an on-chain mint is added, and stays on while
+/// it holds Bitcoin). Includes balance, Pay from / Receive to defaults, chain
+/// server, coins, watch-only descriptor export, and wallet rescan.
 struct BitcoinSettingsView: View {
     @EnvironmentObject private var rails: PaymentRailRegistry
 
@@ -16,15 +17,28 @@ private struct BitcoinSettingsContent: View {
     @EnvironmentObject private var rails: PaymentRailRegistry
     @ObservedObject var rail: OnchainPaymentRail
     @ObservedObject private var settings = SettingsManager.shared
+    @State private var showRescanConfirm = false
+    @State private var isRescanning = false
+    @State private var rescanError: String?
+
+    private var hasFunds: Bool {
+        (rail.balance.spendableSat + rail.balance.pendingIncomingSat) > 0
+            || !OnchainRailSettings.shared.fundedNetworks.isEmpty
+    }
+
+    private var launchForced: OnchainNetwork? {
+        OnchainRailSettings.shared.debugLaunchForcedNetwork
+    }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
+                savingsSection
                 if rail.isAvailable {
                     availableSections
                 }
                 #if DEBUG
-                BitcoinDebugSection()
+                BitcoinDeveloperSection(rail: rail)
                 #endif
             }
             .padding(.horizontal)
@@ -36,7 +50,70 @@ private struct BitcoinSettingsContent: View {
         .navigationTitle(PaymentSourceCopy.savings)
         .toolbarBackground(.hidden, for: .navigationBar)
         .accessibilityIdentifier("settings-savings-screen")
+        .backdropSheet(isPresented: $showRescanConfirm) {
+            ActionConfirmationSheet(
+                title: "Rescan wallet?",
+                message: "The wallet forgets what it knows about the chain and scans it again. Your Bitcoin stays where it is. This can take a few minutes.",
+                actionLabel: "Rescan",
+                destructive: false
+            ) {
+                rescan()
+            }
+        }
         .bottomSheetBackdropHost()
+    }
+
+    @ViewBuilder
+    private var savingsSection: some View {
+        SettingsSectionGroup(PaymentSourceCopy.savings) {
+            Toggle(isOn: Binding(
+                get: { rail.isAvailable },
+                set: { value in
+                    if !value && hasFunds { return }
+                    OnchainRailSettings.shared.savingsEnabled = value
+                    rails.reevaluate()
+                }
+            )) {
+                HStack(spacing: 14) {
+                    SettingsRowIcon(systemName: "bitcoinsign.circle")
+                    Text("Enable savings")
+                }
+            }
+            .accessibilityLabel("Enable savings")
+            .padding(.horizontal, 4)
+            .padding(.vertical, 14)
+            .disabled((rail.isAvailable && hasFunds) || launchForced != nil)
+            .accessibilityIdentifier("settings-savings-enable")
+
+            if rail.isAvailable {
+                BitcoinValueRow(
+                    title: "Savings balance",
+                    icon: "creditcard",
+                    value: AmountFormatter.sats(rail.balance.spendableSat, useBitcoinSymbol: settings.useBitcoinSymbol)
+                )
+                if rail.balance.pendingIncomingSat > 0 {
+                    BitcoinValueRow(
+                        title: "Incoming",
+                        icon: "clock",
+                        value: AmountFormatter.sats(rail.balance.pendingIncomingSat, useBitcoinSymbol: settings.useBitcoinSymbol)
+                    )
+                }
+                BitcoinValueRow(title: "Status", icon: "arrow.triangle.2.circlepath", value: syncStatus)
+            }
+        }
+        SettingsSectionFooter {
+            Text(savingsFooter)
+        }
+    }
+
+    private var savingsFooter: String {
+        if rail.isAvailable && hasFunds {
+            return "Savings stays on while it holds Bitcoin."
+        }
+        if rail.isAvailable {
+            return "Your own on-chain Bitcoin wallet, derived from your seed phrase."
+        }
+        return "Hold and spend your own on-chain Bitcoin alongside your Cashu mints."
     }
 
     /// One direction's remembered source: a settings row (icon, title, value)
@@ -61,22 +138,6 @@ private struct BitcoinSettingsContent: View {
 
     @ViewBuilder
     private var availableSections: some View {
-        SettingsSectionGroup(PaymentSourceCopy.savings) {
-            BitcoinValueRow(
-                title: "Savings balance",
-                icon: "bitcoinsign.circle",
-                value: AmountFormatter.sats(rail.balance.spendableSat, useBitcoinSymbol: settings.useBitcoinSymbol)
-            )
-            if rail.balance.pendingIncomingSat > 0 {
-                BitcoinValueRow(
-                    title: "Incoming",
-                    icon: "clock",
-                    value: AmountFormatter.sats(rail.balance.pendingIncomingSat, useBitcoinSymbol: settings.useBitcoinSymbol)
-                )
-            }
-            BitcoinValueRow(title: "Status", icon: "arrow.triangle.2.circlepath", value: syncStatus)
-        }
-
         SettingsSectionGroup("Defaults") {
             sourcePreferencePicker(
                 title: PaymentSourceCopy.listTitle(.send),
@@ -114,31 +175,48 @@ private struct BitcoinSettingsContent: View {
             BitcoinNavRow(title: "Export public descriptor", icon: "eye", value: nil) {
                 BitcoinDescriptorExportView(rail: rail)
             }
+            Button {
+                HapticFeedback.selection()
+                showRescanConfirm = true
+            } label: {
+                HStack(spacing: 14) {
+                    SettingsRowIcon(systemName: "arrow.clockwise")
+                    Text(isRescanning ? "Rescanning…" : "Rescan wallet")
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    if isRescanning || rail.isFullScanning {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .font(.body)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isRescanning || rail.isFullScanning)
         }
         SettingsSectionFooter {
-            Text(BitcoinSettingsCopy.descriptorFooter)
+            Text(BitcoinSettingsCopy.backupFooter)
         }
 
-        if let otherFundedNote = otherFundedNetworksNote {
-            InlineNotice(message: otherFundedNote, severity: .caution)
+        if let rescanError {
+            InlineNotice(message: rescanError, severity: .error)
                 .padding(.top, 12)
-        }
-
-        SettingsSectionGroup("Advanced") {
-            BitcoinNavRow(title: "Advanced", icon: "gearshape.2", value: rail.network?.displayName) {
-                BitcoinAdvancedSettingsView(rail: rail)
-            }
         }
     }
 
-    private var otherFundedNetworksNote: String? {
-        guard let active = rail.network else { return nil }
-        let others = OnchainNetwork.allCases.filter {
-            $0 != active && OnchainRailSettings.shared.fundedNetworks.contains($0)
+    private func rescan() {
+        isRescanning = true
+        rescanError = nil
+        Task { @MainActor in
+            defer { isRescanning = false }
+            do {
+                try await rail.rescan()
+            } catch {
+                rescanError = OnchainPaymentRail.message(for: error)
+            }
         }
-        guard !others.isEmpty else { return nil }
-        let names = others.map(\.displayName).joined(separator: ", ")
-        return "You also have Savings funds on \(names). Switch Network in Advanced to access them."
     }
 
     private var syncStatus: String {
@@ -156,6 +234,7 @@ enum BitcoinSettingsCopy {
     static let defaultsFooter = "Spending pays through your mint. Savings uses your own Bitcoin; its payments are public on the Bitcoin network. You can change it on each payment."
     static let serverPrivacyFooter = "Your Bitcoin addresses and balance are visible to this server. Use your own for full privacy."
     static let descriptorFooter = "Lets apps watch this wallet. It can't spend."
+    static let backupFooter = "Export lets apps watch this wallet without spending. Rescan reads the blockchain again if a payment is missing."
 }
 
 // MARK: - Rows
@@ -530,107 +609,6 @@ struct BitcoinDescriptorExportView: View {
     }
 }
 
-// MARK: - Advanced
-
-struct BitcoinAdvancedSettingsView: View {
-    @EnvironmentObject private var rails: PaymentRailRegistry
-    @ObservedObject var rail: OnchainPaymentRail
-    @State private var networkOverride: OnchainNetwork? = OnchainRailSettings.shared.networkOverride
-    @State private var showRescanConfirm = false
-    @State private var isRescanning = false
-    @State private var errorMessage: String?
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                SettingsSectionGroup("Network") {
-                    SettingsMenuPickerRow(
-                        title: "Network",
-                        icon: "network",
-                        value: networkOverride?.displayName ?? "Automatic",
-                        selection: Binding(
-                            get: { networkOverride },
-                            set: { value in
-                                networkOverride = value
-                                OnchainRailSettings.shared.networkOverride = value
-                                rails.reevaluate()
-                            }
-                        ),
-                        identifier: "settings-bitcoin-network"
-                    ) {
-                        Text("Automatic").tag(OnchainNetwork?.none)
-                        ForEach(OnchainNetwork.allCases) { network in
-                            Text(network.displayName).tag(Optional(network))
-                        }
-                    }
-                }
-                SettingsSectionFooter {
-                    Text("Automatic follows your mint. Each network keeps its own wallet. Now on \(rail.network?.displayName ?? "none").")
-                }
-
-                SettingsSectionGroup("Wallet") {
-                    Button {
-                        HapticFeedback.selection()
-                        showRescanConfirm = true
-                    } label: {
-                        HStack(spacing: 14) {
-                            SettingsRowIcon(systemName: "arrow.clockwise")
-                            Text(isRescanning ? "Rescanning…" : "Rescan wallet")
-                                .foregroundStyle(.primary)
-                            Spacer(minLength: 8)
-                            if isRescanning || rail.isFullScanning {
-                                ProgressView().controlSize(.small)
-                            }
-                        }
-                        .font(.body)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 14)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isRescanning || rail.isFullScanning)
-                }
-                SettingsSectionFooter {
-                    Text("Scans the blockchain again from the start, using your server. Use it if a payment is missing.")
-                }
-
-                if let errorMessage {
-                    InlineNotice(message: errorMessage, severity: .error)
-                        .padding(.horizontal, 6)
-                }
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 32)
-        }
-        .navigationTitle("Advanced")
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .backdropSheet(isPresented: $showRescanConfirm) {
-            ActionConfirmationSheet(
-                title: "Rescan wallet?",
-                message: "The wallet forgets what it knows about the chain and scans it again. Your Bitcoin stays where it is. This can take a few minutes.",
-                actionLabel: "Rescan",
-                destructive: false
-            ) {
-                rescan()
-            }
-        }
-        .bottomSheetBackdropHost()
-    }
-
-    private func rescan() {
-        isRescanning = true
-        errorMessage = nil
-        Task { @MainActor in
-            defer { isRescanning = false }
-            do {
-                try await rail.rescan()
-            } catch {
-                errorMessage = OnchainPaymentRail.message(for: error)
-            }
-        }
-    }
-}
-
 // MARK: - Menu picker row
 
 /// A settings row (optional icon, title, current value) that opens a native
@@ -676,49 +654,71 @@ struct SettingsMenuPickerRow<Value: Hashable, Options: View>: View {
     }
 }
 
-// MARK: - Debug
+// MARK: - Developer (DEBUG only)
 
 #if DEBUG
-/// Debug builds only: turn the on-chain rail on without an on-chain mint, on
-/// a chosen network (mutinynet for end-to-end tests). Launch arguments
-/// `-onchainDebugForceNetwork` and `-onchainDebugEsploraURL` override it.
-struct BitcoinDebugSection: View {
+/// Debug builds only: lets developers switch Savings to Signet (mutinynet),
+/// Testnet, or Regtest without rebuilding. Release builds always default to
+/// Bitcoin mainnet (or follow an on-chain mint) and omit this section.
+struct BitcoinDeveloperSection: View {
     @EnvironmentObject private var rails: PaymentRailRegistry
-    @State private var enabled = OnchainRailSettings.shared.debugForceEnabled
-    /// A launch argument already forces the rail; the switch shows that.
+    @ObservedObject var rail: OnchainPaymentRail
+    @State private var networkOverride: OnchainNetwork? = OnchainRailSettings.shared.networkOverride
     private let launchForced = OnchainRailSettings.shared.debugLaunchForcedNetwork
+
+    private var displayedNetworkValue: String {
+        if let launchForced { return launchForced.displayName }
+        if let networkOverride { return networkOverride.displayName }
+        return "Automatic (\(OnchainRailSettings.shared.defaultNetwork.displayName))"
+    }
+
+    private var otherFundedNetworksNote: String? {
+        guard let active = rail.network else { return nil }
+        let others = OnchainNetwork.allCases.filter {
+            $0 != active && OnchainRailSettings.shared.fundedNetworks.contains($0)
+        }
+        guard !others.isEmpty else { return nil }
+        let names = others.map(\.displayName).joined(separator: ", ")
+        return "You also have Savings funds on \(names). Switch Network below to access them."
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsSectionGroup("Debug") {
-                Toggle(isOn: Binding(
-                    get: { enabled || launchForced != nil },
-                    set: { value in
-                        enabled = value
-                        OnchainRailSettings.shared.debugForceEnabled = value
-                        rails.reevaluate()
-                    }
-                )) {
-                    HStack(spacing: 14) {
-                        SettingsRowIcon(systemName: "ladybug")
-                        Text("Use on-chain without an on-chain mint")
+            if let otherFundedNote = otherFundedNetworksNote {
+                InlineNotice(message: otherFundedNote, severity: .caution)
+                    .padding(.top, 12)
+            }
+            SettingsSectionGroup("Developer") {
+                SettingsMenuPickerRow(
+                    title: "Network",
+                    icon: "network",
+                    value: displayedNetworkValue,
+                    selection: Binding(
+                        get: { networkOverride },
+                        set: { value in
+                            networkOverride = value
+                            OnchainRailSettings.shared.networkOverride = value
+                            rails.reevaluate()
+                        }
+                    ),
+                    identifier: "settings-bitcoin-network"
+                ) {
+                    Text("Automatic (\(OnchainRailSettings.shared.defaultNetwork.displayName))").tag(OnchainNetwork?.none)
+                    ForEach(OnchainNetwork.allCases) { network in
+                        Text(network.displayName).tag(Optional(network))
                     }
                 }
-                .accessibilityLabel("Use on-chain without an on-chain mint")
-                .padding(.horizontal, 4)
-                .padding(.vertical, 14)
                 .disabled(launchForced != nil)
-                .accessibilityIdentifier("settings-bitcoin-debug-force")
             }
             SettingsSectionFooter {
-                Text(debugFooter)
+                Text(developerFooter)
             }
         }
     }
 
-    private var debugFooter: String {
+    private var developerFooter: String {
         let settings = OnchainRailSettings.shared
-        var lines = ["Debug builds only. Uses the network under Advanced; Automatic means Signet (mutinynet)."]
+        var lines = ["Debug builds only. Automatic uses \(settings.defaultNetwork.displayName) (or your on-chain mint's network)."]
         if let forced = settings.debugLaunchForcedNetwork {
             lines.append("Launch argument forces \(forced.displayName).")
         }

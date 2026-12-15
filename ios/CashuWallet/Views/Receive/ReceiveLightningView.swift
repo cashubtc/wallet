@@ -2309,8 +2309,10 @@ struct ReusableMintPaymentObservation {
     }
 }
 
+#if DEBUG
 #Preview {
     ReceiveLightningView()
         .environmentObject(WalletManager())
         .environmentObject(PaymentRailRegistry.preview())
 }
+#endif

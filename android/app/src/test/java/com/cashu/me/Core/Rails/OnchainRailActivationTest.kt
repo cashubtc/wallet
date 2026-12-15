@@ -34,8 +34,10 @@ class OnchainRailActivationTest {
     private fun decide(
         mints: List<MintInfo>,
         ready: Boolean = true,
+        savingsEnabled: Boolean? = null,
         networks: Map<String, OnchainNetwork> = detected,
         override: OnchainNetwork? = null,
+        defaultNetwork: OnchainNetwork = OnchainNetwork.Bitcoin,
         forced: OnchainNetwork? = null,
         retained: Set<OnchainNetwork> = emptySet(),
         servers: Map<OnchainNetwork, OnchainChainServer> = emptyMap(),
@@ -43,9 +45,11 @@ class OnchainRailActivationTest {
     ) = OnchainRailActivation.decide(
         OnchainRailActivation.Input(
             walletReady = ready,
+            savingsEnabled = savingsEnabled,
             mints = mints,
             mintNetworks = networks.mapKeys { OnchainRailActivation.mintKey(it.key) },
             networkOverride = override,
+            defaultNetwork = defaultNetwork,
             debugForcedNetwork = forced,
             retainedNetworks = retained,
             customServers = servers,
@@ -108,18 +112,49 @@ class OnchainRailActivationTest {
     }
 
     @Test
-    fun `the debug toggle forces the rail on without a mint`() {
+    fun `enable savings turns on Bitcoin mainnet by default without an on-chain mint`() {
+        val decision = decide(listOf(lightningMint), savingsEnabled = true)
+        assertTrue(decision.isAvailable)
+        assertEquals(Reason.UserEnabled, decision.reason)
+        assertEquals(OnchainNetwork.Bitcoin, decision.network)
+        assertEquals(OnchainNetwork.Bitcoin.defaultServer, decision.server)
+    }
+
+    @Test
+    fun `enable savings respects developer default network and debug override`() {
+        val devDefault = decide(emptyList(), savingsEnabled = true, defaultNetwork = OnchainNetwork.Signet)
+        assertTrue(devDefault.isAvailable)
+        assertEquals(Reason.UserEnabled, devDefault.reason)
+        assertEquals(OnchainNetwork.Signet, devDefault.network)
+
+        val devOverride = decide(emptyList(), savingsEnabled = true, override = OnchainNetwork.Testnet)
+        assertTrue(devOverride.isAvailable)
+        assertEquals(Reason.UserEnabled, devOverride.reason)
+        assertEquals(OnchainNetwork.Testnet, devOverride.network)
+    }
+
+    @Test
+    fun `disabling savings turns it off when empty, but never hides funds`() {
+        val disabled = decide(listOf(signetOnchainMint), savingsEnabled = false)
+        assertFalse(disabled.isAvailable)
+        assertEquals(Reason.Disabled, disabled.reason)
+
+        val funded = decide(
+            listOf(signetOnchainMint),
+            savingsEnabled = false,
+            funded = setOf(OnchainNetwork.Bitcoin),
+        )
+        assertTrue(funded.isAvailable)
+        assertEquals(Reason.RetainedFunds, funded.reason)
+        assertEquals(OnchainNetwork.Bitcoin, funded.network)
+    }
+
+    @Test
+    fun `debug launch forcing wins and needs no mint`() {
         val decision = decide(emptyList(), forced = OnchainNetwork.Signet)
         assertTrue(decision.isAvailable)
         assertEquals(Reason.DebugForced, decision.reason)
         assertEquals(OnchainChainServer.Esplora("https://mutinynet.com/api"), decision.server)
-    }
-
-    @Test
-    fun `the debug toggle uses the Advanced network, Signet when Automatic`() {
-        assertNull(OnchainRailActivation.debugForcedNetwork(null, OnchainNetwork.Testnet))
-        assertEquals(OnchainNetwork.Signet, OnchainRailActivation.debugForcedNetwork("signet", null))
-        assertEquals(OnchainNetwork.Testnet, OnchainRailActivation.debugForcedNetwork("signet", OnchainNetwork.Testnet))
     }
 
     @Test

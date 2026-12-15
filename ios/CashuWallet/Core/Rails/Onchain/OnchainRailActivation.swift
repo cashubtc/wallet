@@ -1,32 +1,36 @@
 import Foundation
 
-/// Pure policy: is the on-chain rail available, and on which network?
+/// Pure policy: is the Savings (on-chain) rail available, and on which network?
 ///
-/// - Available with no setup screen as soon as any added mint advertises the
-///   NUT-04 `onchain` method and its network is known: read from the address
-///   of one of its on-chain mint quotes (`OnchainMintNetworkDetector`), never
-///   guessed from its hostname. The user's override in Settings → Bitcoin →
-///   Advanced replaces it.
-/// - Once activated for a network it stays available while that wallet holds
-///   any balance or history, even if the mint is removed: funds are never hidden.
-/// - Without either, the app is exactly the Cashu-only wallet: no switch, no
-///   Bitcoin settings, no sync, no chain-server requests.
-/// - Debug builds can force it on for testing (mutinynet).
+/// - Off by default on a fresh Cashu-only install until the user flips
+///   "Enable savings" on in Settings → Savings (which opens Bitcoin mainnet by
+///   default) or adds a mint advertising NUT-04/05 `onchain` (auto-enabling on
+///   that mint's detected network).
+/// - Funds are never hidden: while any network holds a balance (`fundedNetworks`),
+///   Savings stays available even if the user disables the toggle or removes the mint.
+/// - Developers in DEBUG builds can configure `defaultNetwork` (e.g. Signet /
+///   mutinynet) via launch/environment config or the DEBUG-only Network picker,
+///   or force availability via `-onchainDebugForceNetwork`.
 enum OnchainRailActivation {
     struct Input: Equatable, Sendable {
         /// A wallet exists and its runtime is ready (not onboarding).
         var isWalletReady: Bool
-        /// URLs of mints advertising on-chain minting, preferred first (the
-        /// active mint leads when it qualifies).
+        /// User preference from Settings → Savings → "Enable savings".
+        /// `nil` = default (off until enabled or an on-chain mint is added);
+        /// `true` = explicitly enabled; `false` = explicitly disabled (ignored while funded).
+        var savingsEnabled: Bool? = nil
+        /// URLs of mints advertising on-chain minting or melting, preferred first.
         var onchainMintURLs: [String]
         /// Each on-chain mint's network, once read from its deposit address
         /// (keyed by normalized mint URL). A mint without one doesn't activate.
         var mintNetworks: [String: OnchainNetwork] = [:]
-        /// Settings → Bitcoin → Advanced → Network.
+        /// DEBUG builds only: explicit developer network override. Always nil in release.
         var networkOverride: OnchainNetwork?
+        /// Default network when enabled without an on-chain mint (Bitcoin mainnet in release).
+        var defaultNetwork: OnchainNetwork = .bitcoin
         /// Networks whose on-chain wallet holds balance or history.
         var retainedNetworks: Set<OnchainNetwork>
-        /// Debug builds only: forced availability on this network.
+        /// DEBUG builds only: forced availability from `-onchainDebugForceNetwork`.
         var debugForcedNetwork: OnchainNetwork?
         /// Networks whose on-chain wallet held a balance when last open.
         var fundedNetworks: Set<OnchainNetwork> = []
@@ -34,6 +38,7 @@ enum OnchainRailActivation {
 
     enum Reason: Equatable, Sendable {
         case mint
+        case userEnabled
         case retainedFunds
         case debugForced
     }
@@ -50,10 +55,24 @@ enum OnchainRailActivation {
             return Decision(network: forced, reason: .debugForced)
         }
         let funded = input.fundedNetworks
-        // An explicit choice in Settings → Savings → Advanced always wins
-        // when an on-chain mint is present (matching Android).
-        if !input.onchainMintURLs.isEmpty, let override = input.networkOverride {
-            return Decision(network: override, reason: .mint)
+        // User explicitly turned Savings off: stay off unless funds exist.
+        if input.savingsEnabled == false {
+            guard !funded.isEmpty else { return nil }
+            if let override = input.networkOverride {
+                return Decision(network: override, reason: .retainedFunds)
+            }
+            return Decision(network: preferred(funded), reason: .retainedFunds)
+        }
+        let hasActiveSource = input.savingsEnabled == true
+            || !input.onchainMintURLs.isEmpty
+            || !funded.isEmpty
+            || !input.retainedNetworks.isEmpty
+        // DEBUG-only explicit network override wins whenever Savings is active.
+        if hasActiveSource, let override = input.networkOverride {
+            let reason: Reason = !input.onchainMintURLs.isEmpty
+                ? .mint
+                : (input.savingsEnabled == true ? .userEnabled : .retainedFunds)
+            return Decision(network: override, reason: reason)
         }
         let detected = input.onchainMintURLs.lazy
             .compactMap { input.mintNetworks[MintURLIdentity.normalized($0)] }
@@ -67,14 +86,16 @@ enum OnchainRailActivation {
             }
             return Decision(network: network, reason: .mint)
         }
-        guard !input.retainedNetworks.isEmpty || !funded.isEmpty else { return nil }
-        if let override = input.networkOverride,
-           funded.contains(override) || (funded.isEmpty && input.retainedNetworks.contains(override)) {
-            return Decision(network: override, reason: .retainedFunds)
+        if !funded.isEmpty {
+            return Decision(network: preferred(funded), reason: .retainedFunds)
         }
-        // Money before history; then a stable preference, real money first.
-        let network = preferred(funded.isEmpty ? input.retainedNetworks : funded)
-        return Decision(network: network, reason: .retainedFunds)
+        if !input.retainedNetworks.isEmpty {
+            return Decision(network: preferred(input.retainedNetworks), reason: .retainedFunds)
+        }
+        if input.savingsEnabled == true {
+            return Decision(network: input.defaultNetwork, reason: .userEnabled)
+        }
+        return nil
     }
 
     private static func preferred(_ networks: Set<OnchainNetwork>) -> OnchainNetwork {
