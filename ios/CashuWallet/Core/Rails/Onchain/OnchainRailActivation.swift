@@ -50,12 +50,15 @@ enum OnchainRailActivation {
             return Decision(network: forced, reason: .debugForced)
         }
         let funded = input.fundedNetworks
+        // An explicit choice in Settings → Savings → Advanced always wins
+        // when an on-chain mint is present (matching Android).
+        if !input.onchainMintURLs.isEmpty, let override = input.networkOverride {
+            return Decision(network: override, reason: .mint)
+        }
         let detected = input.onchainMintURLs.lazy
             .compactMap { input.mintNetworks[MintURLIdentity.normalized($0)] }
             .first
-        // The override needs no detection: the user said which network.
-        let mintNetwork = input.onchainMintURLs.isEmpty ? nil : (input.networkOverride ?? detected)
-        if let network = mintNetwork {
+        if let network = detected {
             // A mint on another network never hides money: while the mint's
             // network holds nothing and another one does, the rail stays on
             // the funded one.
@@ -78,9 +81,11 @@ enum OnchainRailActivation {
         OnchainNetwork.allCases.first { networks.contains($0) }!
     }
 
-    /// Mints advertising on-chain minting, with the active mint first.
+    /// Mints advertising on-chain minting or melting, with the active mint first.
     static func onchainMintURLs(mints: [MintInfo], activeMintURL: String?) -> [String] {
-        let qualifying = mints.filter { $0.supportedMintMethods.contains(.onchain) }.map(\.url)
+        let qualifying = mints
+            .filter { $0.supportedMintMethods.contains(.onchain) || $0.supportedMeltMethods.contains(.onchain) }
+            .map(\.url)
         guard let activeMintURL, qualifying.contains(activeMintURL) else { return qualifying }
         return [activeMintURL] + qualifying.filter { $0 != activeMintURL }
     }

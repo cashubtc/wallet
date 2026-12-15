@@ -1204,6 +1204,11 @@ struct UnifiedSendView: View {
     /// The amount step's Max was filled from this rail.
     @State private var sendMaxRailID: PaymentRailID?
     @State private var didPrefillBIP21Amount = false
+    /// When a BIP21 URI carries an exact sat amount that fiat rounding would
+    /// alter or clear, keep sat entry for this payment so what is shown is
+    /// literally what is sent.
+    @State private var forceSatEntry = false
+    @State private var skipNextUnitConversion = false
     /// The quote a tapped Pay/Send committed to. Status, rows and Retry follow
     /// it, whatever the switch or the plan do afterwards.
     @State private var committedQuote: RailQuote?
@@ -1698,14 +1703,26 @@ struct UnifiedSendView: View {
                 cancelMax()
                 maxFeedback = nil
                 errorMessage = nil
+                if skipNextUnitConversion {
+                    skipNextUnitConversion = false
+                    return
+                }
                 amountString = AmountFormatter.entryConverted(raw: amountString, from: oldUnit, to: newUnit)
             }
             .onAppear {
                 // A BIP21 amount fills the keypad once; it stays editable.
+                // Keep exact satoshis if fiat rounding would change or clear it.
                 if step == .amount, amountString.isEmpty, !didPrefillBIP21Amount,
                    let sats = locked?.bip21AmountSat {
                     didPrefillBIP21Amount = true
-                    fillAmount(sats: sats)
+                    let fiatCandidate = AmountFormatter.maxEntryString(maxSats: sats, unit: entryUnit)
+                    if entryUnit == .fiat && AmountFormatter.entrySats(raw: fiatCandidate, unit: .fiat) != sats {
+                        skipNextUnitConversion = true
+                        forceSatEntry = true
+                        amountString = "\(sats)"
+                    } else {
+                        amountString = fiatCandidate
+                    }
                 }
                 // Confirm-first open (destination carries its amount): the
                 // quote/fee preflight that continueFromAmount would have run.
@@ -2911,7 +2928,8 @@ struct UnifiedSendView: View {
     // MARK: Shared amount-entry helpers
 
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        if forceSatEntry { return .sats }
+        return (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
     }
 
     private var amountSats: UInt64 { AmountFormatter.entrySats(raw: amountString, unit: entryUnit) }

@@ -254,4 +254,10 @@ internal fun visibleUnissuedMintQuotes(
     transferQuoteIds: Set<String>,
     probeQuoteIds: Set<String>,
 ): List<com.cashu.me.Models.MintQuoteInfo> =
-    quotes.filterNot { it.id in transferQuoteIds || it.id in probeQuoteIds }
+    quotes.filterNot { quote ->
+        quote.id in transferQuoteIds ||
+            (quote.id in probeQuoteIds &&
+                quote.amountPaid == 0L &&
+                quote.amountIssued == 0L &&
+                quote.state == com.cashu.me.Models.MintQuoteState.Unpaid)
+    }

@@ -142,6 +142,10 @@ class AppContainer(
             walletState = walletManager.state,
             scope = railScope,
             melt = walletManager.cashuMeltOperations(),
+            mintNetwork = { mintUrl ->
+                settingsManager.state.value.onchainMintNetworks[OnchainRailActivation.mintKey(mintUrl)]
+                    ?.let(OnchainNetwork::fromRaw)
+            },
         ) { walletManager.refreshBalance() },
         onchain = onchainRail,
         walletState = walletManager.state,

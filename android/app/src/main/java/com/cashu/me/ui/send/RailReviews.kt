@@ -71,7 +71,7 @@ internal fun CashuMeltReview(
         currencyCode = context.currencyCode,
         onPay = context.onPay,
         routeNotes = context.routeNotes,
-        payable = context.payable,
+        payable = context.payable && !context.requoting,
     )
 }
 

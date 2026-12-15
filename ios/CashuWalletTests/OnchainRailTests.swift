@@ -125,6 +125,22 @@ final class OnchainRailActivationTests: XCTestCase {
             OnchainRailActivation.onchainMintURLs(mints: [lightningOnly, first, active], activeMintURL: lightningOnly.url),
             [first.url, active.url]
         )
+
+        var meltOnly = MintInfo(url: "https://d.example.com", name: "D", isActive: false, balance: 0)
+        meltOnly.supportedMeltMethods = [.onchain]
+        XCTAssertEqual(
+            OnchainRailActivation.onchainMintURLs(mints: [lightningOnly, meltOnly], activeMintURL: nil),
+            [meltOnly.url]
+        )
+    }
+
+    func testExplicitNetworkOverrideWinsOverFundsOnAnotherNetwork() {
+        var inp = input(mints: ["https://onchain.cashudevkit.org": .signet], override: .bitcoin)
+        inp.fundedNetworks = [.signet]
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(inp),
+            .init(network: .bitcoin, reason: .mint)
+        )
     }
 }
 

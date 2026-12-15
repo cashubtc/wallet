@@ -102,6 +102,8 @@ class CashuPaymentRail(
     private val walletState: StateFlow<WalletState>,
     scope: CoroutineScope,
     private val melt: CashuMeltOperations? = null,
+    /** Detected network of an on-chain mint (from its deposit address); null if unknown. */
+    private val mintNetwork: (String) -> com.cashu.me.Core.Rails.Onchain.OnchainNetwork? = { null },
     private val refreshAction: suspend () -> Unit,
 ) : PaymentRail {
     override val id: PaymentRailID = PaymentRailID.Cashu
@@ -121,7 +123,7 @@ class CashuPaymentRail(
         .stateIn(scope, SharingStarted.Eagerly, cashuRailActivity(walletState.value.transactions))
 
     override fun canPay(destination: PaymentDestination): Boolean =
-        cashuCanPay(walletState.value, destination)
+        cashuCanPay(walletState.value, destination, mintNetwork)
 
     override fun canReceive(kind: ReceiveKind): Boolean = cashuCanReceive(walletState.value, kind)
 
@@ -137,13 +139,13 @@ class CashuPaymentRail(
         val method = meltMethod(destination) ?: return null
         val options = request.options as? CashuQuoteOptions
         val state = walletState.value
-        val mint = selectMintForMeltPayment(
-            mints = state.mints,
+        val mint = selectPayingMint(
+            mints = compatibleMintsForDestination(state.mints, destination, mintNetwork),
             selectedMintUrl = options?.selectedMintUrl,
             activeMintUrl = state.activeMint?.url,
-            paymentMethod = method,
+            destination = destination,
+            method = method,
             minimumAmount = request.amountSat?.takeIf { it > 0L },
-            amountless = (destination as? PaymentDestination.LightningInvoice)?.isAmountless == true,
         )
         val detail = CashuMeltDetail(request = meltRequest(destination), mint = mint)
         val amount = request.amountSat ?: (destination as? PaymentDestination.LightningInvoice)?.amountSat ?: 0L
@@ -169,13 +171,13 @@ class CashuPaymentRail(
         val raw = meltRequest(destination)
         val options = request.options as? CashuQuoteOptions
         val state = walletState.value
-        val mint = selectMintForMeltPayment(
-            mints = state.mints,
+        val mint = selectPayingMint(
+            mints = compatibleMintsForDestination(state.mints, destination, mintNetwork),
             selectedMintUrl = options?.selectedMintUrl,
             activeMintUrl = state.activeMint?.url,
-            paymentMethod = method,
+            destination = destination,
+            method = method,
             minimumAmount = request.amountSat?.takeIf { it > 0L },
-            amountless = (destination as? PaymentDestination.LightningInvoice)?.isAmountless == true,
         )
         val base = CashuMeltDetail(request = raw, mint = mint)
         val operations = melt ?: return RailQuoteResult.Failed("The mint can't be reached.", base)
@@ -247,7 +249,7 @@ class CashuPaymentRail(
                 null
             }
             if (fresh == null || fresh.amount != meltQuote.amount || fresh.feeReserve > meltQuote.feeReserve) {
-                return RailPaymentResult.Failed(id, MeltPriceChanged())
+                return RailPaymentResult.Failed(id, MeltPriceChanged(), requiresFreshQuote = true)
             }
             fresh
         } else {
@@ -300,20 +302,69 @@ private fun meltRequest(destination: PaymentDestination): String = when (destina
 }
 
 /** What the ecash rail can pay, by the mints the wallet holds (pure, unit tested). */
-fun cashuCanPay(state: WalletState, destination: PaymentDestination): Boolean {
+fun cashuCanPay(
+    state: WalletState,
+    destination: PaymentDestination,
+    mintNetwork: (String) -> com.cashu.me.Core.Rails.Onchain.OnchainNetwork? = { null },
+): Boolean {
     val mints = state.mints
     return when (destination) {
         // Ecash and Cashu Requests are this rail's own payments.
         is PaymentDestination.EcashToken,
         is PaymentDestination.CashuRequest -> true
-        is PaymentDestination.LightningInvoice,
-        is PaymentDestination.LightningAddress -> mints.any { it.canMelt(PaymentMethodKind.Bolt11) }
+        is PaymentDestination.LightningInvoice ->
+            mints.any { it.canMelt(PaymentMethodKind.Bolt11, amountless = destination.isAmountless) }
+        // Lightning addresses may resolve via LNURL (BOLT11) or BIP-353 (BOLT12).
+        is PaymentDestination.LightningAddress ->
+            mints.any { it.canMelt(PaymentMethodKind.Bolt11) || it.canMelt(PaymentMethodKind.Bolt12) }
         is PaymentDestination.LightningOffer -> mints.any { it.canMelt(PaymentMethodKind.Bolt12) }
-        // A mint pays an address with an on-chain melt (today's flow).
+        // A mint pays an address only when its detected network (if known)
+        // matches the address, so wrong-network addresses never leak to a mint.
         is PaymentDestination.BitcoinAddress ->
             destination.unit.equals("sat", ignoreCase = true) &&
-                mints.any { it.canMelt(PaymentMethodKind.Onchain) }
+                compatibleMintsForDestination(mints, destination, mintNetwork).any { it.canMelt(PaymentMethodKind.Onchain) }
     }
+}
+
+private fun compatibleMintsForDestination(
+    mints: List<MintInfo>,
+    destination: PaymentDestination,
+    mintNetwork: (String) -> com.cashu.me.Core.Rails.Onchain.OnchainNetwork?,
+): List<MintInfo> {
+    if (destination !is PaymentDestination.BitcoinAddress) return mints
+    return mints.filter { mint ->
+        val detected = mintNetwork(mint.url)
+        detected == null || detected.accepts(destination.address)
+    }
+}
+
+private fun selectPayingMint(
+    mints: List<MintInfo>,
+    selectedMintUrl: String?,
+    activeMintUrl: String?,
+    destination: PaymentDestination,
+    method: PaymentMethodKind,
+    minimumAmount: Long?,
+): MintInfo? {
+    val amountless = (destination as? PaymentDestination.LightningInvoice)?.isAmountless == true
+    val primary = selectMintForMeltPayment(
+        mints = mints,
+        selectedMintUrl = selectedMintUrl,
+        activeMintUrl = activeMintUrl,
+        paymentMethod = method,
+        minimumAmount = minimumAmount,
+        amountless = amountless,
+    )
+    if (primary != null || destination !is PaymentDestination.LightningAddress) return primary
+    // BIP-353 addresses can settle via BOLT12-only mints.
+    return selectMintForMeltPayment(
+        mints = mints,
+        selectedMintUrl = selectedMintUrl,
+        activeMintUrl = activeMintUrl,
+        paymentMethod = PaymentMethodKind.Bolt12,
+        minimumAmount = minimumAmount,
+        amountless = false,
+    )
 }
 
 fun cashuCanReceive(state: WalletState, kind: ReceiveKind): Boolean = when (kind) {

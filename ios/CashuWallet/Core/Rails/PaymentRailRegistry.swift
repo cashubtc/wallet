@@ -128,9 +128,12 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
             if let existing = try await walletManager.existingOnchainMintQuote(mintURL: mintURL) {
                 return (existing.request, existing.id)
             }
-            let quote = try await walletManager.createMintQuote(amount: nil, method: .onchain, targetMintURL: mintURL)
-            settings.setNetworkProbeQuote(true, quoteID: quote.id)
-            await walletManager.loadTransactions(includeRemoteObservations: false)
+            let quote = try await walletManager.createMintQuote(
+                amount: nil,
+                method: .onchain,
+                targetMintURL: mintURL,
+                onCreated: { settings.setNetworkProbeQuote(true, quoteID: $0.id) }
+            )
             return (quote.request, quote.id)
         }
     }

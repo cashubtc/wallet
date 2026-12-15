@@ -233,6 +233,34 @@ class CashuPaymentRailTest {
         assertNull(rail.estimate(RailQuoteRequest(PaymentDestination.EcashToken("cashuB"), 1)))
         scope.cancel()
     }
+
+    @Test
+    fun `wrong-network bitcoin address does not match a mint on another network`() {
+        val signetMint = MintInfo(
+            url = "https://signet.example",
+            balance = 50_000,
+            supportedMeltMethods = listOf(com.cashu.me.Models.PaymentMethodKind.Onchain),
+        )
+        val state = WalletState(isRuntimeReady = true, mints = listOf(signetMint))
+        val mainnetDest = PaymentDestination.BitcoinAddress("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
+        val signetDest = PaymentDestination.BitcoinAddress("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx")
+        val lookup: (String) -> com.cashu.me.Core.Rails.Onchain.OnchainNetwork? = {
+            com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Signet
+        }
+        org.junit.Assert.assertFalse(com.cashu.me.Core.Rails.Cashu.cashuCanPay(state, mainnetDest, lookup))
+        assertTrue(com.cashu.me.Core.Rails.Cashu.cashuCanPay(state, signetDest, lookup))
+    }
+
+    @Test
+    fun `bolt12-only mint can pay a lightning address via bip353`() {
+        val bolt12Mint = MintInfo(
+            url = "https://bolt12.example",
+            balance = 50_000,
+            supportedMeltMethods = listOf(com.cashu.me.Models.PaymentMethodKind.Bolt12),
+        )
+        val state = WalletState(isRuntimeReady = true, mints = listOf(bolt12Mint))
+        assertTrue(com.cashu.me.Core.Rails.Cashu.cashuCanPay(state, PaymentDestination.LightningAddress("alice@example.com")))
+    }
 }
 
 

@@ -213,6 +213,7 @@ internal sealed interface SendStatus {
         override val details: SendPaymentDetails,
         val message: WalletMessage,
         val recovery: PendingSendRecovery? = null,
+        val requiresFreshQuote: Boolean = false,
     ) : SendStatus
 
     /**
@@ -351,8 +352,9 @@ fun UnifiedSendScreen(
     val entryFiatPrice = priceState.btcPrice.takeIf {
         settings.showFiatBalance && it > 0
     }
+    var forceSatEntry by remember { mutableStateOf(false) }
     val entryContext = UnifiedSendAmountEntry.context(
-        preferredPrimary = settings.amountDisplayPrimary,
+        preferredPrimary = if (forceSatEntry) "sats" else settings.amountDisplayPrimary,
         btcPrice = entryFiatPrice ?: 0.0,
     )
     var previousEntryContext by remember { mutableStateOf(entryContext) }
@@ -486,8 +488,17 @@ fun UnifiedSendScreen(
         requoteJob = scope.launch {
             try {
                 val updated = router.requote(base, railId, options)
-                // Another source may have been picked meanwhile.
-                if (generation == requoteGeneration) plan = router.replan(updated, sendPreference)
+                // Keep the pinned rail selected unless the user picked another
+                // preference while this requote was in flight.
+                if (generation == requoteGeneration) {
+                    val next = if (updated.preference == sendPreference) {
+                        updated
+                    } else {
+                        router.replan(updated, sendPreference)
+                    }
+                    plan = next
+                    if (next.needsQuote) resolveSelected()
+                }
             } finally {
                 if (generation == requoteGeneration) requoting = false
             }
@@ -572,6 +583,7 @@ fun UnifiedSendScreen(
         cachedMaxMeltQuote = null
         locked = null
         amount = ""
+        forceSatEntry = false
         cancelRequote()
         plan = null
         sourceListOpen = false
@@ -600,9 +612,25 @@ fun UnifiedSendScreen(
         when (val resolution = resolveSendDestination(trimmed, walletState.mints)) {
             is SendDestinationResolution.Melt -> {
                 locked = LockedRail.Melt(resolution.request, resolution.decoded, resolution.knownAmount)
-                // A BIP21 amount fills the keypad; it stays editable.
+                // A BIP21 amount fills the keypad; it stays editable. If fiat
+                // rounding would alter or zero out the requested satoshis, keep
+                // exact sat entry so what is shown matches what is paid.
                 resolution.prefillAmountSats?.let { requested ->
-                    amount = UnifiedSendAmountEntry.rawForSats(requested, entryContext)
+                    val prefilled = UnifiedSendAmountEntry.rawForSats(requested, entryContext)
+                    if (entryContext.primary == AmountDisplayPrimary.Fiat &&
+                        UnifiedSendAmountEntry.amountSats(prefilled, entryContext) != requested
+                    ) {
+                        forceSatEntry = true
+                        val satContext = UnifiedSendAmountEntry.context(
+                            preferredPrimary = "sats",
+                            btcPrice = entryFiatPrice ?: 0.0,
+                        )
+                        previousEntryContext = satContext
+                        amount = requested.toString()
+                    } else {
+                        forceSatEntry = false
+                        amount = prefilled
+                    }
                 }
                 if (resolution.requiresAmountEntry) {
                     step = SendStep.Amount
@@ -688,13 +716,16 @@ fun UnifiedSendScreen(
     fun payPlan(rail: LockedRail.Melt) {
         val current = plan ?: return
         val quote = current.selectedQuote ?: return
-        // One payment per tap: a second tap while this one is in flight must
-        // never pay it twice.
-        if (status != null) return
+        // One payment per tap, and never submit a stale quote while a requote
+        // or source switch is still in flight.
+        if (status != null || requoting) return
+        cancelRequote()
         val details = railPaymentDetails(quote, confirmAmount, rail.decoded)
         confirmError = null
         cachedMaxMeltQuote = null
-        settingsManager.setSendPrivacyPreference(current.preference)
+        if (current.privacySwitch != com.cashu.me.Core.Rails.PrivacySwitchState.Hidden) {
+            settingsManager.setSendPrivacyPreference(current.preference)
+        }
         status = SendStatus.Sending(details)
         scope.launch {
             when (val result = router.pay(quote)) {
@@ -711,6 +742,7 @@ fun UnifiedSendScreen(
                     details.resolvingFailed(),
                     result.error.walletMessage,
                     result.error as? PendingSendRecovery,
+                    requiresFreshQuote = result.requiresFreshQuote,
                 )
             }
         }
@@ -1101,7 +1133,13 @@ fun UnifiedSendScreen(
                         useBitcoinSymbol = settings.useBitcoinSymbol,
                         onOpenExplorer = { url -> context.openInBrowser(url) },
                         onClose = onClose,
-                        onRetry = { status = null },
+                        onRetry = {
+                            val needsRefresh = (current as? SendStatus.Failed)?.requiresFreshQuote == true
+                            status = null
+                            if (needsRefresh) {
+                                quoteRetryGeneration += 1
+                            }
+                        },
                         onCheckPending = { pending -> confirmPending(pending, immediately = true) },
                         onViewHistory = onViewHistory,
                         modifier = Modifier.weight(1f),

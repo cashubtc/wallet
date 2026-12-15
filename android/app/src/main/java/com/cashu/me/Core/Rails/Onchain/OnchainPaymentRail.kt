@@ -614,7 +614,11 @@ class OnchainPaymentRail(
                 explorerUrl = state.value.network?.explorerTransactionUrl(possiblySent.txid),
             )
         } catch (error: Throwable) {
-            RailPaymentResult.Failed(id, error)
+            RailPaymentResult.Failed(
+                railId = id,
+                error = error,
+                requiresFreshQuote = error is OnchainWalletException.QuoteChanged,
+            )
         }
     }
 

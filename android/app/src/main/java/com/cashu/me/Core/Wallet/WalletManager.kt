@@ -712,7 +712,9 @@ class WalletManager(
         )?.also { quote ->
             // Receive shows it now: a network probe becomes an ordinary
             // deposit address, listed and polled from here on (§1).
+            val wasProbe = quote.id in settingsManager.state.value.onchainProbeQuoteIds
             settingsManager.releaseOnchainProbeQuote(quote.id)
+            if (wasProbe) loadTransactions(includeRemoteObservations = false)
         }
     }
 
@@ -940,13 +942,22 @@ class WalletManager(
             // CDK drops a quote from its unissued list the moment it issues,
             // which saga recovery can do without passing through this sweep.
             // A committed transfer's quote stays listed until it is seen issued.
+            val unfundedProbeIds = databaseQuotes
+                .filter {
+                    it.id in settingsManager.state.value.onchainProbeQuoteIds &&
+                        it.amountPaid == 0L &&
+                        it.amountIssued == 0L &&
+                        it.state == com.cashu.me.Models.MintQuoteState.Unpaid
+                }
+                .mapTo(HashSet()) { it.id }
             val quoteIds = (databaseQuotes.map { it.id } + intentQuoteIds + awaitingIssuanceQuoteIds)
                 .distinct()
                 // A transfer still under review has an invoice nothing will
                 // pay until the user confirms.
                 .minus(transfers.draftMintQuoteIds)
-                // A network-detection probe nobody was shown can't be paid (§1).
-                .minus(settingsManager.state.value.onchainProbeQuoteIds)
+                // An unfunded network-detection probe nobody was shown stays quiet (§1),
+                // but a funded one is always reconciled so money is never stranded.
+                .minus(unfundedProbeIds)
                 .sorted()
             if (!force && focusedMintQuoteMonitor.isActive) return 0
             val selectedQuoteIds = mintQuoteSyncService.selectQuoteIdsForSync(

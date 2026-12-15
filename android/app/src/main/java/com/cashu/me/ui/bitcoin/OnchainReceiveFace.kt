@@ -101,6 +101,15 @@ internal fun OnchainOwnAddressFace(
     LaunchedEffect(incoming != null) {
         if (incoming != null) onRequestUsed()
     }
+    // Poll every 30 s while showing our own receive address (matching iOS
+    // ReceiveLightningView) so an incoming deposit appears without dismissing.
+    LaunchedEffect(current?.address) {
+        if (current?.address == null) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            rail.refresh()
+        }
+    }
     val amountValue = when {
         incoming != null -> {
             val confirmations = incoming.confirmations(railState.tipHeight)

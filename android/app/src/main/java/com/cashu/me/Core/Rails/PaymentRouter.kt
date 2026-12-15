@@ -74,7 +74,7 @@ class PaymentRouter(private val rails: () -> List<PaymentRail>) {
         return plan.copy(
             request = request,
             candidates = candidates,
-            decision = RouteDecision.decide(plan.preference, candidates),
+            decision = RouteDecision.decide(plan.preference, candidates, pinnedRailId = railId),
         )
     }
 

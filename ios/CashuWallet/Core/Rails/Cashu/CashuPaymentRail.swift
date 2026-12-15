@@ -14,12 +14,17 @@ final class CashuPaymentRail: SendingRail {
     let revealsDestination = true
 
     private weak var walletManager: WalletManager?
+    private let mintNetwork: (String) -> OnchainNetwork?
     /// The amount step's winning Max quote, reused once when Continue asks
     /// for exactly that amount at that mint (no second round-trip).
     private var cachedMaxQuote: CachedMaxMeltQuote?
 
-    init(walletManager: WalletManager) {
+    init(
+        walletManager: WalletManager,
+        mintNetwork: @escaping (String) -> OnchainNetwork? = { OnchainRailSettings.shared.mintNetwork(for: $0) }
+    ) {
         self.walletManager = walletManager
+        self.mintNetwork = mintNetwork
     }
 
     private var mints: [MintInfo] { walletManager?.mints ?? [] }
@@ -65,7 +70,8 @@ final class CashuPaymentRail: SendingRail {
     func canPay(_ destination: PaymentDestination) -> Bool {
         switch destination.kind {
         case .bitcoinAddress:
-            return destination.isSatUnit && mints.contains { $0.supportedMeltMethods.contains(.onchain) }
+            guard destination.isSatUnit else { return false }
+            return !compatibleMints(for: destination).isEmpty
         case .lightningInvoice:
             return mints.contains { $0.canMelt(.bolt11, amountless: destination.isAmountless) }
         case .lightningOffer:
@@ -110,17 +116,44 @@ final class CashuPaymentRail: SendingRail {
 
     /// Mints that can melt to this destination.
     func compatibleMints(for destination: PaymentDestination) -> [MintInfo] {
-        guard let method = Self.meltMethod(for: destination) else { return [] }
-        return meltMints.filter { $0.canMelt(method, amountless: destination.isAmountless) }
+        switch destination.kind {
+        case .lightningAddress:
+            // Lightning addresses may resolve via LNURL (BOLT11) or BIP-353 (BOLT12).
+            return meltMints.filter {
+                $0.supportedMeltMethods.contains(.bolt11) || $0.supportedMeltMethods.contains(.bolt12)
+            }
+        case .bitcoinAddress:
+            let target = destination.target
+            return meltMints.filter { mint in
+                guard mint.canMelt(.onchain, amountless: false) else { return false }
+                if let target, let detected = mintNetwork(mint.url) {
+                    return detected.looksLikeAddress(target)
+                }
+                return true
+            }
+        default:
+            guard let method = Self.meltMethod(for: destination) else { return [] }
+            return meltMints.filter { $0.canMelt(method, amountless: destination.isAmountless) }
+        }
     }
 
     /// The mint a melt pays from: the one asked for, else the active mint
     /// when it can cover the amount, else the first that can (sorted), else
-    /// any compatible mint.
-    func payingMint(for destination: PaymentDestination, amountSat: UInt64, preferredURL: String?) -> MintInfo? {
+    /// any compatible mint. When `strictPreferred` is true, returns nil if the
+    /// requested mint is unavailable rather than switching mints.
+    func payingMint(
+        for destination: PaymentDestination,
+        amountSat: UInt64,
+        preferredURL: String?,
+        strictPreferred: Bool = false
+    ) -> MintInfo? {
         let compatible = compatibleMints(for: destination)
-        if let preferredURL, let match = compatible.first(where: { $0.url == preferredURL }) {
-            return match
+        if let preferredURL {
+            let normalizedPreferred = MintURLIdentity.normalized(preferredURL)
+            if let match = compatible.first(where: { MintURLIdentity.normalized($0.url) == normalizedPreferred }) {
+                return match
+            }
+            if strictPreferred { return nil }
         }
         guard !compatible.isEmpty else { return nil }
         let affordable = amountSat > 0 ? compatible.filter { $0.balance >= amountSat } : compatible
@@ -132,28 +165,37 @@ final class CashuPaymentRail: SendingRail {
     }
 
     private func mint(url: String) -> MintInfo? {
-        mints.first { $0.url == url }
-            ?? (walletManager?.activeMint?.url == url ? walletManager?.activeMint : nil)
+        let normalized = MintURLIdentity.normalized(url)
+        return mints.first { MintURLIdentity.normalized($0.url) == normalized }
+            ?? (walletManager?.activeMint.map { MintURLIdentity.normalized($0.url) == normalized } == true ? walletManager?.activeMint : nil)
     }
 
     // MARK: - SendingRail
 
     func spendableSat(for destination: PaymentDestination, options: RailQuoteOptions) -> UInt64 {
         let compatible = compatibleMints(for: destination)
-        if let url = options.mintURL, let chosen = compatible.first(where: { $0.url == url }) {
-            return chosen.balance
+        if let url = options.mintURL {
+            let normalized = MintURLIdentity.normalized(url)
+            if let chosen = compatible.first(where: { MintURLIdentity.normalized($0.url) == normalized }) {
+                return chosen.balance
+            }
         }
         return compatible.map(\.balance).max() ?? 0
     }
 
     func quote(_ request: RailQuoteRequest) async -> RailQuoteResult {
+        await quote(request, strictPreferredMint: false)
+    }
+
+    private func quote(_ request: RailQuoteRequest, strictPreferredMint: Bool) async -> RailQuoteResult {
         guard walletManager != nil, let target = request.destination.target else {
             return .failed(message: "No mint supports \(methodName(request.destination)) payments.")
         }
         guard let mint = payingMint(
             for: request.destination,
             amountSat: request.amountSat,
-            preferredURL: request.options.mintURL
+            preferredURL: request.options.mintURL,
+            strictPreferred: strictPreferredMint
         ) else {
             return .failed(message: "No mint supports \(methodName(request.destination)) payments.")
         }
@@ -262,9 +304,17 @@ final class CashuPaymentRail: SendingRail {
         // mint and speed; it is paid only if it costs no more than what was
         // reviewed, otherwise the review shows the new price.
         if Self.needsFreshQuote(melt) {
-            switch await self.quote(quote.request.pinningMint(melt.mintUrl)) {
+            var pinnedRequest = quote.request.pinningMint(melt.mintUrl)
+            if melt.paymentMethod == .onchain,
+               pinnedRequest.options.mintFeeTier == nil,
+               let blocks = melt.estimatedBlocks {
+                pinnedRequest.options.mintFeeTier = FeeTier(estimatedBlocks: blocks)
+            }
+            switch await self.quote(pinnedRequest, strictPreferredMint: true) {
             case .quoted(let fresh):
                 guard case .ecashMelt(let freshMelt) = fresh.payload,
+                      MintURLIdentity.normalized(freshMelt.mintUrl) == MintURLIdentity.normalized(melt.mintUrl),
+                      freshMelt.paymentMethod == melt.paymentMethod,
                       freshMelt.amount == melt.amount,
                       freshMelt.feeReserve <= melt.feeReserve else {
                     return .failed(RailPaymentFailure(

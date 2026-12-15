@@ -277,4 +277,29 @@ class PaymentRouterTest {
         )
         assertNull(PaymentDestination.from("x", PaymentRequestDecodeResult.Unrecognized))
     }
+
+    @Test
+    fun `requote pins the selected rail even when new options make it unaffordable`() {
+        val cashuEstimate = RouteOption(
+            railId = PaymentRailID.Cashu,
+            privacy = PaymentPrivacy.Private,
+            result = RailQuoteResult.Quoted(
+                RailQuote(PaymentRailID.Cashu, PaymentPrivacy.Private, 50_000, 0, true, 50_000, detail = object : RailQuoteDetail {}),
+            ),
+            estimated = true,
+        )
+        val onchainShort = RouteOption(
+            railId = PaymentRailID.Onchain,
+            privacy = PaymentPrivacy.Standard,
+            result = RailQuoteResult.Unaffordable(availableSat = 40_000, neededSat = 50_000),
+        )
+        val pinned = RouteDecision.decide(
+            preference = PaymentPrivacy.Standard,
+            candidates = listOf(cashuEstimate, onchainShort),
+            pinnedRailId = PaymentRailID.Onchain,
+        )
+        assertEquals(PaymentRailID.Onchain, pinned.selected?.railId)
+        assertFalse(pinned.payable)
+        assertEquals(PrivacySwitchState.Enabled, pinned.privacySwitch)
+    }
 }

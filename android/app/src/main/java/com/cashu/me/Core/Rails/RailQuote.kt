@@ -94,6 +94,8 @@ sealed interface RailPaymentResult {
     data class Failed(
         override val railId: PaymentRailID,
         val error: Throwable,
+        /** The quote is stale or its fee/coins changed: Retry must fetch a fresh quote. */
+        val requiresFreshQuote: Boolean = false,
     ) : RailPaymentResult
 }
 
@@ -164,7 +166,11 @@ data class RouteDecision(
          * preferred privacy wins. Privacy is never lowered automatically;
          * moving to a more private rail is.
          */
-        fun decide(preference: PaymentPrivacy, candidates: List<RouteOption>): RouteDecision {
+        fun decide(
+            preference: PaymentPrivacy,
+            candidates: List<RouteOption>,
+            pinnedRailId: PaymentRailID? = null,
+        ): RouteDecision {
             if (candidates.isEmpty()) {
                 return RouteDecision(null, payable = false, PrivacySwitchState.Hidden, RouteNote.None, null)
             }
@@ -181,12 +187,22 @@ data class RouteDecision(
             val anyCanPay = ordered.any { it.canPay }
             val morePrivate = ordered.firstOrNull { it.privacy == PaymentPrivacy.Private && it.canPay }
             val privacies = candidates.mapTo(HashSet()) { it.privacy }
+            val pinned = pinnedRailId?.let { id -> candidates.firstOrNull { it.railId == id } }
             val (selected, note) = when {
                 // One privacy only (one rail, or none of the preferred
                 // privacy): there is no choice, so the payment goes the only
                 // way there is, the cheapest that can pay.
-                privacies.size < 2 -> (ordered.firstOrNull { it.canPay } ?: ordered.first()).let {
+                privacies.size < 2 -> (pinned ?: ordered.firstOrNull { it.canPay } ?: ordered.first()).let {
                     it to if (it.canPay) RouteNote.None else RouteNote.NothingCanPay
+                }
+                // Re-quoting a rail's own review options (speed, coins, mint)
+                // keeps selection on that rail so the user can adjust or undo
+                // their choice instead of silently jumping to an unquoted rail.
+                pinned != null -> pinned to when {
+                    pinned.canPay -> RouteNote.None
+                    !anyCanPay -> RouteNote.NothingCanPay
+                    pinned.privacy == PaymentPrivacy.Private -> RouteNote.KeepPrivateCannotPay
+                    else -> RouteNote.None
                 }
                 preferred.any { it.canPay } -> preferred.first { it.canPay } to RouteNote.None
                 preference == PaymentPrivacy.Standard && morePrivate != null -> morePrivate to RouteNote.FellBackToPrivate
