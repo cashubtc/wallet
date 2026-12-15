@@ -952,12 +952,15 @@ enum ContentFitSheetMetrics {
 struct SettingsRowIcon: View {
     let systemName: String
     var tint: Color = .secondary
+    /// Grows with the text: a fixed 28pt column let the glyph run into its
+    /// label at the accessibility sizes (Privacy's crossed-out eye).
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 28
 
     var body: some View {
         Image(systemName: systemName)
             .font(.body.weight(.semibold))
             .foregroundStyle(tint)
-            .frame(width: 28)
+            .frame(width: width)
             .accessibilityHidden(true)
     }
 }

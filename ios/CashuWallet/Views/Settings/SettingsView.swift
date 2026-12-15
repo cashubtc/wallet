@@ -172,14 +172,16 @@ struct SettingsView: View {
         NavigationLink {
             destination()
         } label: {
-            HStack(spacing: 14) {
+            rowLayout {
                 SettingsRowIcon(systemName: icon)
 
-                titleAndValue(title, value: value)
+                HStack(spacing: 14) {
+                    titleAndValue(title, value: value)
 
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 14)
@@ -196,6 +198,15 @@ struct SettingsView: View {
         .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
     }
 
+    /// A row's icon beside the rest, or above it at the accessibility sizes,
+    /// as the Mints actions do, so a title gets the row's width: beside the
+    /// icon a single long word broke mid-word ("Contact-less").
+    private var rowLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 14))
+    }
+
     private func settingsRow(
         _ title: String,
         icon: String,
@@ -203,19 +214,22 @@ struct SettingsView: View {
         isExternal: Bool = false,
         isDestructive: Bool = false
     ) -> some View {
-        HStack(spacing: 14) {
+        rowLayout {
             SettingsRowIcon(systemName: icon, tint: isDestructive ? .red : .secondary)
 
-            Text(title)
-                .font(.body)
-                .foregroundStyle(isDestructive ? .red : .primary)
+            HStack(spacing: 14) {
+                Text(title)
+                    .font(.body)
+                    .foregroundStyle(isDestructive ? .red : .primary)
+                    .multilineTextAlignment(.leading)
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 8)
 
-            if showChevron {
-                Image(systemName: isExternal ? "arrow.up.right" : "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                if showChevron {
+                    Image(systemName: isExternal ? "arrow.up.right" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
         .padding(.horizontal, 4)
@@ -271,14 +285,16 @@ struct SettingsView: View {
 
     /// A row with a trailing value + chevron (a tap target that opens a sheet).
     private func valueRow(_ title: String, icon: String, value: String) -> some View {
-        HStack(spacing: 14) {
+        rowLayout {
             SettingsRowIcon(systemName: icon)
 
-            titleAndValue(title, value: value)
+            HStack(spacing: 14) {
+                titleAndValue(title, value: value)
 
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 14)
@@ -292,24 +308,26 @@ struct SettingsView: View {
         icon: String,
         isOn: Binding<Bool>
     ) -> some View {
-        HStack(spacing: 14) {
+        rowLayout {
             SettingsRowIcon(systemName: icon)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.body)
-                    .foregroundStyle(.primary)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+
+                Spacer(minLength: 8)
+
+                Toggle(title, isOn: isOn)
+                    .labelsHidden()
             }
-
-            Spacer(minLength: 8)
-
-            Toggle(title, isOn: isOn)
-                .labelsHidden()
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 14)

@@ -665,7 +665,12 @@ struct MainWalletView: View {
                     Color.clear
                 }
             }
-            .containerRelativeFrame(.vertical)
+            // Centred in a screen-high slot, except at the accessibility sizes:
+            // there the empty state is taller than the slot and spilled up
+            // behind the Send button, so it follows the buttons instead.
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(typeSize.isAccessibilitySize ? [] : .vertical)
+            .padding(.top, typeSize.isAccessibilitySize ? 32 : 0)
             .padding(.horizontal, 16)
         } else {
             VStack(spacing: 0) {

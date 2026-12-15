@@ -84,9 +84,13 @@ struct NativeEmptyState: View {
                 icon
 
                 VStack(spacing: 4) {
+                    // Wraps rather than truncates, as the description does: in
+                    // Home's fixed-height slot at the largest text sizes the
+                    // title was cut to "No Activit…".
                     Text(title)
                         .font(style.titleFont)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if let description {
                         Text(description)
