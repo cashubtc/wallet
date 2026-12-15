@@ -41,41 +41,23 @@ private struct BitcoinSettingsContent: View {
     }
 
     /// One direction's remembered source: a settings row (icon, title, value)
-    /// that opens a native menu with the two sources. A bare menu `Picker`
-    /// outside a `List` drops its label and shows only the value, centred.
+    /// that opens a native menu with the two sources.
     private func sourcePreferencePicker(
         title: String,
         icon: String,
         preference: Binding<PaymentPrivacy>,
         identifier: String
     ) -> some View {
-        Menu {
-            Picker(title, selection: preference) {
-                Text(PaymentSourceCopy.spending).tag(PaymentPrivacy.private)
-                Text(PaymentSourceCopy.savings).tag(PaymentPrivacy.standard)
-            }
-        } label: {
-            HStack(spacing: 14) {
-                SettingsRowIcon(systemName: icon)
-                Text(title)
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 8)
-                Text(PaymentSourceCopy.name(preference.wrappedValue))
-                    .foregroundStyle(.secondary)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .font(.body)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
+        SettingsMenuPickerRow(
+            title: title,
+            icon: icon,
+            value: PaymentSourceCopy.name(preference.wrappedValue),
+            selection: preference,
+            identifier: identifier
+        ) {
+            Text(PaymentSourceCopy.spending).tag(PaymentPrivacy.private)
+            Text(PaymentSourceCopy.savings).tag(PaymentPrivacy.standard)
         }
-        .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
-        .accessibilityLabel(title)
-        .accessibilityValue(PaymentSourceCopy.name(preference.wrappedValue))
-        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder
@@ -544,23 +526,25 @@ struct BitcoinAdvancedSettingsView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 SettingsSectionGroup("Network") {
-                    Picker("Network", selection: Binding(
-                        get: { networkOverride },
-                        set: { value in
-                            HapticFeedback.selection()
-                            networkOverride = value
-                            OnchainRailSettings.shared.networkOverride = value
-                            rails.reevaluate()
-                        }
-                    )) {
+                    SettingsMenuPickerRow(
+                        title: "Network",
+                        icon: "network",
+                        value: networkOverride?.displayName ?? "Automatic",
+                        selection: Binding(
+                            get: { networkOverride },
+                            set: { value in
+                                networkOverride = value
+                                OnchainRailSettings.shared.networkOverride = value
+                                rails.reevaluate()
+                            }
+                        ),
+                        identifier: "settings-bitcoin-network"
+                    ) {
                         Text("Automatic").tag(OnchainNetwork?.none)
                         ForEach(OnchainNetwork.allCases) { network in
                             Text(network.displayName).tag(Optional(network))
                         }
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                    .padding(.horizontal, 4)
                 }
                 SettingsSectionFooter {
                     Text("Automatic follows your mint. Each network keeps its own wallet. Now on \(rail.network?.displayName ?? "none").")
@@ -629,6 +613,51 @@ struct BitcoinAdvancedSettingsView: View {
     }
 }
 
+// MARK: - Menu picker row
+
+/// A settings row (optional icon, title, current value) that opens a native
+/// menu to pick the value. A bare `.menu` `Picker` outside a `List` drops its
+/// label and shows only the value, centred; this keeps the row's shape.
+struct SettingsMenuPickerRow<Value: Hashable, Options: View>: View {
+    let title: String
+    var icon: String? = nil
+    let value: String
+    @Binding var selection: Value
+    let identifier: String
+    @ViewBuilder let options: () -> Options
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Menu {
+            Picker(title, selection: $selection, content: options)
+        } label: {
+            HStack(spacing: 14) {
+                if let icon {
+                    SettingsRowIcon(systemName: icon)
+                }
+                Text(title)
+                    .foregroundStyle(isEnabled ? .primary : .secondary)
+                Spacer(minLength: 8)
+                Text(value)
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.body)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture().onEnded { if isEnabled { HapticFeedback.selection() } })
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 // MARK: - Debug
 
 #if DEBUG
@@ -645,33 +674,43 @@ struct BitcoinDebugSection: View {
     var body: some View {
         VStack(spacing: 0) {
             SettingsSectionGroup("Debug") {
-                Toggle("Use on-chain without an on-chain mint", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { enabled || launchForced != nil },
                     set: { value in
                         enabled = value
                         OnchainRailSettings.shared.debugForceEnabled = value
                         rails.reevaluate()
                     }
-                ))
+                )) {
+                    HStack(spacing: 14) {
+                        SettingsRowIcon(systemName: "ladybug")
+                        Text("Use on-chain without an on-chain mint")
+                    }
+                }
+                .accessibilityLabel("Use on-chain without an on-chain mint")
                 .padding(.horizontal, 4)
                 .padding(.vertical, 14)
                 .disabled(launchForced != nil)
                 .accessibilityIdentifier("settings-bitcoin-debug-force")
 
-                Picker("Network", selection: Binding(
-                    get: { launchForced ?? network },
-                    set: { value in
-                        network = value
-                        OnchainRailSettings.shared.debugForcedNetworkSetting = value
-                        rails.reevaluate()
-                    }
-                )) {
+                SettingsMenuPickerRow(
+                    title: "Network",
+                    icon: "network",
+                    value: (launchForced ?? network).displayName,
+                    selection: Binding(
+                        get: { launchForced ?? network },
+                        set: { value in
+                            network = value
+                            OnchainRailSettings.shared.debugForcedNetworkSetting = value
+                            rails.reevaluate()
+                        }
+                    ),
+                    identifier: "settings-bitcoin-debug-network"
+                ) {
                     ForEach(OnchainNetwork.allCases) { network in
                         Text(network.displayName).tag(network)
                     }
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 8)
                 .disabled(!enabled || launchForced != nil)
             }
             SettingsSectionFooter {

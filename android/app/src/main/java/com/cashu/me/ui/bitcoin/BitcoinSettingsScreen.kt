@@ -289,6 +289,7 @@ fun BitcoinSettingsScreen(
                     item("debug-network") {
                         NavRow(
                             title = "Debug network",
+                            leadingIcon = Icons.Outlined.AccountTree,
                             trailingValue = debugForced.displayName,
                             onClick = { debugNetworkOpen = true },
                         )

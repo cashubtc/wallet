@@ -289,7 +289,8 @@ text is "Your own Bitcoin: server, coins, backup"):
 - Coins: UTXO list with freeze/unfreeze
 - Export public descriptor (copy / share; footer: "Lets apps watch this wallet.
   It can't spend.")
-- Advanced: Network (auto from the mint; override), Rescan wallet
+- Advanced: Network (auto from the mint; override; a row with the current
+  value that opens the choices), Rescan wallet
 - Debug builds only: "Use on-chain without an on-chain mint" (forces the rail
   available with the chosen network; for testing on mutinynet).
 

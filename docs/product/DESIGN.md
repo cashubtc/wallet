@@ -1579,7 +1579,11 @@ sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
   current source on the right with `chevron.up.chevron.down`. The row is the
   label of a `Menu` holding a `Picker` with Spending and Savings. Not a bare
   `.menu` `Picker`: outside a `List` it drops its label and shows only the
-  value, centred. Footer: "Spending pays through
+  value, centred. Every pick-one-value row on the Savings screens uses the
+  same row (`SettingsMenuPickerRow`): Advanced → Network (`network` icon,
+  "Automatic" or the network) and the debug Network row (`ladybug` on the
+  debug switch above it). Not `.inline` either: outside a `List` it falls
+  back to a wheel. Footer: "Spending pays through
   your mint. Savings uses your own Bitcoin; its payments are public on the
   Bitcoin network. You can change it on each payment."
 - **Server:** Esplora or Electrum URL, "Test connection", "Use the default
