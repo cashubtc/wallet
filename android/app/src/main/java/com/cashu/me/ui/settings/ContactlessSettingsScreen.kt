@@ -1,5 +1,6 @@
 package com.cashu.me.ui.settings
 
+import com.cashu.me.ui.components.SectionHeader
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -67,15 +68,20 @@ fun ContactlessSettingsScreen(appLockManager: AppLockManager, onClose: () -> Uni
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
                 .verticalScroll(rememberScrollState()),
         ) {
+            // As on iOS: a Limits header, each field labelled with the unit
+            // inside it, as Settings' other sections are.
+            SectionHeader("Limits")
             Column(
-                modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable).padding(top = CashuTheme.spacing.snug),
+                modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
             ) {
                 CashuTextField(value = perTap, onValueChange = { perTap = it },
-                    label = "Per-tap limit (sats)", singleLine = true, enabled = !saving,
+                    label = "Per-tap limit", singleLine = true, enabled = !saving,
+                    trailingIcon = { SatsUnit() },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 CashuTextField(value = daily, onValueChange = { daily = it },
-                    label = "Daily limit (sats)", singleLine = true, enabled = !saving,
+                    label = "Daily limit", singleLine = true, enabled = !saving,
+                    trailingIcon = { SatsUnit() },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
             }
             SettingsFooterText("Payments above the per-tap limit require device authentication. Set it to 0 to authenticate every tap. The daily limit stops further contactless payments.")
@@ -116,4 +122,15 @@ fun ContactlessSettingsScreen(appLockManager: AppLockManager, onClose: () -> Uni
             SettingsFooterText("Limits include fees. Interrupted payments also count toward the daily limit. The daily limit applies across wallets on this device and resets at midnight UTC.")
         }
     }
+}
+
+/** The unit at the end of a limit field, as on iOS. */
+@Composable
+private fun SatsUnit() {
+    Text(
+        text = "sats",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(end = CashuTheme.spacing.comfortable),
+    )
 }
