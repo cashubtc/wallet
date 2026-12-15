@@ -8,6 +8,7 @@ struct OnboardingView: View {
 
     @State private var restore = RestoreFlowState()
     @State private var currentStep: OnboardingStep = .welcome
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Stamped on every step change; the chassis checks it when a button fires.
     @State private var chassisGate = StepTapGate()
     @State private var seedFieldFocused = false
@@ -1249,16 +1250,16 @@ struct OnboardingView: View {
             .padding(.horizontal, OnboardingMetrics.gutter)
             .padding(.top, OnboardingMetrics.barTopInset)
 
-            stagger(appeared: firstMintAppeared, index: 0) {
-                OnboardingStepHeader(
-                    title: "Pick your first mint.",
-                    subhead: "Mints issue your ecash and redeem it for Bitcoin. Add more anytime in Settings."
-                )
+            // At accessibility sizes the header alone fills the room above
+            // Continue, which left the mint list no height at all. There it
+            // scrolls with the list instead of standing above it.
+            if !dynamicTypeSize.isAccessibilitySize {
+                firstMintHeader
+                    .padding(.top, OnboardingMetrics.titleGap)
             }
-            .padding(.top, OnboardingMetrics.titleGap)
 
             firstMintList
-                .padding(.top, 16)
+                .padding(.top, dynamicTypeSize.isAccessibilitySize ? 0 : 16)
         }
         .animation(CashuMotion.settle, value: firstMintError)
         .onAppear {
@@ -1266,8 +1267,23 @@ struct OnboardingView: View {
         }
     }
 
+    private var firstMintHeader: some View {
+        stagger(appeared: firstMintAppeared, index: 0) {
+            OnboardingStepHeader(
+                title: "Pick your first mint.",
+                subhead: "Mints issue your ecash and redeem it for Bitcoin. Add more anytime in Settings."
+            )
+        }
+    }
+
     private var firstMintList: some View {
         ScrollView {
+            if dynamicTypeSize.isAccessibilitySize {
+                firstMintHeader
+                    .padding(.top, OnboardingMetrics.titleGap)
+                    .padding(.bottom, 4)
+            }
+
             VStack(spacing: 0) {
                 let allRows: [String] = recommendedMints.map(\.url) + customMintUrls
 
@@ -1338,32 +1354,48 @@ struct OnboardingView: View {
                 }
             }
         }) {
-            HStack(spacing: 12) {
-                MintAvatarView(
-                    iconUrl: recommended?.iconUrl ?? restore.stagedMintIconUrls[url],
-                    name: recommended?.name ?? restore.stagedMintNames[url] ?? shortenUrl(url)
-                )
+            let avatar = MintAvatarView(
+                iconUrl: recommended?.iconUrl ?? restore.stagedMintIconUrls[url],
+                name: recommended?.name ?? restore.stagedMintNames[url] ?? shortenUrl(url)
+            )
+            let check = Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(selected ? .primary : Color.primary.opacity(0.22))
+                .symbolRenderingMode(.hierarchical)
+                .contentTransition(.symbolEffect(.replace))
+            let labels = VStack(alignment: .leading, spacing: 2) {
+                Text(recommended?.name ?? restore.stagedMintNames[url] ?? shortenUrl(url))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(recommended?.name ?? restore.stagedMintNames[url] ?? shortenUrl(url))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    Text(shortenUrl(url))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                Text(shortenUrl(url))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    // The icon and the check share a line above the name, as
+                    // the Mints list stacks its rows, so the name has the
+                    // whole width instead of ending in "…" or breaking a word.
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            avatar
+                            Spacer()
+                            check
+                        }
+                        labels
+                    }
+                } else {
+                    HStack(spacing: 12) {
+                        avatar
+                        labels
+                        Spacer()
+                        check
+                    }
                 }
-
-                Spacer()
-
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(selected ? .primary : Color.primary.opacity(0.22))
-                    .symbolRenderingMode(.hierarchical)
-                    .contentTransition(.symbolEffect(.replace))
             }
             .padding(.vertical, 12)
             .contentShape(Rectangle())
