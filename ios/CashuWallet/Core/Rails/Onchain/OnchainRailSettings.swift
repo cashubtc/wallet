@@ -14,7 +14,6 @@ final class OnchainRailSettings {
         static let servers = "settings.onchain.servers"
         static let networkOverride = "settings.onchain.networkOverride"
         static let debugForceEnabled = "settings.onchain.debugForceEnabled"
-        static let debugForcedNetwork = "settings.onchain.debugForcedNetwork"
         static let retainedNetworks = "wallet.onchain.retainedNetworks"
         static let fullScanCompleted = "wallet.onchain.fullScanCompleted"
         /// Networks whose wallet held a balance when last open.
@@ -96,20 +95,14 @@ final class OnchainRailSettings {
         set { storage.saveValue(newValue, forKey: Keys.debugForceEnabled) }
     }
 
-    var debugForcedNetworkSetting: OnchainNetwork {
-        get {
-            let raw: String? = try? storage.get(forKey: Keys.debugForcedNetwork)
-            return raw.flatMap(OnchainNetwork.init(rawValue:)) ?? .signet
-        }
-        set { storage.saveValue(newValue.rawValue, forKey: Keys.debugForcedNetwork) }
-    }
 
     /// Forced availability, debug builds only. The launch argument wins over
-    /// the Settings switch.
+    /// the Settings switch. The switch has no network of its own: it uses
+    /// Advanced → Network, and Automatic (no mint to follow) means Signet.
     var debugForcedNetwork: OnchainNetwork? {
         #if DEBUG
         if let launch = debugLaunchForcedNetwork { return launch }
-        return debugForceEnabled ? debugForcedNetworkSetting : nil
+        return debugForceEnabled ? (networkOverride ?? .signet) : nil
         #else
         return nil
         #endif

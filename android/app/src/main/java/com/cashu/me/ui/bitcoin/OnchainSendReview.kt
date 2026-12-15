@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.Rails.FeeSelection
 import com.cashu.me.Core.Rails.FeeTier
@@ -311,10 +310,4 @@ internal fun FeePicker(
     }
 }
 
-/** The on-chain Review's hero sits higher and shorter than the mint review's. */
-internal const val OnchainReviewTopFraction = 0.05f
-internal val OnchainReviewHeroMinHeight = 148.dp
-
-internal const val OnchainSendSubmitTag = "cashu.send.onchain.submit"
-internal const val OnchainSendInsufficientTag = "cashu.send.onchain.insufficient"
 internal const val OnchainFeePickerTag = "cashu.send.onchain.fee"

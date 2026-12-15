@@ -284,9 +284,12 @@ private fun CoinRow(
     }
 }
 
-/** "Frozen · 3 confirmations · tb1qxy…7k2m9p"; "Spendable once confirmed" for coins from others. */
-internal fun coinSubtitle(coin: OnchainUtxo): String = listOfNotNull(
-    "Frozen".takeIf { coin.isFrozen },
+/**
+ * "Frozen · 3 confirmations · tb1qxy…7k2m9p"; "Spendable once confirmed" for coins from others.
+ * The Coins screen leaves "Frozen" out: its Frozen switch already says it.
+ */
+internal fun coinSubtitle(coin: OnchainUtxo, sayFrozen: Boolean = true): String = listOfNotNull(
+    "Frozen".takeIf { sayFrozen && coin.isFrozen },
     "Spendable once confirmed".takeIf { coin.isUntrustedPending && !coin.isFrozen },
     TransactionDisplay.onchainConfirmationsText(coin.confirmations),
     coin.address?.let(TransactionDisplay::middleTruncated),

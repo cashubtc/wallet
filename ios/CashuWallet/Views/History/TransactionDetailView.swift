@@ -464,7 +464,7 @@ struct TransactionDetailView: View {
                 status: pendingDeposit == nil ? statusFieldValue : nil,
                 date: transaction.date,
                 txid: transaction.preimage
-            )).map { ($0.label, $0.value, $0.copyValue) }
+            ), useBitcoinSymbol: settings.useBitcoinSymbol).map { ($0.label, $0.value, $0.copyValue) }
         }
         if transaction.kind == .onchain {
             if let mintUrl = transaction.mintUrl {

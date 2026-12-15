@@ -497,8 +497,9 @@ like a port, make the Android-native choice instead.
   payment.", Server, Coins, Export public descriptor, Advanced; listed only
   while Savings is available; debug
   builds always list it so "Use on-chain without an on-chain mint" can be
-  reached (a `ToggleRow` with `BugReport`; its "Debug network" `NavRow`
-  carries `AccountTree` like Network, so the two text columns line up). Coins are `ListItem`s with a trailing Frozen `Switch`. While an
+  reached (a `ToggleRow` with `BugReport`). The switch has no network of
+  its own: it uses Network above, and Automatic means Signet (mutinynet).
+  Coins are `ListItem`s with a trailing Frozen `Switch`. While an
   on-chain mint's network is still being read off its deposit address, the
   status line says "Asking your mint which Bitcoin network it uses…".
   Why: a Cashu-only wallet shows no settings for a feature it doesn't have.

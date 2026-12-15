@@ -152,7 +152,7 @@ struct OnchainTransactionDetailView: View {
             feeRate: isOutgoing ? details?.feeRateSatPerVb.map(Self.feeRateText) : nil,
             blockHeight: details?.blockHeight,
             txid: details?.txid
-        ))
+        ), useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
     private static func copiedText(_ label: String) -> String {

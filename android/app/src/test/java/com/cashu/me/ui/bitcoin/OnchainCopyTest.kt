@@ -55,6 +55,7 @@ class OnchainCopyTest {
             isChange = false,
         )
         assertEquals("Frozen · Unconfirmed · tb1qw508…xpjzsx", coinSubtitle(coin))
+        assertEquals("the Coins screen's switch says Frozen", "Unconfirmed · tb1qw508…xpjzsx", coinSubtitle(coin, sayFrozen = false))
         assertEquals("3 confirmations · tb1qw508…xpjzsx", coinSubtitle(coin.copy(isFrozen = false, confirmations = 3)))
     }
 

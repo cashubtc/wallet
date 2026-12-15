@@ -65,6 +65,14 @@ object OnchainRailActivation {
         mint.supportedMintMethods.orEmpty().contains(PaymentMethodKind.Onchain) ||
             mint.supportedMeltMethods.orEmpty().contains(PaymentMethodKind.Onchain)
 
+    /**
+     * The debug switch ("Use on-chain without an on-chain mint") has no network
+     * of its own: it uses Advanced → Network, and Automatic (no mint to
+     * follow) means Signet. Any stored value just means the switch is on.
+     */
+    fun debugForcedNetwork(storedSwitch: String?, networkOverride: OnchainNetwork?): OnchainNetwork? =
+        if (storedSwitch == null) null else networkOverride ?: OnchainNetwork.Signet
+
     /** How a mint URL keys [Input.mintNetworks] and the stored cache. */
     fun mintKey(mintUrl: String): String =
         MintUrlIdentity.comparisonKey(mintUrl) ?: MintUrlIdentity.normalized(mintUrl)

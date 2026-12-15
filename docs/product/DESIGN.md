@@ -1580,10 +1580,11 @@ sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
   label of a `Menu` holding a `Picker` with Spending and Savings. Not a bare
   `.menu` `Picker`: outside a `List` it drops its label and shows only the
   value, centred. Every pick-one-value row on the Savings screens uses the
-  same row (`SettingsMenuPickerRow`): Advanced → Network (`network` icon,
-  "Automatic" or the network) and the debug Network row (`ladybug` on the
-  debug switch above it). Not `.inline` either: outside a `List` it falls
-  back to a wheel. Footer: "Spending pays through
+  same row (`SettingsMenuPickerRow`), e.g. Advanced → Network (`network`
+  icon, "Automatic" or the network). Not `.inline` either: outside a `List`
+  it falls back to a wheel. One setting, one place: the debug switch
+  (`ladybug`) has no network picker of its own and uses Advanced → Network
+  (Automatic means Signet). Footer: "Spending pays through
   your mint. Savings uses your own Bitcoin; its payments are public on the
   Bitcoin network. You can change it on each payment."
 - **Server:** Esplora or Electrum URL, "Test connection", "Use the default
@@ -1594,10 +1595,12 @@ sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
 - **Coins:** native list, one switch per coin to freeze it; "Export public
   descriptor" with Copy and Share. Footer: "Lets apps watch this wallet. It
   can't spend."
-- **Advanced:** Network (Automatic from the mint, or an override, native
-  inline picker) and "Rescan wallet" behind the shared confirmation sheet.
-- **Debug builds only:** "Use on-chain without an on-chain mint" with a
-  network picker, for testing on mutinynet. Debug builds show the Savings row
+- **Advanced:** Network (Automatic from the mint, or an override; a
+  `SettingsMenuPickerRow`) and "Rescan wallet" behind the shared confirmation
+  sheet.
+- **Debug builds only:** "Use on-chain without an on-chain mint", for testing
+  on mutinynet. No network picker of its own: it uses Advanced → Network, and
+  Automatic means Signet. Debug builds show the Savings row
   outside UI tests so this switch is reachable.
 
 ### Notifications

@@ -147,14 +147,14 @@ fun BitcoinSettingsScreen(
     var serverOpen by remember { mutableStateOf(false) }
     var descriptorOpen by remember { mutableStateOf(false) }
     var networkOpen by remember { mutableStateOf(false) }
-    var debugNetworkOpen by remember { mutableStateOf(false) }
     var confirmRescan by remember { mutableStateOf(false) }
     var defaultDialog by remember { mutableStateOf<RouteDefault?>(null) }
     val savingsBalance by rail.balance.collectAsState()
     val formatter = remember { AmountFormatter() }
     val network = state.network
     val overridden = OnchainNetwork.fromRaw(settings.onchainNetworkOverride)
-    val debugForced = OnchainNetwork.fromRaw(settings.onchainDebugForcedNetwork).takeIf { isDebugBuild }
+    val debugForced = OnchainRailActivation.debugForcedNetwork(settings.onchainDebugForcedNetwork, overridden)
+        .takeIf { isDebugBuild }
 
     Scaffold(
         modifier = Modifier.testTag(UiTestTags.BitcoinSettingsScreen),
@@ -249,8 +249,9 @@ fun BitcoinSettingsScreen(
                     title = "Network",
                     leadingIcon = Icons.Outlined.AccountTree,
                     trailingValue = when {
-                        debugForced != null -> debugForced.displayName
                         overridden != null -> overridden.displayName
+                        // The debug switch with Automatic: the sheet ticks Automatic.
+                        debugForced != null -> "Automatic · ${debugForced.displayName}"
                         network != null -> "${network.displayName} (from your mint)"
                         else -> "From your mint"
                     },
@@ -275,7 +276,7 @@ fun BitcoinSettingsScreen(
                 item("debug-force") {
                     ToggleRow(
                         title = "Use on-chain without an on-chain mint",
-                        subtitle = "Debug builds only. For testing on a test network.",
+                        subtitle = "Debug builds only. Uses the Network above; Automatic means Signet (mutinynet).",
                         leadingIcon = Icons.Outlined.BugReport,
                         checked = debugForced != null,
                         onCheckedChange = { on ->
@@ -284,16 +285,6 @@ fun BitcoinSettingsScreen(
                             )
                         },
                     )
-                }
-                if (debugForced != null) {
-                    item("debug-network") {
-                        NavRow(
-                            title = "Debug network",
-                            leadingIcon = Icons.Outlined.AccountTree,
-                            trailingValue = debugForced.displayName,
-                            onClick = { debugNetworkOpen = true },
-                        )
-                    }
                 }
             }
         }
@@ -340,20 +331,6 @@ fun BitcoinSettingsScreen(
                 settingsManager.setOnchainNetworkOverride(choice?.raw)
             },
             onDismiss = { networkOpen = false },
-        )
-    }
-    if (debugNetworkOpen) {
-        NetworkSheet(
-            title = "Debug network",
-            footer = "Signet is Mutinynet, served by mutinynet.com.",
-            options = OnchainNetwork.entries,
-            selected = debugForced,
-            label = { it?.displayName.orEmpty() },
-            onSelect = { choice ->
-                debugNetworkOpen = false
-                settingsManager.setOnchainDebugForcedNetwork(choice?.raw)
-            },
-            onDismiss = { debugNetworkOpen = false },
         )
     }
     if (confirmRescan) {

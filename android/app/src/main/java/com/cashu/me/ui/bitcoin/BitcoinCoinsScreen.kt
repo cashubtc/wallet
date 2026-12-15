@@ -110,6 +110,15 @@ fun BitcoinCoinsScreen(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(bottom = com.cashu.me.ui.theme.CashuTheme.spacing.section),
             ) {
+                error?.let { message ->
+                    item("error") {
+                        InlineNotice(
+                            text = message,
+                            severity = NoticeSeverity.Error,
+                            modifier = Modifier.padding(com.cashu.me.ui.theme.CashuTheme.spacing.comfortable),
+                        )
+                    }
+                }
                 item("footer") {
                     SettingsFooterText(
                         if (list.isEmpty()) {
@@ -131,6 +140,7 @@ fun BitcoinCoinsScreen(
                                     scope.launch {
                                         try {
                                             rail.setFrozen(coin.outpoint, frozen)
+                                            error = null
                                         } catch (cancellation: CancellationException) {
                                             throw cancellation
                                         } catch (failure: Throwable) {
@@ -146,7 +156,7 @@ fun BitcoinCoinsScreen(
                         headlineContent = {
                             Text(formatter.formatWalletSats(coin.amountSat, settings.useBitcoinSymbol))
                         },
-                        supportingContent = { Text(coinSubtitle(coin)) },
+                        supportingContent = { Text(coinSubtitle(coin, sayFrozen = false)) },
                         trailingContent = { Switch(checked = coin.isFrozen, onCheckedChange = null) },
                     )
                 }

@@ -209,8 +209,9 @@ final class OnchainNetworkMappingTests: XCTestCase {
         XCTAssertNil(settings.debugForcedNetwork)
 
         settings.debugForceEnabled = true
-        settings.debugForcedNetworkSetting = .testnet
-        XCTAssertEqual(settings.debugForcedNetwork, .testnet)
+        XCTAssertEqual(settings.debugForcedNetwork, .signet, "Automatic with no mint to follow means Signet")
+        settings.networkOverride = .testnet
+        XCTAssertEqual(settings.debugForcedNetwork, .testnet, "one network setting: Advanced → Network")
 
         defaults.set("signet", forKey: OnchainRailSettings.Keys.launchForceNetwork)
         defaults.set("https://mutinynet.com/api", forKey: OnchainRailSettings.Keys.launchEsploraURL)

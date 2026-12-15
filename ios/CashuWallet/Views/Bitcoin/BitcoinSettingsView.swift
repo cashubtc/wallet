@@ -6,7 +6,6 @@ import SwiftUI
 /// coins, the watch-only descriptor, and Advanced (onchain-wallet.md §5).
 struct BitcoinSettingsView: View {
     @EnvironmentObject private var rails: PaymentRailRegistry
-    @ObservedObject private var settings = SettingsManager.shared
 
     var body: some View {
         BitcoinSettingsContent(rail: rails.onchain)
@@ -667,7 +666,6 @@ struct SettingsMenuPickerRow<Value: Hashable, Options: View>: View {
 struct BitcoinDebugSection: View {
     @EnvironmentObject private var rails: PaymentRailRegistry
     @State private var enabled = OnchainRailSettings.shared.debugForceEnabled
-    @State private var network = OnchainRailSettings.shared.debugForcedNetworkSetting
     /// A launch argument already forces the rail; the switch shows that.
     private let launchForced = OnchainRailSettings.shared.debugLaunchForcedNetwork
 
@@ -692,26 +690,6 @@ struct BitcoinDebugSection: View {
                 .padding(.vertical, 14)
                 .disabled(launchForced != nil)
                 .accessibilityIdentifier("settings-bitcoin-debug-force")
-
-                SettingsMenuPickerRow(
-                    title: "Network",
-                    icon: "network",
-                    value: (launchForced ?? network).displayName,
-                    selection: Binding(
-                        get: { launchForced ?? network },
-                        set: { value in
-                            network = value
-                            OnchainRailSettings.shared.debugForcedNetworkSetting = value
-                            rails.reevaluate()
-                        }
-                    ),
-                    identifier: "settings-bitcoin-debug-network"
-                ) {
-                    ForEach(OnchainNetwork.allCases) { network in
-                        Text(network.displayName).tag(network)
-                    }
-                }
-                .disabled(!enabled || launchForced != nil)
             }
             SettingsSectionFooter {
                 Text(debugFooter)
@@ -721,7 +699,7 @@ struct BitcoinDebugSection: View {
 
     private var debugFooter: String {
         let settings = OnchainRailSettings.shared
-        var lines = ["Debug builds only. Signet uses mutinynet (https://mutinynet.com/api)."]
+        var lines = ["Debug builds only. Uses the network under Advanced; Automatic means Signet (mutinynet)."]
         if let forced = settings.debugLaunchForcedNetwork {
             lines.append("Launch argument forces \(forced.displayName).")
         }

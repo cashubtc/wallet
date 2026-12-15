@@ -226,7 +226,14 @@ class OnchainPaymentRail(
             OnchainNetwork.fromRaw(raw)?.let { mint to it }
         }.toMap(),
         networkOverride = OnchainNetwork.fromRaw(prefs.onchainNetworkOverride),
-        debugForcedNetwork = if (allowDebugForce) OnchainNetwork.fromRaw(prefs.onchainDebugForcedNetwork) else null,
+        debugForcedNetwork = if (allowDebugForce) {
+            OnchainRailActivation.debugForcedNetwork(
+                prefs.onchainDebugForcedNetwork,
+                OnchainNetwork.fromRaw(prefs.onchainNetworkOverride),
+            )
+        } else {
+            null
+        },
         retainedNetworks = prefs.onchainRetainedNetworks.mapNotNullTo(HashSet(), OnchainNetwork::fromRaw),
         fundedNetworks = prefs.onchainFundedNetworks.mapNotNullTo(HashSet(), OnchainNetwork::fromRaw),
         customServers = prefs.onchainServers.mapNotNull { (network, encoded) ->

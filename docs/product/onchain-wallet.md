@@ -292,7 +292,8 @@ text is "Your own Bitcoin: server, coins, backup"):
 - Advanced: Network (auto from the mint; override; a row with the current
   value that opens the choices), Rescan wallet
 - Debug builds only: "Use on-chain without an on-chain mint" (forces the rail
-  available with the chosen network; for testing on mutinynet).
+  available; it uses Advanced → Network, and Automatic means Signet, i.e.
+  mutinynet). No separate debug network setting.
 
 ## 6. Testing
 

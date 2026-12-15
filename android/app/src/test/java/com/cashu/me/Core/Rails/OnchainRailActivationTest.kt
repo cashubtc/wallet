@@ -116,6 +116,13 @@ class OnchainRailActivationTest {
     }
 
     @Test
+    fun `the debug toggle uses the Advanced network, Signet when Automatic`() {
+        assertNull(OnchainRailActivation.debugForcedNetwork(null, OnchainNetwork.Testnet))
+        assertEquals(OnchainNetwork.Signet, OnchainRailActivation.debugForcedNetwork("signet", null))
+        assertEquals(OnchainNetwork.Testnet, OnchainRailActivation.debugForcedNetwork("signet", OnchainNetwork.Testnet))
+    }
+
+    @Test
     fun `a custom server replaces the default for its network only`() {
         val custom = OnchainChainServer.Electrum("ssl://electrum.example:50002")
         val decision = decide(listOf(signetOnchainMint), servers = mapOf(OnchainNetwork.Signet to custom))
