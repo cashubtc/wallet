@@ -28,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -208,6 +210,8 @@ fun ConnectMintSheetContent(
                     allowCleartextLocalTestMints = allowCleartextLocalTestMints,
                     onAdded = onMintAdded,
                     modifier = Modifier
+                        // Reachable at the largest sizes, as on Add mint.
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = CashuTheme.spacing.loose)
                         .navigationBarsPadding()
                         // The Send sheet, which also hosts this face, keeps

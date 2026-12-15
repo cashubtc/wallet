@@ -24,6 +24,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -200,28 +203,39 @@ fun AddMintFormBody(
 
         Spacer(modifier = Modifier.height(CashuTheme.spacing.tight))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-        ) {
+        val paste: @Composable (Modifier) -> Unit = { m ->
             SecondaryButton(
                 text = "Paste",
                 onClick = ::pasteFromClipboard,
                 enabled = !isAdding,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(UiTestTags.AddMintPaste),
+                modifier = m.testTag(UiTestTags.AddMintPaste),
             )
+        }
+        val add: @Composable (Modifier) -> Unit = { m ->
             PrimaryButton(
                 text = "Add mint",
                 onClick = ::addMint,
                 enabled = url.isNotBlank() && !isAdding,
                 loading = isAdding,
                 colors = ButtonDefaults.buttonColors(),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(UiTestTags.AddMintSubmit),
+                modifier = m.testTag(UiTestTags.AddMintSubmit),
             )
+        }
+        // At large text the two halves can't hold their words: they stack,
+        // the main action on top, as the confirmation sheets do.
+        if (LocalDensity.current.fontScale >= 1.3f) {
+            Column(verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug)) {
+                add(Modifier.fillMaxWidth())
+                paste(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+            ) {
+                paste(Modifier.weight(1f))
+                add(Modifier.weight(1f))
+            }
         }
 
         // Every error here answers Paste or Add mint, so it sits below them,
@@ -264,6 +278,9 @@ fun AddMintSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag(UiTestTags.AddMintSheet)
+                    // At the largest sizes the form outgrows the screen; the
+                    // error under the buttons must still be reachable.
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = CashuTheme.spacing.comfortable)
                     .navigationBarsPadding()
                     .padding(bottom = CashuTheme.spacing.comfortable),
