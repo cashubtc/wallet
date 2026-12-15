@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -119,6 +120,14 @@ internal class WalletFlowHandoffCoordinator {
     /** Whether the flow sheet is on its way down. Kept by the sheet's host. */
     var sheetClosing by mutableStateOf(false)
 
+    /**
+     * Counts closes caught and pulled back up. The flow sees this even when
+     * the sheet comes back within the frame it started down, which
+     * [sheetClosing] alone can miss.
+     */
+    var sheetReturns by mutableIntStateOf(0)
+        private set
+
     /** Whether the sheet is on its way down to open a waiting page. */
     val handingOff: Boolean get() = sheetClosing && pending != null
 
@@ -126,6 +135,19 @@ internal class WalletFlowHandoffCoordinator {
         if (sheetClosing) return
         pending = destination
         close()
+    }
+
+    /**
+     * The sheet is showing, or showing again. A close caught on its way down
+     * and pulled back up never ends, so the page waiting on it is dropped
+     * instead of opening at the next close, whenever that comes; the flow
+     * asks again (Receive routes its token after the usual pause).
+     */
+    fun sheetShown() {
+        if (!sheetClosing) return
+        pending = null
+        sheetClosing = false
+        sheetReturns++
     }
 
     /** A press on the screen behind the closing sheet: the waiting page is dropped. */

@@ -853,7 +853,7 @@ private fun AuthenticatedShell(container: AppContainer) {
             isFlowBackdropVisible = visible
             // False from the frame the sheet starts down, true again if it is
             // caught and pulled back up.
-            flowHandoff.sheetClosing = !visible
+            if (visible) flowHandoff.sheetShown() else flowHandoff.sheetClosing = true
         },
         onDismissed = {
             activeFlow = null
@@ -908,6 +908,7 @@ private fun AuthenticatedShell(container: AppContainer) {
                 onReceiveBitcoin = { activeFlow = WalletFlow.ReceiveLightning },
                 onCompactSheetChanged = { flowUsesCompactSheet = it },
                 sheetClosing = flowHandoff.sheetClosing,
+                sheetReturns = flowHandoff.sheetReturns,
             )
 
             WalletFlow.ReceiveLightning -> ReceiveLightningScreen(

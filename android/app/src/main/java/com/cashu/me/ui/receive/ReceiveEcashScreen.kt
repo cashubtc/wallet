@@ -106,6 +106,8 @@ fun ReceiveEcashScreen(
     onCompactSheetChanged: (Boolean) -> Unit = {},
     /** The sheet is on its way down. Typed input does not route meanwhile. */
     sheetClosing: Boolean = false,
+    /** Counts closes caught and pulled back up; each one lets typed input route again. */
+    sheetReturns: Int = 0,
 ) {
     val walletState by walletManager.state.collectAsState()
     val clipboard = LocalClipboardManager.current
@@ -184,7 +186,11 @@ fun ReceiveEcashScreen(
     // waits on the close instead: a close that finishes takes this screen with
     // it, and a sheet caught and pulled back up starts the pause again (iOS
     // routes a typed token the same way when a swipe is let go of).
-    LaunchedEffect(input, sheetClosing) {
+    // A close caught and pulled back up drops the page it was opening
+    // (WalletFlowHandoffCoordinator.sheetShown), so the token routes again.
+    LaunchedEffect(sheetReturns) { if (sheetReturns > 0) routed = false }
+
+    LaunchedEffect(input, sheetClosing, sheetReturns) {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) {
             inputHint = null

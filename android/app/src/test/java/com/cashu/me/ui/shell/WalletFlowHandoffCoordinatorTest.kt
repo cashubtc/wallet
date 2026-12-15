@@ -92,6 +92,28 @@ class WalletFlowHandoffCoordinatorTest {
     }
 
     @Test
+    fun aHandOffCaughtAndPulledBackUpDropsItsPageAndCountsTheReturn() {
+        val dispatched = mutableListOf<FlowHandoffDestination>()
+        val coordinator = WalletFlowHandoffCoordinator()
+
+        coordinator.sheetShown()
+        assertEquals(0, coordinator.sheetReturns)
+
+        coordinator.request(FlowHandoffDestination.ReceiveDetail("cashuAeyJ0b2tlbiI")) {}
+        coordinator.sheetClosing = true
+        coordinator.sheetShown()
+
+        assertEquals(1, coordinator.sheetReturns)
+        assertFalse(coordinator.sheetClosing)
+
+        // The next close is a plain one: the dropped page must not open.
+        coordinator.sheetClosing = true
+        coordinator.completeDismissal { dispatched += it }
+
+        assertEquals(emptyList<FlowHandoffDestination>(), dispatched)
+    }
+
+    @Test
     fun aPressBehindTheSheetOnItsWayDownCancelsTheWaitingPage() {
         val dispatched = mutableListOf<FlowHandoffDestination>()
         val coordinator = WalletFlowHandoffCoordinator()
