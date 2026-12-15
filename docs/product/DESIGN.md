@@ -1365,6 +1365,13 @@ Presentation styles:
   `.fullScreenCover`s pin to the flat canvas via `canvasSheetBackground()` so they
   read seamless with home. Compact bottom-sheet pickers, choosers, and History
   receipts retain the shared elevated compact-sheet surface in both themes.
+- **Send with an empty wallet (2026-12-15)**: the sheet uses the shape of
+  Home's "No Activity Yet" empty state: the ecash note icon from the Ecash
+  rows, "Nothing to Send Yet", one line, then Receive as the quiet filled
+  button. The note names what is missing; picked over the tray, a wallet and
+  a paper plane, shown side by side. No zero amount: Home's zero balance sits
+  right behind the sheet. Receive only moves to another sheet, so it is never
+  the white primary. Android matches.
 
 ### Cashu Request Inspector
 

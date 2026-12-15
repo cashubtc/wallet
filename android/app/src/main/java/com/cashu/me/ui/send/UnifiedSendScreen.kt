@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Contactless
 import androidx.compose.material.icons.outlined.Payments
@@ -105,8 +104,6 @@ import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.CashuTextField
-import com.cashu.me.ui.components.EmptyState
-import com.cashu.me.ui.components.EmptyStateSize
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
@@ -123,6 +120,8 @@ import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
+import com.cashu.me.ui.components.EmptyState
+import com.cashu.me.ui.components.EmptyStateSize
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.SpinnerRing
@@ -1325,6 +1324,9 @@ private val FeeDetailKeys = setOf(
     SendPaymentDetailKey.InputFee,
 )
 
+/** The room between the empty wallet's line and its Receive button, as on iOS. */
+private val EmptyReceiveGap = 32.dp
+
 @Composable
 private fun InputFace(
     hasBalance: Boolean,
@@ -1344,22 +1346,34 @@ private fun InputFace(
     // body (header included) for the connect-a-mint surface.
     when {
         !hasBalance -> {
-            // Compact (no fillMaxHeight) so the sheet hugs this empty state.
-            EmptyState(
-                // Circled down arrow — same glyph and .section scale as the
-                // iOS zero-balance Send sheet.
-                icon = Icons.Outlined.ArrowCircleDown,
-                title = "Nothing to send yet",
-                supporting = "Receive some ecash before you can send.",
-                actionLabel = "Receive",
-                onAction = onReceive,
-                prominentAction = true,
-                fillHeight = false,
-                size = EmptyStateSize.Section,
+            // An empty wallet, in the shape of Home's "No Activity Yet", as iOS
+            // draws it: the ecash note from the Ecash rows (what is missing), a
+            // title and one line, then Receive. Receive only moves to another
+            // sheet, so it is the quiet filled button, never the solid main
+            // one. Compact (no fillMaxHeight) so the sheet hugs it.
+            Column(
                 modifier = Modifier
-                    .padding(vertical = CashuTheme.spacing.section)
+                    .fillMaxWidth()
+                    .padding(bottom = CashuTheme.spacing.section)
                     .navigationBarsPadding(),
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                EmptyState(
+                    icon = Icons.Outlined.Payments,
+                    title = "Nothing to Send Yet",
+                    supporting = "Receive some ecash before you can send.",
+                    fillHeight = false,
+                    size = EmptyStateSize.Section,
+                    modifier = Modifier.padding(top = CashuTheme.spacing.section),
+                )
+                SecondaryButton(
+                    text = "Receive",
+                    onClick = onReceive,
+                    modifier = Modifier
+                        .padding(horizontal = CashuTheme.spacing.loose)
+                        .padding(top = EmptyReceiveGap),
+                )
+            }
             return
         }
     }

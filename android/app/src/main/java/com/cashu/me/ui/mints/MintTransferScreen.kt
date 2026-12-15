@@ -643,8 +643,7 @@ fun MintTransferScreen(
                                     title = "Add another mint",
                                     supporting = "A transfer moves ecash between two of your mints.",
                                     icon = Icons.Outlined.SwapHoriz,
-                                    // Sheet scale, as Send's "Nothing to send
-                                    // yet": FullScreen is for tabs.
+                                    // Sheet scale: FullScreen is for tabs.
                                     size = EmptyStateSize.Section,
                                 )
                                 mints.all { it.balance == 0L } -> EmptyState(

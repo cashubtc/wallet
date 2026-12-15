@@ -270,7 +270,7 @@ fun HomeScreen(
                         // ecash paths (paste/scan and an any-mint NUT-18 request).
                         receiveEnabled = paymentActions.receiveEnabled,
                         // iOS parity: Send is tappable at zero balance; the sheet shows
-                        // "Nothing to send yet" with a Receive CTA instead of disabling here.
+                        // a dim zero with a Receive button instead of disabling here.
                         sendEnabled = paymentActions.sendEnabled,
                     )
                 },

@@ -3287,17 +3287,24 @@ struct UnifiedSendView: View {
         )
     }
 
+    /// An empty wallet, in the shape of Home's "No Activity Yet": the ecash
+    /// note from the Ecash rows (what is missing), a title and one line, then
+    /// Receive. Receive only moves to another sheet, so it is the quiet filled
+    /// button, never the white primary. `.section` keeps intrinsic height so
+    /// the sheet hugs it (content-fit detent). Android draws the same face.
     private var noBalanceState: some View {
-        // `.section` keeps intrinsic height so the sheet can hug this empty state;
-        // fullScreen would expand to infinity and defeat the content-fit detent.
-        NativeEmptyState(
-            title: "Nothing to send yet",
-            systemImage: "arrow.down.circle",
-            description: "Receive some ecash before you can send.",
-            style: .section,
-            actionTitle: "Receive",
-            action: onReceive
-        )
+        VStack(spacing: 0) {
+            NativeEmptyState(
+                title: "Nothing to Send Yet",
+                systemImage: "banknote",
+                description: "Receive some ecash before you can send.",
+                style: .section
+            )
+            Button("Receive", action: onReceive)
+                .flatSheetSecondaryButton()
+                .padding(.horizontal, 20)
+        }
+        .padding(.bottom, 24)
         .contentFitMeasured { compactContentHeight = $0 }
     }
 
