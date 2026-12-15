@@ -381,22 +381,31 @@ struct PaymentSourceSheet: View {
     let onPick: (PaymentSourceOption) -> Void
 
     var body: some View {
-        PaymentChoiceSheet(
+        var spendingIndex = 0
+        let choiceRows: [PaymentChoiceRow] = options.map { option in
+            let identifier: String
+            if option.privacy == .private {
+                identifier = spendingIndex == 0 ? "cashu.payment.source.spending" : "cashu.payment.source.spending.\(spendingIndex)"
+                spendingIndex += 1
+            } else {
+                identifier = "cashu.payment.source.savings"
+            }
+            return PaymentChoiceRow(
+                id: option.id,
+                title: option.title,
+                // The fee follows the balance on the supporting line, so
+                // a long mint name keeps the title's whole width.
+                supporting: PaymentSourceCopy.supportingLine(option.supportingText, fee: option.fee),
+                isSelected: option.isSelected,
+                isEnabled: option.isEnabled,
+                spokenTitle: option.title.replacingOccurrences(of: " · ", with: ", "),
+                inputLabels: [option.title, PaymentSourceCopy.name(option.privacy)],
+                identifier: identifier
+            )
+        }
+        return PaymentChoiceSheet(
             title: PaymentSourceCopy.listTitle(direction),
-            rows: options.map { option in
-                PaymentChoiceRow(
-                    id: option.id,
-                    title: option.title,
-                    // The fee follows the balance on the supporting line, so
-                    // a long mint name keeps the title's whole width.
-                    supporting: PaymentSourceCopy.supportingLine(option.supportingText, fee: option.fee),
-                    isSelected: option.isSelected,
-                    isEnabled: option.isEnabled,
-                    spokenTitle: option.title.replacingOccurrences(of: " · ", with: ", "),
-                    inputLabels: [option.title, PaymentSourceCopy.name(option.privacy)],
-                    identifier: "cashu.payment.source.\(option.privacy == .private ? "spending" : "savings")"
-                )
-            },
+            rows: choiceRows,
             footnote: PaymentSourceCopy.listFootnote(direction),
             identifier: "cashu.payment.sources",
             onPick: { id in

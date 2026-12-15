@@ -20,23 +20,22 @@ import androidx.compose.material.icons.automirrored.outlined.CallMade
 import androidx.compose.material.icons.automirrored.outlined.CallReceived
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -48,17 +47,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.SettingsState
+import com.cashu.me.Core.WalletHaptic
+import com.cashu.me.Core.rememberWalletHaptics
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -86,6 +81,7 @@ import com.cashu.me.ui.components.CompactSheetContent
 import com.cashu.me.ui.components.FlowSheetTitle
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
+import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
@@ -100,6 +96,7 @@ import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.withMonoDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -143,22 +140,31 @@ fun BitcoinSettingsScreen(
     val settings by settingsManager.state.collectAsState()
     val state by rail.state.collectAsState()
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
+    val toast = LocalConfirmationToastController.current
     var serverOpen by remember { mutableStateOf(false) }
     var descriptorOpen by remember { mutableStateOf(false) }
     var networkOpen by remember { mutableStateOf(false) }
     var confirmRescan by remember { mutableStateOf(false) }
-    var defaultDialog by remember { mutableStateOf<RouteDefault?>(null) }
+    var defaultSheet by remember { mutableStateOf<RouteDefault?>(null) }
     val savingsBalance by rail.balance.collectAsState()
     val formatter = remember { AmountFormatter() }
     val network = state.network
     val overridden = OnchainNetwork.fromRaw(settings.onchainNetworkOverride)
     val debugForced = OnchainRailActivation.debugForcedNetwork(settings.onchainDebugForcedNetwork, overridden)
         .takeIf { isDebugBuild }
+    val otherFundedNetworksNote = remember(network, settings.onchainFundedNetworks) {
+        val active = network ?: return@remember null
+        val others = OnchainNetwork.entries.filter { it != active && it.raw in settings.onchainFundedNetworks }
+        if (others.isEmpty()) {
+            null
+        } else {
+            val names = others.joinToString(", ") { it.displayName }
+            "You also have Savings funds on $names. Switch Network in Advanced to access them."
+        }
+    }
 
     Scaffold(
         modifier = Modifier.testTag(UiTestTags.BitcoinSettingsScreen),
-        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(SavingsSettingsTitle, style = MaterialTheme.typography.titleMedium) },
@@ -186,34 +192,64 @@ fun BitcoinSettingsScreen(
                     ListItem(
                         modifier = Modifier.testTag(SavingsBalanceRowTag),
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.Outlined.CurrencyBitcoin,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
                         headlineContent = { Text("Savings balance") },
                         trailingContent = {
                             Text(
                                 text = formatter.formatWalletSats(savingsBalance.spendableSat, settings.useBitcoinSymbol),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.bodyLarge.withMonoDigits(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
                     )
                 }
-            }
-            // What Send and Receive start with (§1). Each also saves itself
-            // when a payment is submitted or a request is used from another
-            // source.
-            item("defaults-header") { SectionHeader("Defaults") }
-            RouteDefault.entries.forEach { default ->
-                item("default-${default.name}") {
-                    NavRow(
-                        title = default.title,
-                        leadingIcon = default.icon,
-                        trailingValue = sourceName(default.current(settings)),
-                        onClick = { defaultDialog = default },
-                        modifier = Modifier.testTag(default.testTag),
-                    )
+                if (savingsBalance.pendingIncomingSat > 0) {
+                    item("savings-incoming") {
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            headlineContent = { Text("Incoming") },
+                            trailingContent = {
+                                Text(
+                                    text = formatter.formatWalletSats(
+                                        savingsBalance.pendingIncomingSat,
+                                        settings.useBitcoinSymbol,
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge.withMonoDigits(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        )
+                    }
                 }
-            }
-            item("defaults-footer") { SettingsFooterText(SourceDefaultsFooter) }
-            if (state.isAvailable) {
+                // What Send and Receive start with (§1). Each also saves itself
+                // when a payment is submitted or a request is used from another
+                // source.
+                item("defaults-header") { SectionHeader("Defaults") }
+                RouteDefault.entries.forEach { default ->
+                    item("default-${default.name}") {
+                        NavRow(
+                            title = default.title,
+                            leadingIcon = default.icon,
+                            trailingValue = sourceName(default.current(settings)),
+                            onClick = { defaultSheet = default },
+                            modifier = Modifier.testTag(default.testTag),
+                        )
+                    }
+                }
+                item("defaults-footer") { SettingsFooterText(SourceDefaultsFooter) }
                 item("server-header") { SectionHeader("Server") }
                 item("server") {
                     NavRow(
@@ -234,6 +270,7 @@ fun BitcoinSettingsScreen(
                         onClick = onOpenCoins,
                     )
                 }
+                item("backup-header") { SectionHeader("Backup") }
                 item("export") {
                     NavRow(
                         title = "Export public descriptor",
@@ -242,6 +279,18 @@ fun BitcoinSettingsScreen(
                     )
                 }
                 item("export-footer") { SettingsFooterText(DescriptorExportFooter) }
+                otherFundedNetworksNote?.let { note ->
+                    item("other-funded-networks") {
+                        InlineNotice(
+                            text = note,
+                            severity = NoticeSeverity.Caution,
+                            modifier = Modifier.padding(
+                                horizontal = CashuTheme.spacing.comfortable,
+                                vertical = CashuTheme.spacing.snug,
+                            ),
+                        )
+                    }
+                }
             }
             item("advanced-header") { SectionHeader("Advanced") }
             item("network") {
@@ -290,15 +339,15 @@ fun BitcoinSettingsScreen(
         }
     }
 
-    defaultDialog?.let { default ->
-        SourceDefaultDialog(
+    defaultSheet?.let { default ->
+        SourceDefaultSheet(
             title = default.title,
             selected = default.current(settings),
             onSelect = { choice ->
-                defaultDialog = null
+                defaultSheet = null
                 default.set(settingsManager, choice)
             },
-            onDismiss = { defaultDialog = null },
+            onDismiss = { defaultSheet = null },
         )
     }
 
@@ -350,7 +399,7 @@ fun BitcoinSettingsScreen(
                     } catch (error: Throwable) {
                         (error as? OnchainWalletException)?.message ?: "Rescan didn't finish. Try again."
                     }
-                    snackbar.showSnackbar(message)
+                    toast?.show(message)
                 }
             },
             onDismiss = { confirmRescan = false },
@@ -611,45 +660,45 @@ internal enum class RouteDefault(val title: String, val icon: ImageVector, val t
 }
 
 /**
- * Material's single-choice dialog: Spending and Savings as radio rows. A tap
- * picks and closes; Cancel leaves the default as it was.
+ * Material bottom sheet for picking the default source (Spending or Savings).
+ * Matches [NetworkSheet] and the app's other single-choice settings pickers.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SourceDefaultDialog(
+private fun SourceDefaultSheet(
     title: String,
     selected: PaymentPrivacy,
     onSelect: (PaymentPrivacy) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dismiss = rememberSheetDismissAction(sheetState)
+    val haptics = rememberWalletHaptics()
+    CashuModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.selectableGroup()) {
-                listOf(PaymentPrivacy.Private, PaymentPrivacy.Standard).forEach { option ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .selectable(
-                                selected = option == selected,
-                                role = Role.RadioButton,
-                                onClick = { onSelect(option) },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = option == selected, onClick = null)
-                        Spacer(Modifier.width(CashuTheme.spacing.default))
-                        Text(sourceName(option), style = MaterialTheme.typography.bodyLarge)
+        sheetState = sheetState,
+        sheetGesturesEnabled = !dismiss.isDismissing,
+        containerColor = CashuTheme.colors.compactSheetContainer,
+    ) {
+        CompactSheetContent {
+            Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+                FlowSheetTitle(title = title)
+                Column(modifier = Modifier.selectableGroup()) {
+                    listOf(PaymentPrivacy.Private, PaymentPrivacy.Standard).forEach { option ->
+                        SelectionRow(
+                            title = sourceName(option),
+                            selected = option == selected,
+                            onClick = {
+                                haptics.perform(WalletHaptic.Selection)
+                                dismiss { onSelect(option) }
+                            },
+                        )
                     }
                 }
+                SettingsFooterText(SourceDefaultsFooter)
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            GhostButton(text = "Cancel", onClick = onDismiss, context = TextButtonContext.Compact)
-        },
-    )
+        }
+    }
 }
 
 internal const val SavingsBalanceRowTag = "cashu.settings.savings.balance"

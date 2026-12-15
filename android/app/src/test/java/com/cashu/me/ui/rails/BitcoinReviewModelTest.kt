@@ -217,6 +217,7 @@ class BitcoinReviewModelTest {
         val failedModel = onchainBitcoinReviewModel(onchainQuoted, failed, context(), BitcoinReviewState())
         assertEquals("Set a fee rate", failedModel.speed.value)
         assertTrue(failedModel.speed.canChange)
+        assertTrue(failedModel.speed.options.all { !it.enabled && it.detail == null })
         assertEquals("Couldn't load network fee estimates, so standard rates are shown.", failedModel.note?.text)
         assertEquals("Try again", failedModel.note?.actionLabel)
         failedModel.note?.onAction?.invoke()
@@ -226,6 +227,7 @@ class BitcoinReviewModelTest {
         val none = onchainDetail.copy(rates = FeeTierRates.Fallback)
         val noneModel = onchainBitcoinReviewModel(onchainQuoted, none, context(), BitcoinReviewState())
         assertEquals("Set a fee rate", noneModel.speed.value)
+        assertTrue(noneModel.speed.options.all { !it.enabled && it.detail == null })
         assertNull(noneModel.note?.actionLabel)
         // A custom rate is the user's own, whatever the estimates did.
         val failedCustom = failed.copy(options = OnchainQuoteOptions(fee = FeeSelection.Custom(3.0)))

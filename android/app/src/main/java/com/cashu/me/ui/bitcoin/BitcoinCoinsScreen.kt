@@ -46,6 +46,7 @@ import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.ToolbarIcon
+import com.cashu.me.ui.theme.withMonoDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -154,7 +155,10 @@ fun BitcoinCoinsScreen(
                             .semantics { stateDescription = if (coin.isFrozen) "Frozen" else "Spendable" },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = {
-                            Text(formatter.formatWalletSats(coin.amountSat, settings.useBitcoinSymbol))
+                            Text(
+                                text = formatter.formatWalletSats(coin.amountSat, settings.useBitcoinSymbol),
+                                style = MaterialTheme.typography.bodyLarge.withMonoDigits(),
+                            )
                         },
                         supportingContent = { Text(coinSubtitle(coin, sayFrozen = false)) },
                         trailingContent = { Switch(checked = coin.isFrozen, onCheckedChange = null) },

@@ -1,17 +1,19 @@
 package com.cashu.me.ui.bitcoin
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.ui.draw.alpha
-import com.cashu.me.ui.rails.BitcoinValueRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -20,14 +22,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.Rails.Onchain.OnchainDirection
 import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
 import com.cashu.me.Core.Rails.Onchain.OnchainWalletException
@@ -36,20 +43,20 @@ import com.cashu.me.Core.Rails.UnifiedWallet
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.Models.OnchainRailDetails
 import com.cashu.me.ui.components.ExplorerLinkRow
-import com.cashu.me.ui.components.GhostButton
-import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.LocalConfirmationToastController
-import com.cashu.me.ui.components.NoticeSeverity
+import com.cashu.me.ui.components.OnchainDepositProgress
 import com.cashu.me.ui.components.PaymentDetailContent
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.QrCard
-import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.neutralActionButtonColors
+import com.cashu.me.ui.components.onchainDepositSpoken
 import com.cashu.me.ui.components.openInBrowser
+import com.cashu.me.ui.rails.BitcoinValueRow
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -69,6 +76,10 @@ internal fun OnchainOwnAddressFace(
     /** The shown address was copied or shared, or a payment to it arrived. */
     onRequestUsed: () -> Unit = {},
     formatSats: (Long) -> String = { "$it sat" },
+    showsQr: Boolean = false,
+    onDepositSeenChanged: (Boolean) -> Unit = {},
+    onDone: (() -> Unit)? = null,
+    useBitcoinSymbol: Boolean = false,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -99,6 +110,7 @@ internal fun OnchainOwnAddressFace(
         }
     }
     LaunchedEffect(incoming != null) {
+        onDepositSeenChanged(incoming != null)
         if (incoming != null) onRequestUsed()
     }
     // Poll every 30 s while showing our own receive address (matching iOS
@@ -110,6 +122,15 @@ internal fun OnchainOwnAddressFace(
             rail.refresh()
         }
     }
+    val depositStatus = incoming?.let { tx ->
+        val confirmations = tx.confirmations(railState.tipHeight)
+        when {
+            confirmations >= OnchainRailDetails.SettledConfirmations -> OnchainDepositStatus.Received(tx.amountSat)
+            confirmations <= 0 -> OnchainDepositStatus.InMempool(tx.amountSat)
+            else -> OnchainDepositStatus.Confirming(tx.amountSat, confirmations)
+        }
+    }
+    val showsPayment = depositStatus != null && !showsQr
     val amountValue = when {
         incoming != null -> {
             val confirmations = incoming.confirmations(railState.tipHeight)
@@ -123,14 +144,22 @@ internal fun OnchainOwnAddressFace(
         current?.amountSat != null -> formatSats(current.amountSat)
         else -> "Any amount"
     }
+    val explorerUrl = incoming?.txid?.let { txid -> railState.network?.explorerTransactionUrl(txid) }
+        ?: current?.address?.let { address -> railState.network?.explorerAddressUrl(address) }
+    val explorerLabel = if (incoming != null) {
+        "View transaction in block explorer"
+    } else {
+        "View address in block explorer"
+    }
     BitcoinAddressReceiveFace(
         qrContent = current?.uri,
         address = current?.address,
         error = error,
         onRetry = { attempt += 1 },
-        routeRow = routeRow,
+        routeRow = if (showsPayment) null else routeRow,
         amountValue = amountValue,
-        explorerUrl = current?.address?.let { address -> railState.network?.explorerAddressUrl(address) },
+        explorerUrl = explorerUrl,
+        explorerLabel = explorerLabel,
         onOpenExplorer = { url -> context.openInBrowser(url) },
         onCopyAddress = {
             current ?: return@BitcoinAddressReceiveFace
@@ -145,6 +174,11 @@ internal fun OnchainOwnAddressFace(
             onRequestUsed()
         },
         onQrUsed = onRequestUsed,
+        depositStatus = depositStatus,
+        requiredConfirmations = OnchainRailDetails.SettledConfirmations,
+        showsPayment = showsPayment,
+        useBitcoinSymbol = useBitcoinSymbol,
+        onDone = onDone,
         modifier = modifier.testTag(UiTestTags.ReceiveOwnAddress),
     )
 }
@@ -173,23 +207,59 @@ internal fun BitcoinAddressReceiveFace(
     error: String? = null,
     onRetry: (() -> Unit)? = null,
     enabled: Boolean = true,
+    explorerLabel: String = "View address in block explorer",
+    depositStatus: OnchainDepositStatus? = null,
+    requiredConfirmations: Int? = null,
+    showsPayment: Boolean = false,
+    useBitcoinSymbol: Boolean = false,
+    onDone: (() -> Unit)? = null,
 ) {
     val haptics = rememberWalletHaptics()
+    val reduceMotion = rememberReducedMotion()
+    val depositAmountFormatter = remember { AmountFormatter() }
     Column(modifier = modifier.fillMaxWidth().testTag(BitcoinReceiveTags.Root)) {
         PaymentDetailContent(
             modifier = Modifier.weight(1f, fill = false),
             fitsContent = true,
             hero = { qrSize ->
-                QrCard(
-                    content = qrContent.orEmpty(),
-                    size = qrSize,
-                    staticOnly = true,
-                    loading = qrContent == null || !enabled,
-                    shareSubject = "Bitcoin address",
-                    confirmationMessage = "Copied Bitcoin address",
-                    onContentUsed = onQrUsed,
-                    modifier = Modifier.testTag(BitcoinReceiveTags.Qr),
-                )
+                Crossfade(
+                    targetState = showsPayment && depositStatus != null,
+                    animationSpec = if (reduceMotion) snap() else tween(200),
+                    label = "bitcoin-receive-hero",
+                ) { payment ->
+                    if (payment && depositStatus != null) {
+                        val spoken = onchainDepositSpoken(depositStatus, requiredConfirmations, useBitcoinSymbol)
+                        Box(
+                            modifier = Modifier
+                                .size(qrSize + CashuTheme.spacing.comfortable * 2)
+                                .testTag(UiTestTags.ReceiveOnchainStatus)
+                                .clearAndSetSemantics {
+                                    contentDescription = spoken
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            OnchainDepositProgress(
+                                status = depositStatus,
+                                requiredConfirmations = requiredConfirmations,
+                                amountLabel = depositStatus.seenAmount?.let {
+                                    depositAmountFormatter.satsParts(it, useBitcoinSymbol).joined
+                                },
+                            )
+                        }
+                    } else {
+                        QrCard(
+                            content = qrContent.orEmpty(),
+                            size = qrSize,
+                            staticOnly = true,
+                            loading = qrContent == null || !enabled,
+                            shareSubject = "Bitcoin address",
+                            confirmationMessage = "Copied Bitcoin address",
+                            onContentUsed = onQrUsed,
+                            modifier = Modifier.testTag(BitcoinReceiveTags.Qr),
+                        )
+                    }
+                }
             },
         ) {
             routeRow?.let { row -> Box(Modifier.testTag(BitcoinReceiveTags.Route)) { row() } }
@@ -213,7 +283,8 @@ internal fun BitcoinAddressReceiveFace(
                 BitcoinValueRow(label = "Amount", value = amountValue, tag = BitcoinReceiveTags.Amount, monospaced = false)
                 // Always present: a network without an explorer (regtest) keeps the row, inert.
                 ExplorerLinkRow(
-                    label = "View address in block explorer",
+                    label = explorerLabel,
+                    enabled = explorerUrl != null,
                     onClick = { explorerUrl?.let(onOpenExplorer) },
                     modifier = Modifier
                         .alpha(if (explorerUrl != null) 1f else 0.38f)
@@ -225,13 +296,24 @@ internal fun BitcoinAddressReceiveFace(
             modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
         ) {
-            PrimaryButton(
-                text = "Copy address",
-                enabled = enabled && qrContent != null,
-                onClick = onCopy,
-                colors = neutralActionButtonColors(),
-                modifier = Modifier.testTag(BitcoinReceiveTags.Copy),
-            )
+            if (showsPayment && depositStatus != null && onDone != null) {
+                PrimaryButton(
+                    text = "Done",
+                    onClick = onDone,
+                    colors = neutralActionButtonColors(),
+                )
+            } else {
+                PrimaryButton(
+                    text = "Copy address",
+                    enabled = enabled && qrContent != null,
+                    onClick = {
+                        haptics.perform(WalletHaptic.Success)
+                        onCopy()
+                    },
+                    colors = neutralActionButtonColors(),
+                    modifier = Modifier.testTag(BitcoinReceiveTags.Copy),
+                )
+            }
         }
         Spacer(Modifier.navigationBarsPadding())
     }

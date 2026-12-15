@@ -1,6 +1,7 @@
 package com.cashu.me.ui.send
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +29,7 @@ import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.rails.RailReviewContext
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
@@ -96,6 +98,7 @@ internal fun cashuMeltPaymentDetails(
 internal fun GenericRailReview(option: RouteOption, context: RailReviewContext) {
     val quote = option.quote
     val formatter = context.formatter
+    val scroll = rememberScrollState()
     fun sats(amount: Long) = formatter.formatWalletSats(amount, context.useBitcoinSymbol)
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val scaffoldHeight = maxHeight
@@ -105,14 +108,19 @@ internal fun GenericRailReview(option: RouteOption, context: RailReviewContext) 
                 .padding(horizontal = CashuTheme.spacing.comfortable),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = CashuTheme.spacing.section),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .scrollEndDivider(scroll, CashuTheme.colors.canvasDivider),
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(scroll)
+                        .padding(bottom = CashuTheme.spacing.section),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                 Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
                 Column(
                     modifier = Modifier
@@ -154,6 +162,7 @@ internal fun GenericRailReview(option: RouteOption, context: RailReviewContext) 
                     notes = context.routeNotes +
                         listOfNotNull(context.confirmError?.let { DetailNote(it, NoticeSeverity.Error) }),
                 )
+                }
             }
             PrimaryButton(
                 text = quote?.let { "Pay ${sats(it.amountSat)}" } ?: "Pay",

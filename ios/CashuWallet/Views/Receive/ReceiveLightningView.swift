@@ -334,7 +334,7 @@ struct ReceiveLightningView: View {
                 ? .init(status: depositStatus(for: quote), requiredConfirmations: requiredConfirmations(for: quote.mintURL))
                 : nil
         }
-        let deposit = own ? ownDeposit : mintDeposit
+        let deposit = own ? (showsDepositQR ? nil : ownDeposit) : mintDeposit
         let explorer: OnchainReceiveCard<EmptyView>.Explorer? = own
             ? ownExplorer
             : quote.flatMap { quote in
@@ -513,6 +513,16 @@ struct ReceiveLightningView: View {
                                 Label("Share", systemImage: "square.and.arrow.up")
                             }
                             .simultaneousGesture(TapGesture().onEnded { commitReceivePrivacy() })
+                            if ownIncoming != nil {
+                                Button {
+                                    showsDepositQR.toggle()
+                                } label: {
+                                    Label(
+                                        showsDepositQR ? "Show Payment" : "Show QR Code",
+                                        systemImage: showsDepositQR ? "bitcoinsign.circle" : "qrcode"
+                                    )
+                                }
+                            }
                         } label: {
                             Image(systemName: "ellipsis")
                                 .toolbarIconTapTarget()

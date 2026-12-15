@@ -348,25 +348,13 @@ like a port, make the Android-native choice instead.
   "To" row names the mint, inert. `PaymentChoiceSheet` is the one sheet for
   every payment choice (source, speed): centred title, `ListItem` rows at
   least 56 dp tall with one supporting line, an optional trailing fact and a
-  reserved check slot, optional links under a `HorizontalDivider` (title,
+  reserved check slot, optional links under a `CanvasDivider` (title,
   value, chevron) and one footnote. Custom fee, Coins and Speed up are
   `CashuModalBottomSheet`s.
   Why: the wallet decides and says so in one quiet row; a list of sources
   with their balance and fee is Android's native picker for this, holds a
   third rail without new UI, and never asks the user a yes/no question about
   "privacy".
-- **On-chain Review layout** (2026-12-10): the recipient is the sheet's pinned
-  "To" row only (no second "To" row in the body), the hero sits at
-  `OnchainReviewTopFraction` with `OnchainReviewHeroMinHeight` (shorter than the
-  mint review's), and "Custom" is a compact `GhostButton` at the end of the
-  "Network fee" line. The line under the tiers reads "~1 hr · 2 sat/vB" once
-  estimates load and the arrival hint alone before, with the fee as a skeleton:
-  no rate is ever shown before the server's estimates. When estimates fail or the
-  server gives none, the standard `FeeTierRates.Fallback` rates are used with a
-  caution `InlineNotice` saying so (and "Try again" after a failure).
-  Why: Fee, Total and Coins must be visible above Send on a Pixel-size phone at
-  the default font scale without scrolling; an invented rate must never look
-  like an estimate.
 - **Possibly sent** (2026-12-10): when an on-chain broadcast fails without the
   server confirming a refusal, Send shows `PaymentStatusScreen` in its pending
   face (`awaitingMint`, the pending clock), "Checking payment…" while it asks

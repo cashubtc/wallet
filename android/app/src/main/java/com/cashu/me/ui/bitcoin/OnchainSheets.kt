@@ -69,6 +69,7 @@ import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.withMonoDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -104,6 +105,7 @@ internal fun CustomFeeSheet(
     onDone: (Double) -> Unit,
     onDismiss: () -> Unit,
     minimumRate: Double = FeeTierRates.MinimumRate,
+    rates: FeeTierRates? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismissAction(sheetState)
@@ -111,6 +113,14 @@ internal fun CustomFeeSheet(
         mutableStateOf(initialRate?.let { TransactionDisplay.formatFeeRate(it).removeSuffix(" sat/vB") }.orEmpty())
     }
     val parsed = parseCustomFeeRate(text, minimumRate)
+    val footerText = if (rates != null) {
+        "Current network rates: Slow ${TransactionDisplay.formatFeeRate(rates.slow)}, " +
+            "Normal ${TransactionDisplay.formatFeeRate(rates.normal)}, " +
+            "Fast ${TransactionDisplay.formatFeeRate(rates.fast)}. " +
+            "Miners take the fee; it isn't refunded."
+    } else {
+        "A higher rate confirms sooner. Miners take the fee; it isn't refunded."
+    }
     CashuModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -137,7 +147,7 @@ internal fun CustomFeeSheet(
                     modifier = Modifier.fillMaxWidth().testTag(CustomFeeFieldTag),
                 )
                 SettingsFooterText(
-                    text = "A higher rate confirms sooner. Miners take the fee; it isn't refunded.",
+                    text = footerText,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 )
                 PrimaryButton(
@@ -272,7 +282,7 @@ private fun CoinRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = formatter.formatWalletSats(coin.amountSat, useBitcoinSymbol),
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.withMonoDigits(),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
             )
             Text(
@@ -405,6 +415,7 @@ internal fun SpeedUpSheet(
                         onSelect = { selection = it },
                         onCustom = { customOpen = true },
                         onRetry = { ratesAttempt += 1 }.takeIf { ratesFailed },
+                        tiers = listOf(FeeTier.Normal, FeeTier.Fast),
                     )
                     DetailNotes(notes = listOfNotNull(previewError?.let { DetailNote(it, NoticeSeverity.Error) }))
                     PrimaryButton(
@@ -440,6 +451,7 @@ internal fun SpeedUpSheet(
     if (customOpen) {
         CustomFeeSheet(
             initialRate = (selection as? FeeSelection.Custom)?.satPerVb ?: rates?.fast,
+            rates = rates?.takeUnless { ratesFailed || it.isFallback },
             onDone = { rate ->
                 customOpen = false
                 selection = FeeSelection.Custom(rate)

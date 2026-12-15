@@ -140,19 +140,24 @@ class UnifiedWalletTest {
     fun `the on-chain detail names Savings, fee, fee rate and confirmations`() {
         val onchain = OnchainRailState(
             decision = available,
-            tipHeight = 120,
-            transactions = listOf(tx("out1", OnchainDirection.Outgoing, 500, height = 100, fee = 141)),
+            tipHeight = 100_020,
+            transactions = listOf(tx("out1", OnchainDirection.Outgoing, 500, height = 100_000, fee = 141)),
         )
         val row = UnifiedWallet.merge(WalletState(), onchain, now).transactions.single()
         val fields = TransactionDisplay.detailFields(row).associate { it.label to it.value }
         assertFalse(fields.containsKey("Private"))
-        assertEquals("21 confirmations", fields["Status"])
+        assertEquals("Confirmed, 21 confirmations", fields["Status"])
         assertEquals("2 sat/vB", fields["Fee rate"])
-        assertEquals("100", fields["Block height"])
+        assertEquals("100,000", fields["Block height"])
         assertTrue(fields.containsKey("To"))
         assertTrue(fields.containsKey("Network fee"))
         assertEquals("Savings", fields["From"])
         assertEquals("out1", TransactionDisplay.detailFields(row).single { it.label == "Transaction ID" }.copyValue)
+        val symbolFields = TransactionDisplay.detailFields(row, useBitcoinSymbol = true).associate { it.label to it.value }
+        assertEquals("₿500", symbolFields["Amount"])
+        assertEquals("₿141", symbolFields["Network fee"])
+        assertEquals("Pending, 0 of 3 confirmations", TransactionDisplay.onchainStatusText(0))
+        assertEquals("Confirmed, 2 of 3 confirmations", TransactionDisplay.onchainStatusText(2))
     }
 
     @Test

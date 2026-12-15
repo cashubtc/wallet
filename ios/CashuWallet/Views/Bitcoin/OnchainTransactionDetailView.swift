@@ -343,6 +343,7 @@ struct OnchainSpeedUpSheet: View {
             }
         }
         .presentationDetents([.medium])
+        .canvasSheetBackground()
         .interactiveDismissDisabled(isSending)
     }
 

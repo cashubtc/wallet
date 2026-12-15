@@ -165,10 +165,10 @@ final class OnchainActivationFundsTests: XCTestCase {
         )
     }
 
-    func testAnOverrideToAnEmptyNetworkDoesNotHideFunds() {
+    func testTheUsersOverrideWinsOverFundsElsewhere() {
         XCTAssertEqual(
             OnchainRailActivation.resolve(input(mints: ["https://mint.example.com"], override: .testnet, retained: [.bitcoin], funded: [.bitcoin]))?.network,
-            .bitcoin
+            .testnet
         )
     }
 
@@ -498,7 +498,12 @@ final class BdkOnchainSendSafetyTests: XCTestCase {
     }
 
     func testADefiniteRejectionReleasesTheCoins() async throws {
-        let server = try CannedHTTPServer(status: 400, body: "sendrawtransaction RPC error: bad-txns-inputs-missingorspent")
+        let server = try CannedHTTPServer(
+            status: 400,
+            body: "sendrawtransaction RPC error: bad-txns-inputs-missingorspent",
+            getStatus: 404,
+            getBody: "Transaction not found"
+        )
         defer { server.stop() }
         let service = try await service()
         await service.setServer(.esplora(server.url))
@@ -517,6 +522,34 @@ final class BdkOnchainSendSafetyTests: XCTestCase {
         XCTAssertTrue(coins.contains { $0.outpoint == coin }, "nothing went out: the coin is free again")
         let again = try await service.previewSend(draft)
         XCTAssertEqual(again.inputs, [coin])
+    }
+
+    func testARejectionWithFailedLookupKeepsCoinsReserved() async throws {
+        let server = try CannedHTTPServer(
+            status: 400,
+            body: "sendrawtransaction RPC error: bad-txns-inputs-missingorspent",
+            getStatus: 500,
+            getBody: "Internal server error"
+        )
+        defer { server.stop() }
+        let service = try await service()
+        await service.setServer(.esplora(server.url))
+        let coin = try await service.testingRecordUnconfirmedPayment(amount: 50_000, to: .change, index: 0, seed: 0x37)
+        let to = try await recipient(service)
+        let draft = OnchainSendDraft(address: to, amount: 40_000, sendMax: false, feeRateSatPerVb: 1, coins: nil)
+        let preview = try await service.previewSend(draft)
+
+        do {
+            _ = try await service.send(draft, reviewed: preview)
+            XCTFail("ambiguous lookup must not release coins")
+        } catch let error as OnchainWalletError {
+            guard case .possiblySent = error else {
+                XCTFail("expected .possiblySent, got \(error)")
+                return
+            }
+        }
+        let coins = try await service.coins()
+        XCTAssertFalse(coins.contains { $0.outpoint == coin }, "coins stay reserved when lookup cannot confirm absence")
     }
 
     func testAnAlreadyKnownTransactionCountsAsSent() async throws {
@@ -540,12 +573,18 @@ private final class CannedHTTPServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "canned-http")
     let url: String
 
-    init(status: Int, body: String) throws {
+    init(status: Int, body: String, getStatus: Int? = nil, getBody: String? = nil) throws {
         listener = try NWListener(using: .tcp, on: .any)
-        let response = "HTTP/1.1 \(status) Status\r\nContent-Type: text/plain\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        let defaultResponse = "HTTP/1.1 \(status) Status\r\nContent-Type: text/plain\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        let getResponse = getStatus.map { gs in
+            let gb = getBody ?? body
+            return "HTTP/1.1 \(gs) Status\r\nContent-Type: text/plain\r\nContent-Length: \(gb.utf8.count)\r\nConnection: close\r\n\r\n\(gb)"
+        }
         listener.newConnectionHandler = { [queue] connection in
             connection.start(queue: queue)
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { _, _, _, _ in
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, _, _ in
+                let isGet = data.flatMap { String(data: $0, encoding: .utf8) }?.hasPrefix("GET ") == true
+                let response = (isGet ? getResponse : nil) ?? defaultResponse
                 connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in
                     connection.cancel()
                 })

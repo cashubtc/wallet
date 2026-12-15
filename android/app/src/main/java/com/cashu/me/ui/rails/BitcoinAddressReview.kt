@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -44,10 +45,12 @@ import com.cashu.me.ui.components.SkeletonValue
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.noteColor
 import com.cashu.me.ui.components.paymentDetailWidth
+import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.send.PaymentConfirmationAmount
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
+import com.cashu.me.ui.theme.withMonoDigits
 
 /**
  * What the shared Bitcoin-address review shows (docs/product/onchain-wallet.md
@@ -105,6 +108,7 @@ internal data class SpeedOption(
      * or the mint's reserve ("Fee up to 1,554 sat").
      */
     val detail: String? = null,
+    val enabled: Boolean = true,
 )
 
 /**
@@ -141,6 +145,7 @@ internal fun BitcoinAddressReview(
     onSpeed: () -> Unit = {},
 ) {
     val formatter = context.formatter
+    val scroll = rememberScrollState()
     BoxWithConstraints(modifier = Modifier.fillMaxSize().testTag(BitcoinReviewTags.Root)) {
         val scaffoldHeight = maxHeight
         Column(
@@ -149,24 +154,29 @@ internal fun BitcoinAddressReview(
                 .padding(horizontal = CashuTheme.spacing.comfortable),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = CashuTheme.spacing.section),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .scrollEndDivider(scroll, CashuTheme.colors.canvasDivider),
             ) {
-                // One compact hero for every Bitcoin-address review, so the
-                // rows sit above Send on a phone-size screen.
-                Spacer(Modifier.height(scaffoldHeight * BitcoinReviewTopFraction))
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(BitcoinReviewHeroHeight)
-                        .testTag(BitcoinReviewTags.Hero),
-                    contentAlignment = Alignment.Center,
+                        .verticalScroll(scroll)
+                        .padding(bottom = CashuTheme.spacing.section),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    // One compact hero for every Bitcoin-address review, so the
+                    // rows sit above Send on a phone-size screen.
+                    Spacer(Modifier.height(scaffoldHeight * BitcoinReviewTopFraction))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = BitcoinReviewHeroHeight)
+                            .testTag(BitcoinReviewTags.Hero),
+                        contentAlignment = Alignment.Center,
+                    ) {
                     AnimatedContent(
                         targetState = model.amountSat,
                         transitionSpec = { quietFade() },
@@ -237,6 +247,7 @@ internal fun BitcoinAddressReview(
                     )
                     NoteLine(model.note)
                 }
+                }
             }
             PrimaryButton(
                 text = "Send ${formatter.formatWalletSats(model.amountSat, context.useBitcoinSymbol)}",
@@ -289,6 +300,7 @@ internal fun SpeedSheet(speed: SpeedModel, onDismiss: () -> Unit) {
                 supporting = "Arrives in ${tier.arrivalHint}",
                 trailing = option.detail,
                 selected = speed.selected == tier,
+                enabled = option.enabled,
                 contentDescription = listOfNotNull(
                     "${tier.title}, arrives in ${tier.spokenArrivalHint}",
                     option.detail,
@@ -375,7 +387,7 @@ internal fun BitcoinValueRow(
                     Text(
                         text = shown ?: "0,000 sat",
                         style = if (monospaced) {
-                            MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+                            MaterialTheme.typography.bodyMedium.withMonoDigits()
                         } else {
                             MaterialTheme.typography.bodyMedium
                         },
@@ -400,37 +412,65 @@ internal fun BitcoinValueRow(
     }
 }
 
-/** The one note line: always two lines tall, empty or not, with an optional action at its end. */
+/** The one note line: two lines tall at default scale, expanding cleanly at accessibility font sizes. */
 @Composable
 private fun NoteLine(note: ReviewNote?) {
-    Row(
-        modifier = Modifier
-            .paymentDetailWidth()
-            .heightIn(min = BitcoinReviewRowHeight)
-            .padding(horizontal = CashuTheme.spacing.comfortable)
-            .semantics { liveRegion = LiveRegionMode.Polite }
-            .testTag(BitcoinReviewTags.Note),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AnimatedContent(
-            targetState = note?.text.orEmpty() to note?.severity,
-            transitionSpec = { quietFade() },
-            modifier = Modifier.weight(1f),
-            label = "bitcoin-review-note",
-        ) { (text, severity) ->
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = severity?.let { noteColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                minLines = 2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+    val largeFont = LocalDensity.current.fontScale > 1.3f
+    val action = note?.onAction
+    val label = note?.actionLabel
+    if (largeFont) {
+        Column(
+            modifier = Modifier
+                .paymentDetailWidth()
+                .heightIn(min = BitcoinReviewRowHeight)
+                .padding(horizontal = CashuTheme.spacing.comfortable)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag(BitcoinReviewTags.Note),
+        ) {
+            AnimatedContent(
+                targetState = note?.text.orEmpty() to note?.severity,
+                transitionSpec = { quietFade() },
+                label = "bitcoin-review-note",
+            ) { (text, severity) ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = severity?.let { noteColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                    minLines = 2,
+                )
+            }
+            if (action != null && label != null) {
+                GhostButton(text = label, onClick = action, context = TextButtonContext.Compact)
+            }
         }
-        val action = note?.onAction
-        val label = note?.actionLabel
-        if (action != null && label != null) {
-            GhostButton(text = label, onClick = action, context = TextButtonContext.Compact)
+    } else {
+        Row(
+            modifier = Modifier
+                .paymentDetailWidth()
+                .heightIn(min = BitcoinReviewRowHeight)
+                .padding(horizontal = CashuTheme.spacing.comfortable)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag(BitcoinReviewTags.Note),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AnimatedContent(
+                targetState = note?.text.orEmpty() to note?.severity,
+                transitionSpec = { quietFade() },
+                modifier = Modifier.weight(1f),
+                label = "bitcoin-review-note",
+            ) { (text, severity) ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = severity?.let { noteColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (action != null && label != null) {
+                GhostButton(text = label, onClick = action, context = TextButtonContext.Compact)
+            }
         }
     }
 }

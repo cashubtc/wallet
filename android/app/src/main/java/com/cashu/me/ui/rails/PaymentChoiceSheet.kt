@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -40,11 +39,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.ui.components.CanvasDivider
 import com.cashu.me.ui.components.CashuModalBottomSheet
 import com.cashu.me.ui.components.CompactSheetContent
 import com.cashu.me.ui.components.FlowSheetTitle
 import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.withMonoDigits
 
 /** One row of a [PaymentChoiceSheet]. */
 data class PaymentChoiceRow(
@@ -153,13 +154,10 @@ internal fun PaymentChoiceList(
                 }
             }
             if (links.isNotEmpty()) {
-                HorizontalDivider(
-                    thickness = ChoiceHairline,
-                    color = CashuTheme.colors.canvasDivider,
-                    modifier = Modifier.padding(
-                        horizontal = CashuTheme.spacing.comfortable,
-                        vertical = CashuTheme.spacing.micro,
-                    ),
+                CanvasDivider(
+                    leadingInset = CashuTheme.spacing.comfortable,
+                    trailingInset = CashuTheme.spacing.comfortable,
+                    modifier = Modifier.padding(vertical = CashuTheme.spacing.micro),
                 )
                 links.forEach { link ->
                     LinkItem(
@@ -236,7 +234,7 @@ private fun ChoiceItem(row: PaymentChoiceRow, onClick: () -> Unit) {
                 row.trailing?.let { trailing ->
                     Text(
                         text = trailing,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.bodyMedium.withMonoDigits(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
                         maxLines = 1,
                     )
@@ -282,7 +280,7 @@ private fun LinkItem(link: PaymentChoiceLink, onClick: () -> Unit) {
                 link.value?.let { value ->
                     Text(
                         text = value,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.bodyMedium.withMonoDigits(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
@@ -308,6 +306,4 @@ object PaymentChoiceTags {
 }
 
 private val ChoiceRowMinHeight = 56.dp
-// Matches iOS Color(.separator) at @2x, as the canvas dividers do.
-private val ChoiceHairline = 0.5.dp
 private const val DisabledChoiceAlpha = 0.38f

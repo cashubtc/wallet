@@ -376,11 +376,12 @@ struct PaymentStatusView: View {
         .frame(width: 72, height: 72)
     }
 
-    /// Shown only once the outcome is complete; until then it holds its place
-    /// invisibly, like the processing face's reserved Done.
+    /// Shown only once the outcome is complete (including broadcast on-chain
+    /// sends whose explorer link is immediately actionable); until then it
+    /// holds its place invisibly, like the processing face's reserved Done.
     private func successActionButton(_ cta: FailureCTA) -> some View {
         let shown: Bool = {
-            if case .success = phase { return !settlementPending }
+            if case .success = phase { return true }
             return false
         }()
         return Button(action: cta.action) { Text(cta.title) }

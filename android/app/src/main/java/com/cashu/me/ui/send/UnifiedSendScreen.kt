@@ -1582,7 +1582,6 @@ private fun SendStatusTerminal(
             is SendStatus.Sending -> "Processing…"
             is SendStatus.Sent -> when {
                 bitcoinSend -> "Bitcoin sent"
-                status.onchain != null -> "Sent on-chain"
                 settlementPending -> "Payment processing"
                 else -> "Payment sent"
             }

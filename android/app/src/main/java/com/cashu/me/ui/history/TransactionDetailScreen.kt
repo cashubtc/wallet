@@ -135,12 +135,13 @@ fun TransactionReceiptSheet(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Pending mint-quote rows use id == quoteId; after mint CDK swaps in a new
-    // transaction id with the same quoteId. Keep the open-time identity so the
-    // sheet can follow Pending → Completed without going blank.
+    // transaction id with the same quoteId. For RBF speed-ups, followedId tracks
+    // the replacement txid so the sheet stays open on the bumped payment (iOS parity).
+    var followedId by remember(transaction.id) { mutableStateOf(transaction.id) }
     var openSnapshot by remember(transaction.id) { mutableStateOf(transaction) }
-    val resolved = remember(walletState.transactions, transaction.id, openSnapshot) {
+    val resolved = remember(walletState.transactions, followedId, openSnapshot) {
         walletState.transactions.liveDetail(
-            openId = transaction.id,
+            openId = followedId,
             openQuoteId = openSnapshot.quoteId ?: openSnapshot.id,
         )
     }
@@ -207,8 +208,12 @@ fun TransactionReceiptSheet(
     val uses24HourClock = DateDisplay.systemUses24HourClock
     // Private: Yes/No appears once the wallet has a second rail to compare with.
     val showsPrivacy = current.onchainRail != null || rails?.isOnchainAvailable == true
-    val fields = remember(current, walletState.mints, uses24HourClock, showsPrivacy) {
-        TransactionDisplay.detailFields(current, showsPrivacy = showsPrivacy) {
+    val fields = remember(current, walletState.mints, uses24HourClock, showsPrivacy, settings.useBitcoinSymbol) {
+        TransactionDisplay.detailFields(
+            current,
+            showsPrivacy = showsPrivacy,
+            useBitcoinSymbol = settings.useBitcoinSymbol,
+        ) {
             com.cashu.me.Core.mintDisplayName(it, walletState.mints)
         }
             .filterNot { it.label == "Memo" }
@@ -473,11 +478,16 @@ fun TransactionReceiptSheet(
                 useBitcoinSymbol = settings.useBitcoinSymbol,
                 btcPrice = priceState.btcPrice.takeIf { settings.showFiatBalance && it > 0 },
                 currencyCode = priceState.currencyCode,
-                onDone = {
+                onDone = { result ->
                     speedUpOpen = false
                     confirmationToastController?.show("Payment sped up")
-                    // The replacement takes this payment's place in History.
-                    dismiss { onDismissRequest() }
+                    // Follow the replacement in place so the user sees its new fee and txid (iOS parity).
+                    val replacementTxid = result.txid?.takeIf { it.isNotBlank() }
+                    if (replacementTxid != null) {
+                        followedId = com.cashu.me.Core.Rails.Onchain.onchainActivityId(replacementTxid)
+                    } else {
+                        dismiss { onDismissRequest() }
+                    }
                 },
                 onDismiss = { speedUpOpen = false },
             )

@@ -74,7 +74,7 @@ object TransactionDisplay {
 
     // Explicit, monochrome lifecycle text in the shared receipt inspector.
     fun statusText(transaction: WalletTransaction): String = when {
-        transaction.onchainRail != null -> onchainConfirmationsText(transaction.onchainRail.confirmations)
+        transaction.onchainRail != null -> onchainStatusText(transaction.onchainRail.confirmations)
         // Says which leg is outstanding while the transfer is in flight.
         transaction.transfer != null ->
             if (transaction.status == TransactionStatus.Completed) "Completed" else transaction.displayStatusText
@@ -159,13 +159,14 @@ object TransactionDisplay {
         // Once the wallet has Savings, a Bitcoin payment's source is named
         // ("Spending · <mint>"); a Cashu-only wallet's receipts stay as they were.
         showsPrivacy: Boolean = false,
+        useBitcoinSymbol: Boolean = false,
         mintName: (String) -> String = ::mintHost,
     ): List<TransactionDetailField> =
-        bitcoinSendDetailFields(transaction, showsPrivacy, mintName)
-            ?: transaction.onchainRail?.let { onchainDetailFields(transaction, it) } ?: buildList {
+        bitcoinSendDetailFields(transaction, showsPrivacy, useBitcoinSymbol, mintName)
+            ?: transaction.onchainRail?.let { onchainDetailFields(transaction, it, useBitcoinSymbol) } ?: buildList {
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
-            if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit)))
+            if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit, useBitcoinSymbol)))
             transaction.transfer?.let { transfer ->
                 // Both ends are the user's own mints; the Lightning payment
                 // between them is plumbing, so its proof is not shown.
@@ -222,6 +223,7 @@ object TransactionDisplay {
     private fun bitcoinSendDetailFields(
         transaction: WalletTransaction,
         showsPrivacy: Boolean,
+        useBitcoinSymbol: Boolean,
         mintName: (String) -> String,
     ): List<TransactionDetailField>? {
         if (transaction.type != TransactionType.Outgoing) return null
@@ -229,7 +231,7 @@ object TransactionDisplay {
         if (rail == null && transaction.kind != TransactionKind.Onchain) return null
         val unit = transaction.unit
         return buildList {
-            add(TransactionDetailField("Amount", formatNativeAmount(transaction.amount, unit)))
+            add(TransactionDetailField("Amount", formatNativeAmount(transaction.amount, unit, useBitcoinSymbol), monospaced = true))
             transaction.invoice?.let(PaymentRequestParser::normalizeBitcoinRequest)?.let { address ->
                 add(
                     TransactionDetailField(
@@ -245,7 +247,7 @@ object TransactionDisplay {
                 TransactionDetailField(
                     "Network fee",
                     when {
-                        transaction.fee > 0 -> formatNativeAmount(transaction.fee, unit)
+                        transaction.fee > 0 -> formatNativeAmount(transaction.fee, unit, useBitcoinSymbol)
                         // Not known until it settles; the Status row already says Pending (iOS shows "—" too).
                         transaction.status == TransactionStatus.Pending -> "—"
                         else -> "No fee"
@@ -253,7 +255,7 @@ object TransactionDisplay {
                     monospaced = true,
                 ),
             )
-            add(TransactionDetailField("Total", formatNativeAmount(transaction.amount + transaction.fee, unit), monospaced = true))
+            add(TransactionDetailField("Total", formatNativeAmount(transaction.amount + transaction.fee, unit, useBitcoinSymbol), monospaced = true))
             val from = when {
                 rail != null -> SavingsSource
                 // Without Savings there is one source, named by its mint.
@@ -264,7 +266,9 @@ object TransactionDisplay {
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
             rail?.feeRateSatPerVb?.let { add(TransactionDetailField("Fee rate", formatFeeRate(it), monospaced = true)) }
-            rail?.blockHeight?.let { add(TransactionDetailField("Block height", it.toString(), monospaced = true)) }
+            rail?.blockHeight?.let {
+                add(TransactionDetailField("Block height", AmountFormatter().grouped(it.toLong()), monospaced = true))
+            }
             (rail?.txid ?: transaction.preimage)?.let { txid ->
                 add(
                     TransactionDetailField(
@@ -288,6 +292,7 @@ object TransactionDisplay {
     private fun onchainDetailFields(
         transaction: WalletTransaction,
         details: com.cashu.me.Models.OnchainRailDetails,
+        useBitcoinSymbol: Boolean,
     ): List<TransactionDetailField> = buildList {
         val incoming = transaction.type == TransactionType.Incoming
         add(TransactionDetailField(if (incoming) "To" else "From", SavingsSource))
@@ -303,14 +308,22 @@ object TransactionDisplay {
                 ),
             )
         }
-        if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit)))
+        if (transaction.fee > 0) {
+            add(
+                TransactionDetailField(
+                    "Fee",
+                    formatNativeAmount(transaction.fee, transaction.unit, useBitcoinSymbol),
+                    monospaced = true,
+                ),
+            )
+        }
         details.feeRateSatPerVb?.takeIf { transaction.type == TransactionType.Outgoing }?.let {
             add(TransactionDetailField("Fee rate", formatFeeRate(it), monospaced = true))
         }
         add(TransactionDetailField("Status", statusText(transaction)))
         add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
         details.blockHeight?.let {
-            add(TransactionDetailField("Block height", it.toString(), monospaced = true))
+            add(TransactionDetailField("Block height", AmountFormatter().grouped(it.toLong()), monospaced = true))
         }
         add(
             TransactionDetailField(
@@ -330,6 +343,16 @@ object TransactionDisplay {
         else -> "${AmountFormatter().grouped(confirmations.toLong())} confirmations"
     }
 
+    /** Receipt Status text for a Savings payment (iOS `OnchainTransactionDetailView.statusText` parity). */
+    fun onchainStatusText(confirmations: Int): String {
+        val settled = com.cashu.me.Models.OnchainRailDetails.SettledConfirmations
+        return when {
+            confirmations <= 0 -> "Pending, 0 of $settled confirmations"
+            confirmations < settled -> "Confirmed, $confirmations of $settled confirmations"
+            else -> "Confirmed, ${AmountFormatter().grouped(confirmations.toLong())} confirmations"
+        }
+    }
+
     /** "2 sat/vB", "1.5 sat/vB". */
     fun formatFeeRate(satPerVb: Double): String {
         val rounded = kotlin.math.round(satPerVb * 10.0) / 10.0
@@ -342,9 +365,9 @@ object TransactionDisplay {
     internal fun middleTruncated(value: String): String =
         if (value.length > 16) "${value.take(8)}…${value.takeLast(6)}" else value
 
-    internal fun formatNativeAmount(amount: Long, unit: String): String =
+    internal fun formatNativeAmount(amount: Long, unit: String, useBitcoinSymbol: Boolean = false): String =
         if (CurrencyRegistry.isSatoshiUnit(unit)) {
-            AmountFormatter().formatSats(amount, includeUnit = true, useBitcoinSymbol = false)
+            AmountFormatter().formatSats(amount, includeUnit = true, useBitcoinSymbol = useBitcoinSymbol)
         } else {
             CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
         }

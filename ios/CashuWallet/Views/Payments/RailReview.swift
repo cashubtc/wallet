@@ -637,6 +637,7 @@ struct BitcoinAddressReviewBody<RouteRow: View>: View {
     let context: RailReviewContext
     @ViewBuilder let routeRow: () -> RouteRow
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var settings = SettingsManager.shared
     @State private var sheet: RailReviewAction?
 
@@ -733,17 +734,24 @@ struct BitcoinAddressReviewBody<RouteRow: View>: View {
 
     /// One line, always reserved, for the plan's note or the rail's problem.
     private var noteLine: some View {
-        Text(note?.text ?? " ")
-            .font(.footnote)
-            .foregroundStyle((note?.severity ?? .info).noteForeground)
-            .lineLimit(2, reservesSpace: true)
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 12)
-            .paymentDetailColumn()
-            .contentTransition(.opacity)
-            .accessibilityHidden(note == nil)
-            .accessibilityIdentifier("cashu.send.review.note")
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                Text(note?.text ?? " ")
+                    .lineLimit(nil)
+            } else {
+                Text(note?.text ?? " ")
+                    .lineLimit(2, reservesSpace: true)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle((note?.severity ?? .info).noteForeground)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 12)
+        .paymentDetailColumn()
+        .contentTransition(.opacity)
+        .accessibilityHidden(note == nil)
+        .accessibilityIdentifier("cashu.send.review.note")
     }
 }
 
@@ -812,6 +820,7 @@ private struct RailReviewSheet: View {
                     supporting: "Arrives in \(option.tier.arrivalHint)",
                     trailing: option.detail,
                     isSelected: rows.speed.selected == option.tier,
+                    isEnabled: option.detail != nil,
                     spokenTitle: "\(option.tier.title), arrives in \(option.tier.spokenArrivalHint)",
                     inputLabels: [option.tier.title],
                     identifier: "cashu.send.speed.\(option.tier.rawValue)"

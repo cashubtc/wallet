@@ -108,6 +108,9 @@ private struct BitcoinSettingsContent: View {
             BitcoinNavRow(title: "Coins", icon: "circle.grid.2x2", value: nil) {
                 BitcoinCoinsView(rail: rail)
             }
+        }
+
+        SettingsSectionGroup("Backup") {
             BitcoinNavRow(title: "Export public descriptor", icon: "eye", value: nil) {
                 BitcoinDescriptorExportView(rail: rail)
             }
@@ -116,11 +119,26 @@ private struct BitcoinSettingsContent: View {
             Text(BitcoinSettingsCopy.descriptorFooter)
         }
 
+        if let otherFundedNote = otherFundedNetworksNote {
+            InlineNotice(message: otherFundedNote, severity: .caution)
+                .padding(.top, 12)
+        }
+
         SettingsSectionGroup("Advanced") {
             BitcoinNavRow(title: "Advanced", icon: "gearshape.2", value: rail.network?.displayName) {
                 BitcoinAdvancedSettingsView(rail: rail)
             }
         }
+    }
+
+    private var otherFundedNetworksNote: String? {
+        guard let active = rail.network else { return nil }
+        let others = OnchainNetwork.allCases.filter {
+            $0 != active && OnchainRailSettings.shared.fundedNetworks.contains($0)
+        }
+        guard !others.isEmpty else { return nil }
+        let names = others.map(\.displayName).joined(separator: ", ")
+        return "You also have Savings funds on \(names). Switch Network in Advanced to access them."
     }
 
     private var syncStatus: String {
@@ -416,6 +434,7 @@ struct BitcoinCoinsView: View {
             }
         }
         .navigationTitle("Coins")
+        .canvasSheetBackground()
         .task { await load() }
         .refreshable { await load() }
     }
@@ -503,7 +522,7 @@ struct BitcoinDescriptorExportView: View {
 
     private func descriptorText(_ text: String) -> some View {
         Text(text)
-            .font(.footnote)
+            .cashuText(.monoCaption)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)

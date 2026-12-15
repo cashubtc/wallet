@@ -1,30 +1,16 @@
 package com.cashu.me.ui.bitcoin
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -42,27 +28,23 @@ import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
 import com.cashu.me.Core.Rails.Onchain.OnchainQuoteOptions
 import com.cashu.me.Core.Rails.RailQuoteResult
 import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.ui.components.DetailNote
-import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.NoticeSeverity
-import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SkeletonValue
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.paymentDetailWidth
 import com.cashu.me.ui.rails.BitcoinReviewModel
 import com.cashu.me.ui.rails.BitcoinReviewState
-import com.cashu.me.ui.rails.railShortfallText
 import com.cashu.me.ui.rails.RailReviewContext
 import com.cashu.me.ui.rails.ReviewNote
 import com.cashu.me.ui.rails.SpeedModel
 import com.cashu.me.ui.rails.SpeedOption
 import com.cashu.me.ui.rails.firstSentence
+import com.cashu.me.ui.rails.railShortfallText
 import com.cashu.me.ui.rails.reviewNote
-import com.cashu.me.ui.send.PaymentConfirmationAmount
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.withMonoDigits
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -103,6 +85,7 @@ internal fun onchainBitcoinReviewModel(
     }
     val coins = options.coins
     val arrives = onchainSpeedValue(options.fee, detail.rates, detail.ratesFailed)
+    val tiersAvailable = !detail.ratesFailed && !detail.rates.isFallback
     return BitcoinReviewModel(
         amountSat = priced?.amountSat ?: context.amountSats.takeUnless { detail.sendMax } ?: detail.spendableSat,
         speed = SpeedModel(
@@ -110,7 +93,11 @@ internal fun onchainBitcoinReviewModel(
             value = arrives.first,
             spokenValue = arrives.second,
             options = FeeTier.fastestFirst.map { tier ->
-                SpeedOption(tier, TransactionDisplay.formatFeeRate(detail.rates.rate(tier)))
+                SpeedOption(
+                    tier = tier,
+                    detail = if (tiersAvailable) TransactionDisplay.formatFeeRate(detail.rates.rate(tier)) else null,
+                    enabled = tiersAvailable,
+                )
             },
             footnote = "A higher fee confirms sooner.",
             onSelect = { tier -> choose(options.copy(fee = FeeSelection.Tier(tier))) },
@@ -157,6 +144,7 @@ internal fun OnchainReviewSheets(
     if (state.customFeeOpen) {
         CustomFeeSheet(
             initialRate = (options.fee as? FeeSelection.Custom)?.satPerVb ?: detail.rates.normal,
+            rates = detail.rates.takeUnless { detail.ratesFailed || it.isFallback },
             onDone = { rate ->
                 state.customFeeOpen = false
                 state.choose(options.copy(fee = FeeSelection.Custom(rate)), detail.options, context)
@@ -236,6 +224,7 @@ internal fun FeePicker(
     onSelect: (FeeSelection) -> Unit,
     onCustom: () -> Unit,
     onRetry: (() -> Unit)?,
+    tiers: List<FeeTier> = FeeTier.entries,
 ) {
     Column(
         modifier = Modifier
@@ -260,7 +249,6 @@ internal fun FeePicker(
                 enabled = rates != null,
             )
         }
-        val tiers = FeeTier.entries
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().testTag(OnchainFeePickerTag)) {
             tiers.forEachIndexed { index, tier ->
                 val selected = (selection as? FeeSelection.Tier)?.tier == tier
@@ -297,7 +285,7 @@ internal fun FeePicker(
                 val fiat = btcPrice?.let { formatter.formatFiat(fee, it, currencyCode) }
                 Text(
                     text = formatter.formatWalletSats(fee, useBitcoinSymbol) + (fiat?.let { " · $it" } ?: ""),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.withMonoDigits(),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.End,
                 )

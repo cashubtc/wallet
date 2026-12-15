@@ -2380,8 +2380,8 @@ struct UnifiedSendView: View {
         let noCandidates = plan?.hasNoCandidates == true
         let note: (text: String, severity: ErrorSeverity)? = plan.flatMap { RouteCopy.note(for: $0, savingsAvailableSat: savingsAvailableSat) }
             ?? (noCandidates ? ("No mint supports \(meltPaymentMethod.displayName) payments.", .caution) : nil)
-            ?? rows.problem.map { ($0, .caution) }
-            ?? errorMessage.map { ($0, errorSeverity == .error ? .caution : errorSeverity) }
+            ?? rows.problem.map { ($0, candidate?.result.failure != nil ? .error : .caution) }
+            ?? errorMessage.map { ($0, errorSeverity) }
         let needsRetry = noCandidates || candidate?.result.failure != nil
         let commit: BitcoinAddressReviewBody<AnyView>.Commit
         if needsRetry {

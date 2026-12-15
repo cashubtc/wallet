@@ -327,7 +327,7 @@ data class OnchainPublicDescriptors(
  */
 sealed class OnchainWalletException(message: String) : Exception(message) {
     class InsufficientFunds(val neededSat: Long, val availableSat: Long) :
-        OnchainWalletException("Not enough in Savings. $availableSat sat available")
+        OnchainWalletException("Not enough in Savings. ${com.cashu.me.Core.AmountFormatter().grouped(availableSat)} sat available")
 
     class InvalidAddress : OnchainWalletException("This address isn't for this Bitcoin network.")
 
@@ -371,13 +371,13 @@ sealed class OnchainWalletException(message: String) : Exception(message) {
         "The Bitcoin network refused the higher fee. Your payment is still on its way; try a higher fee.",
     )
 
-    class NoServer : OnchainWalletException("Set a Bitcoin server in Settings → Bitcoin → Server.")
+    class NoServer : OnchainWalletException("Set a Bitcoin server in Settings → Savings → Server.")
 
     class SeedUnavailable : OnchainWalletException("The wallet seed couldn't be read.")
 
-    class Closed : OnchainWalletException("The on-chain wallet is not open.")
+    class Closed : OnchainWalletException("Savings isn't open.")
 
-    class Failed(message: String = "Something went wrong with the on-chain wallet. Try again.") :
+    class Failed(message: String = "Something went wrong with Savings. Try again.") :
         OnchainWalletException(message)
 }
 

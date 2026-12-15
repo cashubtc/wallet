@@ -60,7 +60,7 @@ enum OnchainBitcoinReview {
                 customRate: customRate,
                 footnote: "A higher fee confirms sooner."
             ),
-            networkFee: quote.map { feeText($0.feeSat, settings: settings) },
+            networkFee: quote.map { AmountFormatter.sats($0.feeSat, useBitcoinSymbol: useSymbol) },
             total: quote.map { AmountFormatter.sats($0.totalSat, useBitcoinSymbol: useSymbol) },
             coins: coins,
             problem: problem
@@ -81,13 +81,6 @@ enum OnchainBitcoinReview {
                 : ("Checking…", "checking the fee rate")
         }
         return (tier.arrivalHint, "in \(tier.spokenArrivalHint)")
-    }
-
-    @MainActor
-    private static func feeText(_ fee: UInt64, settings: SettingsManager) -> String {
-        let sats = AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol)
-        guard settings.showFiatBalance, let fiat = PriceService.shared.formatSatsAsFiat(fee) else { return sats }
-        return "\(sats) · \(fiat)"
     }
 }
 
@@ -157,6 +150,7 @@ struct OnchainCustomFeeSheet: View {
             .onAppear { focused = true }
         }
         .presentationDetents([.medium])
+        .canvasSheetBackground()
     }
 }
 
@@ -233,6 +227,7 @@ struct OnchainCoinPickerSheet: View {
             }
             .task { await load() }
         }
+        .canvasSheetBackground()
     }
 
     private func coinRow(_ coin: OnchainCoin) -> some View {

@@ -338,14 +338,16 @@ fun SourceListSheet(
     PaymentChoiceSheet(
         title = direction.listTitle,
         rows = sources.map { source ->
+            val supporting = RouteSourceCopy.supportingLine(source.supporting, source.fee)
             PaymentChoiceRow(
                 id = RouteSourceTags.source(source.key),
                 title = source.title,
                 // The fee follows the balance on the supporting line, so a
                 // long mint name keeps the title's whole width.
-                supporting = RouteSourceCopy.supportingLine(source.supporting, source.fee),
+                supporting = supporting,
                 selected = source.selected,
                 enabled = source.enabled,
+                contentDescription = "${source.title.replace(" · ", ", ")}, ${supporting.replace(" · ", ", ")}",
             )
         },
         onPick = { id -> sources.firstOrNull { RouteSourceTags.source(it.key) == id }?.let(onSelect) },

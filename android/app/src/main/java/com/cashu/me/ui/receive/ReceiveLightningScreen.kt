@@ -343,8 +343,11 @@ fun ReceiveLightningScreen(
     var onchainShowsQr by remember(displayedQuoteId) { mutableStateOf(false) }
     val onchainShowsPayment = onchainDeposit?.isSeen == true && !onchainShowsQr
     var methodPickerOpen by remember { mutableStateOf(false) }
-    // What the own-address face shows, for the header's Share.
+    // What the own-address face shows, for the header's Share and deposit-seen toggle.
     var ownAddressRequest by remember { mutableStateOf<RailReceiveRequest?>(null) }
+    var ownAddressDepositSeen by remember(ownAddressRequest?.address) { mutableStateOf(false) }
+    var ownAddressShowsQr by remember(ownAddressRequest?.address) { mutableStateOf(false) }
+    val ownAddressShowsPayment = ownAddressDepositSeen && !ownAddressShowsQr
 
     var technicalDetailsOpen by remember(displayedQuote?.id) { mutableStateOf(false) }
     val detailRequest = cashuRequestState.requests.firstOrNull { it.quoteId == displayedQuote?.id }
@@ -1008,6 +1011,21 @@ fun ReceiveLightningScreen(
                                 }
                             },
                         )
+                        if (ownAddressDepositSeen) {
+                            DropdownMenuItem(
+                                text = { Text(if (ownAddressShowsPayment) "Show QR Code" else "Show Payment") },
+                                leadingIcon = {
+                                    Icon(
+                                        if (ownAddressShowsPayment) Icons.Outlined.QrCode else Icons.Outlined.CurrencyBitcoin,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    displayActionsOpen = false
+                                    ownAddressShowsQr = ownAddressShowsPayment
+                                },
+                            )
+                        }
                     }
                 } else if (current is ReceiveLnFace.Input) {
                     // Method picker rides the header (iOS parity): an icon
@@ -1527,6 +1545,10 @@ fun ReceiveLightningScreen(
                         formatSats = { formatter.formatWalletSats(it, settings.useBitcoinSymbol) },
                         // Copied, shared, or paid: the own address was committed to (§1).
                         onRequestUsed = ::commitReceivePrivacy,
+                        showsQr = ownAddressShowsQr,
+                        onDepositSeenChanged = { ownAddressDepositSeen = it },
+                        onDone = onClose,
+                        useBitcoinSymbol = settings.useBitcoinSymbol,
                     )
                 }
 
