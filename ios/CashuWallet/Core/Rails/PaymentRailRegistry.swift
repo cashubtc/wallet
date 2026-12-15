@@ -6,6 +6,7 @@ import SwiftUI
 /// state kept outside the CDK database is cleared with it.
 @MainActor
 protocol WalletBoundaryParticipant: AnyObject {
+    func pauseForWalletBoundary() async
     func resetForWalletBoundary() async
 }
 
@@ -193,6 +194,10 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
         case .background: onchain.setForeground(false)
         default: break
         }
+    }
+
+    func pauseForWalletBoundary() async {
+        await onchain.pauseForWalletBoundary()
     }
 
     func resetForWalletBoundary() async {

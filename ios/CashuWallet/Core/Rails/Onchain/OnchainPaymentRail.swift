@@ -37,6 +37,10 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
     private var activationTask: Task<Void, Never>?
     private var syncTask: Task<Void, Never>?
     private var pollTask: Task<Void, Never>?
+    /// Serializes send, speed-up, confirmBroadcast and rescan so actor
+    /// reentrancy cannot run concurrent broadcasts or wipe an active send.
+    private var sendBusy = false
+    private var sendWaiters: [CheckedContinuation<Void, Never>] = []
     private var isForeground = true
     private var announcedTxids: Set<String> = []
     private var cachedFees: (estimates: OnchainFeeEstimates, fetchedAt: Date)?
@@ -124,6 +128,11 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
             let mnemonic = try await Task.detached(priority: .userInitiated) { try provider() }.value
             guard let mnemonic, decision?.network == network else { return }
             await service.setServer(settings.effectiveServer(for: network))
+            await service.setOnBroadcastReserved { [weak self] txid in
+                Task { @MainActor [weak self] in
+                    self?.settings.setPendingBroadcast(true, txid: txid, network: network)
+                }
+            }
             let isNew = try await service.load(network: network, mnemonic: mnemonic)
             guard decision?.network == network else { return }
             if isNew {
@@ -165,10 +174,9 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         await service.unload()
     }
 
-    /// Wallet reset or a new seed: close the wallet, delete every on-chain
-    /// database and forget the wallet-scoped markers. The next activation
-    /// starts from a full scan.
-    func resetForWalletBoundary() async {
+    /// Pauses the on-chain wallet before a wallet boundary without deleting
+    /// its databases, so a rollback preserves any locally reserved transactions.
+    func pauseForWalletBoundary() async {
         activationTask?.cancel()
         await activationTask?.value
         activationTask = nil
@@ -176,6 +184,13 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         syncError = nil
         lastSyncedAt = nil
         await closeWallet()
+    }
+
+    /// Wallet reset or a new seed: close the wallet, delete every on-chain
+    /// database and forget the wallet-scoped markers. The next activation
+    /// starts from a full scan.
+    func resetForWalletBoundary() async {
+        await pauseForWalletBoundary()
         do {
             try await service.deleteAllDatabases()
         } catch {
@@ -211,8 +226,13 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
             isFullScanning = false
         }
         // A payment whose broadcast outcome was unknown goes out again as it
-        // was signed, before a sync could forget it.
-        await resolvePendingBroadcasts(network: network)
+        // was signed, before a sync could forget it. If any remain unresolved,
+        // skip sync so BDK cannot evict a still-propagating transaction.
+        let allResolved = await resolvePendingBroadcasts(network: network)
+        guard allResolved else {
+            schedulePolling()
+            return
+        }
         do {
             let outcome = try await service.sync(fullScan: fullScan)
             guard decision?.network == network, isLoaded else { return }
@@ -480,7 +500,7 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         let rate: UInt64
         switch request.fee {
         case .custom(let satPerVb):
-            rate = max(1, satPerVb)
+            rate = min(max(1, satPerVb), OnchainFeeEstimates.maximumRateSatPerVb)
         case .tier(let tier):
             rate = try await currentFeeEstimates().rate(for: tier)
         }
@@ -501,19 +521,25 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
     func send(_ quote: RailSendQuote) async throws -> RailSendResult {
         guard let address = quote.request.destination.target else { throw OnchainWalletError.invalidAddress }
         try await requireLoaded()
-        let draft = Self.draft(for: quote.request, address: address, rate: quote.feeRateSatPerVb)
-        let reviewed = OnchainSendPreview(
-            amount: quote.amountSat,
-            fee: quote.feeSat,
-            feeRateSatPerVb: quote.feeRateSatPerVb,
-            inputs: quote.inputs
-        )
-        do {
-            let sent = try await service.send(draft, reviewed: reviewed)
-            return await didSend(sent)
-        } catch OnchainWalletError.possiblySent(let txid) {
-            await recordPossiblySent(txid)
-            throw OnchainWalletError.possiblySent(txid: txid)
+        return try await withSendLock {
+            let draft = Self.draft(for: quote.request, address: address, rate: quote.feeRateSatPerVb)
+            let reviewed = OnchainSendPreview(
+                amount: quote.amountSat,
+                fee: quote.feeSat,
+                feeRateSatPerVb: quote.feeRateSatPerVb,
+                inputs: quote.inputs
+            )
+            do {
+                let sent = try await service.send(draft, reviewed: reviewed)
+                if let network { settings.setPendingBroadcast(false, txid: sent.txid, network: network) }
+                return await didSend(sent)
+            } catch OnchainWalletError.possiblySent(let txid) {
+                await recordPossiblySent(txid)
+                throw OnchainWalletError.possiblySent(txid: txid)
+            } catch {
+                await clearUnreservedPendingBroadcasts()
+                throw error
+            }
         }
     }
 
@@ -522,17 +548,19 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
     func confirmBroadcast(txid: String) async throws -> RailSendResult {
         try await requireLoaded()
         guard let network else { throw OnchainWalletError.notLoaded }
-        do {
-            let sent = try await service.confirmBroadcast(txid: txid)
-            settings.setPendingBroadcast(false, txid: txid, network: network)
-            return await didSend(sent)
-        } catch OnchainWalletError.possiblySent(let txid) {
-            throw OnchainWalletError.possiblySent(txid: txid)
-        } catch let error as OnchainWalletError {
-            // A definite answer: the network refused it and its coins are free.
-            settings.setPendingBroadcast(false, txid: txid, network: network)
-            await refreshLocalState()
-            throw error
+        return try await withSendLock {
+            do {
+                let sent = try await service.confirmBroadcast(txid: txid)
+                settings.setPendingBroadcast(false, txid: txid, network: network)
+                return await didSend(sent)
+            } catch OnchainWalletError.possiblySent(let txid) {
+                throw OnchainWalletError.possiblySent(txid: txid)
+            } catch let error as OnchainWalletError {
+                // A definite answer: the network refused it and its coins are free.
+                settings.setPendingBroadcast(false, txid: txid, network: network)
+                await refreshLocalState()
+                throw error
+            }
         }
     }
 
@@ -555,19 +583,52 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         return RailSendResult(reference: sent.txid, amountSat: sent.amount, feeSat: sent.fee)
     }
 
-    private func resolvePendingBroadcasts(network: OnchainNetwork) async {
-        for txid in settings.pendingBroadcasts(network: network) {
+    /// Resolves persisted pending broadcasts. Returns true once none remain
+    /// unresolved; false if at least one is still possibly sent.
+    private func resolvePendingBroadcasts(network: OnchainNetwork) async -> Bool {
+        let pending = settings.pendingBroadcasts(network: network)
+        guard !pending.isEmpty else { return true }
+        var allResolved = true
+        for txid in pending {
             do {
-                _ = try await service.confirmBroadcast(txid: txid)
+                _ = try await withSendLock {
+                    try await service.confirmBroadcast(txid: txid)
+                }
                 settings.setPendingBroadcast(false, txid: txid, network: network)
             } catch OnchainWalletError.possiblySent {
-                continue
+                allResolved = false
             } catch is CancellationError {
-                return
+                return false
             } catch {
                 settings.setPendingBroadcast(false, txid: txid, network: network)
             }
         }
+        return allResolved
+    }
+
+    private func clearUnreservedPendingBroadcasts() async {
+        guard let network, let local = try? await service.snapshot() else { return }
+        let known = Set(local.transactions.map(\.txid))
+        for txid in settings.pendingBroadcasts(network: network) where !known.contains(txid) {
+            settings.setPendingBroadcast(false, txid: txid, network: network)
+        }
+    }
+
+    private func withSendLock<T>(_ work: () async throws -> T) async rethrows -> T {
+        while sendBusy {
+            await withCheckedContinuation { continuation in
+                sendWaiters.append(continuation)
+            }
+        }
+        sendBusy = true
+        defer {
+            sendBusy = false
+            if !sendWaiters.isEmpty {
+                let next = sendWaiters.removeFirst()
+                next.resume()
+            }
+        }
+        return try await work()
     }
 
     func previewSpeedUp(txid: String, feeRateSatPerVb: UInt64) async throws -> OnchainSendPreview {
@@ -575,19 +636,25 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         return try await service.previewSpeedUp(txid: txid, feeRateSatPerVb: feeRateSatPerVb)
     }
 
-    func speedUp(txid: String, feeRateSatPerVb: UInt64) async throws -> String {
+    func speedUp(txid: String, feeRateSatPerVb: UInt64, maxFeeSat: UInt64? = nil) async throws -> String {
         try await requireLoaded()
-        let replacement: String
-        do {
-            replacement = try await service.speedUp(txid: txid, feeRateSatPerVb: feeRateSatPerVb)
-        } catch OnchainWalletError.possiblySent(let replacementTxid) {
-            await recordPossiblySent(replacementTxid)
-            throw OnchainWalletError.possiblySent(txid: replacementTxid)
+        return try await withSendLock {
+            let replacement: String
+            do {
+                replacement = try await service.speedUp(txid: txid, feeRateSatPerVb: feeRateSatPerVb, maxFeeSat: maxFeeSat)
+            } catch OnchainWalletError.possiblySent(let replacementTxid) {
+                await recordPossiblySent(replacementTxid)
+                throw OnchainWalletError.possiblySent(txid: replacementTxid)
+            } catch {
+                await clearUnreservedPendingBroadcasts()
+                throw error
+            }
+            if let network { settings.setPendingBroadcast(false, txid: replacement, network: network) }
+            announcedTxids.insert(replacement)
+            await refreshLocalState()
+            Task { await self.syncNow() }
+            return replacement
         }
-        announcedTxids.insert(replacement)
-        await refreshLocalState()
-        Task { await self.syncNow() }
-        return replacement
     }
 
     private static func draft(for request: RailSendRequest, address: String, rate: UInt64) -> OnchainSendDraft {
@@ -630,7 +697,7 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
     }
 
     func testConnection(_ server: OnchainChainServer) async throws -> UInt32 {
-        try await service.testConnection(server)
+        try await service.testConnection(server, expectedNetwork: network)
     }
 
     /// Saves the user's server for the current network (nil restores the
@@ -647,16 +714,22 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
     func rescan() async throws {
         guard let network else { throw OnchainWalletError.notLoaded }
         await activationTask?.value
-        // Coins frozen in the database being dropped come back frozen.
-        if let coins = try? await service.coins() {
-            for coin in coins where coin.isFrozen {
-                settings.setFrozenCoin(true, outpoint: coin.outpoint, network: network)
-            }
+        // Never wipe SQLite while an unresolved signed transaction lives only in it.
+        guard await resolvePendingBroadcasts(network: network) else {
+            throw OnchainWalletError.pendingBroadcastsExist
         }
-        await closeWallet()
-        try await service.deleteDatabase(network: network)
-        settings.setFullScanCompleted(false, network: network)
-        await openWallet(network: network)
+        try await withSendLock {
+            // Coins frozen in the database being dropped come back frozen.
+            if let coins = try? await service.coins() {
+                for coin in coins where coin.isFrozen {
+                    settings.setFrozenCoin(true, outpoint: coin.outpoint, network: network)
+                }
+            }
+            await closeWallet()
+            try await service.deleteDatabase(network: network)
+            settings.setFullScanCompleted(false, network: network)
+            await openWallet(network: network)
+        }
     }
 
     // MARK: - Errors

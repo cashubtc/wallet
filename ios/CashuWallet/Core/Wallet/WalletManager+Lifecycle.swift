@@ -740,18 +740,12 @@ extension WalletManager {
         let snapshotData = try PropertyListEncoder().encode(snapshot)
         // Release CDK and its SQLite connection before copying any database files.
         resetRuntimeState()
+        await walletBoundaryParticipant?.pauseForWalletBoundary()
         do {
             try await Task.detached(priority: .userInitiated) {
                 try await WalletReplacementCheckpoint.flushDatabases(in: replacementURLs)
                 try DurableWalletReplacement(storage: KeychainService(), urls: replacementURLs).begin(state: snapshotData)
             }.value
-            // A different seed: the on-chain wallet starts over and its first
-            // load does a full scan for the new seed. Only once the journal
-            // holds the old wallet's markers (`wallet.` defaults): a failure
-            // before it leaves the on-chain wallet untouched, and a rollback
-            // after it restores the markers, so retained on-chain funds are
-            // found again by a full scan instead of staying hidden.
-            await resetOnchainWalletForBoundary()
             removeWalletBoundaryDefaults(defaultsSnapshot)
             walletStore.removeAllWalletData()
             SettingsStore.shared.clearWalletScopedData()
@@ -773,6 +767,10 @@ extension WalletManager {
                 if restoring { try replacement.stageRestore() }
                 else { try replacement.commit() }
             }.value
+            // Delete the previous seed's on-chain databases only once the new
+            // wallet is durably committed, so a rollback preserves any locally
+            // reserved (possibly-sent) signed transactions.
+            await resetOnchainWalletForBoundary()
         } catch {
             resetRuntimeState()
             do {

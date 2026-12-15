@@ -125,6 +125,12 @@ class FakeOnchainWalletService(
         return OnchainSendPreview(amount, fee, draft.feeRateSatPerVb, chosen.map { it.outpoint })
     }
 
+    private var onBroadcastReserved: ((String) -> Unit)? = null
+
+    override fun setOnBroadcastReserved(listener: ((String) -> Unit)?) {
+        onBroadcastReserved = listener
+    }
+
     override suspend fun send(draft: OnchainSendDraft): OnchainBroadcast {
         val built = try {
             preview(draft)
@@ -136,6 +142,7 @@ class FakeOnchainWalletService(
         sentDrafts += draft
         val txid = (nextTxid++).toString(16).padStart(64, 'f')
         reservations[txid] = Reservation(built.inputs, built.amountSat, built.feeSat)
+        onBroadcastReserved?.invoke(txid)
         return broadcast(txid)
     }
 
@@ -177,12 +184,15 @@ class FakeOnchainWalletService(
         return OnchainSendPreview(original.amountSat, (feeRateSatPerVb * vsize).toLong(), feeRateSatPerVb)
     }
 
-    override suspend fun speedUp(txid: String, feeRateSatPerVb: Double): OnchainBroadcast {
+    override suspend fun speedUp(txid: String, feeRateSatPerVb: Double, maxFeeSat: Long?): OnchainBroadcast {
         val preview = previewSpeedUp(txid, feeRateSatPerVb)
+        if (maxFeeSat != null && preview.feeSat > maxFeeSat) throw OnchainWalletException.QuoteChanged()
+        val replacementTxid = "e".repeat(64)
+        onBroadcastReserved?.invoke(replacementTxid)
         val failure = broadcastFailure
         if (failure == OnchainBroadcastPolicy.Failure.Rejected) throw OnchainWalletException.BroadcastRejected()
-        if (failure == OnchainBroadcastPolicy.Failure.Unknown) throw OnchainWalletException.PossiblySent("e".repeat(64))
-        return OnchainBroadcast(txid = "e".repeat(64), amountSat = preview.amountSat, feeSat = preview.feeSat)
+        if (failure == OnchainBroadcastPolicy.Failure.Unknown) throw OnchainWalletException.PossiblySent(replacementTxid)
+        return OnchainBroadcast(txid = replacementTxid, amountSat = preview.amountSat, feeSat = preview.feeSat)
     }
 
     override suspend fun utxos(): List<OnchainUtxo> {
@@ -228,5 +238,5 @@ class FakeOnchainWalletServiceFactory(
         mnemonic: () -> String?,
     ): OnchainWalletService = make(network, server).also { created += it }
 
-    override suspend fun testConnection(server: OnchainChainServer): Int = connectionHeight
+    override suspend fun testConnection(server: OnchainChainServer, expectedNetwork: OnchainNetwork?): Int = connectionHeight
 }

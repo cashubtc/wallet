@@ -6,7 +6,9 @@ import com.cashu.me.Core.Rails.Onchain.OnchainBalance
 import com.cashu.me.Core.Rails.Onchain.OnchainBroadcastPolicy
 import com.cashu.me.Core.Rails.Onchain.OnchainBroadcastPolicy.Failure
 import com.cashu.me.Core.Rails.Onchain.OnchainBroadcastPolicy.Resolution
+import com.cashu.me.Core.Rails.Onchain.OnchainChainServer
 import com.cashu.me.Core.Rails.Onchain.OnchainCoinPolicy
+import com.cashu.me.Core.Rails.Onchain.ServerValidation
 import com.cashu.me.Core.Rails.Onchain.OnchainDirection
 import com.cashu.me.Core.Rails.Onchain.OnchainFeeEstimates
 import com.cashu.me.Core.Rails.Onchain.OnchainNetwork
@@ -381,5 +383,41 @@ class OnchainSendPoliciesTest {
         val busy = FeeTierRates(slow = 4.0, normal = 9.0, fast = 20.0)
         assertEquals(FeeTierRates(slow = 4.0, normal = 9.0, fast = 20.0), busy.forSpeedUp(2.0))
         assertEquals(flat, flat.forSpeedUp(null))
+    }
+
+    @Test
+    fun `transient http 4xx and non-not-found electrum errors are not definite rejections`() {
+        assertTrue(OnchainBroadcastPolicy.isDefiniteHttpRejection(400))
+        assertFalse(OnchainBroadcastPolicy.isDefiniteHttpRejection(408))
+        assertFalse(OnchainBroadcastPolicy.isDefiniteHttpRejection(429))
+        assertFalse(OnchainBroadcastPolicy.isDefiniteHttpRejection(499))
+        assertFalse(OnchainBroadcastPolicy.isDefiniteHttpRejection(500))
+
+        assertTrue(OnchainBroadcastPolicy.isElectrumTransactionNotFound("No such mempool or blockchain transaction"))
+        assertTrue(OnchainBroadcastPolicy.isElectrumTransactionNotFound("Transaction not found"))
+        assertFalse(OnchainBroadcastPolicy.isElectrumTransactionNotFound("Server busy, rate limit exceeded"))
+        assertFalse(OnchainBroadcastPolicy.isElectrumTransactionNotFound(null))
+    }
+
+    @Test
+    fun `server fee estimates are capped and uppercase schemes are normalized`() {
+        val runaway = FeeTierRates.from(OnchainFeeEstimates(mapOf(1 to 1e308, 6 to 50_000.0, 144 to Double.POSITIVE_INFINITY)))
+        assertEquals(FeeTierRates.MaximumRate, runaway.fast, 0.0)
+        assertEquals(FeeTierRates.MaximumRate, runaway.normal, 0.0)
+        assertEquals(FeeTierRates.MaximumRate, runaway.slow, 0.0)
+
+        val electrum = OnchainChainServer.validate(OnchainChainServer.Kind.Electrum, "SSL://Electrum.Example.com:50002", allowCleartext = false)
+        assertEquals(
+            ServerValidation.Valid(OnchainChainServer.Electrum("ssl://electrum.example.com:50002")),
+            electrum,
+        )
+        assertTrue(
+            OnchainChainServer.validate(OnchainChainServer.Kind.Electrum, "ssl://user:pass@example.com:50002", allowCleartext = false)
+                is ServerValidation.Invalid,
+        )
+        assertTrue(
+            OnchainChainServer.validate(OnchainChainServer.Kind.Electrum, "ssl://example.com:50002/path", allowCleartext = false)
+                is ServerValidation.Invalid,
+        )
     }
 }

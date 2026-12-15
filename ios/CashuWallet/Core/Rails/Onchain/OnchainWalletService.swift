@@ -172,6 +172,8 @@ enum OnchainWalletError: LocalizedError, Equatable {
     /// Fee rates couldn't be fetched; a tier can't be priced.
     case feeRatesUnavailable
     case serverUnreachable
+    case wrongNetworkServer
+    case pendingBroadcastsExist
     case broadcastRejected
     case cannotSpeedUp
     case signingFailed
@@ -201,6 +203,10 @@ enum OnchainWalletError: LocalizedError, Equatable {
             return "Couldn't get fee rates from the server. Set a custom fee rate or try again."
         case .serverUnreachable:
             return "Couldn't reach the Bitcoin server. Check your connection and try again."
+        case .wrongNetworkServer:
+            return "This server is for a different Bitcoin network."
+        case .pendingBroadcastsExist:
+            return "Finish checking your pending payments before rescanning the wallet."
         case .broadcastRejected:
             return "The network didn't accept this transaction. Nothing was sent."
         case .cannotSpeedUp:
@@ -232,12 +238,33 @@ enum OnchainBroadcastFailure: Equatable, Sendable {
     static func classify(rejection: String?) -> OnchainBroadcastFailure {
         guard let rejection else { return .unknown }
         let message = rejection.lowercased()
-        // Bitcoin Core: txn-already-in-mempool, txn-already-known,
-        // "Transaction already in block chain", "outputs already in utxo set".
-        if message.contains("already") { return .alreadyKnown }
+        // Only match explicit already-known codes; never match "inputs already spent".
+        let alreadyKnownMarkers = [
+            "txn-already-in-mempool",
+            "txn-already-known",
+            "transaction already in block chain",
+            "already in block chain",
+            "already in mempool",
+            "outputs already in utxo set",
+        ]
+        if alreadyKnownMarkers.contains(where: message.contains) { return .alreadyKnown }
         let feeMarkers = ["insufficient fee", "min relay fee", "mempool min fee", "fee not met", "feerate", "fee rate"]
         if feeMarkers.contains(where: message.contains) { return .rejected(.feeTooLow) }
         return .rejected(.broadcastRejected)
+    }
+
+    /// HTTP 4xx statuses that definitely refused a broadcast (excluding
+    /// transient timeout/rate-limit codes 408, 429, 499).
+    static func isDefiniteHttpRejection(status: UInt16) -> Bool {
+        (400..<500).contains(status) && status != 408 && status != 429 && status != 499
+    }
+
+    /// Whether an Electrum protocol error on transaction lookup specifically
+    /// reports the transaction is missing (not rate-limited or busy).
+    static func isElectrumTransactionNotFound(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        let markers = ["no such mempool", "no such blockchain", "not found", "missing transaction"]
+        return markers.contains(where: lower.contains)
     }
 }
 
@@ -280,14 +307,29 @@ protocol OnchainWalletService: AnyObject, Sendable {
     /// (coins released) when the network refuses it.
     func confirmBroadcast(txid: String) async throws -> OnchainSentTransaction
     func previewSpeedUp(txid: String, feeRateSatPerVb: UInt64) async throws -> OnchainSendPreview
-    func speedUp(txid: String, feeRateSatPerVb: UInt64) async throws -> String
+    func speedUp(txid: String, feeRateSatPerVb: UInt64, maxFeeSat: UInt64?) async throws -> String
     func coins() async throws -> [OnchainCoin]
     func setFrozen(_ frozen: Bool, outpoint: String) async throws
     func publicDescriptors() async throws -> OnchainPublicDescriptors
-    /// Tip height reported by `server`; throws when it can't be reached.
-    func testConnection(_ server: OnchainChainServer) async throws -> UInt32
+    /// Tip height reported by `server`; verifies genesis hash when `expectedNetwork` is set.
+    func testConnection(_ server: OnchainChainServer, expectedNetwork: OnchainNetwork?) async throws -> UInt32
+    /// Optional hook invoked right after a signed transaction is reserved and
+    /// persisted, before broadcast starts.
+    func setOnBroadcastReserved(_ listener: (@Sendable (String) -> Void)?) async
     /// Closes the wallet if it is open on `network` and deletes its database.
     func deleteDatabase(network: OnchainNetwork) async throws
     /// Closes the wallet and deletes every network's database (wallet reset).
     func deleteAllDatabases() async throws
+}
+
+extension OnchainWalletService {
+    func speedUp(txid: String, feeRateSatPerVb: UInt64) async throws -> String {
+        try await speedUp(txid: txid, feeRateSatPerVb: feeRateSatPerVb, maxFeeSat: nil)
+    }
+
+    func testConnection(_ server: OnchainChainServer) async throws -> UInt32 {
+        try await testConnection(server, expectedNetwork: nil)
+    }
+
+    func setOnBroadcastReserved(_ listener: (@Sendable (String) -> Void)?) async {}
 }

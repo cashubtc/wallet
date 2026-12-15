@@ -105,6 +105,7 @@ class WalletManager(
      * database moves or goes with the rest of the wallet.
      */
     internal var walletBoundaryHandler: (suspend () -> Unit)? = null
+    internal var walletBoundaryResumeHandler: (suspend () -> Unit)? = null
 
     private val exceptionHandler = CoroutineExceptionHandler { _, error ->
         AppLogger.wallet.error("Unhandled wallet coroutine error", error)
@@ -397,28 +398,33 @@ class WalletManager(
                 cashuRequestListener?.pauseForWalletBoundary()
                 nwcManager.stop()
                 walletBoundaryHandler?.invoke()
-                gateway.closeWalletRepository()
-                recoverWalletReplacement()
-                withContext(Dispatchers.IO) { replacement.finishRestore() }
-                recoverWalletReplacement()
-                nwcManager.resetForWalletBoundary()
-                secureStorage.delete(StorageKeys.secureWalletMnemonic)
-                secureStorage.delete(StorageKeys.secureNostrPrivateKey)
-                databasePathManager.removeWalletDatabaseFiles()
-                cashuRequestStore.resetForWalletBoundary()
-                walletStore.removeAllWalletData()
-                settingsManager.resetWalletScopedData()
-                npcService.resetForWalletBoundary()
-                nostrMintBackupService.resetForWalletBoundary()
-                cashuRequestListener?.resetForWalletBoundary(restart = false)
-                mintInfoRefresher.clear()
-                MintLogoBitmapCache.clear()
-                update {
-                    WalletState(
-                        isInitialized = true,
-                        isRuntimeReady = true,
-                        needsOnboarding = true,
-                    )
+                try {
+                    gateway.closeWalletRepository()
+                    recoverWalletReplacement()
+                    withContext(Dispatchers.IO) { replacement.finishRestore() }
+                    recoverWalletReplacement()
+                    nwcManager.resetForWalletBoundary()
+                    secureStorage.delete(StorageKeys.secureWalletMnemonic)
+                    secureStorage.delete(StorageKeys.secureNostrPrivateKey)
+                    databasePathManager.removeWalletDatabaseFiles()
+                    cashuRequestStore.resetForWalletBoundary()
+                    walletStore.removeAllWalletData()
+                    settingsManager.resetWalletScopedData()
+                    npcService.resetForWalletBoundary()
+                    nostrMintBackupService.resetForWalletBoundary()
+                    cashuRequestListener?.resetForWalletBoundary(restart = false)
+                    mintInfoRefresher.clear()
+                    MintLogoBitmapCache.clear()
+                    update {
+                        WalletState(
+                            isInitialized = true,
+                            isRuntimeReady = true,
+                            needsOnboarding = true,
+                        )
+                    }
+                } catch (error: Throwable) {
+                    walletBoundaryResumeHandler?.invoke()
+                    throw error
                 }
             }
         }

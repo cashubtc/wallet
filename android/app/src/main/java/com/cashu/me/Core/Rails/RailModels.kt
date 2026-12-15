@@ -114,6 +114,8 @@ data class FeeTierRates(
 
     companion object {
         const val MinimumRate = 1.0
+        /** Cap matching iOS (`OnchainFeeEstimates.maximumRateSatPerVb`), preventing overflow or runaway fees. */
+        const val MaximumRate = 10_000.0
 
         /**
          * Standard rates used only when the server gives no estimates
@@ -143,12 +145,13 @@ data class FeeTierRates(
             return FeeTierRates(slow = slow, normal = normal, fast = fast)
         }
 
-        /** At least [MinimumRate], rounded up to one decimal place. */
+        /** At least [MinimumRate], at most [MaximumRate], rounded up to one decimal place. */
         fun normalizedRate(satPerVb: Double): Double {
             if (!satPerVb.isFinite()) return MinimumRate
+            val clamped = satPerVb.coerceIn(MinimumRate, MaximumRate)
             // The epsilon keeps binary noise (25.3 * 10 = 253.00000000000003)
             // from rounding a whole tenth up.
-            return (ceil(satPerVb * 10.0 - 1e-9) / 10.0).coerceAtLeast(MinimumRate)
+            return (ceil(clamped * 10.0 - 1e-9) / 10.0).coerceIn(MinimumRate, MaximumRate)
         }
     }
 }

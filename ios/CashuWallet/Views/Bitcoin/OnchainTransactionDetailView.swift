@@ -394,7 +394,7 @@ struct OnchainSpeedUpSheet: View {
         Task { @MainActor in
             defer { isSending = false }
             do {
-                let replacement = try await rail.speedUp(txid: txid, feeRateSatPerVb: rate)
+                let replacement = try await rail.speedUp(txid: txid, feeRateSatPerVb: rate, maxFeeSat: preview?.fee)
                 HapticFeedback.notification(.success)
                 ConfirmationToast.show("Payment sped up")
                 onReplaced(replacement)

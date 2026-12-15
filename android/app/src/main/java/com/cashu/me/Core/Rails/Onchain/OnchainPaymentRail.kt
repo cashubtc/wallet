@@ -138,6 +138,12 @@ class OnchainPaymentRail(
      * "Network"); null leaves the cached networks as they are (tests).
      */
     private val networkDetector: OnchainMintNetworkDetector? = null,
+    /**
+     * Persists unresolved ("possibly sent") broadcast txids per network across
+     * restarts so sync and rescan never evict a still-propagating transaction.
+     */
+    private val loadPendingBroadcasts: ((OnchainNetwork) -> Set<String>)? = null,
+    private val recordPendingBroadcast: ((OnchainNetwork, String, Boolean) -> Unit)? = null,
 ) : ReceivingRail {
 
     override val id: PaymentRailID = PaymentRailID.Onchain
@@ -175,6 +181,7 @@ class OnchainPaymentRail(
      */
     private val suspendedForBoundary = MutableStateFlow(false)
     private val announced = HashSet<String>()
+    private val inMemoryPendingBroadcasts = LinkedHashMap<OnchainNetwork, LinkedHashSet<String>>()
     private var pollJob: Job? = null
     private var cachedFees: Pair<Long, FeeTierRates>? = null
 
@@ -239,6 +246,7 @@ class OnchainPaymentRail(
         customServers = prefs.onchainServers.mapNotNull { (network, encoded) ->
             val parsedNetwork = OnchainNetwork.fromRaw(network) ?: return@mapNotNull null
             val server = OnchainChainServer.decode(encoded) ?: return@mapNotNull null
+            if (!server.isAllowed(parsedNetwork, allowCleartext = allowDebugForce)) return@mapNotNull null
             parsedNetwork to server
         }.toMap(),
     )
@@ -275,6 +283,7 @@ class OnchainPaymentRail(
                 databaseFile = databaseFile(network),
                 mnemonic = mnemonic,
             )
+            created.setOnBroadcastReserved { txid -> markPendingBroadcast(network, txid, true) }
             val needsFullScan = try {
                 created.open()
             } catch (error: CancellationException) {
@@ -311,9 +320,17 @@ class OnchainPaymentRail(
             service?.closeQuietly()
             service = null
             announced.clear()
+            inMemoryPendingBroadcasts.clear()
             cachedFees = null
             publish(OnchainRailState())
             suspendedForBoundary.value = true
+        }
+    }
+
+    /** Re-enables activation if a wallet boundary operation failed before replacing state. */
+    suspend fun resumeAfterFailedBoundary() {
+        lifecycleMutex.withLock {
+            suspendedForBoundary.value = false
         }
     }
 
@@ -364,6 +381,10 @@ class OnchainPaymentRail(
         if (!syncEnabled || state.value.server == null) return
         syncMutex.withLock {
             if (service !== target) return
+            // Resolve any persisted "possibly sent" transactions before syncing;
+            // if any remain unresolved, skip sync so BDK cannot evict them and
+            // unlock their coins while they may still be propagating.
+            if (!resolvePendingBroadcasts(target)) return
             mutableState.update {
                 it.copy(phase = if (fullScan) OnchainRailState.Phase.Scanning else OnchainRailState.Phase.Syncing)
             }
@@ -381,6 +402,53 @@ class OnchainPaymentRail(
                     mutableState.update {
                         it.copy(phase = OnchainRailState.Phase.Ready, syncError = error.userMessage())
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks and rebroadcasts every persisted pending transaction on [target].
+     * Returns true once none remain unresolved; false if at least one is still
+     * possibly sent (so normal sync must wait instead of evicting it).
+     */
+    private suspend fun resolvePendingBroadcasts(target: OnchainWalletService): Boolean {
+        val pending = pendingBroadcastsFor(target.network)
+        if (pending.isEmpty()) return true
+        var allResolved = true
+        for (txid in pending) {
+            if (service !== target) return false
+            try {
+                sendMutex.withLock { target.confirmBroadcast(txid) }
+                markPendingBroadcast(target.network, txid, false)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (possiblySent: OnchainWalletException.PossiblySent) {
+                allResolved = false
+            } catch (released: OnchainWalletException.BroadcastRejected) {
+                markPendingBroadcast(target.network, txid, false)
+                publishSnapshotQuietly(target)
+            } catch (_: Throwable) {
+                allResolved = false
+            }
+        }
+        return allResolved
+    }
+
+    private fun pendingBroadcastsFor(network: OnchainNetwork): Set<String> =
+        loadPendingBroadcasts?.invoke(network) ?: synchronized(inMemoryPendingBroadcasts) {
+            inMemoryPendingBroadcasts[network]?.toSet().orEmpty()
+        }
+
+    private fun markPendingBroadcast(network: OnchainNetwork, txid: String, pending: Boolean) {
+        if (recordPendingBroadcast != null) {
+            recordPendingBroadcast.invoke(network, txid, pending)
+        } else {
+            synchronized(inMemoryPendingBroadcasts) {
+                if (pending) {
+                    inMemoryPendingBroadcasts.getOrPut(network) { LinkedHashSet() }.add(txid)
+                } else {
+                    inMemoryPendingBroadcasts[network]?.remove(txid)
                 }
             }
         }
@@ -598,16 +666,22 @@ class OnchainPaymentRail(
      * and [confirmBroadcast] resends the same transaction. Never re-quote it.
      */
     suspend fun send(quote: RailSendQuote): RailSendResult {
-        val target = requireService()
+        val target = requireServiceWithServer()
         val broadcast = sendMutex.withLock {
             try {
                 target.send(quote.pinnedDraft())
             } catch (possiblySent: OnchainWalletException.PossiblySent) {
+                markPendingBroadcast(target.network, possiblySent.txid, true)
                 publishSnapshotQuietly(target)
                 keepConfirming(target, possiblySent.txid)
                 throw possiblySent
+            } catch (refused: OnchainWalletException.BroadcastRejected) {
+                clearUnreservedPendingBroadcasts(target)
+                publishSnapshotQuietly(target)
+                throw refused
             }
         }
+        markPendingBroadcast(target.network, broadcast.txid, false)
         return sent(target, broadcast)
     }
 
@@ -616,13 +690,17 @@ class OnchainPaymentRail(
      * server doesn't have it, broadcasts the same signed transaction again.
      */
     suspend fun confirmBroadcast(txid: String): RailSendResult {
-        val target = requireService()
-        val broadcast = try {
-            target.confirmBroadcast(txid)
-        } catch (released: OnchainWalletException.BroadcastRejected) {
-            publishSnapshotQuietly(target)
-            throw released
+        val target = requireServiceWithServer()
+        val broadcast = sendMutex.withLock {
+            try {
+                target.confirmBroadcast(txid)
+            } catch (released: OnchainWalletException.BroadcastRejected) {
+                markPendingBroadcast(target.network, txid, false)
+                publishSnapshotQuietly(target)
+                throw released
+            }
         }
+        markPendingBroadcast(target.network, txid, false)
         return sent(target, broadcast)
     }
 
@@ -648,12 +726,14 @@ class OnchainPaymentRail(
                 delay(wait)
                 if (service !== target) return@launch
                 try {
-                    target.confirmBroadcast(txid)
+                    sendMutex.withLock { target.confirmBroadcast(txid) }
+                    markPendingBroadcast(target.network, txid, false)
                     publishSnapshotQuietly(target)
                     return@launch
                 } catch (error: CancellationException) {
                     throw error
                 } catch (released: OnchainWalletException.BroadcastRejected) {
+                    markPendingBroadcast(target.network, txid, false)
                     publishSnapshotQuietly(target)
                     return@launch
                 } catch (error: Throwable) {
@@ -661,6 +741,13 @@ class OnchainPaymentRail(
                 }
             }
         }
+    }
+
+    private suspend fun clearUnreservedPendingBroadcasts(target: OnchainWalletService) {
+        val knownTxids = runCatching { target.transactions().mapTo(HashSet()) { it.txid } }.getOrNull() ?: return
+        pendingBroadcastsFor(target.network)
+            .filter { it !in knownTxids }
+            .forEach { markPendingBroadcast(target.network, it, false) }
     }
 
     /**
@@ -674,22 +761,25 @@ class OnchainPaymentRail(
     suspend fun previewSpeedUp(txid: String, feeRateSatPerVb: Double): OnchainSendPreview =
         requireService().previewSpeedUp(txid, speedUpRate(txid, feeRateSatPerVb))
 
-    suspend fun speedUp(txid: String, feeRateSatPerVb: Double): RailSendResult {
-        val target = requireService()
+    suspend fun speedUp(txid: String, feeRateSatPerVb: Double, maxFeeSat: Long? = null): RailSendResult {
+        val target = requireServiceWithServer()
         val rate = speedUpRate(txid, feeRateSatPerVb)
         val broadcast = sendMutex.withLock {
             try {
-                target.speedUp(txid, rate)
+                target.speedUp(txid, rate, maxFeeSat)
             } catch (refused: OnchainWalletException.BroadcastRejected) {
                 // The original payment is untouched and still on its way.
+                clearUnreservedPendingBroadcasts(target)
                 publishSnapshotQuietly(target)
                 throw OnchainWalletException.SpeedUpRejected()
             } catch (possiblySent: OnchainWalletException.PossiblySent) {
+                markPendingBroadcast(target.network, possiblySent.txid, true)
                 publishSnapshotQuietly(target)
                 keepConfirming(target, possiblySent.txid)
                 throw possiblySent
             }
         }
+        markPendingBroadcast(target.network, broadcast.txid, false)
         return sent(target, broadcast)
     }
 
@@ -723,12 +813,18 @@ class OnchainPaymentRail(
 
     suspend fun publicDescriptors(): OnchainPublicDescriptors = requireService().publicDescriptors()
 
-    suspend fun testConnection(server: OnchainChainServer): Int = factory.testConnection(server)
+    suspend fun testConnection(server: OnchainChainServer): Int =
+        factory.testConnection(server, expectedNetwork = state.value.network)
 
     /** Drops this network's chain data and scans again from the seed. */
     suspend fun rescan() {
-        val target = requireService()
+        val target = requireServiceWithServer()
         syncMutex.withLock {
+            // Never wipe the SQLite DB while an unresolved signed transaction
+            // lives only in it: try to settle it first, otherwise refuse.
+            if (!resolvePendingBroadcasts(target)) {
+                throw OnchainWalletException.PendingBroadcastsExist()
+            }
             mutableState.update { it.copy(phase = OnchainRailState.Phase.Scanning) }
             try {
                 val report = target.rescan()
@@ -746,6 +842,12 @@ class OnchainPaymentRail(
     }
 
     private fun requireService(): OnchainWalletService = service ?: throw OnchainWalletException.Closed()
+
+    private fun requireServiceWithServer(): OnchainWalletService {
+        val target = requireService()
+        if (state.value.server == null) throw OnchainWalletException.NoServer()
+        return target
+    }
 
     private suspend fun OnchainWalletService.closeQuietly() {
         runCatching { close() }.onFailure { if (it is CancellationException) throw it }

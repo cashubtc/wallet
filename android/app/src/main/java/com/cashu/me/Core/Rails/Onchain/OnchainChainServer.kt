@@ -31,6 +31,20 @@ sealed interface OnchainChainServer {
     val host: String
         get() = runCatching { URI.create(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: url
 
+    /** Whether this server talks over TLS (`https://` Esplora, `ssl://` Electrum). */
+    val isEncrypted: Boolean
+        get() {
+            val lower = url.lowercase()
+            return when (kind) {
+                Kind.Esplora -> lower.startsWith("https://")
+                Kind.Electrum -> lower.startsWith("ssl://")
+            }
+        }
+
+    /** Cleartext is allowed only on regtest or when [allowCleartext] (debug builds). */
+    fun isAllowed(network: OnchainNetwork, allowCleartext: Boolean): Boolean =
+        isEncrypted || network == OnchainNetwork.Regtest || allowCleartext
+
     companion object {
         fun of(kind: Kind, url: String): OnchainChainServer = when (kind) {
             Kind.Esplora -> Esplora(url)
@@ -42,7 +56,7 @@ sealed interface OnchainChainServer {
             val kind = Kind.entries.firstOrNull { it.raw == value.substringBefore('|') } ?: return null
             val url = value.substringAfter('|', missingDelimiterValue = "").trim()
             if (url.isEmpty()) return null
-            return of(kind, url)
+            return of(kind, normalizeSchemeAndHost(url))
         }
 
         /**
@@ -54,6 +68,7 @@ sealed interface OnchainChainServer {
         fun validate(kind: Kind, raw: String, allowCleartext: Boolean): ServerValidation {
             val trimmed = raw.trim().trimEnd('/')
             if (trimmed.isEmpty()) return ServerValidation.Invalid("Enter a server address.")
+            if (trimmed.any(Char::isWhitespace)) return ServerValidation.Invalid("That server address isn't valid.")
             val (secureSchemes, cleartextSchemes) = when (kind) {
                 Kind.Esplora -> listOf("https") to listOf("http")
                 Kind.Electrum -> listOf("ssl") to listOf("tcp")
@@ -77,16 +92,35 @@ sealed interface OnchainChainServer {
                     },
                 )
             }
-            val host = runCatching {
-                // Electrum addresses are host:port; URI parses them once the
-                // scheme is there.
-                URI.create(withScheme).host
-            }.getOrNull()
-            if (host.isNullOrBlank()) return ServerValidation.Invalid("That server address isn't valid.")
-            if (kind == Kind.Electrum && runCatching { URI.create(withScheme).port }.getOrDefault(-1) <= 0) {
-                return ServerValidation.Invalid("Add the port, like ssl://example.com:50002.")
+            val parsed = runCatching { URI.create(withScheme) }.getOrNull()
+                ?: return ServerValidation.Invalid("That server address isn't valid.")
+            val host = parsed.host
+            if (host.isNullOrBlank() || parsed.rawUserInfo != null) {
+                return ServerValidation.Invalid("That server address isn't valid.")
             }
-            return ServerValidation.Valid(of(kind, withScheme))
+            if (kind == Kind.Electrum) {
+                if (parsed.port !in 1..65_535) {
+                    return ServerValidation.Invalid("Add the port, like ssl://example.com:50002.")
+                }
+                if (!parsed.rawPath.isNullOrEmpty() || parsed.rawQuery != null || parsed.rawFragment != null) {
+                    return ServerValidation.Invalid("That server address isn't valid.")
+                }
+            }
+            // Lowercase scheme and host so Rust electrum-client's case-sensitive
+            // `ssl://` check always recognizes TLS.
+            val normalized = normalizeSchemeAndHost(withScheme)
+            return ServerValidation.Valid(of(kind, normalized))
+        }
+
+        private fun normalizeSchemeAndHost(url: String): String {
+            val sep = url.indexOf("://")
+            if (sep < 0) return url
+            val scheme = url.substring(0, sep).lowercase()
+            val rest = url.substring(sep + 3)
+            val slash = rest.indexOf('/')
+            val authority = if (slash >= 0) rest.substring(0, slash) else rest
+            val suffix = if (slash >= 0) rest.substring(slash) else ""
+            return "$scheme://${authority.lowercase()}$suffix"
         }
     }
 }

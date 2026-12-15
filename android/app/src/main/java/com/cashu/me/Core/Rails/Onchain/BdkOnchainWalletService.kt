@@ -56,18 +56,27 @@ class BdkOnchainWalletServiceFactory : OnchainWalletServiceFactory {
         mnemonic: () -> String?,
     ): OnchainWalletService = BdkOnchainWalletService(network, server, databaseFile, mnemonic)
 
-    override suspend fun testConnection(server: OnchainChainServer): Int = withContext(Dispatchers.IO) {
-        try {
-            BdkChainClient.open(server).use { it.height() }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: OnchainWalletException) {
-            throw error
-        } catch (error: Throwable) {
-            AppLogger.network.error("Bitcoin server test failed", error.sanitized())
-            throw OnchainWalletException.ServerUnreachable()
+    override suspend fun testConnection(server: OnchainChainServer, expectedNetwork: OnchainNetwork?): Int =
+        withContext(Dispatchers.IO) {
+            try {
+                BdkChainClient.open(server).use { client ->
+                    if (expectedNetwork != null) {
+                        val genesis = client.genesisHash()
+                        if (!genesis.equals(expectedNetwork.genesisHash, ignoreCase = true)) {
+                            throw OnchainWalletException.WrongNetworkServer()
+                        }
+                    }
+                    client.height()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: OnchainWalletException) {
+                throw error
+            } catch (error: Throwable) {
+                AppLogger.network.error("Bitcoin server test failed", error.sanitized())
+                throw OnchainWalletException.ServerUnreachable()
+            }
         }
-    }
 }
 
 /**
@@ -99,9 +108,13 @@ class BdkOnchainWalletService internal constructor(
 
     private val walletMutex = Mutex()
     private val syncMutex = Mutex()
-    private val clientMutex = Mutex()
     private var session: Session? = null
-    private var client: BdkChainClient? = null
+    @Volatile
+    private var onBroadcastReserved: ((String) -> Unit)? = null
+
+    override fun setOnBroadcastReserved(listener: ((String) -> Unit)?) {
+        onBroadcastReserved = listener
+    }
 
     private val bdkNetwork: Network = when (network) {
         OnchainNetwork.Bitcoin -> Network.BITCOIN
@@ -145,12 +158,12 @@ class BdkOnchainWalletService internal constructor(
             )
         }
         val update: Update = try {
-            val chain = client()
-            prepared.fullRequest?.let { chain.fullScan(it) } ?: chain.sync(checkNotNull(prepared.syncRequest))
+            withClient { chain ->
+                prepared.fullRequest?.let { chain.fullScan(it) } ?: chain.sync(checkNotNull(prepared.syncRequest))
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            resetClient()
             throw chainError(error, "Bitcoin sync failed")
         } finally {
             Disposable.destroy(prepared.fullRequest, prepared.syncRequest)
@@ -229,34 +242,43 @@ class BdkOnchainWalletService internal constructor(
 
     override suspend fun feeEstimates(): OnchainFeeEstimates = io {
         try {
-            OnchainFeeEstimates(client().feeEstimates())
+            OnchainFeeEstimates(withClient { it.feeEstimates() })
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            resetClient()
             throw chainError(error, "Bitcoin fee estimates failed")
         }
     }
 
     override suspend fun preview(draft: OnchainSendDraft): OnchainSendPreview = withWallet { owner ->
         buildPsbt(owner.wallet, draft, sending = false).use { built ->
-            OnchainSendPreview(
-                amountSat = built.recipientAmount,
-                feeSat = built.psbt.fee().toLong(),
-                feeRateSatPerVb = draft.feeRateSatPerVb,
-                inputs = built.inputs,
-            )
+            try {
+                OnchainSendPreview(
+                    amountSat = built.recipientAmount,
+                    feeSat = built.psbt.fee().toLong(),
+                    feeRateSatPerVb = draft.feeRateSatPerVb,
+                    inputs = built.inputs,
+                )
+            } finally {
+                releaseChange(owner.wallet, built.psbt)
+            }
         }
     }
 
     override suspend fun send(draft: OnchainSendDraft): OnchainBroadcast {
         val signed = withWallet { owner ->
             buildPsbt(owner.wallet, draft, sending = true).use { built ->
-                // Exactly what was reviewed, or nothing is signed.
-                OnchainSendGuard.verify(draft, built.recipientAmount, built.psbt.fee().toLong())
-                signAndReserve(owner, built.psbt, recipientAmount = built.recipientAmount)
+                try {
+                    // Exactly what was reviewed, or nothing is signed.
+                    OnchainSendGuard.verify(draft, built.recipientAmount, built.psbt.fee().toLong())
+                    signAndReserve(owner, built.psbt, recipientAmount = built.recipientAmount)
+                } catch (error: Throwable) {
+                    releaseChange(owner.wallet, built.psbt)
+                    throw error
+                }
             }
         }
+        onBroadcastReserved?.invoke(signed.txid)
         return broadcastReserved(signed)
     }
 
@@ -277,17 +299,30 @@ class BdkOnchainWalletService internal constructor(
         withWallet { owner ->
             val original = originalOutgoingAmount(owner.wallet, txid)
             bumpPsbt(owner.wallet, txid, feeRateSatPerVb).use { psbt ->
-                OnchainSendPreview(amountSat = original, feeSat = psbt.fee().toLong(), feeRateSatPerVb = feeRateSatPerVb)
+                try {
+                    OnchainSendPreview(amountSat = original, feeSat = psbt.fee().toLong(), feeRateSatPerVb = feeRateSatPerVb)
+                } finally {
+                    releaseChange(owner.wallet, psbt)
+                }
             }
         }
 
-    override suspend fun speedUp(txid: String, feeRateSatPerVb: Double): OnchainBroadcast {
+    override suspend fun speedUp(txid: String, feeRateSatPerVb: Double, maxFeeSat: Long?): OnchainBroadcast {
         val signed = withWallet { owner ->
             val original = originalOutgoingAmount(owner.wallet, txid)
             bumpPsbt(owner.wallet, txid, feeRateSatPerVb).use { psbt ->
-                signAndReserve(owner, psbt, recipientAmount = original)
+                try {
+                    if (maxFeeSat != null && psbt.fee().toLong() > maxFeeSat) {
+                        throw OnchainWalletException.QuoteChanged()
+                    }
+                    signAndReserve(owner, psbt, recipientAmount = original)
+                } catch (error: Throwable) {
+                    releaseChange(owner.wallet, psbt)
+                    throw error
+                }
             }
         }
+        onBroadcastReserved?.invoke(signed.txid)
         return broadcastReserved(signed)
     }
 
@@ -399,13 +434,13 @@ class BdkOnchainWalletService internal constructor(
             session?.close()
             session = null
         }
-        resetClient()
     }
 
     // --- Wallet lifecycle ----------------------------------------------------
 
     private fun loadSession(): Session {
-        val words = mnemonic() ?: throw OnchainWalletException.SeedUnavailable()
+        val rawWords = mnemonic() ?: throw OnchainWalletException.SeedUnavailable()
+        val words = rawWords.lowercase().trim().split(Regex("\\s+")).joinToString(" ")
         // Key and descriptor errors can quote key material: never surface them.
         val descriptors = try {
             Mnemonic.fromString(words).use { mnemonic ->
@@ -421,9 +456,21 @@ class BdkOnchainWalletService internal constructor(
         try {
             val hasDatabase = databaseFile?.let { it.isFile && it.length() > 0L } == true
             var persister = openPersister()
+            var carriedLocks: List<OnchainOutpoint> = emptyList()
             val wallet = try {
                 if (hasDatabase) {
-                    Wallet.load(external, change, persister, Lookahead)
+                    val loaded = Wallet.load(external, change, persister, Lookahead)
+                    if (loaded.network() == bdkNetwork) {
+                        loaded
+                    } else {
+                        AppLogger.wallet.error("On-chain database network mismatch; starting fresh")
+                        carriedLocks = lockedOutpoints(loaded)
+                        loaded.destroy()
+                        persister.destroy()
+                        deleteDatabaseFiles()
+                        persister = openPersister()
+                        Wallet(external, change, bdkNetwork, persister, Lookahead)
+                    }
                 } else {
                     Wallet(external, change, bdkNetwork, persister, Lookahead)
                 }
@@ -445,6 +492,7 @@ class BdkOnchainWalletService internal constructor(
                 persister.destroy()
                 throw error
             }
+            carriedLocks.forEach { outpoint -> bdkOutpoint(outpoint).use { wallet.lockOutpoint(it) } }
             val opened = Session(wallet, persister)
             persist(opened)
             return opened
@@ -629,12 +677,35 @@ class BdkOnchainWalletService internal constructor(
                 throw error
             }
             if (added.any { it.id in blocked }) {
+                releaseChange(wallet, psbt)
                 psbt.destroy()
                 throw OnchainWalletException.Failed(
                     "Speeding this up needs coins that can't be spent yet. Try again once your coins confirm.",
                 )
             }
             psbt
+        }
+    }
+
+    /**
+     * Building a transaction marks a change address as used. Releasing it on
+     * previews and failed sends keeps repeated previews from pushing change
+     * past the BIP84 scan stop gap (20) on restore or rescan.
+     */
+    private fun releaseChange(wallet: Wallet, psbt: Psbt) {
+        val tx = runCatching { psbt.extractTxUncheckedFeeRate() }.getOrNull() ?: return
+        tx.use { transaction ->
+            val outputs = transaction.output()
+            try {
+                outputs.forEach { output ->
+                    val derivation = wallet.derivationOfSpk(output.scriptPubkey)
+                    if (derivation != null && derivation.keychain == KeychainKind.INTERNAL) {
+                        wallet.unmarkUsed(KeychainKind.INTERNAL, derivation.index)
+                    }
+                }
+            } finally {
+                Disposable.destroy(outputs)
+            }
         }
     }
 
@@ -657,6 +728,7 @@ class BdkOnchainWalletService internal constructor(
         val txid: String,
         val amountSat: Long,
         val feeSat: Long,
+        val reservedAtEpochSeconds: Long,
     )
 
     /**
@@ -679,13 +751,14 @@ class BdkOnchainWalletService internal constructor(
             throw OnchainWalletException.Failed("The payment couldn't be signed. Nothing was sent.")
         }
         val txid = transaction.computeTxid().use { it.toString() }
+        val reservedAt = nowEpochSeconds()
         try {
-            owner.wallet.applyUnconfirmedTxs(listOf(UnconfirmedTx(transaction, nowEpochSeconds().toULong())))
+            owner.wallet.applyUnconfirmedTxs(listOf(UnconfirmedTx(transaction, reservedAt.toULong())))
             // Also keeps the revealed change address.
             persist(owner)
         } catch (error: Throwable) {
             // Not broadcast: put the coins back before giving up.
-            runCatching { evict(owner, txid) }
+            runCatching { evict(owner, txid, reservedAt) }
             transaction.destroy()
             throw error as? OnchainWalletException ?: OnchainWalletException.Failed("The payment couldn't be saved. Nothing was sent.")
         }
@@ -695,6 +768,7 @@ class BdkOnchainWalletService internal constructor(
             txid = txid,
             amountSat = recipientAmount,
             feeSat = psbt.fee().toLong(),
+            reservedAtEpochSeconds = reservedAt,
         )
     }
 
@@ -706,12 +780,11 @@ class BdkOnchainWalletService internal constructor(
     private suspend fun broadcastReserved(signed: SignedTransaction): OnchainBroadcast = io {
         signed.transaction.use { transaction ->
             val failure = try {
-                client().broadcast(transaction)
+                withClient { it.broadcast(transaction) }
                 null
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                resetClient()
                 broadcastFailure(error)
             }
             if (failure != null) {
@@ -721,7 +794,7 @@ class BdkOnchainWalletService internal constructor(
                     OnchainBroadcastPolicy.Resolution.Release -> {
                         walletMutex.withLock {
                             if (session === signed.owner) {
-                                runCatching { evict(signed.owner, signed.txid) }
+                                runCatching { evict(signed.owner, signed.txid, signed.reservedAtEpochSeconds) }
                                     .onFailure { AppLogger.wallet.error("Couldn't release a refused payment", it.sanitized()) }
                             }
                         }
@@ -736,20 +809,20 @@ class BdkOnchainWalletService internal constructor(
 
     /** Whether the server has [txid]; null when it couldn't be asked. */
     private suspend fun serverHasTransaction(txid: String): Boolean? = try {
-        client().hasTransaction(txid)
+        withClient { it.hasTransaction(txid) }
     } catch (error: CancellationException) {
         throw error
     } catch (error: Throwable) {
-        resetClient()
         AppLogger.network.error("Bitcoin transaction lookup failed", error.sanitized())
         null
     }
 
     /** Takes a never-sent transaction out of the wallet so its coins are spendable again. */
-    private fun evict(owner: Session, txid: String) {
+    private fun evict(owner: Session, txid: String, reservedAtEpochSeconds: Long) {
         Txid.fromString(txid).use { id ->
-            // After the reservation's own timestamp, so the eviction wins.
-            owner.wallet.applyEvictedTxs(listOf(EvictedTx(id, (nowEpochSeconds() + 1).toULong())))
+            // Strictly after both wall-clock and reservation time so clock step-back cannot defeat eviction.
+            val at = maxOf(nowEpochSeconds(), reservedAtEpochSeconds) + 1
+            owner.wallet.applyEvictedTxs(listOf(EvictedTx(id, at.toULong())))
         }
         persist(owner)
     }
@@ -775,12 +848,15 @@ class BdkOnchainWalletService internal constructor(
                 ?: return null
             if (item.chainPosition is ChainPosition.Confirmed) return null
             val (amount, fee) = paidAmounts(wallet, txid) ?: (0L to 0L)
+            val lastSeen = (item.chainPosition as? ChainPosition.Unconfirmed)?.timestamp?.toLong()
+                ?: nowEpochSeconds()
             return SignedTransaction(
                 owner = owner,
                 transaction = Transaction(item.transaction.serialize()),
                 txid = txid,
                 amountSat = amount,
                 feeSat = fee,
+                reservedAtEpochSeconds = lastSeen,
             )
         } finally {
             Disposable.destroy(canonical)
@@ -886,14 +962,8 @@ class BdkOnchainWalletService internal constructor(
 
     // --- Chain client ---------------------------------------------------------
 
-    private suspend fun client(): BdkChainClient = clientMutex.withLock {
-        client ?: openClient(server).also { client = it }
-    }
-
-    private suspend fun resetClient() = clientMutex.withLock {
-        runCatching { client?.close() }
-        client = null
-    }
+    /** Opens a dedicated client for one network operation so concurrent calls never destroy a shared handle. */
+    private fun <T> withClient(block: (BdkChainClient) -> T): T = openClient(server).use(block)
 
     // --- Helpers -------------------------------------------------------------
 
@@ -949,7 +1019,7 @@ class BdkOnchainWalletService internal constructor(
     private fun broadcastFailure(error: Throwable): OnchainBroadcastPolicy.Failure {
         AppLogger.network.error("Bitcoin broadcast failed", error.sanitized())
         return when (error) {
-            is EsploraException.HttpResponse -> if (error.status.toInt() in 400..499) {
+            is EsploraException.HttpResponse -> if (OnchainBroadcastPolicy.isDefiniteHttpRejection(error.status.toInt())) {
                 OnchainBroadcastPolicy.Failure.Rejected
             } else {
                 OnchainBroadcastPolicy.Failure.Unknown
@@ -960,7 +1030,15 @@ class BdkOnchainWalletService internal constructor(
     }
 
     private fun feeRate(satPerVb: Double): FeeRate {
-        val satPerKwu = ceil(satPerVb.coerceAtLeast(1.0) * WeightUnitsPerVbyte).toLong().coerceAtLeast(MinimumSatPerKwu)
+        val clamped = if (satPerVb.isFinite()) {
+            satPerVb.coerceIn(
+                com.cashu.me.Core.Rails.FeeTierRates.MinimumRate,
+                com.cashu.me.Core.Rails.FeeTierRates.MaximumRate,
+            )
+        } else {
+            com.cashu.me.Core.Rails.FeeTierRates.MinimumRate
+        }
+        val satPerKwu = ceil(clamped * WeightUnitsPerVbyte).toLong().coerceAtLeast(MinimumSatPerKwu)
         return FeeRate.fromSatPerKwu(satPerKwu.toULong())
     }
 
@@ -993,6 +1071,8 @@ abstract class BdkChainClient internal constructor() : AutoCloseable {
     /** Confirmation target in blocks → sat/vB. */
     abstract fun feeEstimates(): Map<Int, Double>
     abstract fun height(): Int
+    /** Block-0 hash of the chain this server follows. */
+    abstract fun genesisHash(): String
 
     private class Esplora(url: String) : BdkChainClient() {
         private val client = EsploraClient(url, null, RequestTimeoutSeconds.toULong())
@@ -1020,6 +1100,8 @@ abstract class BdkChainClient internal constructor() : AutoCloseable {
 
         override fun height(): Int = client.getHeight().toInt()
 
+        override fun genesisHash(): String = client.getBlockHash(0u).use { it.toString() }
+
         override fun close() = client.destroy()
     }
 
@@ -1040,8 +1122,9 @@ abstract class BdkChainClient internal constructor() : AutoCloseable {
             try {
                 client.transactionGetRaw(id).isNotEmpty()
             } catch (error: ElectrumException.Protocol) {
-                // The server answered: it has no such transaction.
-                false
+                // Only treat explicit missing-tx replies as "not found";
+                // rate limits or server-busy replies remain unknown.
+                if (OnchainBroadcastPolicy.isElectrumTransactionNotFound(error.message)) false else throw error
             }
         }
 
@@ -1052,6 +1135,8 @@ abstract class BdkChainClient internal constructor() : AutoCloseable {
         }.toMap()
 
         override fun height(): Int = client.blockHeadersSubscribe().use { it.height.toInt() }
+
+        override fun genesisHash(): String = client.serverFeatures().genesisHash.use { it.toString() }
 
         override fun close() = client.destroy()
     }

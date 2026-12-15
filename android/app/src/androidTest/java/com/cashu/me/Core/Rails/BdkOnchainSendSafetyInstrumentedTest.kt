@@ -55,6 +55,7 @@ class BdkOnchainSendSafetyInstrumentedTest {
         override fun hasTransaction(txid: String): Boolean = lookup()
         override fun feeEstimates(): Map<Int, Double> = emptyMap()
         override fun height(): Int = 0
+        override fun genesisHash(): String = OnchainNetwork.Signet.genesisHash
         override fun close() = Unit
     }
 
@@ -237,6 +238,29 @@ class BdkOnchainSendSafetyInstrumentedTest {
         } finally {
             service.close()
             file.delete()
+        }
+    }
+
+    @Test
+    fun repeatedPreviewsDoNotAdvanceChangeAddressGap() = runBlocking {
+        val service = wallet(ScriptedServer())
+        try {
+            service.open()
+            receiveUnconfirmed(service)
+            unconfirmedChange(service)
+            val firstChangeAddress = service.peekAddress(change = true, index = 0)
+            // 25 previews exceed BDK's stop gap of 20; if previews leaked change
+            // indices, the subsequent send's change would sit beyond the stop gap.
+            repeat(25) {
+                service.preview(draft(10_000))
+            }
+            val preview = service.preview(draft(10_000))
+            service.send(draft(10_000).copy(coins = preview.inputs, maxFeeSat = preview.feeSat, expectedAmountSat = 10_000))
+            val changeOutputs = service.utxos().filter { it.isChange }
+            assertEquals(1, changeOutputs.size)
+            assertEquals(firstChangeAddress, changeOutputs.single().address)
+        } finally {
+            service.close()
         }
     }
 }

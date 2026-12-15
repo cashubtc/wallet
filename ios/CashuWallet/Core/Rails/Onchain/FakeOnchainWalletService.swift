@@ -149,8 +149,10 @@ actor FakeOnchainWalletService: OnchainWalletService {
         return OnchainSendPreview(amount: 0, fee: feeRateSatPerVb * 141, feeRateSatPerVb: feeRateSatPerVb)
     }
 
-    func speedUp(txid: String, feeRateSatPerVb: UInt64) async throws -> String {
+    func speedUp(txid: String, feeRateSatPerVb: UInt64, maxFeeSat: UInt64?) async throws -> String {
         try check()
+        let fee = feeRateSatPerVb * 141
+        if let maxFeeSat, fee > maxFeeSat { throw OnchainWalletError.feeChanged }
         return String(repeating: "cd", count: 32)
     }
 
@@ -182,7 +184,7 @@ actor FakeOnchainWalletService: OnchainWalletService {
         )
     }
 
-    func testConnection(_ server: OnchainChainServer) async throws -> UInt32 {
+    func testConnection(_ server: OnchainChainServer, expectedNetwork: OnchainNetwork?) async throws -> UInt32 {
         try check()
         return 840_000
     }

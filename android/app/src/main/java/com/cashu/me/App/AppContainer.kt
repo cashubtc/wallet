@@ -127,6 +127,15 @@ class AppContainer(
             store = { mintUrl, network -> settingsManager.setOnchainMintNetwork(mintUrl, network.raw) },
             onError = { AppLogger.wallet.error("Couldn't read an on-chain mint's network", it) },
         ),
+        loadPendingBroadcasts = { network ->
+            val prefix = "${network.raw}:"
+            settingsManager.state.value.onchainPendingBroadcasts
+                .filter { it.startsWith(prefix) }
+                .mapTo(LinkedHashSet()) { it.removePrefix(prefix) }
+        },
+        recordPendingBroadcast = { network, txid, pending ->
+            settingsManager.setOnchainPendingBroadcast(network.raw, txid, pending)
+        },
     )
     val paymentRails = PaymentRailRegistry(
         cashu = CashuPaymentRail(
@@ -147,6 +156,7 @@ class AppContainer(
         }
         walletManager.cashuRequestListener = cashuRequestListener
         walletManager.walletBoundaryHandler = onchainRail::resetForWalletBoundary
+        walletManager.walletBoundaryResumeHandler = onchainRail::resumeAfterFailedBoundary
         npcService.quoteClaimHandler = walletManager
         settingsManager.sentryService = sentryService
         settingsManager.claimEligibleHeldPayments =

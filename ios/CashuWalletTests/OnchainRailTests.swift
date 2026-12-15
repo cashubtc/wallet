@@ -896,4 +896,75 @@ final class OnchainPaymentRailTests: XCTestCase {
         XCTAssertEqual(calls.last, true)
         XCTAssertTrue(rail.isLoaded)
     }
+
+    func testRescanRefusesAndSyncDefersWhilePendingBroadcastUnresolved() async throws {
+        let service = FakeOnchainWalletService(
+            snapshot: OnchainWalletSnapshot(
+                balance: OnchainBalance(confirmed: 50_000, trustedPending: 0, untrustedPending: 0, immature: 0, total: 50_000),
+                transactions: [],
+                tipHeight: 100
+            )
+        )
+        let pendingTxid = String(repeating: "ab", count: 32)
+        await service.configureOutcomes(
+            sendFailure: OnchainWalletError.possiblySent(txid: pendingTxid),
+            confirmFailure: OnchainWalletError.possiblySent(txid: pendingTxid)
+        )
+        let rail = makeRail(service)
+        rail.apply(.init(network: .signet, reason: .mint))
+        await rail.waitForActivation()
+        let syncsBeforeSend = await service.syncCalls.count
+
+        let quote = try await rail.prepareSend(RailSendRequest(destination: .bitcoinAddress("tb1qdest"), amountSat: 10_000))
+        do {
+            _ = try await rail.send(quote)
+            XCTFail("expected possiblySent")
+        } catch OnchainWalletError.possiblySent(let id) {
+            XCTAssertEqual(id, pendingTxid)
+        }
+
+        // Sync must not proceed while a pending broadcast remains unresolved.
+        await rail.syncNow()
+        let syncsAfterAttempt = await service.syncCalls.count
+        XCTAssertEqual(syncsAfterAttempt, syncsBeforeSend)
+
+        // Rescan must refuse to wipe the database while unresolved.
+        do {
+            try await rail.rescan()
+            XCTFail("expected pendingBroadcastsExist")
+        } catch let error as OnchainWalletError {
+            XCTAssertEqual(error, .pendingBroadcastsExist)
+        }
+        let deleted = await service.deletedNetworks
+        XCTAssertTrue(deleted.isEmpty)
+    }
+
+    func testBroadcastFailureClassificationAndServerNormalization() {
+        // "already spent" must NOT be treated as alreadyKnown!
+        XCTAssertEqual(
+            OnchainBroadcastFailure.classify(rejection: "sendrawtransaction RPC error: inputs already spent"),
+            .rejected(.broadcastRejected)
+        )
+        XCTAssertEqual(
+            OnchainBroadcastFailure.classify(rejection: "txn-already-in-mempool"),
+            .alreadyKnown
+        )
+        XCTAssertEqual(
+            OnchainBroadcastFailure.classify(rejection: "Transaction already in block chain"),
+            .alreadyKnown
+        )
+        XCTAssertTrue(OnchainBroadcastFailure.isDefiniteHttpRejection(status: 400))
+        XCTAssertFalse(OnchainBroadcastFailure.isDefiniteHttpRejection(status: 408))
+        XCTAssertFalse(OnchainBroadcastFailure.isDefiniteHttpRejection(status: 429))
+        XCTAssertFalse(OnchainBroadcastFailure.isDefiniteHttpRejection(status: 499))
+        XCTAssertTrue(OnchainBroadcastFailure.isElectrumTransactionNotFound("No such mempool or blockchain transaction"))
+        XCTAssertFalse(OnchainBroadcastFailure.isElectrumTransactionNotFound("Rate limit exceeded"))
+
+        XCTAssertEqual(
+            OnchainChainServer.parse("SSL://Electrum.Example.COM:50002"),
+            .electrum("ssl://electrum.example.com:50002")
+        )
+        XCTAssertNil(OnchainChainServer.parse("ssl://user:pass@example.com:50002"))
+        XCTAssertNil(OnchainChainServer.parse("https://user:pass@mempool.space/api"))
+    }
 }

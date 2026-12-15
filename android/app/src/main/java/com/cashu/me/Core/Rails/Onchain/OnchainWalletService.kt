@@ -73,7 +73,7 @@ interface OnchainWalletService {
     suspend fun previewSpeedUp(txid: String, feeRateSatPerVb: Double): OnchainSendPreview
 
     /** Replaces an unconfirmed outgoing transaction with one paying [feeRateSatPerVb] (RBF). */
-    suspend fun speedUp(txid: String, feeRateSatPerVb: Double): OnchainBroadcast
+    suspend fun speedUp(txid: String, feeRateSatPerVb: Double, maxFeeSat: Long? = null): OnchainBroadcast
 
     suspend fun utxos(): List<OnchainUtxo>
 
@@ -88,6 +88,13 @@ interface OnchainWalletService {
 
     /** Releases the wallet, its database connection and any server connection. */
     suspend fun close()
+
+    /**
+     * Optional hook invoked right after a signed transaction is reserved in the
+     * wallet and persisted, *before* broadcast begins, so the rail can record
+     * the pending txid even if the process dies mid-broadcast.
+     */
+    fun setOnBroadcastReserved(listener: ((String) -> Unit)?) = Unit
 }
 
 /** Creates services and probes servers; production uses BDK, tests a fake. */
@@ -103,8 +110,11 @@ interface OnchainWalletServiceFactory {
         mnemonic: () -> String?,
     ): OnchainWalletService
 
-    /** Connects to [server] and returns its chain height, or throws [OnchainWalletException]. */
-    suspend fun testConnection(server: OnchainChainServer): Int
+    /**
+     * Connects to [server], verifies its genesis hash against [expectedNetwork]
+     * when given, and returns its chain height, or throws [OnchainWalletException].
+     */
+    suspend fun testConnection(server: OnchainChainServer, expectedNetwork: OnchainNetwork? = null): Int
 }
 
 data class OnchainBalance(
@@ -272,6 +282,32 @@ object OnchainBroadcastPolicy {
         failure == Failure.Rejected && serverHasTransaction == false -> Resolution.Release
         else -> Resolution.PossiblySent
     }
+
+    /**
+     * HTTP 4xx statuses that definitely refused a broadcast. 408 (timeout),
+     * 429 (rate limited) and 499 (client closed) are transient and leave it
+     * unknown whether the transaction propagated.
+     */
+    fun isDefiniteHttpRejection(status: Int): Boolean =
+        status in 400..499 && status !in TransientHttp4xx
+
+    /**
+     * Whether an Electrum protocol error on `transaction.get` specifically
+     * means the server doesn't have the transaction (as opposed to rate-limit,
+     * busy, or temporary server errors).
+     */
+    fun isElectrumTransactionNotFound(message: String?): Boolean {
+        val lower = message?.lowercase().orEmpty()
+        return ElectrumNotFoundMarkers.any(lower::contains)
+    }
+
+    private val TransientHttp4xx = setOf(408, 429, 499)
+    private val ElectrumNotFoundMarkers = listOf(
+        "no such mempool",
+        "no such blockchain",
+        "not found",
+        "missing transaction",
+    )
 }
 
 data class OnchainBroadcast(
@@ -322,6 +358,12 @@ sealed class OnchainWalletException(message: String) : Exception(message) {
     class NotReplaceable : OnchainWalletException("This payment can't be sped up anymore.")
 
     class ServerUnreachable : OnchainWalletException("Couldn't reach the Bitcoin server. Check your connection and try again.")
+
+    class WrongNetworkServer : OnchainWalletException("This server is for a different Bitcoin network.")
+
+    class PendingBroadcastsExist : OnchainWalletException(
+        "Finish checking your pending payments before rescanning the wallet.",
+    )
 
     class BroadcastRejected : OnchainWalletException("The Bitcoin network refused this payment. Nothing was sent.")
 

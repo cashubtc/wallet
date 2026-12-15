@@ -85,6 +85,8 @@ data class SettingsState(
     val onchainMintNetworks: Map<String, String> = emptyMap(),
     /** Quotes created only to read a mint's network: never shown until Receive uses them. */
     val onchainProbeQuoteIds: Set<String> = emptySet(),
+    /** Wallet-scoped: signed on-chain broadcasts whose outcome is still unknown ("network:txid"). */
+    val onchainPendingBroadcasts: Set<String> = emptySet(),
 )
 
 /** Every network a custom on-chain server can be stored for. */
@@ -359,6 +361,19 @@ class SettingsManager internal constructor(
                 settingsStore.onchainFundedNetworks + networkRaw
             } else {
                 settingsStore.onchainFundedNetworks - networkRaw
+            }
+        }
+    }
+
+    /** Records or clears an unresolved on-chain broadcast ("network:txid"). */
+    fun setOnchainPendingBroadcast(networkRaw: String, txid: String, pending: Boolean) {
+        val entry = "$networkRaw:$txid"
+        if ((entry in state.value.onchainPendingBroadcasts) == pending) return
+        update {
+            settingsStore.onchainPendingBroadcasts = if (pending) {
+                settingsStore.onchainPendingBroadcasts + entry
+            } else {
+                settingsStore.onchainPendingBroadcasts - entry
             }
         }
     }
@@ -642,6 +657,7 @@ class SettingsManager internal constructor(
             onchainFundedNetworks = settingsStore.onchainFundedNetworks,
             onchainMintNetworks = settingsStore.onchainMintNetworks,
             onchainProbeQuoteIds = settingsStore.onchainProbeQuoteIds,
+            onchainPendingBroadcasts = settingsStore.onchainPendingBroadcasts,
         )
     }
 

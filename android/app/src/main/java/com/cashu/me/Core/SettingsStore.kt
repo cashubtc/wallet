@@ -190,6 +190,17 @@ class SettingsStore(
             }
         }
 
+    /** Wallet-scoped: signed on-chain broadcasts whose outcome is still unknown ("network:txid"). */
+    var onchainPendingBroadcasts: Set<String>
+        get() = loadList(StorageKeys.settingsOnchainPendingBroadcasts, String.serializer()).toSet()
+        set(value) {
+            if (value.isEmpty()) {
+                store.remove(StorageKeys.settingsOnchainPendingBroadcasts)
+            } else {
+                saveList(StorageKeys.settingsOnchainPendingBroadcasts, String.serializer(), value.sorted())
+            }
+        }
+
     var sentryEnabled: Boolean
         get() = store.boolean(StorageKeys.settingsSentryEnabled, false)
         set(value) = store.putBoolean(StorageKeys.settingsSentryEnabled, value)
@@ -401,6 +412,7 @@ class SettingsStore(
         StorageKeys.settingsOnchainFundedNetworks,
         StorageKeys.settingsOnchainMintNetworks,
         StorageKeys.settingsOnchainProbeQuoteIds,
+        StorageKeys.settingsOnchainPendingBroadcasts,
     )
 }
 

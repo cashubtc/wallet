@@ -13,9 +13,15 @@ enum OnchainWalletStorage {
             appropriateFor: nil,
             create: create
         )
-        let directory = support.appendingPathComponent(directoryName, isDirectory: true)
-        if create, !FileManager.default.fileExists(atPath: directory.path) {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var directory = support.appendingPathComponent(directoryName, isDirectory: true)
+        if create {
+            if !FileManager.default.fileExists(atPath: directory.path) {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            }
+            // Keep xpubs, addresses and transaction history out of iCloud Backup.
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? directory.setResourceValues(values)
         }
         return directory
     }

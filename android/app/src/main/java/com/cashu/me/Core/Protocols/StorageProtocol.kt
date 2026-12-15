@@ -120,6 +120,8 @@ object StorageKeys {
      * Receive shows the address.
      */
     const val settingsOnchainProbeQuoteIds = "settings.onchain.probeQuoteIds"
+    /** Wallet-scoped: signed on-chain broadcasts whose outcome is still unknown ("network:txid"). */
+    const val settingsOnchainPendingBroadcasts = "settings.onchain.pendingBroadcasts"
 
     // Onboarding completion marker. Written `false` when a wallet is installed
     // during first-launch onboarding and `true` only once onboarding is fully

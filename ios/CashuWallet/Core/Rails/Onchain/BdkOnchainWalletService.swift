@@ -53,6 +53,14 @@ actor BdkOnchainWalletService: OnchainWalletService {
     /// Their coins are reserved in the wallet; these are sent again as they
     /// are, never rebuilt.
     private var pendingBroadcasts: [String: Transaction] = [:]
+    /// Reservation timestamp (`lastSeen`) per txid so eviction always uses a
+    /// strictly greater timestamp even if the system clock steps backward.
+    private var reservedTimestamps: [String: UInt64] = [:]
+    private var onBroadcastReserved: (@Sendable (String) -> Void)?
+
+    func setOnBroadcastReserved(_ listener: (@Sendable (String) -> Void)?) async {
+        onBroadcastReserved = listener
+    }
 
     init(storage: Storage = .sqlite) {
         self.storage = storage
@@ -158,6 +166,7 @@ actor BdkOnchainWalletService: OnchainWalletService {
         persister = nil
         network = nil
         pendingBroadcasts = [:]
+        reservedTimestamps = [:]
         generation &+= 1
     }
 
@@ -378,9 +387,10 @@ actor BdkOnchainWalletService: OnchainWalletService {
             throw OnchainWalletError.possiblySent(txid: txid)
         }
         if !known {
-            try await broadcastReserved(tx, wallet: wallet, server: server)
+            try await broadcastReserved(tx, wallet: wallet, server: server, allowNotSentRejection: false)
         }
         pendingBroadcasts[txid] = nil
+        reservedTimestamps[txid] = nil
         return Self.sent(tx, wallet: wallet)
     }
 
@@ -397,10 +407,21 @@ actor BdkOnchainWalletService: OnchainWalletService {
         return OnchainSendPreview(amount: toOthers, fee: fee, feeRateSatPerVb: feeRateSatPerVb)
     }
 
-    func speedUp(txid: String, feeRateSatPerVb: UInt64) async throws -> String {
+    func speedUp(txid: String, feeRateSatPerVb: UInt64, maxFeeSat: UInt64? = nil) async throws -> String {
         let (wallet, _, _) = try requireWallet()
         let server = try requireServer()
         let psbt = try bumpFeePsbt(txid: txid, feeRateSatPerVb: feeRateSatPerVb, wallet: wallet)
+        if let maxFeeSat {
+            let fee: UInt64
+            do { fee = try psbt.fee() } catch {
+                Self.releaseChange(of: psbt, wallet: wallet)
+                throw Self.mapped(error, context: "bump-fee")
+            }
+            guard fee <= maxFeeSat else {
+                Self.releaseChange(of: psbt, wallet: wallet)
+                throw OnchainWalletError.feeChanged
+            }
+        }
         return try await signAndBroadcast(psbt, wallet: wallet, server: server).computeTxid().description
     }
 
@@ -422,9 +443,10 @@ actor BdkOnchainWalletService: OnchainWalletService {
         }
         guard draft.sendMax || draft.amount > 0 else { throw OnchainWalletError.amountTooSmall }
         let script = address.scriptPubkey()
+        let clampedRate = min(max(1, draft.feeRateSatPerVb), OnchainFeeEstimates.maximumRateSatPerVb)
         let feeRate: FeeRate
         do {
-            feeRate = try FeeRate.fromSatPerVb(satVb: max(1, draft.feeRateSatPerVb))
+            feeRate = try FeeRate.fromSatPerVb(satVb: clampedRate)
         } catch {
             throw Self.mapped(error, context: "fee-rate")
         }
@@ -437,9 +459,13 @@ actor BdkOnchainWalletService: OnchainWalletService {
         if let coins = draft.coins {
             let chosen = try coins.map(Self.outPoint(from:))
             let excludedKeys = Set(excluded.map(Self.key(of:)))
-            let usable = pinned ? chosen : chosen.filter { !excludedKeys.contains(Self.key(of: $0)) }
-            guard !usable.isEmpty else { throw OnchainWalletError.insufficientFunds(available: 0) }
-            builder = builder.addUtxos(outpoints: usable).manuallySelectedOnly()
+            guard !chosen.isEmpty else {
+                throw pinned ? OnchainWalletError.feeChanged : OnchainWalletError.insufficientFunds(available: 0)
+            }
+            if chosen.contains(where: { excludedKeys.contains(Self.key(of: $0)) }) {
+                throw pinned ? OnchainWalletError.feeChanged : OnchainWalletError.insufficientFunds(available: 0)
+            }
+            builder = builder.addUtxos(outpoints: chosen).manuallySelectedOnly()
         } else {
             if !excluded.isEmpty {
                 builder = builder.unspendable(unspendable: excluded)
@@ -459,6 +485,8 @@ actor BdkOnchainWalletService: OnchainWalletService {
         do {
             psbt = try builder.finish(wallet: wallet)
             fee = try psbt.fee()
+        } catch CreateTxError.UnknownUtxo where pinned {
+            throw OnchainWalletError.feeChanged
         } catch {
             throw Self.mapped(error, context: "build")
         }
@@ -475,7 +503,7 @@ actor BdkOnchainWalletService: OnchainWalletService {
             preview: OnchainSendPreview(
                 amount: amount,
                 fee: fee,
-                feeRateSatPerVb: max(1, draft.feeRateSatPerVb),
+                feeRateSatPerVb: clampedRate,
                 inputs: inputs
             )
         )
@@ -499,10 +527,13 @@ actor BdkOnchainWalletService: OnchainWalletService {
     }
 
     private func bumpFeePsbt(txid: String, feeRateSatPerVb: UInt64, wallet: Wallet) throws -> Psbt {
+        let blockedKeys = Set(Self.unspendableOutpoints(of: wallet).map(Self.key(of:)))
+        let psbt: Psbt
         do {
             let id = try Txid.fromString(hex: txid)
-            let rate = try FeeRate.fromSatPerVb(satVb: max(1, feeRateSatPerVb))
-            return try BumpFeeTxBuilder(txid: id, feeRate: rate).finish(wallet: wallet)
+            let clamped = min(max(1, feeRateSatPerVb), OnchainFeeEstimates.maximumRateSatPerVb)
+            let rate = try FeeRate.fromSatPerVb(satVb: clamped)
+            psbt = try BumpFeeTxBuilder(txid: id, feeRate: rate).finish(wallet: wallet)
         } catch let error as CreateTxError {
             switch error {
             case .FeeTooLow, .FeeRateTooLow:
@@ -519,6 +550,13 @@ actor BdkOnchainWalletService: OnchainWalletService {
             AppLogger.wallet.error("onchain bump-fee failed error_type=\(Self.typeName(error), privacy: .public)")
             throw OnchainWalletError.cannotSpeedUp
         }
+        // Never allow RBF to pull in frozen or unconfirmed incoming coins.
+        let inputs = psbt.extractTxUncheckedFeeRate().input().map { Self.key(of: $0.previousOutput) }
+        if inputs.contains(where: { blockedKeys.contains($0) }) {
+            Self.releaseChange(of: psbt, wallet: wallet)
+            throw OnchainWalletError.cannotSpeedUp
+        }
+        return psbt
     }
 
     /// Signs, reserves the coins by recording the payment as unconfirmed,
@@ -541,28 +579,38 @@ actor BdkOnchainWalletService: OnchainWalletService {
 
         // Reserve the coins before anything leaves: until the network answers
         // for certain, no other payment may spend them.
+        let txid = tx.computeTxid().description
         let now = UInt64(Date().timeIntervalSince1970)
         wallet.applyUnconfirmedTxs(unconfirmedTxs: [UnconfirmedTx(tx: tx, lastSeen: now)])
         do {
             try persist()
         } catch {
             // Can't record the reservation: don't send.
-            Self.evict(tx, from: wallet)
+            Self.evict(tx, from: wallet, reservedAt: now)
             Self.releaseChange(of: psbt, wallet: wallet)
             throw error
         }
-        pendingBroadcasts[tx.computeTxid().description] = tx
-        try await broadcastReserved(tx, wallet: wallet, server: server)
-        pendingBroadcasts[tx.computeTxid().description] = nil
+        pendingBroadcasts[txid] = tx
+        reservedTimestamps[txid] = now
+        onBroadcastReserved?(txid)
+        try await broadcastReserved(tx, wallet: wallet, server: server, allowNotSentRejection: true)
+        pendingBroadcasts[txid] = nil
+        reservedTimestamps[txid] = nil
         return tx
     }
 
     /// Broadcasts a transaction whose coins are already reserved. A definite
-    /// rejection releases them; an unknown outcome keeps them and throws
-    /// `possiblySent`.
-    private func broadcastReserved(_ tx: Transaction, wallet: Wallet, server: OnchainChainServer) async throws {
+    /// rejection (verified by checking the server doesn't have the tx) releases
+    /// them; an unknown outcome keeps them and throws `possiblySent`.
+    private func broadcastReserved(
+        _ tx: Transaction,
+        wallet: Wallet,
+        server: OnchainChainServer,
+        allowNotSentRejection: Bool
+    ) async throws {
         let txid = tx.computeTxid().description
         let failure: OnchainBroadcastFailure
+        var definitelyNeverSent = false
         do {
             try await Self.runBlocking {
                 // Connecting can fail before anything is sent.
@@ -573,7 +621,14 @@ actor BdkOnchainWalletService: OnchainWalletService {
             return
         } catch let error as NotSent {
             AppLogger.wallet.error("onchain broadcast: no connection error_type=\(Self.typeName(error.underlying), privacy: .public)")
-            failure = .rejected(.serverUnreachable)
+            if allowNotSentRejection {
+                definitelyNeverSent = true
+                failure = .rejected(.serverUnreachable)
+            } else {
+                // During confirmBroadcast a connect error only proves the retry
+                // failed, not that the original send never reached the network.
+                failure = .unknown
+            }
         } catch {
             AppLogger.wallet.error("onchain broadcast failed error_type=\(Self.typeName(error), privacy: .public)")
             failure = OnchainBroadcastFailure.classify(rejection: Self.rejectionMessage(of: error))
@@ -585,9 +640,23 @@ actor BdkOnchainWalletService: OnchainWalletService {
         case .unknown:
             throw OnchainWalletError.possiblySent(txid: txid)
         case .rejected(let reason):
+            if !definitelyNeverSent {
+                // Confirm the server genuinely doesn't have the transaction
+                // before evicting it and unlocking its coins.
+                let id = tx.computeTxid()
+                let known: Bool
+                do {
+                    known = try await Self.runBlocking { try ChainClient.make(server).knowsTransaction(id) }
+                } catch {
+                    throw OnchainWalletError.possiblySent(txid: txid)
+                }
+                if known { return }
+            }
+            let reservedAt = reservedTimestamps[txid] ?? Self.unconfirmedLastSeen(of: tx.computeTxid(), in: wallet)
             pendingBroadcasts[txid] = nil
+            reservedTimestamps[txid] = nil
             if let current = self.wallet, current === wallet {
-                Self.evict(tx, from: wallet)
+                Self.evict(tx, from: wallet, reservedAt: reservedAt)
                 do { try persist() } catch {
                     AppLogger.wallet.error("onchain persist after rejection deferred")
                 }
@@ -603,7 +672,7 @@ actor BdkOnchainWalletService: OnchainWalletService {
     /// The server's refusal, when the error is a definite answer from it.
     private static func rejectionMessage(of error: Error) -> String? {
         switch error {
-        case EsploraError.HttpResponse(let status, let message) where (400..<500).contains(status):
+        case EsploraError.HttpResponse(let status, let message) where OnchainBroadcastFailure.isDefiniteHttpRejection(status: status):
             return message.isEmpty ? "rejected" : message
         case ElectrumError.Protocol(let message):
             return message.isEmpty ? "rejected" : message
@@ -612,10 +681,17 @@ actor BdkOnchainWalletService: OnchainWalletService {
         }
     }
 
+    private static func unconfirmedLastSeen(of txid: Txid, in wallet: Wallet) -> UInt64? {
+        guard let held = try? wallet.getTx(txid: txid),
+              case .unconfirmed(let timestamp) = held.chainPosition else { return nil }
+        return timestamp
+    }
+
     /// Drops a reserved transaction that never went out, freeing its coins.
-    private static func evict(_ tx: Transaction, from wallet: Wallet) {
-        // Strictly after the reservation's last-seen time, so it wins.
-        let at = UInt64(Date().timeIntervalSince1970) + 1
+    private static func evict(_ tx: Transaction, from wallet: Wallet, reservedAt: UInt64? = nil) {
+        // Strictly after both wall-clock and reservation time so clock step-back cannot defeat eviction.
+        let now = UInt64(Date().timeIntervalSince1970)
+        let at = max(now, reservedAt ?? 0) + 1
         wallet.applyEvictedTxs(evictedTxs: [EvictedTx(txid: tx.computeTxid(), evictedAt: at)])
     }
 
@@ -688,9 +764,18 @@ actor BdkOnchainWalletService: OnchainWalletService {
 
     // MARK: - Server
 
-    func testConnection(_ server: OnchainChainServer) async throws -> UInt32 {
+    func testConnection(_ server: OnchainChainServer, expectedNetwork: OnchainNetwork? = nil) async throws -> UInt32 {
         do {
-            return try await Self.runBlocking { try ChainClient.make(server).height() }
+            return try await Self.runBlocking {
+                let client = try ChainClient.make(server)
+                if let expectedNetwork {
+                    let genesis = try client.genesisHash()
+                    guard genesis.lowercased() == expectedNetwork.genesisHash else {
+                        throw OnchainWalletError.wrongNetworkServer
+                    }
+                }
+                return try client.height()
+            }
         } catch {
             throw Self.mapped(error, context: "test-connection")
         }
@@ -933,10 +1018,22 @@ private enum ChainClient: Sendable {
             do {
                 _ = try client.transactionGetRaw(txid: txid)
                 return true
-            } catch ElectrumError.Protocol {
-                // "No such mempool or blockchain transaction".
-                return false
+            } catch let error as ElectrumError {
+                if case .Protocol(let message) = error,
+                   OnchainBroadcastFailure.isElectrumTransactionNotFound(message) {
+                    return false
+                }
+                throw error
             }
+        }
+    }
+
+    func genesisHash() throws -> String {
+        switch self {
+        case .esplora(let client):
+            return try client.getBlockHash(blockHeight: 0).description
+        case .electrum(let client):
+            return try client.serverFeatures().genesisHash.description
         }
     }
 

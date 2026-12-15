@@ -417,7 +417,7 @@ internal fun SpeedUpSheet(
                             previewError = null
                             scope.launch {
                                 try {
-                                    val result = rail.speedUp(txid, tiers.rate(selection))
+                                    val result = rail.speedUp(txid, tiers.rate(selection), maxFeeSat = preview?.feeSat)
                                     // The original is now replaced: don't flip to the settled face.
                                     finished = true
                                     dismiss { onDone(result) }
