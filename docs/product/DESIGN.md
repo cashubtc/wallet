@@ -1208,7 +1208,7 @@ The canonical list pattern. Defined in
 - **Edges** *(2026-12-04)*: History's and Home's rows run on under the tab bar,
   which fades them itself (Home's top mask reaches under the bar,
   `scrollEdgeFade(underTabBar:)`; it used to stop at the bar and cut the last
-  row). On Android they meet the navigation bar at its hairline, with no fade.
+  row). On Android they stop above the floating tab bar, with no fade.
   The rule behind both is in the Overview (scroll edge effect) and the Android
   charter.
 - **A date ahead of the clock** *(2026-12-04)* reads as the time or date it

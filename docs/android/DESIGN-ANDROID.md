@@ -11,7 +11,7 @@ like a port, make the Android-native choice instead.
   effect that Material doesn't have (the scroll edge effect, Liquid Glass) on
   Android with custom drawing. Use Material's pattern for the same job, and if
   Material has none, add nothing.
-  Scroll edges: lists meet the navigation bar at its hairline, with no fade, and
+  Scroll edges: lists stop above the floating tab bar, with no fade, and
   fixed buttons over scrolling content get `scrollEndDivider` (a hairline while
   there's more below, as Material's dialogs and lifted app bars do). Once such a
   page scrolls, it ends with `spacing.section` (24 dp) of room after its last
@@ -344,7 +344,14 @@ like a port, make the Android-native choice instead.
     Max, Max on the balance line, and Transfer's Max pill, all `.Compact`.
     They set their own padding and colours, never a font.)*
 - Bottom sheets (`ModalBottomSheet`) for choosers/pickers/inspectors; pushed
-  destinations for flows. `NavigationBar` for tabs. Simple confirmations use
+  destinations for flows. The tabs sit in a floating capsule
+  (`CashuNavigationBar` in `WalletScaffold.kt`), drawn flat to the iPhone's
+  iOS 26 tab bar: 275 by 62 dp, 21 dp above the bottom edge (or above
+  three-button navigation), icon over name, the chosen tab on a grey pill that
+  slides on Material's fast spatial spring, colours from `CashuTheme.colors.tabBar*`.
+  It is the one bar the app draws itself instead of Material's `NavigationBar`
+  (2026-12-15, to look like the iPhone's, as felt's Android bar does); no glass
+  and no scroll edge effect, as the parity rule at the top asks. Simple confirmations use
   `ActionConfirmationSheet`; destructive actions use a red primary button
   with white text. Every sheet passes `scrimColor = CashuTheme.colors.sheetScrim`:
   black at 20% in light, the amount iOS dims its sheets by, and Material's 32%
