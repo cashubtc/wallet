@@ -737,7 +737,10 @@ struct MintTransferView: View {
     // MARK: - Transfer
 
     private func transfer() {
-        guard let plan, let route else { return }
+        // A second tap can arrive before the review face has gone inert.
+        // Running the same plan twice made the second run fail while the
+        // first was still moving the money, so only the review commits.
+        guard step == .review, let plan, let route else { return }
         guard !plan.isExpired() else {
             // The quotes lapsed while the review was open. Quote again and
             // show the fee that now applies instead of failing the commit,
