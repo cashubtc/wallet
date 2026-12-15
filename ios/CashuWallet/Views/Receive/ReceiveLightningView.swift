@@ -346,7 +346,18 @@ struct ReceiveLightningView: View {
         }
         .accessibilityIdentifier("receive-lightning-screen")
         .walletSheetSurface(fillsScreen: !showsCompactRequest)
-        .contentFitDetent(requestContentHeight + requestActionHeight, enabled: showsCompactRequest, estimate: 580, navigationBar: true)
+        .contentFitDetent(
+            requestContentHeight + requestActionHeight,
+            enabled: showsCompactRequest,
+            estimate: 580,
+            navigationBar: true,
+            // Keypad to request is a step change, as in Send: the sheet moves
+            // from full height to the request's height with the face swap.
+            // Flipping `enabled` alone asks UIKit to snap off `.large`, which
+            // it ignores, leaving the request on a full-height sheet.
+            step: showsCompactRequest,
+            stepResize: SharedAxis.duration
+        )
         .presentationDragIndicator(showsCompactRequest ? .visible : .automatic)
         .accessibilityAction(.escape) { dismiss() }
     }
