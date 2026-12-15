@@ -1047,12 +1047,20 @@ final class BitcoinReceiptRowTests: XCTestCase {
     func testReceivedReceiptsHaveTheSameRowsInTheSameOrder() {
         let deposit = BitcoinReceiptRows.rows(facts(outgoing: false, rail: BitcoinReceiptRows.spendingName("Coinmint"), extras: false))
         let own = BitcoinReceiptRows.rows(facts(outgoing: false, rail: BitcoinReceiptRows.savingsName, extras: true))
-        let lead = ["Amount", "Address", "To", "Status", "Date"]
+        let lead = ["Address", "To", "Status", "Date"]
         XCTAssertEqual(Array(deposit.map(\.label).prefix(lead.count)), lead)
         XCTAssertEqual(Array(own.map(\.label).prefix(lead.count)), lead)
         XCTAssertFalse(own.contains { $0.label == "Fee rate" }, "a receive's fee is the sender's")
         XCTAssertEqual(deposit.first { $0.label == "To" }?.value, "Spending · Coinmint")
         XCTAssertEqual(own.first { $0.label == "To" }?.value, "Savings")
+    }
+}
+
+final class OnchainReceiveCopyTests: XCTestCase {
+    func testTheToastNamesARequestWithAnAmountElseTheAddress() {
+        XCTAssertEqual(OnchainReceiveCopy.toast(for: "bc1qaddress"), "Copied Bitcoin address")
+        XCTAssertEqual(OnchainReceiveCopy.toast(for: "bitcoin:bc1qaddress?amount=0.0001"), "Copied payment request")
+        XCTAssertTrue(OnchainReceiveCopy.isPaymentRequest("BITCOIN:BC1QADDRESS?amount=1"))
     }
 }
 

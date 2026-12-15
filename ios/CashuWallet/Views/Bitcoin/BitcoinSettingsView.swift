@@ -65,7 +65,8 @@ private struct BitcoinSettingsContent: View {
 
     @ViewBuilder
     private var savingsSection: some View {
-        SettingsSectionGroup(PaymentSourceCopy.savings) {
+        // The screen is titled Savings: its first section needs no header.
+        SettingsSectionGroup {
             Toggle(isOn: Binding(
                 get: { rail.isAvailable },
                 set: { value in
@@ -156,19 +157,16 @@ private struct BitcoinSettingsContent: View {
             Text(BitcoinSettingsCopy.defaultsFooter)
         }
 
-        SettingsSectionGroup("Server") {
+        SettingsSectionGroup("Wallet") {
             BitcoinNavRow(title: "Server", icon: "server.rack", value: rail.server?.host ?? "None") {
                 BitcoinServerSettingsView(rail: rail)
+            }
+            BitcoinNavRow(title: "Coins", icon: "circle.grid.2x2", value: nil) {
+                BitcoinCoinsView(rail: rail)
             }
         }
         SettingsSectionFooter {
             Text(BitcoinSettingsCopy.serverPrivacyFooter)
-        }
-
-        SettingsSectionGroup("Coins") {
-            BitcoinNavRow(title: "Coins", icon: "circle.grid.2x2", value: nil) {
-                BitcoinCoinsView(rail: rail)
-            }
         }
 
         SettingsSectionGroup("Backup") {

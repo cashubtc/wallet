@@ -711,12 +711,18 @@ fun ReceiveLightningScreen(
      */
     @Composable
     fun ReceiveRouteRow(enabled: Boolean) {
+        if (!ownOnchainAvailable) {
+            // Without Savings there is no source to pick: name the mint the
+            // address comes from, as before (iOS parity).
+            InspectorRow(label = "Mint", value = onchainTargetMint?.name ?: "—")
+            return
+        }
         val selected = receiveRouteSources.firstOrNull { it.selected }
         RouteRow(
             direction = RouteDirection.Receive,
-            value = if (ownOnchainAvailable) selected?.title else onchainTargetMint?.name,
+            value = selected?.title,
             onClick = { receiveSourceListOpen = true }
-                .takeIf { ownOnchainAvailable && receiveRouteSources.size > 1 && enabled },
+                .takeIf { receiveRouteSources.size > 1 && enabled },
         )
     }
 

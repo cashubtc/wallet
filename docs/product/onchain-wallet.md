@@ -138,7 +138,7 @@ when the wallet is loaded and kept only in memory.
   visible balance.
 - **Detail screen (Savings)**: amount, From/To, Fee
   (only when > 0, per copy-guidance class 2), Fee rate (sat/vB), Status with
-  confirmations, Block height, Transaction ID (copy), "View in explorer" (existing
+  confirmations, Block height, Transaction ID (copy), "View in block explorer" (existing
   explorer mapping), and for unconfirmed outgoing transactions a **Speed up**
   action (RBF fee bump, see §4).
 - Arrival feedback: an incoming on-chain transaction seen during sync triggers
@@ -250,7 +250,7 @@ as a private sync mode, moving funds between rails behind the scenes, taproot
      1,554 sat") for Spending. A speed the mint doesn't offer isn't listed; when it has
      several options at one speed, the cheapest is the one shown and quoted.
      Picking one closes the sheet and re-prices the review.
-   - **Custom** (Savings): a sat/vB entry, replacing the Speed sheet.
+   - **Custom** (Savings): a whole-number sat/vB entry, replacing the Speed sheet.
    - **Coins** (Savings): "Automatic" / "N coins", opening coin control (list
      UTXOs with amount, confirmations and address, multi-select; frozen coins
      shown disabled).
@@ -262,7 +262,7 @@ as a private sync mode, moving funds between rails behind the scenes, taproot
      the note line says "Not enough in Savings. N sat available"; the route row
      stays usable so the user can pick Spending.
 3. **Send** signs, broadcasts, and shows the §8 status screen ("Bitcoin
-   sent") plus "View in explorer"; its amount and fee are the
+   sent") plus "View in block explorer"; its amount and fee are the
    broadcast transaction's. The rail is fixed when Send is tapped. A broadcast
    with no definite answer is not a failure: the status face is the pending
    clock titled "Checking Payment" with "Check Again" and Done, never Try
@@ -287,8 +287,9 @@ text is "Your own Bitcoin: server, coins, backup"):
   `NavRow` opening a `CashuModalBottomSheet`. Footer: "Spending pays through your mint. Savings uses your own
   Bitcoin; its payments are public on the Bitcoin network. You can change it on
   each payment."
-- Server: Esplora/Electrum URL, with the privacy footer above; "Test connection"
-- Coins: UTXO list with freeze/unfreeze
+- Status: "Syncing…", "Synced 2 min ago", or the last error
+- Wallet: Server (Esplora/Electrum URL, "Test connection") and Coins (UTXO list
+  with freeze/unfreeze), with the server privacy footer
 - Backup: Export public descriptor (copy / share) and Rescan wallet
 - Debug builds only (Developer): Network picker (defaulting to Bitcoin mainnet,
   configurable via Gradle `-PonchainNetwork=signet` or Xcode launch/env

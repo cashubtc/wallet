@@ -845,8 +845,8 @@ private struct RailReviewSheet: View {
 
 /// The rows of a Bitcoin receipt in History, the same for both sources in
 /// the same order (onchain-wallet.md §8). Sent: Amount, To, Network fee,
-/// Total, From, then Status, Date and the extras. Received: Amount, Address,
-/// To, then Status, Date and the extras. From/To name the source: "Spending ·
+/// Total, From, then Status, Date and the extras. Received: Address, To, then
+/// Status, Date and the extras (the amount is the receipt's hero). From/To name the source: "Spending ·
 /// <mint>" or "Savings".
 enum BitcoinReceiptRows {
     struct Row: Equatable {
@@ -882,8 +882,10 @@ enum BitcoinReceiptRows {
 
     static func rows(_ facts: Facts, useBitcoinSymbol: Bool = false) -> [Row] {
         let sats = { AmountFormatter.sats($0, useBitcoinSymbol: useBitcoinSymbol) }
-        var rows: [Row] = [Row(label: "Amount", value: sats(facts.amount))]
+        var rows: [Row] = []
         if facts.isOutgoing {
+            // Amount + Network fee = Total. A receive's amount is the hero alone.
+            rows.append(Row(label: "Amount", value: sats(facts.amount)))
             rows.append(address("To", facts.counterpartyAddress))
             let fee = facts.fee.flatMap { $0 > 0 ? $0 : nil }
             rows.append(Row(label: "Network fee", value: fee.map(sats) ?? "—"))

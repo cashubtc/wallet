@@ -491,6 +491,18 @@ struct RailReceiveRequest: Equatable, Sendable {
     let amountSat: UInt64?
 }
 
+/// What Receive's copy actions say they copied: the address row copies the
+/// bare address; the button and QR copy a BIP21 request once it has an amount.
+enum OnchainReceiveCopy {
+    static func isPaymentRequest(_ copied: String) -> Bool {
+        copied.lowercased().hasPrefix("bitcoin:")
+    }
+
+    static func toast(for copied: String) -> String {
+        isPaymentRequest(copied) ? "Copied payment request" : "Copied Bitcoin address"
+    }
+}
+
 /// BIP21 `bitcoin:` URIs.
 enum OnchainBIP21 {
     /// `bitcoin:<address>?amount=<btc>` when `amountSat` is positive, else the

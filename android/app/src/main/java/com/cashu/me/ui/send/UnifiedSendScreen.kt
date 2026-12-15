@@ -108,6 +108,7 @@ import com.cashu.me.Core.Rails.Cashu.CashuMeltPayment
 import com.cashu.me.Core.Rails.Cashu.CashuPaymentRail
 import com.cashu.me.Core.Rails.Cashu.CashuQuoteOptions
 import com.cashu.me.Core.Rails.Cashu.cashuMeltOperations
+import com.cashu.me.Core.Rails.Onchain.OnchainWalletException
 import com.cashu.me.Core.Rails.PaymentDestination
 import com.cashu.me.Core.Rails.PaymentPrivacy
 import com.cashu.me.Core.Rails.PaymentRailID
@@ -116,6 +117,8 @@ import com.cashu.me.Core.Rails.PendingKind
 import com.cashu.me.Core.Rails.RailPaymentDetail
 import com.cashu.me.Core.Rails.RailPaymentResult
 import com.cashu.me.Core.Rails.RailQuoteOptions
+import com.cashu.me.Core.Rails.RailQuoteRequest
+import com.cashu.me.Core.Rails.RailQuoteResult
 import com.cashu.me.Core.Rails.RailSendResult
 import com.cashu.me.Core.Rails.RailStatus
 import com.cashu.me.Core.Rails.RoutePlan
@@ -1272,10 +1275,58 @@ fun UnifiedSendScreen(
                                         // reject. Cashu requests pay ecash: gross (iOS parity).
                                         onUseMax = onUseMax@{
                                             if (railSource != null) {
+                                                // Savings drains its balance: ask the rail what
+                                                // arrives after the fee at the current speed, so
+                                                // the keypad shows the amount sent (iOS parity).
+                                                val destination = meltDestination ?: return@onUseMax
+                                                if (railSourceBalance <= 0L) return@onUseMax
                                                 cancelMax()
-                                                amount = UnifiedSendAmountEntry.maxRawForBalance(railSourceBalance, entryContext)
-                                                sendMaxRail = railSource.id
-                                                maxFeedback = "Sends everything. The network fee comes out of it."
+                                                cachedMaxMeltQuote = null
+                                                sendMaxRail = null
+                                                val generation = maxGeneration
+                                                val entryBeforeMax = amount
+                                                findingMax = true
+                                                maxJob = scope.launch {
+                                                    try {
+                                                        val result = railSource.quote(
+                                                            RailQuoteRequest(
+                                                                destination = destination,
+                                                                amountSat = railSourceBalance,
+                                                                sendMax = true,
+                                                                options = railOptions[railSource.id],
+                                                            ),
+                                                        )
+                                                        if (generation != maxGeneration || step != SendStep.Amount ||
+                                                            amount != entryBeforeMax
+                                                        ) return@launch
+                                                        when (result) {
+                                                            is RailQuoteResult.Quoted -> {
+                                                                amount = UnifiedSendAmountEntry.maxRawForBalance(
+                                                                    result.quote.amountSat,
+                                                                    entryContext,
+                                                                )
+                                                                sendMaxRail = railSource.id
+                                                                if (result.quote.amountSat < railSourceBalance) {
+                                                                    maxFeedback = "Amount adjusted for the network fee."
+                                                                }
+                                                            }
+                                                            is RailQuoteResult.Unaffordable ->
+                                                                maxNotice = OnchainWalletException.InsufficientFunds(
+                                                                    neededSat = railSourceBalance,
+                                                                    availableSat = result.availableSat,
+                                                                ).message
+                                                            is RailQuoteResult.Failed -> maxNotice = result.message
+                                                        }
+                                                    } catch (cancellation: CancellationException) {
+                                                        throw cancellation
+                                                    } catch (failure: Throwable) {
+                                                        if (generation == maxGeneration && step == SendStep.Amount &&
+                                                            amount == entryBeforeMax
+                                                        ) maxNotice = failure.userFacingWalletMessage
+                                                    } finally {
+                                                        if (generation == maxGeneration) findingMax = false
+                                                    }
+                                                }
                                                 return@onUseMax
                                             }
                                             val mint = activeMint?.takeIf { it.balance > 0 } ?: return@onUseMax
@@ -1616,7 +1667,7 @@ private fun SendStatusTerminal(
             SendPaymentDetailRows(status.details, formatter, useBitcoinSymbol, showAmount = successAmount == null)
             // A broadcast transaction can be followed on the chain right away.
             (status as? SendStatus.Sent)?.onchain?.explorerUrl?.let { url ->
-                ExplorerLinkRow(onClick = { onOpenExplorer(url) }, label = "View in explorer")
+                ExplorerLinkRow(onClick = { onOpenExplorer(url) })
             }
         },
     )
@@ -1663,7 +1714,7 @@ private fun UnconfirmedTerminal(
                 )
             }
             status.explorerUrl?.let { url ->
-                ExplorerLinkRow(onClick = { onOpenExplorer(url) }, label = "View in explorer")
+                ExplorerLinkRow(onClick = { onOpenExplorer(url) })
             }
         },
     )

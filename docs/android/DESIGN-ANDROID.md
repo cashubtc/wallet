@@ -484,13 +484,14 @@ like a port, make the Android-native choice instead.
   with `SelectionRow`s for Spending and Savings) with the footer
   "Spending pays through your mint. Savings uses your own Bitcoin; its
   payments are public on the Bitcoin network. You can change it on each
-  payment.", Server, Coins, and Backup (Export public descriptor and Rescan
-  wallet). Debug builds add a Developer section with a Network picker (and
+  payment.", a Status row (the same words as iOS: "Syncing…", "Synced 2
+  min ago"), Wallet (Server with its host as the trailing value, and Coins),
+  and Backup (Export public descriptor and Rescan wallet). Debug builds add a Developer section with a Network picker (and
   accept `-PonchainNetwork=signet` in Gradle) so developers can test on
   Signet (mutinynet) without exposing network switching to release users.
   Coins are `ListItem`s with a trailing Frozen `Switch`. While an
   on-chain mint's network is still being read off its deposit address, the
-  status line says "Asking your mint which Bitcoin network it uses…".
+  Status row says "Not synced yet".
 - **Home balance, spoken** (2026-12-11, onchain-wallet.md §2): once Savings
   is available, the balance hero's TalkBack label adds the split after the
   amount, "Spending 849,719 sats, Savings 79,438 sats"

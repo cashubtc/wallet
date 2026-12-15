@@ -32,7 +32,10 @@ struct OnchainReceiveCard<RouteRow: View>: View {
     let isBusy: Bool
     /// The To route row, or the Mint row when there is no Savings.
     @ViewBuilder let routeRow: () -> RouteRow
+    /// Copies what the QR carries (a BIP21 URI with an amount).
     let onCopy: () -> Void
+    /// The Address row: copies the bare address.
+    let onCopyAddress: () -> Void
     let onShare: () -> Void
     let onPrimary: () -> Void
     let onContentHeight: (CGFloat) -> Void
@@ -81,7 +84,7 @@ struct OnchainReceiveCard<RouteRow: View>: View {
                         value: address.map(PaymentRequestDecoder.middleTruncated) ?? "—",
                         symbol: "doc.on.doc",
                         hint: "Copies the Bitcoin address",
-                        action: address == nil ? nil : onCopy
+                        action: address == nil ? nil : onCopyAddress
                     )
                     .disabled(isBusy)
                     PaymentMetadataRow(label: "Amount", value: amountText)

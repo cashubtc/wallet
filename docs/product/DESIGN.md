@@ -1551,8 +1551,9 @@ Bitcoin). User-facing text never says "private", "non-private", "rail" or
   transaction ID for both) and **Speed Up** (replace-by-fee, a `.medium`
   sheet: Normal / Fast / Custom, every rate at least the original + 1
   sat/vB) while an outgoing Savings payment is unconfirmed. Received shows
-  Amount, Address, To ("Savings" for the wallet's own address), Status,
-  Date, then block height and transaction ID. There is no Private row. A
+  Address, To ("Spending · <mint>", or "Savings" for the wallet's own
+  address), Status, Date, then block height and transaction ID; the amount
+  is the hero, not a row. There is no Private row. A
   Cashu-only wallet (no Savings) keeps its receipt rows (Mint, Address,
   Transaction ID) and its send status rows (Method, To, Amount, fee, Total,
   Mint); only the title, "Bitcoin sent", is shared.
@@ -1572,7 +1573,7 @@ backup", present only while Savings is available (a Cashu-only wallet never
 sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
 + footers):
 
-- **Savings:** "Enable savings" toggle (always reachable under Settings →
+- **First section (no header; the screen is titled Savings):** "Enable savings" toggle (always reachable under Settings →
   Payments; off by default until toggled on or an on-chain mint is added, and
   locked on while holding Bitcoin), plus Savings balance, Incoming (only when
   something is), and sync status in words ("Scanning the chain…", "Synced 2
@@ -1588,12 +1589,13 @@ sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
   it falls back to a wheel. Footer: "Spending pays through your mint. Savings
   uses your own Bitcoin; its payments are public on the Bitcoin network. You
   can change it on each payment."
-- **Server:** Esplora or Electrum URL, "Test connection", "Use the default
-  server". Footer, on both the row and its page: "Your Bitcoin addresses and
-  balance are visible to this server. Use your own for full privacy."
-  Why: the default server learns the wallet's addresses; saying so where the
-  server is chosen is the honest place.
-- **Coins:** native list, one switch per coin to freeze it.
+- **Wallet:** Server (its host on the right) and Coins, one section so no
+  header repeats its only row. Server opens an Esplora or Electrum URL,
+  "Test connection", "Use the default server". Footer, under the section and
+  on the Server page: "Your Bitcoin addresses and balance are visible to this
+  server. Use your own for full privacy." Why: the default server learns the
+  wallet's addresses; saying so where the server is chosen is the honest
+  place. Coins is a native list, one switch per coin to freeze it.
 - **Backup:** "Export public descriptor" with Copy and Share, and "Rescan
   wallet" behind the shared confirmation sheet.
 - **Debug builds only (Developer):** Network picker (`SettingsMenuPickerRow`,

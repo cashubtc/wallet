@@ -353,11 +353,16 @@ struct ReceiveLightningView: View {
                 if case .expired = depositStatus(for: quote) { return .expired }
                 return nil
             },
-            primaryTitle: deposit == nil ? "Copy Address" : (needsAttention ? "Retry Now" : "Done"),
-            primaryHint: deposit == nil ? "Copies the Bitcoin address" : "Closes this screen",
+            primaryTitle: deposit == nil
+                ? (shownOnchainURIIsRequest ? "Copy Request" : "Copy Address")
+                : (needsAttention ? "Retry Now" : "Done"),
+            primaryHint: deposit == nil
+                ? (shownOnchainURIIsRequest ? "Copies the payment request with its amount" : "Copies the Bitcoin address")
+                : "Closes this screen",
             isBusy: isCreatingRequest && !own,
             routeRow: { receiveRouteRow(mintName: mintName) },
             onCopy: copyShownOnchainAddress,
+            onCopyAddress: copyBareOnchainAddress,
             onShare: shareShownOnchainAddress,
             onPrimary: {
                 if deposit == nil {
@@ -417,16 +422,32 @@ struct ReceiveLightningView: View {
         showsOwnAddress ? ownAddress?.paymentURI : onchainMintQuote?.request
     }
 
+    /// A BIP21 URI with an amount rather than a bare address.
+    private var shownOnchainURIIsRequest: Bool {
+        guard let uri = shownOnchainURI else { return false }
+        return OnchainReceiveCopy.isPaymentRequest(uri)
+    }
+
+    /// The primary button and the QR: what the QR carries.
     private func copyShownOnchainAddress() {
         guard let uri = shownOnchainURI else { return }
         if showsOwnAddress {
             commitReceivePrivacy()
             UIPasteboard.general.string = uri
             HapticFeedback.notification(.success)
-            ConfirmationToast.show("Copied Bitcoin address")
+            ConfirmationToast.show(OnchainReceiveCopy.toast(for: uri))
         } else {
             copyRequest(uri)
         }
+    }
+
+    /// The Address row: the bare address, whatever the QR carries.
+    private func copyBareOnchainAddress() {
+        guard let address = showsOwnAddress ? ownAddress?.address : onchainMintQuote?.request else { return }
+        commitReceivePrivacy()
+        UIPasteboard.general.string = address
+        HapticFeedback.notification(.success)
+        ConfirmationToast.show("Copied Bitcoin address")
     }
 
     private func shareShownOnchainAddress() {

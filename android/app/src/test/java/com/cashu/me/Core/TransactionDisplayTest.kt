@@ -193,6 +193,37 @@ class TransactionDisplayTest {
     }
 
     @Test
+    fun bitcoinReceiveReceiptsShareRowsWhicheverSourceGotIt() {
+        val deposit = transaction(
+            kind = TransactionKind.Onchain,
+            type = TransactionType.Incoming,
+            invoice = "bc1qreceived",
+            preimage = "txid",
+        ).copy(status = TransactionStatus.Completed, mintUrl = "https://mint.example")
+        val own = deposit.copy(
+            mintUrl = null,
+            onchainRail = com.cashu.me.Models.OnchainRailDetails(
+                txid = "txid", network = "bitcoin", confirmations = 3, blockHeight = 840_000,
+            ),
+        )
+        // Same rows, same order as iOS (onchain-wallet.md §8); the amount is the hero.
+        val shared = listOf("Address", "To", "Status", "Date")
+        assertEquals(
+            shared + "Transaction ID",
+            TransactionDisplay.detailFields(deposit, showsPrivacy = true).map { it.label },
+        )
+        assertEquals(
+            shared + listOf("Block height", "Transaction ID"),
+            TransactionDisplay.detailFields(own, showsPrivacy = true).map { it.label },
+        )
+        assertEquals(
+            "Spending · mint.example",
+            TransactionDisplay.detailFields(deposit, showsPrivacy = true).single { it.label == "To" }.value,
+        )
+        assertEquals("Savings", TransactionDisplay.detailFields(own).single { it.label == "To" }.value)
+    }
+
+    @Test
     fun tokenTakesPrecedenceForQrContent() {
         val transaction = transaction(
             kind = TransactionKind.Ecash,

@@ -170,7 +170,7 @@ internal fun OnchainOwnAddressFace(
         onCopy = {
             current ?: return@BitcoinAddressReceiveFace
             clipboard.setText(AnnotatedString(current.uri))
-            toast?.show("Copied Bitcoin address")
+            toast?.show(OnchainReceiveCopy.toast(current.uri))
             onRequestUsed()
         },
         onQrUsed = onRequestUsed,
@@ -186,7 +186,7 @@ internal fun OnchainOwnAddressFace(
 /**
  * Receive → Bitcoin address, both sources (§8): one sheet at one height — the
  * QR, the To route row ("Spending · <mint>" or "Savings"), Address (copy),
- * Amount ("Any amount"), View in explorer, and "Copy address". Every row is
+ * Amount ("Any amount"), View in block explorer, and "Copy address" ("Copy request" with an amount). Every row is
  * one line and always present, so picking another source only changes
  * values; the host cross-fades the face in place.
  */
@@ -304,7 +304,11 @@ internal fun BitcoinAddressReceiveFace(
                 )
             } else {
                 PrimaryButton(
-                    text = "Copy address",
+                    text = if (qrContent != null && OnchainReceiveCopy.isPaymentRequest(qrContent)) {
+                        "Copy request"
+                    } else {
+                        "Copy address"
+                    },
                     enabled = enabled && qrContent != null,
                     onClick = {
                         haptics.perform(WalletHaptic.Success)
@@ -328,4 +332,16 @@ object BitcoinReceiveTags {
     const val Amount = "cashu.receive.btc.amount"
     const val Explorer = "cashu.receive.btc.explorer"
     const val Copy = "cashu.receive.btc.copy"
+}
+
+/**
+ * What Receive's copy actions say they copied (iOS parity): the Address row
+ * copies the bare address; the button copies what the QR carries, a BIP21
+ * request once it has an amount.
+ */
+internal object OnchainReceiveCopy {
+    fun isPaymentRequest(copied: String): Boolean = copied.startsWith("bitcoin:", ignoreCase = true)
+
+    fun toast(copied: String): String =
+        if (isPaymentRequest(copied)) "Copied payment request" else "Copied Bitcoin address"
 }

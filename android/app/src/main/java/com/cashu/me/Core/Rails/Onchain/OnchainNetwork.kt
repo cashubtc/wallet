@@ -38,7 +38,7 @@ enum class OnchainNetwork(val raw: String) {
             Regtest -> null
         }
 
-    /** Public explorer for "View in explorer"; regtest has none. */
+    /** Public explorer for "View in block explorer"; regtest has none. */
     val explorerWebBase: String?
         get() = when (this) {
             Bitcoin -> "https://mempool.space"

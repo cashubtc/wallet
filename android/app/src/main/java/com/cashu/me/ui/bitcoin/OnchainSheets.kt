@@ -81,11 +81,13 @@ internal const val MaximumCustomFeeRate = 1_000.0
  * floor is Speed up's: the lowest rate that can replace the payment.
  */
 internal fun parseCustomFeeRate(raw: String, minimumRate: Double = FeeTierRates.MinimumRate): Result<Double> {
-    val value = raw.trim().replace(',', '.').toDoubleOrNull()
-        ?: return Result.failure(IllegalArgumentException("Enter a fee rate in sat/vB."))
-    if (value < minimumRate) {
+    // Whole sat/vB, as on iOS: the lowest usable rate rounds up to one.
+    val value = raw.trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) }?.toDoubleOrNull()
+        ?: return Result.failure(IllegalArgumentException("Enter a whole number of sat/vB."))
+    val lowest = kotlin.math.ceil(minimumRate)
+    if (value < lowest) {
         val message = if (minimumRate > FeeTierRates.MinimumRate) {
-            "To speed this up, choose at least ${TransactionDisplay.formatFeeRate(minimumRate)}."
+            "To speed this up, choose at least ${TransactionDisplay.formatFeeRate(lowest)}."
         } else {
             "The lowest fee rate is 1 sat/vB."
         }
@@ -110,7 +112,7 @@ internal fun CustomFeeSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismissAction(sheetState)
     var text by remember {
-        mutableStateOf(initialRate?.let { TransactionDisplay.formatFeeRate(it).removeSuffix(" sat/vB") }.orEmpty())
+        mutableStateOf(initialRate?.let { kotlin.math.ceil(maxOf(it, minimumRate)).toLong().toString() }.orEmpty())
     }
     val parsed = parseCustomFeeRate(text, minimumRate)
     val footerText = if (rates != null) {
@@ -138,12 +140,12 @@ internal fun CustomFeeSheet(
                 FlowSheetTitle(title = "Custom fee")
                 CashuTextField(
                     value = text,
-                    onValueChange = { next -> text = next.filter { it.isDigit() || it == '.' || it == ',' }.take(8) },
+                    onValueChange = { next -> text = next.filter(Char::isDigit).take(4) },
                     label = "Fee rate (sat/vB)",
                     singleLine = true,
                     isError = text.isNotBlank() && parsed.isFailure,
                     supportingText = if (text.isNotBlank()) parsed.exceptionOrNull()?.message else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth().testTag(CustomFeeFieldTag),
                 )
                 SettingsFooterText(

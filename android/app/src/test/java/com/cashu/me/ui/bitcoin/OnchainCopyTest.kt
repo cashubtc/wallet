@@ -36,10 +36,19 @@ class OnchainCopyTest {
     }
 
     @Test
+    fun `receive copy names a request with an amount, else the address`() {
+        assertEquals("Copied Bitcoin address", OnchainReceiveCopy.toast("bc1qaddress"))
+        assertEquals("Copied payment request", OnchainReceiveCopy.toast("bitcoin:bc1qaddress?amount=0.0001"))
+        assertTrue(OnchainReceiveCopy.isPaymentRequest("BITCOIN:BC1QADDRESS?amount=1"))
+    }
+
+    @Test
     fun `custom fee entry accepts sensible rates only`() {
-        assertEquals(2.5, parseCustomFeeRate("2.5").getOrThrow(), 0.0)
-        assertEquals(2.5, parseCustomFeeRate("2,5").getOrThrow(), 0.0)
-        assertTrue(parseCustomFeeRate("0.5").isFailure)
+        assertEquals(3.0, parseCustomFeeRate("3").getOrThrow(), 0.0)
+        // Whole sat/vB only, as on iOS.
+        assertTrue(parseCustomFeeRate("2.5").isFailure)
+        assertTrue(parseCustomFeeRate("2,5").isFailure)
+        assertTrue(parseCustomFeeRate("0").isFailure)
         assertTrue(parseCustomFeeRate("").isFailure)
         assertTrue(parseCustomFeeRate("5000").isFailure)
     }
@@ -86,6 +95,9 @@ class OnchainCopyTest {
             "To speed this up, choose at least 3 sat/vB.",
             parseCustomFeeRate("2", minimumRate = 3.0).exceptionOrNull()?.message,
         )
+        // A fractional floor rounds up to the next whole rate.
+        assertTrue(parseCustomFeeRate("3", minimumRate = 3.4).isFailure)
+        assertEquals(4.0, parseCustomFeeRate("4", minimumRate = 3.4).getOrThrow(), 0.0)
     }
 
     @Test

@@ -163,7 +163,7 @@ object TransactionDisplay {
         mintName: (String) -> String = ::mintHost,
     ): List<TransactionDetailField> =
         bitcoinSendDetailFields(transaction, showsPrivacy, useBitcoinSymbol, mintName)
-            ?: transaction.onchainRail?.let { onchainDetailFields(transaction, it, useBitcoinSymbol) } ?: buildList {
+            ?: bitcoinReceiveDetailFields(transaction, showsPrivacy, mintName) ?: buildList {
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
             if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit, useBitcoinSymbol)))
@@ -174,16 +174,7 @@ object TransactionDisplay {
                 add(TransactionDetailField("To", mintName(transfer.destinationMintUrl)))
                 return@buildList
             }
-            val spendingDeposit = showsPrivacy && transaction.kind == TransactionKind.Onchain &&
-                transaction.type == TransactionType.Incoming
-            transaction.mintUrl?.let { url ->
-                // A deposit to a mint's Bitcoin address names where it went (§2).
-                if (spendingDeposit) {
-                    add(TransactionDetailField("To", spendingSource(mintName(url))))
-                } else {
-                    add(TransactionDetailField("Mint", mintName(url)))
-                }
-            }
+            transaction.mintUrl?.let { url -> add(TransactionDetailField("Mint", mintName(url))) }
             val descriptionHash = transaction.descriptionHash
             if (descriptionHash != null) {
                 add(TransactionDetailField("Hash", middleTruncated(descriptionHash), copyValue = descriptionHash))
@@ -284,56 +275,52 @@ object TransactionDisplay {
     }
 
     /**
-     * Savings' receipt (§2): To "Savings" for a payment received (From
-     * "Savings" for one sent), the address, Fee (only when paid), Fee rate,
-     * Status with confirmations, Date, Block height and the Transaction ID.
-     * The amount is the sheet's hero.
+     * A Bitcoin receive's receipt reads the same whichever source it went to
+     * (docs/product/onchain-wallet.md §8): Address, To ("Spending · <mint>" or
+     * "Savings"), Status and Date, then the extras (block height; the
+     * transaction ID). The amount is the sheet's hero, so it isn't repeated.
+     * Null for anything that isn't a received on-chain payment, and for a
+     * Cashu-only wallet's deposits, whose receipts stay as they were.
      */
-    private fun onchainDetailFields(
+    private fun bitcoinReceiveDetailFields(
         transaction: WalletTransaction,
-        details: com.cashu.me.Models.OnchainRailDetails,
-        useBitcoinSymbol: Boolean,
-    ): List<TransactionDetailField> = buildList {
-        val incoming = transaction.type == TransactionType.Incoming
-        add(TransactionDetailField(if (incoming) "To" else "From", SavingsSource))
-        transaction.invoice?.let { address ->
-            add(
-                TransactionDetailField(
-                    // A payment received names the wallet's own address it arrived at.
-                    label = if (incoming) "Address" else "To",
-                    value = middleTruncated(address),
-                    copyValue = address,
-                    monospaced = true,
-                    copyMessage = "Copied Bitcoin address",
-                ),
-            )
+        showsPrivacy: Boolean,
+        mintName: (String) -> String,
+    ): List<TransactionDetailField>? {
+        if (transaction.type != TransactionType.Incoming || transaction.transfer != null) return null
+        val rail = transaction.onchainRail
+        if (rail == null && !(showsPrivacy && transaction.kind == TransactionKind.Onchain)) return null
+        return buildList {
+            transaction.invoice?.let { address ->
+                add(
+                    TransactionDetailField(
+                        label = "Address",
+                        value = middleTruncated(address),
+                        copyValue = address,
+                        monospaced = true,
+                        copyMessage = "Copied Bitcoin address",
+                    ),
+                )
+            }
+            val to = if (rail != null) SavingsSource else spendingSource(transaction.mintUrl?.let(mintName) ?: "your mint")
+            add(TransactionDetailField("To", to))
+            add(TransactionDetailField("Status", statusText(transaction)))
+            add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
+            rail?.blockHeight?.let {
+                add(TransactionDetailField("Block height", AmountFormatter().grouped(it.toLong()), monospaced = true))
+            }
+            (rail?.txid ?: transaction.preimage)?.let { txid ->
+                add(
+                    TransactionDetailField(
+                        label = "Transaction ID",
+                        value = middleTruncated(txid),
+                        copyValue = txid,
+                        monospaced = true,
+                        copyMessage = "Copied transaction ID",
+                    ),
+                )
+            }
         }
-        if (transaction.fee > 0) {
-            add(
-                TransactionDetailField(
-                    "Fee",
-                    formatNativeAmount(transaction.fee, transaction.unit, useBitcoinSymbol),
-                    monospaced = true,
-                ),
-            )
-        }
-        details.feeRateSatPerVb?.takeIf { transaction.type == TransactionType.Outgoing }?.let {
-            add(TransactionDetailField("Fee rate", formatFeeRate(it), monospaced = true))
-        }
-        add(TransactionDetailField("Status", statusText(transaction)))
-        add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
-        details.blockHeight?.let {
-            add(TransactionDetailField("Block height", AmountFormatter().grouped(it.toLong()), monospaced = true))
-        }
-        add(
-            TransactionDetailField(
-                label = "Transaction ID",
-                value = middleTruncated(details.txid),
-                copyValue = details.txid,
-                monospaced = true,
-                copyMessage = "Copied transaction ID",
-            ),
-        )
     }
 
     /** "Unconfirmed", "1 confirmation", "12 confirmations". */

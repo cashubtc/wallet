@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,7 +63,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.Rails.Onchain.OnchainChainServer
 import com.cashu.me.Core.Rails.Onchain.OnchainNetwork
 import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
@@ -213,12 +213,6 @@ fun BitcoinSettingsScreen(
                 )
             }
             if (state.isAvailable) {
-                item("status") {
-                    SettingsFooterText(
-                        text = bitcoinStatusLine(state),
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
                 item("savings-balance") {
                     ListItem(
                         modifier = Modifier.testTag(SavingsBalanceRowTag),
@@ -265,6 +259,27 @@ fun BitcoinSettingsScreen(
                         )
                     }
                 }
+                item("status") {
+                    ListItem(
+                        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.Outlined.Sync,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        headlineContent = { Text("Status") },
+                        trailingContent = {
+                            Text(
+                                text = bitcoinSyncStatus(state, System.currentTimeMillis()),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    )
+                }
                 // What Send and Receive start with (§1). Each also saves itself
                 // when a payment is submitted or a request is used from another
                 // source.
@@ -281,26 +296,23 @@ fun BitcoinSettingsScreen(
                     }
                 }
                 item("defaults-footer") { SettingsFooterText(SourceDefaultsFooter) }
-                item("server-header") { SectionHeader("Server") }
+                item("wallet-header") { SectionHeader("Wallet") }
                 item("server") {
                     NavRow(
                         title = "Server",
                         leadingIcon = Icons.Outlined.Dns,
-                        subtitle = state.server?.takeIf { it.url.isNotBlank() }?.let { "${it.kind.title} · ${it.host}" }
-                            ?: "None set",
+                        trailingValue = state.server?.takeIf { it.url.isNotBlank() }?.host ?: "None",
                         onClick = { serverOpen = true },
                     )
                 }
-                item("server-footer") { SettingsFooterText(BitcoinServerPrivacyFooter) }
-                item("coins-header") { SectionHeader("Coins") }
                 item("coins") {
                     NavRow(
                         title = "Coins",
                         leadingIcon = Icons.Outlined.Toll,
-                        subtitle = "Freeze coins so payments never spend them",
                         onClick = onOpenCoins,
                     )
                 }
+                item("wallet-footer") { SettingsFooterText(BitcoinServerPrivacyFooter) }
                 item("backup-header") { SectionHeader("Backup") }
                 item("export") {
                     NavRow(
@@ -313,7 +325,6 @@ fun BitcoinSettingsScreen(
                     NavRow(
                         title = "Rescan wallet",
                         leadingIcon = Icons.Outlined.Refresh,
-                        subtitle = "Reads this wallet's history from the chain again",
                         loading = state.phase == OnchainRailState.Phase.Scanning,
                         enabled = !state.isBusy,
                         showChevron = false,
@@ -402,8 +413,8 @@ fun BitcoinSettingsScreen(
     if (confirmRescan) {
         ActionConfirmationSheet(
             title = "Rescan wallet?",
-            message = "This reads the wallet's history from the chain again. Your coins are safe; " +
-                "it can take a minute.",
+            message = "The wallet forgets what it knows about the chain and scans it again. " +
+                "Your Bitcoin stays where it is. This can take a few minutes.",
             actionLabel = "Rescan",
             onConfirm = {
                 confirmRescan = false
@@ -424,21 +435,27 @@ fun BitcoinSettingsScreen(
     }
 }
 
-/** One line on the rail's state for the top of Settings → Savings. */
-internal fun bitcoinStatusLine(state: OnchainRailState): String {
-    val network = state.network ?: return when (state.decision.reason) {
-        OnchainRailActivation.Reason.WalletNotReady -> "Preparing the wallet…"
-        OnchainRailActivation.Reason.DetectingNetwork -> "Asking your mint which Bitcoin network it uses…"
-        else -> "Savings turns on when you add a mint that supports on-chain payments."
+/**
+ * Settings → Savings' Status row, the same words as iOS: scanning, syncing,
+ * the last error, or when it last synced.
+ */
+internal fun bitcoinSyncStatus(state: OnchainRailState, nowEpochMillis: Long): String {
+    state.network ?: return when (state.decision.reason) {
+        OnchainRailActivation.Reason.WalletNotReady -> "Opening…"
+        else -> "Not synced yet"
     }
     return when {
-        state.phase == OnchainRailState.Phase.Opening -> "Opening the ${network.displayName} wallet…"
-        state.phase == OnchainRailState.Phase.Scanning -> "Scanning ${network.displayName} for this wallet's history…"
-        state.phase == OnchainRailState.Phase.Syncing -> "Updating from ${state.server?.host ?: "the server"}…"
+        state.phase == OnchainRailState.Phase.Scanning -> "Scanning the chain…"
+        state.phase == OnchainRailState.Phase.Syncing -> "Syncing…"
         state.syncError != null -> state.syncError
         state.lastSyncEpochMillis != null ->
-            "${network.displayName}. Updated ${DateDisplay().dateAndTime(state.lastSyncEpochMillis)}."
-        else -> "${network.displayName}."
+            "Synced " + android.text.format.DateUtils.getRelativeTimeSpanString(
+                state.lastSyncEpochMillis,
+                nowEpochMillis,
+                android.text.format.DateUtils.MINUTE_IN_MILLIS,
+            ).toString().replaceFirstChar { it.lowercase() }
+        state.phase == OnchainRailState.Phase.Opening -> "Opening…"
+        else -> "Not synced yet"
     }
 }
 
@@ -545,7 +562,7 @@ private fun ServerSheet(
                 )
                 if (isCustom && network.defaultServer != null) {
                     GhostButton(
-                        text = "Use default server",
+                        text = "Use the default server",
                         onClick = { dismiss { onSave(null) } },
                         context = TextButtonContext.Screen,
                         modifier = Modifier.fillMaxWidth(),
