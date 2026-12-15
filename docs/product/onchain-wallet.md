@@ -130,7 +130,9 @@ when the wallet is loaded and kept only in memory.
   doesn't have to notice which source ran. The source shows only in the
   detail's **From** (sent) / **To** (received) row: "Spending · <mint>" or
   "Savings". Pending (unconfirmed) rows use the existing pending styling; the
-  subtitle shows "N of 3 confirmations" until 3, then the date.
+  subtitle says "Pending" until the first confirmation, then the date, the
+  same one word a Spending deposit uses. The "N of 3 confirmations" count
+  lives in the receipt's Status, not in History.
 - **Home balance accessibility**: once Savings exists, the balance's spoken
   value adds the split ("Spending 849,719 sats, Savings 79,438 sats"). No second
   visible balance.

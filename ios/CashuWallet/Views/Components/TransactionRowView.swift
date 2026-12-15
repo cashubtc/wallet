@@ -84,8 +84,8 @@ struct TransactionRowView: View {
     private func subtitleText(_ relativeDate: String) -> some View {
         // A deposit still on its way says so where the time sits:
         // the grey amount alone read as money already in the wallet.
-        // The on-chain rail counts confirmations there until the third.
-        Text(transaction.onchainConfirmationText
+        // A Savings payment says "Pending" there until its first confirmation.
+        Text(transaction.onchainRowNote
              ?? (transaction.isPendingOnchainDeposit ? transaction.displayStatusText : relativeDate))
             .cashuText(.metadata)
             .foregroundStyle(.secondary)
@@ -99,7 +99,7 @@ struct TransactionRowView: View {
         [
             title,
             transaction.isUnfundedAddress ? nil : formatAmount(transaction),
-            transaction.onchainConfirmationText
+            transaction.onchainRowNote
                 ?? (transaction.status == .completed ? "completed" : transaction.displayStatusText.lowercased()),
             relativeDate,
         ]

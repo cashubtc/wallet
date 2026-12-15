@@ -1542,8 +1542,9 @@ Bitcoin). User-facing text never says "private", "non-private", "rail" or
   address (the old one keeps being watched for the sheet's life).
 - **History.** Savings rows use the shared row and the on-chain titles
   "Bitcoin received" / "Bitcoin sent" (one wallet, one vocabulary), the
-  pending styling while unconfirmed, and "N of 3 confirmations" where the
-  time sits until the third. A Bitcoin receipt reads the same whichever
+  pending styling and "Pending" where the time sits while unconfirmed, then
+  the date. No confirmation count on the row: a Spending deposit says one
+  word there, and Savings matches it; the count is the receipt's Status. A Bitcoin receipt reads the same whichever
   source moved the money (§8): sent shows Amount, To (tap to copy), Network
   fee ("—" when unknown), Total, From ("Spending · <mint>" or "Savings"),
   Status, Date, then the extras (fee rate and block height for Savings, the

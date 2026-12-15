@@ -123,9 +123,6 @@ data class OnchainRailDetails(
     val canSpeedUp: Boolean = false,
     val explorerUrl: String? = null,
 ) {
-    /** Until this many, the row counts confirmations instead of showing its date. */
-    val isSettled: Boolean get() = confirmations >= SettledConfirmations
-
     companion object {
         const val SettledConfirmations = 3
     }

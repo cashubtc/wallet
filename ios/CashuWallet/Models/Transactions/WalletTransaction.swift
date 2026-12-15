@@ -99,9 +99,9 @@ struct WalletTransaction: Identifiable {
     /// on-chain from this wallet (Savings).
     var isPrivatePayment: Bool { onchainRail == nil }
 
-    /// The on-chain rail's row note: "N of 3 confirmations" until the third,
+    /// The on-chain rail's row note: "Pending" until the first confirmation,
     /// then nil so the row shows its date.
-    var onchainConfirmationText: String? {
+    var onchainRowNote: String? {
         guard onchainRail != nil else { return nil }
         return statusNote
     }

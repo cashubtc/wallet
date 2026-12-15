@@ -121,10 +121,11 @@ class UnifiedWalletTest {
         assertEquals("Bitcoin received", TransactionDisplay.title(incoming))
         assertEquals("Bitcoin sent", TransactionDisplay.title(outgoing))
         assertFalse(incoming.isPrivate)
-        // 2 confirmations: counted on the row; pending only while unconfirmed.
-        assertEquals("2 of 3 confirmations", TransactionDisplay.rowSubtitle(incoming, "Today"))
+        // One word while unconfirmed, then the date; the count is in the receipt.
+        assertEquals("Today", TransactionDisplay.rowSubtitle(incoming, "Today"))
+        assertEquals(2, incoming.onchainRail!!.confirmations)
         assertEquals(TransactionStatus.Completed, incoming.status)
-        assertEquals("0 of 3 confirmations", TransactionDisplay.rowSubtitle(outgoing, "Today"))
+        assertEquals("Pending", TransactionDisplay.rowSubtitle(outgoing, "Today"))
         assertEquals(TransactionStatus.Pending, outgoing.status)
         assertEquals("Today", TransactionDisplay.rowSubtitle(settled, "Today"))
         // Never treated as a mint deposit or a live request.

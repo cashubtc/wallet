@@ -206,7 +206,8 @@ struct TransactionTechnicalDetails: Equatable {
         rows.append(plain("Method", methodLabel(transaction, quoteMethod: quoteMethod)))
         rows.append(plain("Direction", transaction.type == .incoming ? "Incoming" : "Outgoing"))
         rows.append(plain("Status", transaction.status.displayText))
-        if transaction.status == .pending, let note = transaction.statusNote, !note.isEmpty {
+        if transaction.status == .pending, let note = transaction.statusNote, !note.isEmpty,
+           note != transaction.status.displayText {
             rows.append(plain("Status detail", note))
         }
         rows.append(dateRow("Date", transaction.date))

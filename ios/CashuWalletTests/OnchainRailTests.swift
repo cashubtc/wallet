@@ -589,7 +589,7 @@ final class RailAggregationTests: XCTestCase {
         XCTAssertEqual(row.id, "onchain-\(tx.txid)")
         XCTAssertEqual(row.displayTitle, "Bitcoin received", "the same title as a mint deposit")
         XCTAssertEqual(row.status, .pending)
-        XCTAssertEqual(row.onchainConfirmationText, "0 of 3 confirmations")
+        XCTAssertEqual(row.onchainRowNote, "Pending", "one word, like a Spending deposit; the count is in the receipt")
         XCTAssertFalse(row.isPendingOnchainDeposit, "not a mint deposit")
         XCTAssertFalse(row.isPrivatePayment)
         XCTAssertNil(row.liveReceiveQuoteID)
@@ -597,7 +597,7 @@ final class RailAggregationTests: XCTestCase {
         XCTAssertTrue(HomeActivity.recentTransactions(from: [row], limit: 5).contains { $0.id == row.id }, "pending rows show on Home")
     }
 
-    func testProjectionOfAnOutgoingPaymentCountsConfirmationsThenShowsTheDate() {
+    func testProjectionOfAConfirmedOutgoingPaymentShowsTheDate() {
         let tx = onchainTransaction(sent: 100_000, received: 39_000, fee: 1_000, height: 99)
         let activity = OnchainActivityProjection.activity(from: tx, tipHeight: 100)
         XCTAssertEqual(activity.direction, .outgoing)
@@ -609,13 +609,9 @@ final class RailAggregationTests: XCTestCase {
         XCTAssertEqual(row.displayTitle, "Bitcoin sent", "the same title as a mint withdrawal")
         XCTAssertEqual(row.status, .completed)
         XCTAssertEqual(row.fee, 1_000)
-        XCTAssertEqual(row.onchainConfirmationText, "2 of 3 confirmations")
+        XCTAssertNil(row.onchainRowNote, "confirmed: the row shows its date, not a count")
+        XCTAssertEqual(row.onchainRail?.confirmations, 2, "the receipt still counts")
         XCTAssertEqual(row.onchainRail?.counterpartyAddress, "tb1qrecipient")
-
-        let settled = OnchainActivityProjection.walletTransaction(
-            from: OnchainActivityProjection.activity(from: tx, tipHeight: 120), network: .signet
-        )
-        XCTAssertNil(settled.onchainConfirmationText, "three or more: the row shows its date")
     }
 
     func testUnconfirmedOutgoingRBFPaymentCanBeSpedUp() {
@@ -626,7 +622,7 @@ final class RailAggregationTests: XCTestCase {
     func testEcashRowsStayPrivate() {
         XCTAssertTrue(row("c", 1).isPrivatePayment)
         XCTAssertEqual(row("c", 1).displayTitle, "Ecash received")
-        XCTAssertNil(row("c", 1).onchainConfirmationText)
+        XCTAssertNil(row("c", 1).onchainRowNote)
     }
 }
 

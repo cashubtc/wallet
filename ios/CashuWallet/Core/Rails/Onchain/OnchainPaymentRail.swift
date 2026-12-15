@@ -671,7 +671,7 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
 
 /// Turns on-chain wallet transactions into rail activity and History rows.
 enum OnchainActivityProjection {
-    /// Rows count confirmations up to this, then show the date.
+    /// The receipt counts confirmations up to this ("N of 3 confirmations").
     static let settledConfirmations = 3
 
     static func activity(from transaction: OnchainTransaction, tipHeight: UInt32?) -> RailActivity {
@@ -703,7 +703,7 @@ enum OnchainActivityProjection {
             memo: nil,
             status: activity.isPending ? .pending : .completed
         )
-        row.statusNote = confirmationText(activity.confirmations)
+        row.statusNote = rowNote(isPending: activity.isPending)
         row.preimage = activity.reference
         row.fee = activity.feeSat ?? 0
         row.unit = "sat"
@@ -729,10 +729,11 @@ enum OnchainActivityProjection {
     /// History row ids are prefixed so they never collide with ecash ids.
     static func rowID(txid: String) -> String { "onchain-\(txid)" }
 
-    /// "N of 3 confirmations" until three, then nil (the row shows its date).
-    static func confirmationText(_ confirmations: Int) -> String? {
-        guard confirmations < settledConfirmations else { return nil }
-        return "\(max(0, confirmations)) of \(settledConfirmations) confirmations"
+    /// The row's note: "Pending" until the first confirmation, then nil so
+    /// the row shows its date — the same one word a Spending deposit uses.
+    /// The confirmation count lives in the receipt, not in History.
+    static func rowNote(isPending: Bool) -> String? {
+        isPending ? "Pending" : nil
     }
 }
 

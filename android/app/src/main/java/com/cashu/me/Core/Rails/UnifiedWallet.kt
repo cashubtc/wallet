@@ -78,7 +78,9 @@ fun OnchainTransaction.toWalletTransaction(
         kind = TransactionKind.Onchain,
         dateEpochMillis = timestampEpochMillis(nowEpochMillis),
         status = if (isConfirmed) TransactionStatus.Completed else TransactionStatus.Pending,
-        statusNote = UnifiedWallet.confirmationsNote(confirmations),
+        // One word until the first confirmation, like a Spending deposit;
+        // the confirmation count lives in the receipt, not in History.
+        statusNote = if (isConfirmed) null else "Pending",
         // The detail's "To"/"From" row; History searches it like an address.
         invoice = counterpartyAddress,
         preimage = txid,

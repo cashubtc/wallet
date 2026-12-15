@@ -67,8 +67,8 @@ object TransactionDisplay {
      */
     fun rowSubtitle(transaction: WalletTransaction, relativeTime: String): String = when {
         transaction.isPendingOnchainDeposit -> transaction.statusNote ?: "Pending"
-        // "N of 3 confirmations" until settled, then the date (§2).
-        transaction.onchainRail?.isSettled == false -> transaction.statusNote ?: relativeTime
+        // A Savings payment says "Pending" until its first confirmation, then the date.
+        transaction.onchainRail != null -> transaction.statusNote ?: relativeTime
         else -> relativeTime
     }
 
