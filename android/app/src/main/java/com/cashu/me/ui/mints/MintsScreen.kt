@@ -1,5 +1,8 @@
 package com.cashu.me.ui.mints
 
+import androidx.compose.foundation.layout.RowScope
+import com.cashu.me.ui.components.LedgerLargeTextScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 
 import androidx.compose.ui.layout.Layout
@@ -469,47 +472,52 @@ internal fun MintRow(
                 onLongClickLabel = "Show mint actions",
             ),
     ) {
-        Row(
+        // At large text the avatar sits above the name, so the name, address
+        // and balance get the row's whole width, as iOS does at the
+        // accessibility sizes; beside it the address was cut to a few letters.
+        val largeText = LocalDensity.current.fontScale >= LedgerLargeTextScale
+        StackedOrBeside(
+            stacked = largeText,
+            leading = {
+                Box {
+                    // iOS list: a 36pt avatar, the bank glyph when the mint has no logo.
+                    MintAvatar(mint = mint, size = 36.dp, bankGlyphFallback = true)
+                    if (isActive) {
+                        // Default-mint dot — state is also surfaced to TalkBack so
+                        // it isn't encoded by colour alone.
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(CashuTheme.spacing.default)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .semantics { contentDescription = "Default mint" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(CashuTheme.spacing.snug)
+                                    .clip(CircleShape)
+                                    .background(CashuTheme.colors.received),
+                            )
+                        }
+                    }
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
                     horizontal = CashuTheme.spacing.comfortable,
                     vertical = CashuTheme.spacing.default,
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
         ) {
-            Box {
-                // iOS list: a 36pt avatar, the bank glyph when the mint has no logo.
-                MintAvatar(mint = mint, size = 36.dp, bankGlyphFallback = true)
-                if (isActive) {
-                    // Default-mint dot — state is also surfaced to TalkBack so
-                    // it isn't encoded by colour alone.
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(CashuTheme.spacing.default)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .semantics { contentDescription = "Default mint" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(CashuTheme.spacing.snug)
-                                .clip(CircleShape)
-                                .background(CashuTheme.colors.received),
-                        )
-                    }
-                }
-            }
             MintRowLabels(
                 name = {
                     Text(
                         text = mint.name,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = if (largeText) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
@@ -531,13 +539,8 @@ internal fun MintRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
+                balanceAlwaysBelow = largeText,
                 modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(CashuTheme.spacing.loose),
             )
         }
         DropdownMenu(
@@ -590,6 +593,7 @@ private fun MintRowLabels(
     url: @Composable () -> Unit,
     balance: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    balanceAlwaysBelow: Boolean = false,
 ) {
     val gap = CashuTheme.spacing.default
     val lineGap = CashuTheme.spacing.micro
@@ -600,7 +604,7 @@ private fun MintRowLabels(
         val lineGapPx = lineGap.roundToPx()
         val balanceNeeds = balanceSlot.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
         val besideRoom = width - balanceNeeds - gapPx
-        val stacked = besideRoom < balanceNeeds
+        val stacked = balanceAlwaysBelow || besideRoom < balanceNeeds
         val textWidth = if (stacked) width else besideRoom.coerceAtLeast(0)
         val textConstraints = Constraints(maxWidth = textWidth)
         val namePlaceables = nameSlot.map { it.measure(textConstraints) }
@@ -633,7 +637,10 @@ internal fun ListEntryRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    // At large text the icon sits above the title, as on iOS, so the title
+    // gets the row's width and wraps between words.
+    StackedOrBeside(
+        stacked = LocalDensity.current.fontScale >= LedgerLargeTextScale,
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
@@ -643,10 +650,8 @@ internal fun ListEntryRow(
                 horizontal = CashuTheme.spacing.comfortable,
                 vertical = CashuTheme.spacing.default,
             ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+        leading = leadingIcon,
     ) {
-        leadingIcon()
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -661,11 +666,48 @@ internal fun ListEntryRow(
                 )
             }
         }
+    }
+}
+
+/**
+ * A row's [leading] part (an icon or avatar) beside its [content] and a
+ * trailing chevron, or on its own line above them at large text. [content]
+ * sits in a row either way, so a `weight` on it keeps working.
+ */
+@Composable
+private fun StackedOrBeside(
+    stacked: Boolean,
+    leading: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val gap = CashuTheme.spacing.default
+    val rest: @Composable RowScope.() -> Unit = {
+        content()
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(CashuTheme.spacing.loose),
         )
+    }
+    if (stacked) {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug)) {
+            leading()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                content = rest,
+            )
+        }
+    } else {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            leading()
+            rest()
+        }
     }
 }

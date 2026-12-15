@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -138,7 +139,7 @@ fun TransactionRow(
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = if (LocalDensity.current.fontScale >= LedgerLargeTextScale) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
         },
@@ -182,6 +183,9 @@ fun TransactionRow(
     )
 }
 
+/** The text size from which ledger rows stack and titles get two lines (iOS: the accessibility sizes). */
+internal const val LedgerLargeTextScale = 1.3f
+
 /**
  * A ledger row's parts: the icon, the title over the time, and the amount over
  * its fiat value at the end (iOS `TransactionRowView`). The amount and the time are
@@ -218,7 +222,10 @@ internal fun LedgerRowLayout(
         val amountWidth = amountPlaceables.maxOfOrNull { it.width } ?: 0
         val besideRoom = textRoom - if (amountWidth > 0) amountWidth + gapPx else 0
         val subtitleNeeds = subtitleSlot.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
-        val stacked = besideRoom < subtitleNeeds
+        // At large text the amount always moves under the time and the title
+        // takes the whole width, as iOS does at the accessibility sizes;
+        // beside it the title was cut to a word ("Lightning …").
+        val stacked = fontScale >= LedgerLargeTextScale || besideRoom < subtitleNeeds
 
         val textWidth = if (stacked) textRoom else besideRoom.coerceAtLeast(0)
         val textConstraints = Constraints(maxWidth = textWidth)
