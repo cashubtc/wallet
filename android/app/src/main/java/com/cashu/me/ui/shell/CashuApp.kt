@@ -322,6 +322,8 @@ private fun CashuAppContent(container: AppContainer) {
                     walletManager = container.walletManager,
                     nostrMintBackupService = container.nostrMintBackupService,
                     handoff = onboardingHandoff,
+                    allowCleartextLocalTestMints =
+                        container.runtimePolicy.allowCleartextLocalTestMints,
                 )
                 AppGate.Shell -> AuthenticatedShell(container = container)
             }

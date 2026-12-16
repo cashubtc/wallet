@@ -201,7 +201,9 @@ private val FirstMintSpinnerSize = 18.dp
 
 /** Hoisted first-mint selection state — the chassis reads the Continue rule
  * and commits pending drafts while the stage renders the list. */
-internal class FirstMintSelectionState {
+internal class FirstMintSelectionState(
+    private val allowCleartextLocalTestMints: Boolean = false,
+) {
     var selected by mutableStateOf(setOf<String>())
         private set
     var customUrls by mutableStateOf(listOf<String>())
@@ -219,7 +221,7 @@ internal class FirstMintSelectionState {
 
     fun commitCustomUrl() {
         val existing = RecommendedMints.map { it.url } + customUrls
-        val result = customDraft.stage(existing)
+        val result = customDraft.stage(existing, allowCleartextLocalTestMints)
         customDraft = result.draft
         val normalized = result.stagedUrl ?: return
         customUrls = customUrls + normalized
@@ -245,6 +247,7 @@ internal fun OnboardingScreen(
     walletManager: WalletManager,
     nostrMintBackupService: NostrMintBackupService,
     handoff: OnboardingHandoffController,
+    allowCleartextLocalTestMints: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -263,7 +266,9 @@ internal fun OnboardingScreen(
     val seedClipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
     var seedAcknowledged by remember { mutableStateOf(false) }
-    val firstMint = remember { FirstMintSelectionState() }
+    val firstMint = remember(allowCleartextLocalTestMints) {
+        FirstMintSelectionState(allowCleartextLocalTestMints)
+    }
     // First-mint completion state (wallet installs once, then mints add sequentially).
     var walletInstalled by remember { mutableStateOf(false) }
     val walletInstallMutex = remember { Mutex() }

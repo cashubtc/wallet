@@ -100,8 +100,13 @@ fun ContactlessSettingsScreen(appLockManager: AppLockManager, onClose: () -> Uni
                     saving = true
                     scope.launch {
                         try {
-                            check(appLockManager.authenticateContactless(context.findFragmentActivity(), "Change contactless limits")) {
-                                ContactlessErrors.Authentication
+                            if (!appLockManager.authenticateContactless(context.findFragmentActivity(), "Change contactless limits")) {
+                                // A cancelled prompt is not an error, and the
+                                // payment wording would not fit a settings save.
+                                error = ContactlessErrors.limitsAuthenticationMessage(
+                                    appLockManager.refreshAvailability(),
+                                )
+                                return@launch
                             }
                             policy.saveLimits(selected)
                             error = null

@@ -35,6 +35,16 @@ object ContactlessErrors {
     const val Authentication = "Payment not authorized. Authenticate with your device to continue."
     const val Inactive = "Contactless payment stopped. Open and unlock the wallet to try again."
     const val Storage = "Couldn't save contactless limits. No new payment was authorized."
+    const val LimitsNeedScreenLock = "Limits not saved. Set a screen lock to change them."
+
+    /**
+     * What Save limits shows when device authentication does not pass. A
+     * cancelled or failed prompt was the user's own choice, so it shows
+     * nothing; only a device with no screen lock, where no prompt could
+     * appear, needs a line to explain why nothing happened.
+     */
+    fun limitsAuthenticationMessage(deviceAuthenticationAvailable: Boolean): String? =
+        if (deviceAuthenticationAvailable) null else LimitsNeedScreenLock
 }
 
 class ContactlessSpendPolicy(

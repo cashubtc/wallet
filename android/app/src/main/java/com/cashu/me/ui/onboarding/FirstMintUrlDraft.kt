@@ -11,8 +11,16 @@ internal data class FirstMintUrlDraft(
     fun updateInput(value: String): FirstMintUrlDraft =
         if (value == input) this else copy(input = value, error = null)
 
-    fun stage(existingUrls: Collection<String>): FirstMintUrlStage {
-        val normalized = normalizeUserMintUrl(input)
+    /**
+     * [allowCleartextLocalTestMints] follows the build's runtime policy, so
+     * onboarding accepts the same URLs as the Mints tab: http only for local
+     * test mints in builds that allow them, https everywhere else.
+     */
+    fun stage(
+        existingUrls: Collection<String>,
+        allowCleartextLocalTestMints: Boolean = false,
+    ): FirstMintUrlStage {
+        val normalized = normalizeUserMintUrl(input, allowCleartextLocalTestMints)
             ?: return FirstMintUrlStage(
                 draft = copy(error = InvalidFirstMintUrlMessage),
             )
