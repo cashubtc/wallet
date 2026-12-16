@@ -1212,6 +1212,9 @@ struct UnifiedSendView: View {
     /// The top-up that paid the request; the success face reads its amount
     /// and mint, since the request's own route has moved on by then.
     @State private var paidTopUp: TopUpContext?
+    /// The fee of the transfer that funded the target mint, for the receipt.
+    /// Nil unless this attempt funded a mint first.
+    @State private var fundingFee: CashuRequestFundingFee?
 
     // Flow control
     @State private var sendRecovery: PendingSendRecovery?
@@ -1899,6 +1902,7 @@ struct UnifiedSendView: View {
             case .payWithEcash, .acquireThenPay:
                 locked = .cashuRequest(summary)
                 activeRouteExplanation = nil
+                fundingFee = nil
                 selectedMint = nil
                 errorMessage = nil
                 routeToPayment()
@@ -2858,7 +2862,10 @@ struct UnifiedSendView: View {
         activeRouteExplanation = creqRouteExplanation
         HapticFeedback.impact(.medium)
         errorMessage = nil
-        withAnimation(CashuMotion.reflow) { step = .sending }
+        withAnimation(CashuMotion.reflow) {
+            fundingFee = nil
+            step = .sending
+        }
         Task { @MainActor in
             do {
                 try await walletManager.payCashuPaymentRequest(
@@ -2888,6 +2895,7 @@ struct UnifiedSendView: View {
         withAnimation(CashuMotion.reflow) {
             topUpContext = nil
             paidTopUp = context
+            fundingFee = nil
             activeRouteExplanation = context.routeExplanation
             errorMessage = nil
             step = .sent
@@ -2904,19 +2912,28 @@ struct UnifiedSendView: View {
         activeRouteExplanation = creqRouteExplanation
         HapticFeedback.impact(.medium)
         errorMessage = nil
-        withAnimation(CashuMotion.reflow) { step = .sending }
+        withAnimation(CashuMotion.reflow) {
+            fundingFee = .awaiting
+            step = .sending
+        }
         Task { @MainActor in
             do {
-                try await walletManager.addMintAndPayCashuRequest(
+                let funding = try await walletManager.addMintAndPayCashuRequest(
                     creq,
                     amount: amount,
                     targetMintURL: targetMintURL,
                     onStage: { _ in }
                 )
-                withAnimation(CashuMotion.reflow) { step = .sent }
+                withAnimation(CashuMotion.reflow) {
+                    fundingFee = .finished(funding)
+                    step = .sent
+                }
             } catch let topUp as NeedsExternalTopUp {
                 // No held mint can fund it — return to confirm, then show the top-up QR.
-                withAnimation(CashuMotion.reflow) { step = .confirm }
+                withAnimation(CashuMotion.reflow) {
+                    fundingFee = nil
+                    step = .confirm
+                }
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 // A Back, close or second Pay in that beat has moved on from
                 // this confirm face, so the top-up it led to is no longer wanted.
@@ -2927,15 +2944,22 @@ struct UnifiedSendView: View {
                     targetMintURL: topUp.targetMintURL,
                     quote: topUp.targetQuote
                 )
-            } catch is MintSettling {
+            } catch let settling as MintSettling {
                 presentError(
                     "Still settling — your balance will update shortly. Try again in a moment.",
                     severity: .caution
                 )
-                withAnimation(CashuMotion.reflow) { step = .failed }
+                withAnimation(CashuMotion.reflow) {
+                    fundingFee = .finished(settling.funding)
+                    step = .failed
+                }
             } catch {
                 presentError(from: error)
-                withAnimation(CashuMotion.reflow) { step = .failed }
+                withAnimation(CashuMotion.reflow) {
+                    // A failure after the funding transfer loses its result.
+                    fundingFee = .finished(nil)
+                    step = .failed
+                }
             }
         }
     }
@@ -3092,11 +3116,21 @@ struct UnifiedSendView: View {
     }
 
     /// The swap fee as a status detail row, always present so its slot is reserved.
-    /// Mirrors `creqFeeValueText`: a spinner while the fee computes, then the value;
-    /// acquiring a mint routes over Lightning, whose reserve is confirmed later.
+    /// Mirrors `creqFeeValueText`: a spinner while the fee computes, then the value.
+    /// A payment that funded its mint first shows that transfer's fee once it is
+    /// known; an external top-up was paid from another wallet, whose fee this
+    /// wallet never sees.
     private var creqStatusFeeRow: PaymentStatusView.DetailRow {
-        if paidTopUp != nil || needsAcquire {
-            return .init(label: "Fees", value: "Network fee")
+        if paidTopUp != nil {
+            return .init(label: "Fees", value: "Unavailable")
+        }
+        if let fundingFee {
+            guard let text = fundingFee.text(format: {
+                AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
+            }) else {
+                return .init(label: "Fees", value: "", isPending: true)
+            }
+            return .init(label: "Fees", value: text)
         }
         switch feeState {
         case .loading:

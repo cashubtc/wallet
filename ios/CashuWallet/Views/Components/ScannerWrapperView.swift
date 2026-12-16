@@ -649,6 +649,9 @@ struct CashuPaymentRequestPayView: View {
     /// The top-up that paid the request; the success face reads its amount
     /// and mint, since the request's own route has moved on by then.
     @State private var paidTopUp: TopUpContext?
+    /// The fee of the transfer that funded the target mint, for the receipt.
+    /// Nil unless this attempt funded a mint first.
+    @State private var fundingFee: CashuRequestFundingFee?
 
     @State private var feeState: FeeState = .idle
     @State private var feeTask: Task<Void, Never>?
@@ -1342,7 +1345,10 @@ struct CashuPaymentRequestPayView: View {
         isPaying = true
         errorMessage = nil
         HapticFeedback.impact(.medium)
-        withAnimation(CashuMotion.reflow) { paymentPhase = .processing }
+        withAnimation(CashuMotion.reflow) {
+            fundingFee = nil
+            paymentPhase = .processing
+        }
 
         Task { @MainActor in
             do {
@@ -1391,6 +1397,7 @@ struct CashuPaymentRequestPayView: View {
         withAnimation(CashuMotion.reflow) {
             topUpContext = nil
             paidTopUp = context
+            fundingFee = nil
             activeRouteExplanation = context.routeExplanation
             paymentPhase = .success
         }
@@ -1407,23 +1414,30 @@ struct CashuPaymentRequestPayView: View {
         isPaying = true
         errorMessage = nil
         HapticFeedback.impact(.medium)
-        withAnimation(CashuMotion.reflow) { paymentPhase = .processing }
+        withAnimation(CashuMotion.reflow) {
+            fundingFee = .awaiting
+            paymentPhase = .processing
+        }
 
         Task { @MainActor in
             do {
-                try await walletManager.addMintAndPayCashuRequest(
+                let funding = try await walletManager.addMintAndPayCashuRequest(
                     request,
                     amount: amount,
                     targetMintURL: targetMintURL,
                     onStage: { _ in }
                 )
-                withAnimation(CashuMotion.reflow) { paymentPhase = .success }
+                withAnimation(CashuMotion.reflow) {
+                    fundingFee = .finished(funding)
+                    paymentPhase = .success
+                }
             } catch let topUp as NeedsExternalTopUp {
                 // No held mint can fund it — clear the status screen first, then show
                 // the Lightning top-up invoice sheet. The payment attempt is over
                 // here, so Pay and the swipe to close are back with the face
                 // rather than held for the beat before the sheet rises.
                 withAnimation(CashuMotion.reflow) {
+                    fundingFee = nil
                     paymentPhase = nil
                     isPaying = false
                 }
@@ -1437,14 +1451,17 @@ struct CashuPaymentRequestPayView: View {
                     quote: topUp.targetQuote
                 )
                 return
-            } catch is MintSettling {
+            } catch let settling as MintSettling {
                 let text = "Still settling — your balance will update shortly. Try again in a moment."
                 errorMessage = text
                 errorSeverity = .caution
                 paymentAwaitsMint = false
                 paymentFundsReturned = false
                 awaitedMeltQuoteID = nil
-                withAnimation(CashuMotion.reflow) { paymentPhase = .failure(message: text, isCaution: true) }
+                withAnimation(CashuMotion.reflow) {
+                    fundingFee = .finished(settling.funding)
+                    paymentPhase = .failure(message: text, isCaution: true)
+                }
             } catch {
                 sendRecovery = error as? PendingSendRecovery
                 let walletMessage = error.walletMessage
@@ -1456,6 +1473,8 @@ struct CashuPaymentRequestPayView: View {
                     ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
                     : nil
                 withAnimation(CashuMotion.reflow) {
+                    // A failure after the funding transfer loses its result.
+                    fundingFee = .finished(nil)
                     paymentPhase = .failure(
                         message: walletMessage.text,
                         isCaution: walletMessage.severity == .caution,
@@ -1529,10 +1548,20 @@ struct CashuPaymentRequestPayView: View {
 
     /// The swap fee as a detail row, always present so its slot is reserved. Mirrors
     /// the confirm screen's `feeValueText`: a spinner while the fee computes, then the
-    /// value; acquiring a mint routes over Lightning, whose reserve is confirmed later.
+    /// value. A payment that funded its mint first shows that transfer's fee once it
+    /// is known; an external top-up was paid from another wallet, whose fee this
+    /// wallet never sees.
     private var statusFeeRow: PaymentStatusView.DetailRow {
-        if paidTopUp != nil || needsAcquire {
-            return .init(label: "Fees", value: "Network fee")
+        if paidTopUp != nil {
+            return .init(label: "Fees", value: "Unavailable")
+        }
+        if let fundingFee {
+            guard let text = fundingFee.text(format: {
+                AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
+            }) else {
+                return .init(label: "Fees", value: "", isPending: true)
+            }
+            return .init(label: "Fees", value: text)
         }
         switch feeState {
         case .loading:
@@ -1984,7 +2013,12 @@ struct CashuTopUpInvoiceSheet: View {
                                 ShareSheet(items: [context.quote.request])
                             }
 
-                        CurrencyAmountDisplay(sats: context.amount, primary: $settings.amountDisplayPrimary)
+                        // The invoice's own amount: a held mint is topped up
+                        // only by what its balance is missing, not the request.
+                        CurrencyAmountDisplay(
+                            sats: context.quote.amount ?? context.amount,
+                            primary: $settings.amountDisplayPrimary
+                        )
 
                         if let explanation = CashuRequestRouteExplanation(
                             state: .topUpTargetMint(targetMintURL: context.targetMintURL)

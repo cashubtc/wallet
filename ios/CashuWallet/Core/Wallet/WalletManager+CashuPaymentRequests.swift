@@ -100,7 +100,55 @@ struct NeedsExternalTopUp: Error {
 
 /// Thrown when the Lightning payment landed but the mint hasn't issued proofs
 /// yet — a soft, self-healing state (History refresh / claim retries finish it).
-struct MintSettling: Error {}
+/// `funding` is the transfer that paid the top-up, when a held mint paid it, so
+/// the failure face can still show what that transfer cost.
+struct MintSettling: Error {
+    var funding: MeltPaymentResult?
+}
+
+/// The fee row for a request paid by funding its mint first. The fee is the
+/// Lightning transfer that funded the mint, known only once it has run.
+enum CashuRequestFundingFee {
+    /// The funding transfer is still running.
+    case awaiting
+    /// The attempt is over. Nil when no held mint paid the transfer (an
+    /// external top-up) or the transfer's result was lost to a later failure.
+    case finished(MeltPaymentResult?)
+
+    /// Nil while awaiting, so the row keeps its spinner. Matches the melt
+    /// receipts: an upper bound while the mint settles, "No fee" for zero, and
+    /// "Unavailable" when the fee is not known.
+    func text(format: (UInt64) -> String) -> String? {
+        switch self {
+        case .awaiting:
+            return nil
+        case .finished(let result):
+            guard let result, let fee = result.feePaid else { return "Unavailable" }
+            if result.settlement == .pending { return "Up to \(format(fee))" }
+            return fee == 0 ? "No fee" : format(fee)
+        }
+    }
+}
+
+/// How much to mint at a request's target mint before paying it. A mint the
+/// wallet already holds only needs what its balance is missing, so the top-up
+/// covers the shortfall, not the whole request. The buffer covers the target's
+/// input fee across a bounded number of proofs; virtually all mints charge none.
+enum CashuRequestTopUp {
+    static let maximumInputProofs: UInt64 = 32
+
+    static func mintAmount(requested: UInt64, inputFeePpk: UInt64, heldBalance: UInt64) -> UInt64 {
+        // Saturating arithmetic: a mint's advertised fee must never trap the app.
+        let totalPpk = inputFeePpk.multipliedReportingOverflow(by: maximumInputProofs)
+        let feeBuffer: UInt64 = inputFeePpk == 0 ? 0
+            : totalPpk.overflow ? .max : max(1, totalPpk.partialValue / 1000 + (totalPpk.partialValue % 1000 == 0 ? 0 : 1))
+        let sum = requested.addingReportingOverflow(feeBuffer)
+        let needed = sum.overflow ? UInt64.max : sum.partialValue
+        // A mint can't issue zero, and the route only funds a mint whose
+        // balance falls short, so at least one sat is always minted.
+        return needed > heldBalance ? needed - heldBalance : 1
+    }
+}
 
 extension WalletManager {
     // MARK: - Cashu Payment Requests
@@ -320,12 +368,14 @@ extension WalletManager {
     /// (cross-mint swap). If no held mint can fund it, throws `NeedsExternalTopUp`
     /// carrying the target mint quote so the caller can show a top-up QR instead.
     /// `onStage` drives the caller's progress UI.
+    /// Returns the funding transfer's result so the receipt can show its fee.
+    @discardableResult
     func addMintAndPayCashuRequest(
         _ summary: CashuPaymentRequestSummary,
         amount: UInt64,
         targetMintURL: String,
         onStage: (AddMintPayStage) -> Void
-    ) async throws {
+    ) async throws -> MeltPaymentResult {
         // 1. Commit the mint to the wallet so the final pay can select it.
         onStage(.addingMint)
         try await operationCoordinator.perform(
@@ -335,10 +385,15 @@ extension WalletManager {
             await self.mintService.ensureMintTracked(url: targetMintURL)
         }
 
-        // 2. Cover the target's input fee (if any) so the minted proofs can still
-        //    send exactly `amount`. Virtually all mints charge 0 → no buffer.
+        // 2. Mint only what the target is missing: a held mint's balance counts
+        //    toward the request (a new mint holds nothing), plus a buffer for the
+        //    target's input fee so the proofs can still send exactly `amount`.
         let ppk = await mintInputFeePpk(mintURL: targetMintURL) ?? 0
-        let mintAmount = ppk == 0 ? amount : amount + max(1, (ppk * 32 + 999) / 1000)
+        let target = MintURLIdentity.normalized(targetMintURL)
+        let heldBalance = mints.first { MintURLIdentity.normalized($0.url) == target }?.balance ?? 0
+        let mintAmount = CashuRequestTopUp.mintAmount(
+            requested: amount, inputFeePpk: ppk, heldBalance: heldBalance
+        )
 
         // 3. Mint quote at the TARGET mint → the bolt11 we must pay.
         onStage(.preparingTransfer)
@@ -364,16 +419,21 @@ extension WalletManager {
 
         // 6. Pay the target's invoice from the source mint.
         onStage(.waitingForPayment)
-        _ = try await meltTokens(quoteId: meltQuote.id, mintUrl: source.url)
+        let funding = try await meltTokens(quoteId: meltQuote.id, mintUrl: source.url)
 
         // 7-9. Mint the proofs at the target and pay the request (shared tail).
         onStage(.minting)
-        try await finishTopUpAndPayCashuRequest(
-            summary,
-            amount: amount,
-            targetMintURL: targetMintURL,
-            targetQuoteId: targetQuote.id
-        )
+        do {
+            try await finishTopUpAndPayCashuRequest(
+                summary,
+                amount: amount,
+                targetMintURL: targetMintURL,
+                targetQuoteId: targetQuote.id
+            )
+        } catch is MintSettling {
+            throw MintSettling(funding: funding)
+        }
+        return funding
     }
 
     /// Mint the proofs for a now-paid target quote and pay the request. Shared by
