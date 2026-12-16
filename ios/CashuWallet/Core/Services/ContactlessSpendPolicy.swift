@@ -35,6 +35,16 @@ enum ContactlessPaymentError: LocalizedError {
         case .storage: return "Couldn't save contactless limits. No new payment was authorized."
         }
     }
+
+    static let limitsNeedPasscode = "Limits not saved. Set a passcode to change them."
+
+    /// What Save limits shows when device authentication does not pass. A
+    /// cancelled or failed prompt was the user's own choice, so it shows
+    /// nothing; only a device with no passcode, where no prompt could appear,
+    /// needs a line to explain why nothing happened.
+    static func limitsAuthenticationMessage(deviceAuthenticationAvailable: Bool) -> String? {
+        deviceAuthenticationAvailable ? nil : limitsNeedPasscode
+    }
 }
 
 @MainActor

@@ -133,7 +133,11 @@ struct ContactlessSettingsView: View {
         Task { @MainActor in
             defer { saving = false }
             guard await AppLockManager.shared.authenticateContactless(reason: "Change contactless limits") else {
-                error = ContactlessPaymentError.authentication.localizedDescription
+                // A cancelled prompt is not an error, and the payment wording
+                // would not fit a settings save.
+                error = ContactlessPaymentError.limitsAuthenticationMessage(
+                    deviceAuthenticationAvailable: AppLockManager.canEvaluate()
+                )
                 return
             }
             do {
