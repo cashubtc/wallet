@@ -17,22 +17,43 @@ internal sealed interface CashuRequestAcquireResult {
     ) : CashuRequestAcquireResult
 }
 
-internal class CashuRequestMintSettling : Exception(
+/**
+ * The top-up landed but the mint has not issued its proofs yet. [fundingResult]
+ * is the transfer that paid the top-up when a held mint paid it, so the
+ * failure face can still show what that transfer cost.
+ */
+internal class CashuRequestMintSettling(
+    val fundingResult: MeltPaymentResult? = null,
+) : Exception(
     "The mint is still settling this payment. Try again in a moment.",
 )
 
+/**
+ * How much to mint at a Cashu Request's target mint before paying it. A mint
+ * the wallet already holds only needs what its balance is missing, so the
+ * top-up covers the shortfall, not the whole request; a new mint holds nothing
+ * and gets the whole amount. The buffer covers the target's input fee across a
+ * bounded number of proofs; virtually all mints charge none.
+ */
 internal fun cashuRequestTopUpAmount(
     requestedAmountSats: Long,
     inputFeePpk: Long?,
+    heldBalanceSats: Long = 0L,
     maximumInputProofs: Long = CASHU_REQUEST_MAX_INPUT_PROOFS,
 ): Long {
     require(requestedAmountSats > 0) { "Cashu Request top-up amount must be positive." }
     require(maximumInputProofs > 0) { "Cashu Request input-proof limit must be positive." }
     val ppk = inputFeePpk?.coerceAtLeast(0L) ?: 0L
-    if (ppk == 0L) return requestedAmountSats
-    val totalPpk = Math.multiplyExact(ppk, maximumInputProofs)
-    val feeBuffer = Math.addExact(totalPpk, 999L) / 1_000L
-    return Math.addExact(requestedAmountSats, feeBuffer.coerceAtLeast(1L))
+    val needed = if (ppk == 0L) {
+        requestedAmountSats
+    } else {
+        val totalPpk = Math.multiplyExact(ppk, maximumInputProofs)
+        val feeBuffer = Math.addExact(totalPpk, 999L) / 1_000L
+        Math.addExact(requestedAmountSats, feeBuffer.coerceAtLeast(1L))
+    }
+    // A mint can't issue zero, and the route only funds a mint whose balance
+    // falls short, so at least one sat is always minted.
+    return (needed - heldBalanceSats.coerceAtLeast(0L)).coerceAtLeast(1L)
 }
 
 internal fun selectCashuRequestFundingSource(

@@ -567,8 +567,9 @@ fun UnifiedSendScreen(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (settling: CashuRequestMintSettling) {
+                val settled = settling.fundingResult?.let(paymentDetails::withMeltResult) ?: paymentDetails
                 status = SendStatus.Failed(
-                    namingTargetMint(paymentDetails).resolvingFailed(),
+                    namingTargetMint(settled).resolvingFailed(),
                     WalletMessage(
                         text = settling.message.orEmpty(),
                         severity = WalletMessageSeverity.Caution,
@@ -1662,7 +1663,11 @@ private fun ConfirmFace(
     heldMints: List<MintInfo> = emptyList(),
 ) {
     val isMelt = rail is LockedRail.Melt
-    val cashuAmountLabel = (rail as? LockedRail.Creq)?.decoded?.summary?.let(PaymentRequestDecoder::amountLabel)
+    // Sat requests read like every other amount (the wallet's formatter and
+    // bitcoin-symbol setting); only another unit keeps the request's own label.
+    val cashuAmountLabel = (rail as? LockedRail.Creq)?.decoded?.summary
+        ?.takeUnless { it.isSatUnit }
+        ?.let(PaymentRequestDecoder::amountLabel)
     val amountUnit = (rail as? LockedRail.Creq)?.decoded?.summary?.unit ?: "sat"
     val creqDescription = (rail as? LockedRail.Creq)?.decoded?.summary?.description
     val total = quote?.totalAmount ?: amountSats
@@ -1793,7 +1798,9 @@ private fun ConfirmFace(
                 if (!creqDescription.isNullOrBlank()) {
                     InspectorRow(label = "Memo", value = creqDescription)
                 }
-                val feePresentation = cashuRequestFeeEstimate.presentation { fee ->
+                val feePresentation = cashuRequestFeeEstimate.reviewPresentation(
+                    usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay,
+                ) { fee ->
                     formatter.formatWalletSats(fee, useBitcoinSymbol)
                 }
                 InspectorRow(

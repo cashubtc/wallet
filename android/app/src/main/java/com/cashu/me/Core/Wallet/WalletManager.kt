@@ -1597,7 +1597,12 @@ class WalletManager(
         } catch (_: Throwable) {
             null
         }
-        val mintAmount = cashuRequestTopUpAmount(amountSats, inputFeePpk)
+        // Only the shortfall: a held target's balance counts toward the request.
+        val normalizedTarget = normalizedMintUrlForSelection(trackedTargetMintUrl)
+        val heldBalance = mutableState.value.mints
+            .firstOrNull { normalizedMintUrlForSelection(it.url) == normalizedTarget }
+            ?.balance ?: 0L
+        val mintAmount = cashuRequestTopUpAmount(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
         val targetQuote = gateway.createMintQuote(
             amount = mintAmount,
             method = PaymentMethodKind.Bolt11,
@@ -1647,12 +1652,16 @@ class WalletManager(
         refreshBalance()
         loadTransactions(includeRemoteObservations = false)
 
-        finishCashuRequestTopUpAndPayInternal(
-            encoded = encoded,
-            amountSats = amountSats,
-            targetMintUrl = trackedTargetMintUrl,
-            quoteId = targetQuote.id,
-        )
+        try {
+            finishCashuRequestTopUpAndPayInternal(
+                encoded = encoded,
+                amountSats = amountSats,
+                targetMintUrl = trackedTargetMintUrl,
+                quoteId = targetQuote.id,
+            )
+        } catch (_: CashuRequestMintSettling) {
+            throw CashuRequestMintSettling(fundingConfirmation.result)
+        }
         CashuRequestAcquireResult.Paid(fundingConfirmation.result)
     }
 

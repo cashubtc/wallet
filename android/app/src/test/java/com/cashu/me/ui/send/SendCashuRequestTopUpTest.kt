@@ -52,6 +52,16 @@ class SendCashuRequestTopUpTest {
     }
 
     @Test
+    fun heldTargetMintIsToppedUpOnlyByItsShortfall() {
+        assertEquals(8_500, cashuRequestTopUpAmount(8_500, inputFeePpk = 0, heldBalanceSats = 0))
+        assertEquals(514, cashuRequestTopUpAmount(8_500, inputFeePpk = 0, heldBalanceSats = 7_986))
+        // 32 proofs at 100 ppk round up to a 4 sat buffer, kept on top of the shortfall.
+        assertEquals(44, cashuRequestTopUpAmount(100, inputFeePpk = 100, heldBalanceSats = 60))
+        // Never asks the mint for zero.
+        assertEquals(1, cashuRequestTopUpAmount(10, inputFeePpk = 0, heldBalanceSats = 10))
+    }
+
+    @Test
     fun fundingSourceExcludesTargetAndUnsupportedOrUnderfundedMints() {
         val target = mint("https://target.example", balance = 500)
         val unsupported = mint(
