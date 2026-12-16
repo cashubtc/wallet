@@ -245,7 +245,14 @@ enum AsciiFieldVault {
     /// Brightness at grid point (px, py) for a vault centered at
     /// (centerX, centerY). Same output domain as the terrain's brightness, so
     /// the two lerp per cell and share one glyph ramp.
-    static func brightness(px: Double, py: Double, centerX: Double, centerY: Double, t: Double) -> Double {
+    static func brightness(
+        px: Double,
+        py: Double,
+        centerX: Double,
+        centerY: Double,
+        t: Double,
+        precomputedTerrain: Double? = nil
+    ) -> Double {
         let dx = px - centerX
         let dy = py - centerY
         let d = (dx * dx + dy * dy).squareRoot()
@@ -276,7 +283,7 @@ enum AsciiFieldVault {
         }
         // Same cell→noise mapping the renderer uses for the terrain itself,
         // so a warped vault sample rides the identical warped terrain sample.
-        let tb = Double(AsciiFieldTerrain.brightness(
+        let tb = precomputedTerrain ?? Double(AsciiFieldTerrain.brightness(
             px / AsciiFieldTerrain.cellW * AsciiFieldTerrain.terrainScale,
             py / AsciiFieldTerrain.cellH * AsciiFieldTerrain.terrainScale,
             t
@@ -763,6 +770,7 @@ struct AsciiFieldView: View {
     var vaultCenterY: Double = 0
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -857,8 +865,11 @@ struct AsciiFieldView: View {
     // MARK: Frame
 
     private func draw(in context: inout GraphicsContext, size: CGSize, t: Double) {
-        cache.updatePeak(forceSynthesized: forceSynthesizedPeak)
-        let alphas = colorScheme == .dark ? RenderCache.darkRamp : RenderCache.lightRamp
+        cache.updateSprites(
+            forceSynthesized: forceSynthesizedPeak,
+            isDark: colorScheme == .dark,
+            scale: displayScale
+        )
 
         let cellW = AsciiFieldTerrain.cellW
         let cellH = AsciiFieldTerrain.cellH
@@ -942,11 +953,12 @@ struct AsciiFieldView: View {
                 } else {
                     // Mid-morph: one brightness field lerping into the other,
                     // per cell — the glyphs never crossfade, the landscape
-                    // deforms.
+                    // deforms. Reuse `terrain` so the vault doesn't re-evaluate it.
                     let terrain = Double(AsciiFieldTerrain.brightness(sampleX, sampleY, t))
                     let vault = AsciiFieldVault.brightness(
                         px: warpedPx, py: warpedPy,
-                        centerX: vaultCenterX, centerY: vaultCenterY, t: t
+                        centerX: vaultCenterX, centerY: vaultCenterY, t: t,
+                        precomputedTerrain: terrain
                     )
                     level = AsciiFieldTerrain.displayLevel(terrain + (vault - terrain) * vaultMix)
                 }
@@ -968,24 +980,30 @@ struct AsciiFieldView: View {
                 if alpha <= 0 { continue }
                 context.opacity = alpha
             }
-            let ink = CGMutablePath()
-            var i = 0
-            while i < points.count {
-                let px = points[i]
-                let py = points[i + 1]
-                i += 2
-                let glyph: CGPath
-                switch level {
-                case AsciiFieldTerrain.currencyLevel:
-                    glyph = cache.currency[AsciiFieldTerrain.currencyGlyphIndex(px: px, py: py)]
-                case AsciiFieldTerrain.peakLevel:
-                    glyph = cache.peak
-                default:
-                    glyph = cache.base[level]
+            // Blit pre-rasterized glyph sprites instead of copying and
+            // tessellating hundreds of Bezier outlines every frame.
+            if level == AsciiFieldTerrain.currencyLevel {
+                let sprites = cache.currencySprites.map { context.resolve($0) }
+                var i = 0
+                while i < points.count {
+                    let px = points[i]
+                    let py = points[i + 1]
+                    i += 2
+                    let sprite = sprites[AsciiFieldTerrain.currencyGlyphIndex(px: px, py: py)]
+                    context.draw(sprite, at: CGPoint(x: px, y: py), anchor: .center)
                 }
-                ink.addPath(glyph, transform: CGAffineTransform(translationX: px, y: py))
+            } else {
+                let sprite = context.resolve(
+                    level == AsciiFieldTerrain.peakLevel ? cache.peakSprite : cache.baseSprites[level]
+                )
+                var i = 0
+                while i < points.count {
+                    let px = points[i]
+                    let py = points[i + 1]
+                    i += 2
+                    context.draw(sprite, at: CGPoint(x: px, y: py), anchor: .center)
+                }
             }
-            context.fill(Path(ink), with: .color(.primary.opacity(alphas[level])))
         }
     }
 
@@ -993,22 +1011,79 @@ struct AsciiFieldView: View {
 
     /// Drawing the decorative cells as text queues accessibility annotations
     /// for every glyph on every frame, even though the Canvas is hidden from
-    /// VoiceOver. Cache centered outlines and paint one path per ink level.
+    /// VoiceOver. Pre-rasterize centered glyph sprites once per scale/scheme
+    /// and blit them on each frame without per-frame Bezier path tessellation.
     private final class RenderCache {
         static let lightRamp = [0.17, 0.37, 0.56, 0.68, 0.75]
         static let darkRamp = [0.25, 0.32, 0.44, 0.63, 0.83]
         private static let font = UIFont.monospacedSystemFont(ofSize: AsciiFieldTerrain.fontSize, weight: .regular)
+        private static let spriteExtent: CGFloat = 18
         let base = AsciiFieldTerrain.levelGlyph.map(outline)
         let currency = AsciiFieldTerrain.currencyGlyphs.map(outline)
         private(set) var peak = peakOutline(forceSynthesized: false)
+        private(set) var baseSprites: [Image] = []
+        private(set) var currencySprites: [Image] = []
+        private(set) var peakSprite: Image = Image(systemName: "circle")
         private var forceSynthesizedPeak = false
+        private var spriteIsDark: Bool?
+        private var spriteScale: CGFloat = 0
         /// Interleaved (px, py) per level, reused every frame.
         var buckets: [[Double]] = Array(repeating: [], count: 5)
 
-        func updatePeak(forceSynthesized: Bool) {
-            guard forceSynthesized != forceSynthesizedPeak else { return }
-            forceSynthesizedPeak = forceSynthesized
-            peak = Self.peakOutline(forceSynthesized: forceSynthesized)
+        func updateSprites(forceSynthesized: Bool, isDark: Bool, scale: CGFloat) {
+            let effectiveScale = max(1, scale)
+            let peakChanged = forceSynthesized != forceSynthesizedPeak
+            if peakChanged {
+                forceSynthesizedPeak = forceSynthesized
+                peak = Self.peakOutline(forceSynthesized: forceSynthesized)
+            }
+            guard peakChanged || spriteIsDark != isDark || spriteScale != effectiveScale || baseSprites.isEmpty else {
+                return
+            }
+            spriteIsDark = isDark
+            spriteScale = effectiveScale
+            let alphas = isDark ? Self.darkRamp : Self.lightRamp
+            let rgb: CGFloat = isDark ? 1.0 : 0.0
+            baseSprites = base.enumerated().map { idx, path in
+                Self.rasterize(path: path, rgb: rgb, alpha: alphas[idx], scale: effectiveScale)
+            }
+            let currencyAlpha = alphas[AsciiFieldTerrain.currencyLevel]
+            currencySprites = currency.map { path in
+                Self.rasterize(path: path, rgb: rgb, alpha: currencyAlpha, scale: effectiveScale)
+            }
+            peakSprite = Self.rasterize(
+                path: peak,
+                rgb: rgb,
+                alpha: alphas[AsciiFieldTerrain.peakLevel],
+                scale: effectiveScale
+            )
+        }
+
+        private static func rasterize(path: CGPath, rgb: CGFloat, alpha: Double, scale: CGFloat) -> Image {
+            let side = spriteExtent
+            let pxSide = Int((side * scale).rounded(.up))
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            guard let ctx = CGContext(
+                data: nil,
+                width: pxSide,
+                height: pxSide,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else {
+                return Image(uiImage: UIImage())
+            }
+            // Flip to SwiftUI's top-left Y-down coordinates centered at (0, 0).
+            ctx.translateBy(x: CGFloat(pxSide) / 2, y: CGFloat(pxSide) / 2)
+            ctx.scaleBy(x: scale, y: -scale)
+            ctx.setFillColor(red: rgb, green: rgb, blue: rgb, alpha: alpha)
+            ctx.addPath(path)
+            ctx.fillPath()
+            guard let cgImage = ctx.makeImage() else {
+                return Image(uiImage: UIImage())
+            }
+            return Image(decorative: cgImage, scale: scale)
         }
 
         private static func outline(_ symbol: String) -> CGPath {

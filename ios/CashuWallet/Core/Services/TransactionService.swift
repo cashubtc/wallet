@@ -54,12 +54,15 @@ class TransactionService: ObservableObject {
 
     // MARK: - Transaction Loading
 
-    /// Load transaction history from all mints
+    /// Load transaction history from all mints.
+    /// Returns `true` if the published transactions list changed.
+    @discardableResult
     func loadTransactions(
         includeRemoteObservations: Bool = true,
-        observingQuoteID: String? = nil
-    ) async {
-        guard let repo = walletRepository(), let database = walletDatabase() else { return }
+        observingQuoteID: String? = nil,
+        knownAccounts: [StoredWalletAccount]? = nil
+    ) async -> Bool {
+        guard let repo = walletRepository(), let database = walletDatabase() else { return false }
 
         loadPendingReceiveTokens()
         let initialMintQuoteTimestamps = loadMintQuoteTimestamps()
@@ -84,18 +87,22 @@ class TransactionService: ObservableObject {
         let previousAccountTransactions = previous.filter { $0.id != $0.quoteId }
 
         let accounts: [StoredWalletAccount]
-        do {
-            accounts = try await StoredWalletAccount.discover(database: database, repository: repo)
-                .filter { trackedMintUrls.contains(MintURLIdentity.normalized($0.mintURL)) }
-        } catch is CancellationError {
-            return
-        } catch {
-            // Preserve CDK rows, but still refresh quotes and locally parked
-            // tokens, whose stores may be available even when discovery fails.
-            accounts = []
-            allTransactions = previousAccountTransactions
-            quoteIdsWithTransactions.formUnion(previousAccountTransactions.compactMap(\.quoteId))
-            AppLogger.wallet.error("Unable to discover stored transaction accounts")
+        if let knownAccounts {
+            accounts = knownAccounts.filter { trackedMintUrls.contains(MintURLIdentity.normalized($0.mintURL)) }
+        } else {
+            do {
+                accounts = try await StoredWalletAccount.discover(database: database, repository: repo)
+                    .filter { trackedMintUrls.contains(MintURLIdentity.normalized($0.mintURL)) }
+            } catch is CancellationError {
+                return false
+            } catch {
+                // Preserve CDK rows, but still refresh quotes and locally parked
+                // tokens, whose stores may be available even when discovery fails.
+                accounts = []
+                allTransactions = previousAccountTransactions
+                quoteIdsWithTransactions.formUnion(previousAccountTransactions.compactMap(\.quoteId))
+                AppLogger.wallet.error("Unable to discover stored transaction accounts")
+            }
         }
         for account in accounts {
                 let mintUrlString = account.mintURL
@@ -175,7 +182,7 @@ class TransactionService: ObservableObject {
                     }
                     allTransactions.append(contentsOf: walletTxs)
                 } catch is CancellationError {
-                    return
+                    return false
                 } catch {
                     let retained = previousAccountTransactions.filter {
                         $0.unit == unitString && $0.mintUrl == mintUrlString
@@ -213,7 +220,7 @@ class TransactionService: ObservableObject {
                 )
                 allTransactions.append(contentsOf: pendingQuoteTransactions)
             } catch is CancellationError {
-                return
+                return false
             } catch {
                 allTransactions.append(contentsOf: previous.filter {
                     $0.id == $0.quoteId && !quoteIdsWithTransactions.contains($0.id)
@@ -245,7 +252,7 @@ class TransactionService: ObservableObject {
             return tx
         })
 
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return false }
         persistMintQuoteTimestamps(
             for: allTransactions,
             using: mintQuoteTimestamps,
@@ -258,20 +265,36 @@ class TransactionService: ObservableObject {
         // (including request totals) sees the same unique history.
         var seenIDs = Set<String>()
         let uniqueTransactions = allTransactions.filter { seenIDs.insert($0.id).inserted }
-        let rows = MintReceiptProjection.project(uniqueTransactions).map { $0.restoringDescription(from: requests) }
+        let projectedReceipts = MintReceiptProjection.project(uniqueTransactions)
+        // Pre-warm any uncached invoice descriptions off MainActor so restoringDescription
+        // never blocks the UI thread inside Rust FFI.
+        let invoicesNeedingDecode = projectedReceipts.compactMap { tx -> String? in
+            if let memo = tx.memo, !memo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return nil
+            }
+            return tx.invoice
+        }
+        await PaymentRequestDecoder.prewarmDescriptions(for: invoicesNeedingDecode)
+        guard !Task.isCancelled else { return false }
+        let requestIndex = CashuRequestDescriptionIndex(requests: requests)
+        let rows = projectedReceipts
+            .map { $0.restoringDescription(using: requestIndex) }
             .sorted { $0.date > $1.date }
         // Rows retained from a failed read may already be folded. The
         // projection leaves those as they are, so nothing is folded twice.
         let mints = walletStore.loadMints()
-        transactions = MintTransferProjection.project(
+        let projected = MintTransferProjection.project(
             rows,
             records: mintTransfers,
             mintName: { MintInfo.displayName(for: $0, in: mints) }
         )
-        if !hasLoadedTransactions { hasLoadedTransactions = true }
-
-        // Post notification that transactions were updated
-        NotificationCenter.default.post(name: .cashuTransactionsUpdated, object: nil)
+        let didChange = !hasLoadedTransactions || projected != transactions
+        if didChange {
+            transactions = projected
+            if !hasLoadedTransactions { hasLoadedTransactions = true }
+            NotificationCenter.default.post(name: .cashuTransactionsUpdated, object: nil)
+        }
+        return didChange
     }
 
     func loadCachedState() {
@@ -372,7 +395,10 @@ class TransactionService: ObservableObject {
 
     /// Load pending receive tokens from storage
     func loadPendingReceiveTokens() {
-        pendingReceiveTokens = walletStore.loadPendingReceiveTokens()
+        let loaded = walletStore.loadPendingReceiveTokens()
+        if loaded != pendingReceiveTokens {
+            pendingReceiveTokens = loaded
+        }
     }
 
     /// Persist pending receive tokens to storage
@@ -407,6 +433,59 @@ class TransactionService: ObservableObject {
         // issuance can be discarded. CDK remains authoritative after settlement.
         var retainedObservations = savedObservations.filter { onchainQuoteIDs.contains($0.key) }
 
+        // Pre-fetch remote on-chain observations concurrently so multiple
+        // unissued addresses don't stall history loading sequentially.
+        var remoteObservations: [String: OnchainPaymentObservation] = [:]
+        if includeRemoteObservations {
+            struct OnchainProbe {
+                let quoteID: String
+                let address: String
+                let mintURL: String
+                let createdAt: Date
+            }
+            var probes: [OnchainProbe] = []
+            for quote in quotes {
+                guard trackedMintUrls.contains(MintURLIdentity.normalized(quote.mintUrl.url)),
+                      PaymentMethodKind.from(quote.paymentMethod) == .onchain,
+                      !quoteIdsWithTransactions.contains(quote.id),
+                      observingQuoteID == nil || observingQuoteID == quote.id else {
+                    continue
+                }
+                let timestamp: TimeInterval
+                if quote.updatedAt > 0 {
+                    timestamp = TimeInterval(quote.updatedAt)
+                } else {
+                    let firstSeen = timestamps[quote.id] ?? Date().timeIntervalSince1970
+                    timestamps[quote.id] = firstSeen
+                    timestamp = firstSeen
+                }
+                probes.append(OnchainProbe(
+                    quoteID: quote.id,
+                    address: quote.request,
+                    mintURL: quote.mintUrl.url,
+                    createdAt: Date(timeIntervalSince1970: timestamp)
+                ))
+            }
+            if probes.count == 1, let probe = probes.first {
+                if let obs = await observeOnchainPayment(probe.address, probe.mintURL, 1, probe.createdAt) {
+                    remoteObservations[probe.quoteID] = obs
+                }
+            } else if probes.count > 1 {
+                let observer = observeOnchainPayment
+                await withTaskGroup(of: (String, OnchainPaymentObservation?).self) { group in
+                    for probe in probes {
+                        group.addTask {
+                            let obs = await observer(probe.address, probe.mintURL, 1, probe.createdAt)
+                            return (probe.quoteID, obs)
+                        }
+                    }
+                    for await (quoteID, obs) in group {
+                        if let obs { remoteObservations[quoteID] = obs }
+                    }
+                }
+            }
+        }
+
         for quote in quotes {
             guard trackedMintUrls.contains(MintURLIdentity.normalized(quote.mintUrl.url)) else {
                 continue
@@ -440,13 +519,7 @@ class TransactionService: ObservableObject {
             let createdAt = Date(timeIntervalSince1970: timestamp)
             // Inspect amountless addresses before requiring a mint-reported
             // amount, which can remain zero until enough confirmations arrive.
-            let observation: OnchainPaymentObservation?
-            if includeRemoteObservations, paymentMethod == .onchain,
-               observingQuoteID == nil || observingQuoteID == quote.id {
-                observation = await observeOnchainPayment(quote.request, quote.mintUrl.url, 1, createdAt)
-            } else {
-                observation = nil
-            }
+            let observation = remoteObservations[quote.id]
             if let observation {
                 retainedObservations[quote.id] = observation
             }

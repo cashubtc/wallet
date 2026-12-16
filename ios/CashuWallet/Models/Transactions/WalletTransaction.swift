@@ -1,6 +1,6 @@
 import Foundation
 
-struct WalletTransaction: Identifiable {
+struct WalletTransaction: Identifiable, Equatable {
     let id: String
     let amount: UInt64
     let type: TransactionType
@@ -294,17 +294,93 @@ enum SagaTransactionId {
 }
 
 
+/// O(R) pre-indexed lookup for restoring transaction descriptions from Cashu Requests
+/// without O(T * R * M) linear scans and repeated `MintURLIdentity.normalized` parsing.
+struct CashuRequestDescriptionIndex {
+    private struct QuoteUnitMintKey: Hashable {
+        let quoteId: String
+        let unit: String
+        let normalizedMintURL: String
+    }
+
+    private struct IDUnitKey: Hashable {
+        let id: String
+        let unit: String
+    }
+
+    private let byTransactionID: [IDUnitKey: String]
+    private let byRequestID: [IDUnitKey: String]
+    private let byQuoteMint: [QuoteUnitMintKey: String]
+
+    init(requests: [CashuRequest]) {
+        var txMap: [IDUnitKey: String] = [:]
+        var reqMap: [IDUnitKey: String] = [:]
+        var quoteMap: [QuoteUnitMintKey: String] = [:]
+
+        for request in requests {
+            guard let description = request.displayDescription else { continue }
+            let unit = request.unit.lowercased()
+            let reqKey = IDUnitKey(id: request.id, unit: unit)
+            if reqMap[reqKey] == nil {
+                reqMap[reqKey] = description
+            }
+            for payment in request.receivedPayments {
+                let txKey = IDUnitKey(id: payment.transactionId, unit: unit)
+                if txMap[txKey] == nil {
+                    txMap[txKey] = description
+                }
+            }
+            if let quoteId = request.quoteId {
+                for mint in request.mints {
+                    let qKey = QuoteUnitMintKey(
+                        quoteId: quoteId,
+                        unit: unit,
+                        normalizedMintURL: MintURLIdentity.normalized(mint)
+                    )
+                    if quoteMap[qKey] == nil {
+                        quoteMap[qKey] = description
+                    }
+                }
+            }
+        }
+
+        self.byTransactionID = txMap
+        self.byRequestID = reqMap
+        self.byQuoteMint = quoteMap
+    }
+
+    func description(for transaction: WalletTransaction) -> String? {
+        guard transaction.type == .incoming else { return nil }
+        let unit = transaction.unit.lowercased()
+        if let found = byTransactionID[IDUnitKey(id: transaction.id, unit: unit)] {
+            return found
+        }
+        if let requestId = transaction.cashuRequestId,
+           let found = byRequestID[IDUnitKey(id: requestId, unit: unit)] {
+            return found
+        }
+        if let quoteId = transaction.quoteId,
+           let mintUrl = transaction.mintUrl,
+           let found = byQuoteMint[QuoteUnitMintKey(
+               quoteId: quoteId,
+               unit: unit,
+               normalizedMintURL: MintURLIdentity.normalized(mintUrl)
+           )] {
+            return found
+        }
+        return nil
+    }
+}
+
 extension WalletTransaction {
     /// CDK may omit a mint transaction's memo and request after settlement.
     func restoringDescription(from requests: [CashuRequest]) -> WalletTransaction {
-        let request = requests.first { request in
-            type == .incoming && unit.lowercased() == request.unit.lowercased() &&
-                (request.receivedPayments.contains { $0.transactionId == id } || cashuRequestId == request.id ||
-                    (quoteId != nil && quoteId == request.quoteId &&
-                        request.mints.contains { MintURLIdentity.normalized($0) == mintUrl.map(MintURLIdentity.normalized) }))
-        }
+        restoringDescription(using: CashuRequestDescriptionIndex(requests: requests))
+    }
+
+    func restoringDescription(using index: CashuRequestDescriptionIndex) -> WalletTransaction {
         var transaction = self
-        transaction.memo = displayDescription ?? request?.displayDescription
+        transaction.memo = displayDescription ?? index.description(for: self)
         return transaction
     }
 }

@@ -123,14 +123,17 @@ internal class WalletMintQuoteSyncService private constructor(
         reopenedQuoteIds: Set<String> = emptySet(),
     ): List<String> =
         synchronized(scheduleMonitor) {
+            val existing = schedulesLocked()
             val selection = MintQuoteSchedulePolicy.select(
                 quoteIds = quoteIds,
-                existing = schedulesLocked(),
+                existing = existing,
                 nowEpochMillis = nowEpochMillis(),
                 force = force,
                 reopenedQuoteIds = reopenedQuoteIds,
             )
-            persistSchedulesLocked(selection.records)
+            if (selection.records != existing) {
+                persistSchedulesLocked(selection.records)
+            }
             selection.quoteIds
         }
 
@@ -245,11 +248,10 @@ internal class WalletMintQuoteSyncService private constructor(
     fun rememberMintQuoteTimestamp(quoteId: String) {
         quoteObserved(quoteId)
         synchronized(scheduleMonitor) {
-            val schedules = schedulesLocked().toMutableMap()
-            schedules.putIfAbsent(
-                quoteId,
-                MintQuoteScheduleRecord(firstObservedAtEpochMillis = nowEpochMillis()),
-            )
+            val existing = schedulesLocked()
+            if (quoteId in existing) return
+            val schedules = existing.toMutableMap()
+            schedules[quoteId] = MintQuoteScheduleRecord(firstObservedAtEpochMillis = nowEpochMillis())
             persistSchedulesLocked(schedules)
         }
     }

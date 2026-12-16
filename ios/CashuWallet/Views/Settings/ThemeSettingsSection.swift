@@ -75,7 +75,7 @@ struct CurrencyPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var settings = SettingsManager.shared
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
 
     var body: some View {
         NavigationStack {

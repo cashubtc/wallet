@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.cashu.me.Core.LightningRequestParser
@@ -148,11 +150,22 @@ class CdkWalletGatewayImpl internal constructor(
     private val openDatabase: (String) -> CdkWalletSqliteDatabase,
 ) : WalletGateway {
     constructor() : this({ CdkWalletSqliteDatabase(it) })
+    private enum class CdkCallMode { Write, Read, Lifecycle }
+
+    @Volatile
     private var database: CdkWalletSqliteDatabase? = null
+    @Volatile
     private var repository: CdkWalletRepository? = null
     // Admit owners before wallet services start, or after preparation has returned a failure.
     private var abandonedOwners: Set<String> = emptySet()
+    @Volatile
+    private var cachedStoredAccounts: List<WalletAccountReference>? = null
     private val operationMutex = Mutex()
+    /// Lifecycle gate: local SQLite reads acquire a shared permit so they never
+    /// stall for 30s behind an in-flight Lightning melt or remote HTTP call;
+    /// repository open/close acquires all permits exclusively so nothing can
+    /// touch a closing native handle.
+    private val lifecycleGate = kotlinx.coroutines.sync.Semaphore(permits = LIFECYCLE_READ_PERMITS)
 
     // Confirmations that outlived their cap. They hold the native wallet and
     // store, so the repository must not close under them.
@@ -163,29 +176,30 @@ class CdkWalletGatewayImpl internal constructor(
         initLogging(level)
     }
 
-    override suspend fun generateMnemonic(): String = cdkCall { cdkGenerateMnemonic() }
+    override suspend fun generateMnemonic(): String = cdkCall(CdkCallMode.Read) { cdkGenerateMnemonic() }
 
-    override suspend fun mnemonicEntropy(mnemonic: String): ByteArray = cdkCall { mnemonicToEntropy(mnemonic) }
+    override suspend fun mnemonicEntropy(mnemonic: String): ByteArray = cdkCall(CdkCallMode.Read) { mnemonicToEntropy(mnemonic) }
 
-    override suspend fun validateMnemonic(mnemonic: String): Boolean = cdkCall {
+    override suspend fun validateMnemonic(mnemonic: String): Boolean = cdkCall(CdkCallMode.Read) {
         runCatching { mnemonicToEntropy(mnemonic); true }.getOrDefault(false)
     }
 
-    override suspend fun openWalletRepository(mnemonic: String, databasePath: String) = cdkCall {
+    override suspend fun openWalletRepository(mnemonic: String, databasePath: String) = cdkCall(CdkCallMode.Lifecycle) {
         residualSettlements.toList().joinAll()
         closeWalletRepositoryUnlocked()
         val db = openDatabase(databasePath)
         abandonedOwners = runCatching { abandonedReservationOwners(db) }.getOrDefault(emptySet())
         database = db
         repository = CdkWalletRepository(mnemonic, customWalletStore(db))
+        cachedStoredAccounts = null
     }
 
-    override suspend fun closeWalletRepository() = cdkCall {
+    override suspend fun closeWalletRepository() = cdkCall(CdkCallMode.Lifecycle) {
         residualSettlements.toList().joinAll()
         closeWalletRepositoryUnlocked()
     }
 
-    override suspend fun hasWallets(): Boolean = cdkCall {
+    override suspend fun hasWallets(): Boolean = cdkCall(CdkCallMode.Read) {
         requireRepository().getWallets().isNotEmpty()
     }
 
@@ -244,10 +258,12 @@ class CdkWalletGatewayImpl internal constructor(
         repository = null
         database = null
         abandonedOwners = emptySet()
+        cachedStoredAccounts = null
     }
 
     override suspend fun ensureWallet(mintUrl: String, unit: String) = cdkCall {
         ensureWalletUnlocked(mintUrl, cdkUnit(unit))
+        cachedStoredAccounts = null
     }
 
     override suspend fun removeWallets(mintUrl: String): Boolean = cdkCall {
@@ -263,6 +279,7 @@ class CdkWalletGatewayImpl internal constructor(
         registeredWallets.forEach { wallet ->
             repository.removeWallet(wallet.mintUrl(), wallet.unit())
         }
+        cachedStoredAccounts = null
         registeredWallets.isNotEmpty()
     }
 
@@ -281,6 +298,7 @@ class CdkWalletGatewayImpl internal constructor(
         wallet.recoverIncompleteSagas()
         requireSafeMintRestore(checkNotNull(database), mintUrl)
         val restored = wallet.restore()
+        cachedStoredAccounts = null
         RestoreMintResult(
             mintUrl = mintUrl,
             mintName = info?.name ?: "Unknown Mint",
@@ -291,28 +309,44 @@ class CdkWalletGatewayImpl internal constructor(
         )
     }
 
-    override suspend fun storedAccounts(): List<WalletAccountReference> = cdkCall {
+    override suspend fun storedAccounts(): List<WalletAccountReference> = cdkCall(CdkCallMode.Read) {
         val db = checkNotNull(database)
+        val liveWallets = requireRepository().getWallets()
+            .map { WalletAccountReference(it.mintUrl().url, it.unit().toDomainUnit()) }
+        cachedStoredAccounts?.let { cached ->
+            val merged = (cached + liveWallets).distinct()
+            if (merged.size != cached.size) {
+                cachedStoredAccounts = merged
+            }
+            return@cdkCall merged
+        }
         // Do not suppress discovery failures: callers must retain their last
         // complete projection instead of interpreting an incomplete scan as zero.
+        // Skip historical SPENT proofs: active accounts hold UNSPENT/PENDING/RESERVED
+        // proofs and historical zero-balance accounts remain covered by transactions/quotes.
+        val activeProofStates = listOf(
+            org.cashudevkit.ProofState.UNSPENT,
+            org.cashudevkit.ProofState.PENDING,
+            org.cashudevkit.ProofState.RESERVED,
+        )
         buildList {
-            addAll(requireRepository().getWallets().map { WalletAccountReference(it.mintUrl().url, it.unit().toDomainUnit()) })
-            addAll(db.getProofs(null, null, null, null).map { WalletAccountReference(it.mintUrl.url, it.unit.toDomainUnit()) })
+            addAll(liveWallets)
+            addAll(db.getProofs(null, null, activeProofStates, null).map { WalletAccountReference(it.mintUrl.url, it.unit.toDomainUnit()) })
             addAll(db.listTransactions(null, null, null).map { WalletAccountReference(it.mintUrl.url, it.unit.toDomainUnit()) })
             addAll(db.getMintQuotes().map { WalletAccountReference(it.mintUrl.url, it.unit.toDomainUnit()) })
             addAll(db.getMeltQuotes().mapNotNull { quote -> quote.mintUrl?.let { WalletAccountReference(it.url, quote.unit.toDomainUnit()) } })
-        }.distinct()
+        }.distinct().also { cachedStoredAccounts = it }
     }
 
-    override suspend fun storedAccountBalance(account: WalletAccountReference): Long = cdkCall {
+    override suspend fun storedAccountBalance(account: WalletAccountReference): Long = cdkCall(CdkCallMode.Read) {
         checkNotNull(database).getBalance(CdkMintUrl(account.mintUrl), cdkUnit(account.unit), listOf(org.cashudevkit.ProofState.UNSPENT)).toLong()
     }
 
-    override suspend fun totalBalance(mintUrl: String): Long = cdkCall {
+    override suspend fun totalBalance(mintUrl: String): Long = cdkCall(CdkCallMode.Read) {
         walletFor(mintUrl).totalBalance().value.toLong()
     }
 
-    override suspend fun unitBalance(mintUrl: String, unit: String): Long = cdkCall {
+    override suspend fun unitBalance(mintUrl: String, unit: String): Long = cdkCall(CdkCallMode.Read) {
         checkNotNull(database).getBalance(CdkMintUrl(mintUrl), cdkUnit(unit), listOf(org.cashudevkit.ProofState.UNSPENT)).toLong()
     }
 
@@ -381,7 +415,7 @@ class CdkWalletGatewayImpl internal constructor(
         )
     }
 
-    override suspend fun storedMintQuote(quoteId: String): MintQuoteInfo? = cdkCall {
+    override suspend fun storedMintQuote(quoteId: String): MintQuoteInfo? = cdkCall(CdkCallMode.Read) {
         database?.getMintQuote(quoteId)?.let { quote ->
             val method = quote.paymentMethod.toDomain()
             quote.withLocalMintQuoteMetadata(method).toDomain(
@@ -419,7 +453,7 @@ class CdkWalletGatewayImpl internal constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    override suspend fun listUnissuedMintQuotes(): List<MintQuoteInfo> = cdkCall {
+    override suspend fun listUnissuedMintQuotes(): List<MintQuoteInfo> = cdkCall(CdkCallMode.Read) {
         database?.getUnissuedMintQuotes().orEmpty().map { quote ->
             val method = quote.paymentMethod.toDomain()
             quote.withLocalMintQuoteMetadata(method).toDomain(
@@ -545,7 +579,7 @@ class CdkWalletGatewayImpl internal constructor(
         quote.toDomain(fallbackMethod = method)
     }
 
-    override suspend fun listMeltQuotes(): List<MeltQuoteInfo> = cdkCall {
+    override suspend fun listMeltQuotes(): List<MeltQuoteInfo> = cdkCall(CdkCallMode.Read) {
         database?.getMeltQuotes().orEmpty().map { quote ->
             quote.toDomain(fallbackMethod = quote.paymentMethod.toDomain())
         }
@@ -855,9 +889,16 @@ class CdkWalletGatewayImpl internal constructor(
     }
 
     override suspend fun recoverIncompleteSagas(mintUrl: String): SagaRecoveryReport = cdkCall {
+        val db = checkNotNull(database)
+        // O(1) fast-path: skip per-mint wallet saga recovery when SQLite has
+        // zero incomplete sagas and no abandoned reservation owners exist.
+        val hasIncompleteSagas = runCatching { db.getIncompleteSagas().isNotEmpty() }.getOrDefault(true)
+        if (!hasIncompleteSagas && abandonedOwners.isEmpty()) {
+            return@cdkCall SagaRecoveryReport(0L, 0L, 0L, 0L)
+        }
         val report = walletFor(mintUrl, CdkCurrencyUnit.Sat).recoverIncompleteSagas()
-        val returned = if (residualSettlements.isEmpty()) {
-            abandonedReservationRecovery(checkNotNull(database), abandonedOwners).recover(mintUrl, "sat")
+        val returned = if (residualSettlements.isEmpty() && abandonedOwners.isNotEmpty()) {
+            abandonedReservationRecovery(db, abandonedOwners).recover(mintUrl, "sat")
         } else emptySet()
         abandonedOwners = abandonedOwners - returned
         SagaRecoveryReport(
@@ -1039,7 +1080,7 @@ class CdkWalletGatewayImpl internal constructor(
         states.any { it }
     }
 
-    override suspend fun listTransactions(unitsByMint: Map<String, List<String>>): List<WalletTransaction> = cdkCall {
+    override suspend fun listTransactions(unitsByMint: Map<String, List<String>>): List<WalletTransaction> = cdkCall(CdkCallMode.Read) {
         unitsByMint.flatMap { (mintUrl, units) ->
             units.flatMap { unit ->
                 checkNotNull(database).listTransactions(CdkMintUrl(mintUrl), null, cdkUnit(unit))
@@ -1095,7 +1136,7 @@ class CdkWalletGatewayImpl internal constructor(
         sendRecoverySnapshot(wallet, context)
     }
 
-    override suspend fun listPendingSendOperationIds(mintUrl: String, unit: String): List<String> = cdkCall {
+    override suspend fun listPendingSendOperationIds(mintUrl: String, unit: String): List<String> = cdkCall(CdkCallMode.Read) {
         runCatching { walletFor(mintUrl, cdkUnit(unit)).getPendingSends() }.getOrDefault(emptyList())
     }
 
@@ -1111,7 +1152,7 @@ class CdkWalletGatewayImpl internal constructor(
         walletFor(mintUrl, cdkUnit(unit)).mintUnissuedQuotes().value.toLong()
     }
 
-    override suspend fun pendingSendTokenFromSaga(operationId: String): String? = cdkCall {
+    override suspend fun pendingSendTokenFromSaga(operationId: String): String? = cdkCall(CdkCallMode.Read) {
         val sagaJson = runCatching { database?.getSaga(operationId) }.getOrNull() ?: return@cdkCall null
         runCatching {
             val data = sagaJsonFormat.parseToJsonElement(sagaJson).jsonObject["data"]?.jsonObject
@@ -1120,10 +1161,29 @@ class CdkWalletGatewayImpl internal constructor(
         }.getOrNull()
     }
 
-    private suspend fun <T> cdkCall(block: suspend () -> T): T =
-        withContext(Dispatchers.IO) {
-            operationMutex.withLock { block() }
+    private suspend fun <T> cdkCall(
+        mode: CdkCallMode = CdkCallMode.Write,
+        block: suspend () -> T,
+    ): T = withContext(Dispatchers.IO) {
+        when (mode) {
+            CdkCallMode.Write -> lifecycleGate.withPermit {
+                operationMutex.withLock { block() }
+            }
+            CdkCallMode.Read -> lifecycleGate.withPermit { block() }
+            CdkCallMode.Lifecycle -> operationMutex.withLock {
+                repeat(LIFECYCLE_READ_PERMITS) { lifecycleGate.acquire() }
+                try {
+                    block()
+                } finally {
+                    repeat(LIFECYCLE_READ_PERMITS) { lifecycleGate.release() }
+                }
+            }
         }
+    }
+
+    private companion object {
+        const val LIFECYCLE_READ_PERMITS = 64
+    }
 
     private suspend fun ensureWalletUnlocked(
         mintUrl: String,

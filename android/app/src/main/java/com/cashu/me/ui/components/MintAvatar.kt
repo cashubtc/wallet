@@ -101,7 +101,9 @@ fun MintAvatar(
                     .build(),
             )
             if (result is SuccessResult) {
-                val decoded = result.drawable.toBitmap()
+                val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    result.drawable.toBitmap()
+                }
                 MintLogoBitmapCache.put(iconUrl, decoded, decodedMaxPx = decodeSizePx)
                 bitmap = decoded
             }
@@ -113,8 +115,9 @@ fun MintAvatar(
             label = "mintAvatar",
         ) { current: Bitmap? ->
             if (current != null) {
+                val imageBitmap = remember(current) { current.asImageBitmap() }
                 Image(
-                    bitmap = current.asImageBitmap(),
+                    bitmap = imageBitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

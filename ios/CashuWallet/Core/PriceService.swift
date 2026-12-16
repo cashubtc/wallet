@@ -1,9 +1,11 @@
 import Foundation
+import Observation
 import SwiftUI
 
 /// Service for fetching Bitcoin price from Coinbase API
 @MainActor
-class PriceService: ObservableObject {
+@Observable
+final class PriceService {
     static let shared: PriceService = {
         #if DEBUG
         if IntegrationTestConfig.shouldUseDeterministicUIRuntime {
@@ -19,10 +21,10 @@ class PriceService: ObservableObject {
     // MARK: - Published Properties
     
     /// Current BTC price in selected fiat currency
-    @Published var btcPriceUSD: Double = 0.0
+    var btcPriceUSD: Double = 0.0
 
     /// Selected fiat currency code (e.g. USD, EUR)
-    @Published var currencyCode: String {
+    var currencyCode: String {
         didSet {
             guard currencyCode != oldValue else { return }
             settingsStore.priceCurrencyCode = currencyCode
@@ -35,7 +37,7 @@ class PriceService: ObservableObject {
     }
     
     /// Whether price fetching is enabled
-    @Published var isEnabled: Bool {
+    var isEnabled: Bool {
         didSet {
             guard isEnabled != oldValue else { return }
             settingsStore.priceEnabled = isEnabled
@@ -49,24 +51,24 @@ class PriceService: ObservableObject {
     }
     
     /// Last update timestamp
-    @Published var lastUpdated: Date?
+    var lastUpdated: Date?
     
     /// Whether currently fetching
-    @Published var isFetching: Bool = false
+    var isFetching: Bool = false
     
     /// Error message if fetch failed
-    @Published var errorMessage: String?
+    var errorMessage: String?
     
     // MARK: - Private Properties
     
-    private let settingsStore: SettingsStore
-    private let priceFetcher: (String) async throws -> Double
-    private let now: () -> Date
-    private let enableAutoRefresh: Bool
-    private var refreshTimer: Timer?
-    private var initialFetchTask: Task<Void, Never>?
-    private let refreshInterval: TimeInterval = 60 // Refresh every 60 seconds
-    private var requestGeneration = 0
+    @ObservationIgnored private let settingsStore: SettingsStore
+    @ObservationIgnored private let priceFetcher: (String) async throws -> Double
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let enableAutoRefresh: Bool
+    @ObservationIgnored private var refreshTimer: Timer?
+    @ObservationIgnored private var initialFetchTask: Task<Void, Never>?
+    @ObservationIgnored private let refreshInterval: TimeInterval = 60 // Refresh every 60 seconds
+    @ObservationIgnored private var requestGeneration = 0
 
     // MARK: - Initialization
     
@@ -106,7 +108,9 @@ class PriceService: ObservableObject {
             let price = try await priceFetcher(request.currencyCode)
             guard isCurrent(request) else { return }
 
-            btcPriceUSD = price
+            if btcPriceUSD != price {
+                btcPriceUSD = price
+            }
             let updatedAt = now()
             lastUpdated = updatedAt
             isFetching = false

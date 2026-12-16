@@ -958,8 +958,14 @@ class WalletManager(
         }
     }
 
-    override fun isNPCQuoteProcessed(quoteId: String): Boolean =
-        quoteId in processedNPCQuotes || quoteId in walletStore.loadProcessedNPCQuotes()
+    override fun isNPCQuoteProcessed(quoteId: String): Boolean {
+        if (quoteId in processedNPCQuotes) return true
+        val persisted = walletStore.loadProcessedNPCQuotes()
+        if (persisted.isNotEmpty()) {
+            processedNPCQuotes.addAll(persisted)
+        }
+        return quoteId in processedNPCQuotes
+    }
 
     override suspend fun claimNPCQuote(quote: NPCQuote, p2pkPubkey: String?): Boolean {
         if (isNPCQuoteProcessed(quote.id) || quote.id in npcQuotesInFlight) return true
@@ -1450,20 +1456,23 @@ class WalletManager(
     }
 
     /** Manual claim check for a just-created send, where the caller only holds
-     * the token string (Send flow success screen). iOS parity. */
-    suspend fun checkSentTokenClaim(token: String, mintUrl: String, unit: String = "sat"): Boolean =
-        withLoadingResult {
-            val txId = walletStore.loadSavedTokens().entries.firstOrNull { it.value == token }?.key
-            val operationId = txId?.let(SagaTransactionId::operationId)
-            if (operationId != null) {
-                return@withLoadingResult runCatching {
-                    gateway.checkPendingSendClaimed(mintUrl, operationId, unit)
-                }.getOrDefault(false)
-            }
-            // The token predates transaction-id-keyed storage (or came from
-            // elsewhere): probe the proofs directly.
-            gateway.checkTokenSpendable(token, mintUrl)
+     * the token string (Send flow success screen). iOS parity.
+     * Deliberately does not toggle global [WalletState.isLoading] so background
+     * claim polling never triggers app-wide recomposition storms. */
+    suspend fun checkSentTokenClaim(token: String, mintUrl: String, unit: String = "sat"): Boolean {
+        val txId = withContext(Dispatchers.IO) {
+            walletStore.loadSavedTokens().entries.firstOrNull { it.value == token }?.key
         }
+        val operationId = txId?.let(SagaTransactionId::operationId)
+        if (operationId != null) {
+            return runCatching {
+                gateway.checkPendingSendClaimed(mintUrl, operationId, unit)
+            }.getOrDefault(false)
+        }
+        // The token predates transaction-id-keyed storage (or came from
+        // elsewhere): probe the proofs directly.
+        return gateway.checkTokenSpendable(token, mintUrl)
+    }
 
     /**
      * Checks pending sent tokens across tracked mints.
@@ -2143,15 +2152,20 @@ class WalletManager(
         // derived from the same 64-byte BIP39 seed as the wallet — identical
         // to the npub.cash identity and reproducible by any NIP-06 client.
         // This matches iOS WalletManager+NPC exactly.
+        // Derive the 2048-round PBKDF2 seed once off the main thread and share it.
+        val seed = runCatching {
+            withContext(Dispatchers.Default) { walletBip39Seed(mnemonic) }
+        }.onFailure { AppLogger.wallet.error("Wallet seed derivation failed", it) }.getOrNull() ?: return
+
         runCatching {
-            val seed = walletBip39Seed(mnemonic)
-            nostrService.deriveKeypairFromSeed(
-                NostrService.hexToBytes(npubcashDeriveSecretKeyFromSeed(seed)),
-            )
+            val secretKeyBytes = withContext(Dispatchers.IO) {
+                NostrService.hexToBytes(npubcashDeriveSecretKeyFromSeed(seed))
+            }
+            nostrService.deriveKeypairFromSeed(secretKeyBytes)
         }.onFailure { AppLogger.wallet.error("Nostr key derivation failed", it) }
 
         runCatching {
-            npcService.initializeWithSeed(walletBip39Seed(mnemonic))
+            npcService.initializeWithSeed(seed)
         }.onFailure { AppLogger.wallet.error("npub.cash key derivation failed", it) }
     }
 

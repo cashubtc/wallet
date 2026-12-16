@@ -228,9 +228,20 @@ private fun currencyDisplayName(code: String): String? =
 private fun currencySymbol(code: String): String =
     runCatching { Currency.getInstance(code).symbol }.getOrDefault(code)
 
+private val btcPriceFormatterCache = ThreadLocal.withInitial {
+    mutableMapOf<Pair<String, String>, NumberFormat>()
+}
+
 private fun formatBtcPrice(price: Double, currencyCode: String): String {
-    val formatter = NumberFormat.getCurrencyInstance(Locale.getDefault())
-    runCatching { formatter.currency = Currency.getInstance(currencyCode) }
-    formatter.maximumFractionDigits = 0
+    val locale = Locale.getDefault()
+    val key = locale.toLanguageTag() to currencyCode.uppercase()
+    val cache = btcPriceFormatterCache.get()!!
+    val formatter = cache.getOrPut(key) {
+        if (cache.size >= 16) cache.clear()
+        NumberFormat.getCurrencyInstance(locale).apply {
+            runCatching { currency = Currency.getInstance(currencyCode) }
+            maximumFractionDigits = 0
+        }
+    }
     return formatter.format(price)
 }

@@ -111,7 +111,7 @@ extension WalletManager {
         _ = await reconcileReceivedAccountsAssumingLease()
         await refreshBalanceAssumingWalletOperationLease()
         await loadTransactionsAssumingWalletOperationLease()
-        performICloudBackup()
+        performICloudBackupInBackground()
         Task { await NostrMintBackupService.shared.backupCurrentMintsIfEnabled() }
     }
 

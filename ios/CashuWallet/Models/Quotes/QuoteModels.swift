@@ -268,27 +268,40 @@ enum MintQuoteSchedulePolicy {
 /// visit. Keyed by quote id; stamped once, read back forever after.
 enum MintQuoteCreatedAtStore {
     private static let storageKey = "mintQuoteCreatedAt.v1"
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var cachedMap: [String: Date]?
 
     /// Returns the stored date for `quoteId`, stamping `date` first if absent.
     @discardableResult
     static func recordIfAbsent(quoteId: String, date: Date) -> Date {
-        var map = load()
-        if let existing = map[quoteId] { return existing }
-        map[quoteId] = date
-        save(map)
-        return date
+        lock.withLock {
+            var map = loadLocked()
+            if let existing = map[quoteId] { return existing }
+            map[quoteId] = date
+            cachedMap = map
+            saveLocked(map)
+            return date
+        }
     }
 
-    static func date(for quoteId: String) -> Date? { load()[quoteId] }
-
-    private static func load() -> [String: Date] {
-        guard let data = UserDefaults.standard.data(forKey: storageKey),
-              let map = try? JSONDecoder().decode([String: Date].self, from: data)
-        else { return [:] }
-        return map
+    static func date(for quoteId: String) -> Date? {
+        lock.withLock { loadLocked()[quoteId] }
     }
 
-    private static func save(_ map: [String: Date]) {
+    private static func loadLocked() -> [String: Date] {
+        if let cachedMap { return cachedMap }
+        let decoded: [String: Date]
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let map = try? JSONDecoder().decode([String: Date].self, from: data) {
+            decoded = map
+        } else {
+            decoded = [:]
+        }
+        cachedMap = decoded
+        return decoded
+    }
+
+    private static func saveLocked(_ map: [String: Date]) {
         guard let data = try? JSONEncoder().encode(map) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)
     }

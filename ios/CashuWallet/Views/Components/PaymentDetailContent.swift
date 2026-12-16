@@ -233,18 +233,24 @@ struct PaymentDetailContent<Hero: View, Details: View>: View {
     @ViewBuilder let hero: (CGFloat) -> Hero
     @ViewBuilder let details: () -> Details
     @State private var detailsHeight: CGFloat = 0
+    @State private var fittedWidth: CGFloat = 390
     var body: some View {
         if fitsContent {
+            // Pick one discrete QR size from the available width instead of
+            // wrapping 3 `hero(...)` closures in `ViewThatFits` (which built
+            // 3 separate `QRCodeView` subtrees per layout pass).
+            let fittedSize: CGFloat = fittedWidth >= 312 ? 280 : (fittedWidth >= 272 ? 240 : 200)
             VStack(spacing: 16) {
-                ViewThatFits(in: .horizontal) {
-                    hero(280)
-                    hero(240)
-                    hero(200)
-                }
+                hero(fittedSize)
                 details()
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                if width > 0, width != fittedWidth {
+                    fittedWidth = width
+                }
+            }
         } else {
             adaptiveContent
         }

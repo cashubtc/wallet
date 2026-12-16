@@ -509,13 +509,23 @@ class SettingsManager internal constructor(
         }
     }
 
+    private var cachedP2pkUnavailableKeyIds: Set<String>? = null
+
     private fun update(block: () -> Unit) {
         block()
-        mutableState.value = loadState()
+        mutableState.value = loadState(recheckP2PKAvailability = false)
     }
 
-    private fun loadState(): SettingsState = settingsStore.withReadSnapshot {
+    private fun loadState(recheckP2PKAvailability: Boolean = true): SettingsState = settingsStore.withReadSnapshot {
         val keys = p2pkStore.keys
+        val unavailableIds = if (!recheckP2PKAvailability && cachedP2pkUnavailableKeyIds != null) {
+            cachedP2pkUnavailableKeyIds!!
+        } else {
+            keys
+                .filter { availableP2PKPrivateKey(it) == null }
+                .mapTo(mutableSetOf()) { it.id }
+                .also { cachedP2pkUnavailableKeyIds = it }
+        }
         SettingsState(
             useBitcoinSymbol = settingsStore.useBitcoinSymbol,
             showFiatBalance = settingsStore.showFiatBalance,
@@ -538,9 +548,7 @@ class SettingsManager internal constructor(
             nostrRelays = settingsStore.nostrRelays,
             nostrMintBackupEnabled = settingsStore.nostrMintBackupEnabled,
             p2pkKeys = keys,
-            p2pkUnavailableKeyIds = keys
-                .filter { availableP2PKPrivateKey(it) == null }
-                .mapTo(mutableSetOf()) { it.id },
+            p2pkUnavailableKeyIds = unavailableIds,
         )
     }
 

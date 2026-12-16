@@ -47,6 +47,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -107,10 +108,10 @@ fun HistoryScreen(
     onOpenCashuRequest: (CashuRequest) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    val walletState by walletManager.state.collectAsState()
-    val settings by settingsManager.state.collectAsState()
-    val priceState by priceService.state.collectAsState()
-    val requestState by cashuRequestStore.state.collectAsState()
+    val walletState by walletManager.state.collectAsStateWithLifecycle()
+    val settings by settingsManager.state.collectAsStateWithLifecycle()
+    val priceState by priceService.state.collectAsStateWithLifecycle()
+    val requestState by cashuRequestStore.state.collectAsStateWithLifecycle()
     val formatter = remember { AmountFormatter() }
     val scope = rememberCoroutineScope()
 
@@ -135,8 +136,13 @@ fun HistoryScreen(
         walletManager.syncPendingMeltQuotes()
     }
 
+    // Key on mint identities/names rather than full MintInfo (whose balances
+    // change frequently) so balance refreshes don't re-sort the entire ledger.
+    val mintNamesKey = remember(walletState.mints) {
+        walletState.mints.map { it.url to it.name }
+    }
     // Unified, filtered, searched timeline merging transactions + Cashu Requests.
-    val items by remember(walletState.transactions, requestState.requests, filter, query, walletState.mints) {
+    val items by remember(walletState.transactions, requestState.requests, filter, query, mintNamesKey) {
         derivedStateOf {
             unifiedFiltered(
                 transactions = walletState.transactions,

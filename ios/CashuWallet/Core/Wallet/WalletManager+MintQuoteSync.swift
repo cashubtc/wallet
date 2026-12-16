@@ -244,14 +244,17 @@ extension WalletManager {
         quoteIDs.subtract(transfers.draftMintQuoteIDs)
 
         guard force || !focusedMintQuoteMonitor.isActive else { return }
+        let existingSchedules = walletStore.loadMintQuoteSchedules()
         let selection = MintQuoteSchedulePolicy.select(
             quoteIDs: quoteIDs,
-            existing: walletStore.loadMintQuoteSchedules(),
+            existing: existingSchedules,
             now: Date(),
             force: force,
             reopenedQuoteIDs: reopenedQuoteIDs
         )
-        walletStore.saveMintQuoteSchedules(selection.records)
+        if selection.records != existingSchedules {
+            walletStore.saveMintQuoteSchedules(selection.records)
+        }
 
         var mintedAny = false
         for quoteID in selection.quoteIDs {
@@ -388,12 +391,15 @@ extension WalletManager {
         includeRemoteObservations: Bool = true,
         observingQuoteID: String? = nil
     ) async {
-        await transactionService.loadTransactions(
+        let knownAccounts = try? await discoverAccountsAssumingLease()
+        let didChange = await transactionService.loadTransactions(
             includeRemoteObservations: includeRemoteObservations,
-            observingQuoteID: observingQuoteID
+            observingQuoteID: observingQuoteID,
+            knownAccounts: knownAccounts
         )
-        reconcileQuoteIntents()
-        objectWillChange.send()
+        if didChange {
+            reconcileQuoteIntents()
+        }
     }
 
     /// Attach freshly-loaded incoming Lightning / on-chain transactions to the

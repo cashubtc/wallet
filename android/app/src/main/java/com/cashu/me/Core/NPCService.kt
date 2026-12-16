@@ -137,23 +137,26 @@ class NPCService internal constructor(
      * NIP-06 key from the 64-byte BIP39 seed, not from the wallet's legacy
      * Nostr/P2PK key.
      */
-    // Wallet setup also calls this from IO; publish keys and session changes
-    // on the same dispatcher that owns connection and polling jobs.
-    suspend fun initializeWithSeed(seed: ByteArray) = withContext(scope.coroutineContext.minusKey(Job)) {
-        val (secretKey, publicKey) = deriveKeys(seed)
-        val npub = Bech32.encode("npub", NostrService.hexToBytes(publicKey))
-
-        if (nostrSecretKey != secretKey) disconnect()
-        nostrSecretKey = secretKey
-        nostrPublicKey = publicKey
-        update {
-            copy(
-                lightningAddress = "$npub@$domain",
-                isInitialized = true,
-                errorMessage = null,
-            )
+    // Derive NIP-06 keys off the main thread, then publish keys and session
+    // changes on the dispatcher that owns connection and polling jobs.
+    suspend fun initializeWithSeed(seed: ByteArray) {
+        val (secretKey, publicKey, npub) = withContext(Dispatchers.IO) {
+            val (sk, pk) = deriveKeys(seed)
+            Triple(sk, pk, Bech32.encode("npub", NostrService.hexToBytes(pk)))
         }
-        initializeIfEnabled()
+        withContext(scope.coroutineContext.minusKey(Job)) {
+            if (nostrSecretKey != secretKey) disconnect()
+            nostrSecretKey = secretKey
+            nostrPublicKey = publicKey
+            update {
+                copy(
+                    lightningAddress = "$npub@$domain",
+                    isInitialized = true,
+                    errorMessage = null,
+                )
+            }
+            initializeIfEnabled()
+        }
     }
 
     fun setEnabled(value: Boolean) {

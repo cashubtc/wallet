@@ -64,10 +64,48 @@ extension WalletManager {
 
     /// Existing units for balance displays; payment options still use metadata.
     func storedAccountUnits(mintURL: String) async -> [String]? {
-        guard let db, let repo = walletRepository else { return nil }
+        guard db != nil, walletRepository != nil else { return nil }
         return try? await operationCoordinator.perform(kind: .balance, resourceID: mintURL) {
-            let accounts = try await StoredWalletAccount.discover(database: db, repository: repo)
+            let accounts = try await self.discoverAccountsAssumingLease()
             return Set(accounts.filter { $0.matches(mintURL: mintURL) }.map(\.unitName)).sorted()
+        }
+    }
+
+    /// Loads stored account units and balances for all requested non-sat units
+    /// under a single coordinator lease and cached account lookup.
+    func storedUnitBalances(mintURL: String, advertisedUnits: [String]) async -> (units: [String], balances: [String: UInt64])? {
+        guard let db, walletRepository != nil else { return nil }
+        return try? await operationCoordinator.perform(kind: .balance, resourceID: mintURL) {
+            let accounts = try await self.discoverAccountsAssumingLease()
+                .filter { $0.matches(mintURL: mintURL) }
+            let storedUnits = Set(accounts.map(\.unitName)).sorted()
+            var candidateUnits = Set(advertisedUnits.map { $0.lowercased() })
+            candidateUnits.formUnion(storedUnits)
+            candidateUnits.remove("sat")
+
+            var balances: [String: UInt64] = [:]
+            for unit in candidateUnits {
+                let currencyUnit = PaymentRequestDecoder.currencyUnit(from: unit)
+                let matching = accounts.filter { $0.unit == currencyUnit }
+                var total: UInt64 = 0
+                var failed = false
+                for account in matching {
+                    do {
+                        total += try await db.getBalance(
+                            mintUrl: MintUrl(url: account.mintURL),
+                            unit: account.unit,
+                            state: [.unspent]
+                        )
+                    } catch {
+                        failed = true
+                        break
+                    }
+                }
+                if !failed {
+                    balances[unit] = total
+                }
+            }
+            return (storedUnits, balances)
         }
     }
 
@@ -76,14 +114,14 @@ extension WalletManager {
         if unit.lowercased() == "sat" {
             return mints.first(where: { $0.url == mintURL })?.balance
         }
-        guard let db, let repo = walletRepository else { return nil }
+        guard let db, walletRepository != nil else { return nil }
         do {
             return try await operationCoordinator.perform(
                 kind: .balance,
                 resourceID: mintURL
             ) {
                 let currencyUnit = PaymentRequestDecoder.currencyUnit(from: unit)
-                let accounts = try await StoredWalletAccount.discover(database: db, repository: repo)
+                let accounts = try await self.discoverAccountsAssumingLease()
                     .filter { $0.unit == currencyUnit && $0.matches(mintURL: mintURL) }
                 var total: UInt64 = 0
                 for account in accounts {

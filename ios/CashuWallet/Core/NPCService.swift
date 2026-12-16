@@ -173,6 +173,12 @@ class NPCService: ObservableObject {
     func initializeWithSeed(_ seed: Data) throws {
         // Derive Nostr secret key from wallet seed using CDK function
         let derivedSecretKey = try npubcashDeriveSecretKeyFromSeed(seed: seed)
+        try initializeWithDerivedSecretKey(derivedSecretKey)
+    }
+
+    /// Initialize using an already-derived NIP-06 secret key hex to avoid
+    /// running `npubcashDeriveSecretKeyFromSeed` twice at launch.
+    func initializeWithDerivedSecretKey(_ derivedSecretKey: String) throws {
         let derivedPubkey = try npubcashGetPubkey(nostrSecretKey: derivedSecretKey)
         
         // Convert hex pubkey to bech32 npub format for Lightning address

@@ -197,18 +197,22 @@ internal fun OnboardingHandoffHost(controller: OnboardingHandoffController) {
                 // The sweep: an opaque column one screen tall with a soft
                 // 30%-height trailing edge, slid from fully above the window
                 // (nothing visible) to covering it exactly (fully opaque).
-                val columnHeight = size.height * (1f + SweepEdge)
-                val top = (sweep.value - 1f) * columnHeight
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Black,
-                        1f / (1f + SweepEdge) to Color.Black,
-                        1f to Color.Transparent,
-                        startY = top,
-                        endY = top + columnHeight,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
+                // Once sweep reaches 1f the column covers the viewport at full
+                // opacity, so skip this full-screen DstIn shader pass.
+                if (sweep.value < 1f) {
+                    val columnHeight = size.height * (1f + SweepEdge)
+                    val top = (sweep.value - 1f) * columnHeight
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Black,
+                            1f / (1f + SweepEdge) to Color.Black,
+                            1f to Color.Transparent,
+                            startY = top,
+                            endY = top + columnHeight,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
                 // The exit's only geometry, and it never moves: a fixed
                 // gradient whose strength grows with the erosion, so the field
                 // clears from the top down.

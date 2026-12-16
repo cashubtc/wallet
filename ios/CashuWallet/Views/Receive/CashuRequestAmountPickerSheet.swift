@@ -3,7 +3,7 @@ import SwiftUI
 struct CashuRequestAmountPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var settings = SettingsManager.shared
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
 
     /// Current value for the request: `nil` = Any amount, value = fixed amount in
     /// the request's own unit base units (sats for `sat`, cents for usd/eur,

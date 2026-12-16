@@ -14,15 +14,19 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 internal class DataStorePreferenceStore(
     context: Context,
     name: String,
 ) {
-    private val dataStore = DataStorePreferenceRegistry.store(context, name)
+    private val entry = DataStorePreferenceRegistry.entry(context, name)
     private val readSnapshot = ThreadLocal<Preferences?>()
 
     fun <T> withReadSnapshot(block: () -> T): T {
@@ -72,6 +76,7 @@ internal class DataStorePreferenceStore(
 
     fun removePrefix(prefixes: Iterable<String>) {
         val matched = keys().filter { key -> prefixes.any(key::startsWith) }
+        if (matched.isEmpty()) return
         removeKeys(matched)
     }
 
@@ -101,10 +106,10 @@ internal class DataStorePreferenceStore(
     }
 
     private fun read(): Preferences =
-        readSnapshot.get() ?: runBlocking(Dispatchers.IO) { dataStore.data.first() }
+        readSnapshot.get() ?: entry.readCached()
 
     private fun edit(block: (MutablePreferences) -> Unit) {
-        runBlocking(Dispatchers.IO) { dataStore.edit(block) }
+        entry.editCached(block)
     }
 
     private fun removeDynamicPreference(preferences: MutablePreferences, key: String) {
@@ -117,18 +122,65 @@ internal class DataStorePreferenceStore(
     }
 }
 
+internal class CachedDataStoreEntry(
+    private val dataStore: DataStore<Preferences>,
+) {
+    private val stateLock = Any()
+
+    @Volatile
+    private var cached: Preferences? = null
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val writeScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO.limitedParallelism(1),
+    )
+
+    fun readCached(): Preferences {
+        cached?.let { return it }
+        synchronized(stateLock) {
+            cached?.let { return it }
+            val loaded = runBlocking(Dispatchers.IO) { dataStore.data.first() }
+            cached = loaded
+            return loaded
+        }
+    }
+
+    fun editCached(block: (MutablePreferences) -> Unit) {
+        val changed = synchronized(stateLock) {
+            val current = cached ?: runBlocking(Dispatchers.IO) { dataStore.data.first() }
+            val mutable = current.toMutablePreferences()
+            block(mutable)
+            val updated = mutable.toPreferences()
+            if (updated == current) {
+                cached = current
+                false
+            } else {
+                cached = updated
+                true
+            }
+        }
+        if (!changed) return
+        // Persist off the calling thread in strict FIFO order so UI taps and
+        // background ticks never block Dispatchers.Main on protobuf fsync().
+        writeScope.launch {
+            runCatching { dataStore.edit(block) }
+        }
+    }
+}
+
 private object DataStorePreferenceRegistry {
-    private val stores = mutableMapOf<String, DataStore<Preferences>>()
+    private val entries = mutableMapOf<String, CachedDataStoreEntry>()
 
     @Synchronized
-    fun store(context: Context, name: String): DataStore<Preferences> {
+    fun entry(context: Context, name: String): CachedDataStoreEntry {
         val appContext = context.applicationContext
         val file = appContext.preferencesDataStoreFile(name)
-        return stores.getOrPut(file.absolutePath) {
-            PreferenceDataStoreFactory.create(
+        return entries.getOrPut(file.absolutePath) {
+            val dataStore = PreferenceDataStoreFactory.create(
                 migrations = listOf(SharedPreferencesMigration(appContext, name)),
                 produceFile = { file },
             )
+            CachedDataStoreEntry(dataStore)
         }
     }
 }

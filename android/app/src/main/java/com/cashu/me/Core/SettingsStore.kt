@@ -240,7 +240,9 @@ class SettingsStore(
         val normalized = currency.uppercase()
         val key = StorageKeys.priceCachedBTC(normalized)
         store.string(key)?.toDoubleOrNull()?.let {
-            store.removeKeys(listOf(StorageKeys.priceCachedBTC))
+            if (store.string(StorageKeys.priceCachedBTC) != null) {
+                store.removeKeys(listOf(StorageKeys.priceCachedBTC))
+            }
             return it
         }
 
@@ -260,7 +262,9 @@ class SettingsStore(
         val key = StorageKeys.priceCachedBTCDate(normalized)
         val dated = store.long(key, Long.MIN_VALUE)
         if (dated != Long.MIN_VALUE) {
-            store.removeKeys(listOf(StorageKeys.priceCachedBTCDate))
+            if (store.long(StorageKeys.priceCachedBTCDate, Long.MIN_VALUE) != Long.MIN_VALUE) {
+                store.removeKeys(listOf(StorageKeys.priceCachedBTCDate))
+            }
             return dated
         }
         val legacy = store.long(StorageKeys.priceCachedBTCDate, Long.MIN_VALUE)

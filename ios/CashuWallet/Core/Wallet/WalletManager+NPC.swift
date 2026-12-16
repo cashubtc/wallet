@@ -18,7 +18,7 @@ extension WalletManager {
                 throw WalletError.notInitialized
             }
             try NostrService.shared.deriveKeypair(from: nostrSecretKey)
-            try NPCService.shared.initializeWithSeed(walletSeed)
+            try NPCService.shared.initializeWithDerivedSecretKey(nostrSecretKeyHex)
             return true
         } catch {
             AppLogger.security.error("Failed to initialize Nostr keypair: \(error)")

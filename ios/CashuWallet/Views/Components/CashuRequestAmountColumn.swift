@@ -16,7 +16,7 @@ struct CashuRequestAmountColumn: View {
     let receivedAmount: UInt64
 
     @ObservedObject var settings: SettingsManager = .shared
-    @ObservedObject var priceService: PriceService = .shared
+    var priceService: PriceService = .shared
 
     @ViewBuilder
     var body: some View {

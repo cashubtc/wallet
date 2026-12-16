@@ -222,6 +222,48 @@ extension WalletManager {
         }.value
     }
 
+    /// Off-main fire-and-forget iCloud backup so Keychain IPC and
+    /// `NSUbiquitousKeyValueStore.synchronize()` never block MainActor during
+    /// addMint, removeMint, onboarding, or deposit recovery.
+    func performICloudBackupInBackground() {
+        guard ICloudRestorePolicy.shouldPerformBackup(
+            restoreIncomplete: hasIncompleteICloudRestore
+        ) else {
+            AppLogger.wallet.info("iCloud backup deferred: wallet restore is incomplete")
+            lastICloudBackupOutcome = .deferred
+            return
+        }
+        guard iCloudBackupEnabled, iCloudAvailable() else {
+            lastICloudBackupOutcome = .unavailable
+            return
+        }
+        guard let currentMnemonic = mnemonic else {
+            lastICloudBackupOutcome = .noSeed
+            return
+        }
+        let backupURLs = ICloudRestoreState.mintURLsForBackup(current: mints.map(\.url))
+        let mintCount = mints.count
+        Task.detached(priority: .utility) { [weak self] in
+            do {
+                try KeychainService().saveSynchronizableMnemonic(currentMnemonic)
+                let store = NSUbiquitousKeyValueStore.default
+                store.set(backupURLs, forKey: ICloudKVKey.mintURLs)
+                store.set(Date().timeIntervalSince1970, forKey: ICloudKVKey.timestamp)
+                store.synchronize()
+                AppLogger.wallet.info("iCloud backup ok: \(mintCount) mint(s)")
+                await MainActor.run {
+                    self?.lastICloudBackupOutcome = .success(mintCount: backupURLs.count)
+                }
+            } catch {
+                AppLogger.wallet.error("iCloud backup failed: \(error)")
+                let message = error.userFacingWalletMessage
+                await MainActor.run {
+                    self?.lastICloudBackupOutcome = .failed(message)
+                }
+            }
+        }
+    }
+
     @discardableResult
     func performICloudBackup() -> ICloudBackupOutcome {
         guard ICloudRestorePolicy.shouldPerformBackup(
@@ -261,13 +303,15 @@ extension WalletManager {
     }
 
     func clearICloudBackupData() {
-        try? keychainService.deleteSynchronizableMnemonic()
-        let store = NSUbiquitousKeyValueStore.default
-        store.removeObject(forKey: ICloudKVKey.mintURLs)
-        store.removeObject(forKey: ICloudKVKey.timestamp)
-        store.synchronize()
         UserDefaults.standard.removeObject(forKey: Self.iCloudEnabledKey)
         objectWillChange.send()
+        Task.detached(priority: .utility) {
+            try? KeychainService().deleteSynchronizableMnemonic()
+            let store = NSUbiquitousKeyValueStore.default
+            store.removeObject(forKey: ICloudKVKey.mintURLs)
+            store.removeObject(forKey: ICloudKVKey.timestamp)
+            store.synchronize()
+        }
     }
 
     func restoreFromICloudBackup() async throws {

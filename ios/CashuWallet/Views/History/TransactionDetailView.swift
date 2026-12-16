@@ -8,7 +8,7 @@ struct TransactionDetailView: View {
     /// successful open-check can flip Pending → Completed without dismissing.
     private let seed: WalletTransaction
     @ObservedObject var settings = SettingsManager.shared
-    @ObservedObject private var priceService = PriceService.shared
+    private let priceService = PriceService.shared
 
     @State private var contentHeight: CGFloat = 0
     @State private var claimReceiveToken: PendingReceiveToken?

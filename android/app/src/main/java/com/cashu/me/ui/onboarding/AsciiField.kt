@@ -310,7 +310,14 @@ internal object AsciiFieldVault {
     /** Brightness at grid point (px, py) for a vault centered at
      * (centerX, centerY). Same output domain as the terrain's brightness, so
      * the two lerp per cell and share one glyph ramp. */
-    fun brightness(px: Double, py: Double, centerX: Double, centerY: Double, t: Double): Double {
+    fun brightness(
+        px: Double,
+        py: Double,
+        centerX: Double,
+        centerY: Double,
+        t: Double,
+        precomputedTerrain: Double? = null,
+    ): Double {
         val dx = px - centerX
         val dy = py - centerY
         val d = sqrt(dx * dx + dy * dy)
@@ -341,7 +348,7 @@ internal object AsciiFieldVault {
         }
         // Same cell→noise mapping the renderer uses for the terrain itself,
         // so a warped vault sample rides the identical warped terrain sample.
-        val tb = AsciiFieldTerrain.brightness(
+        val tb = precomputedTerrain ?: AsciiFieldTerrain.brightness(
             px / AsciiFieldTerrain.CELL_W * AsciiFieldTerrain.TERRAIN_SCALE,
             py / AsciiFieldTerrain.CELL_H * AsciiFieldTerrain.TERRAIN_SCALE,
             t,
@@ -835,6 +842,14 @@ internal fun OnboardingAsciiBackdrop(
             }
         }
 
+        // Cache the vertical mask Brush across frames so steady-state 30/60fps
+        // draws never allocate a new Brush + stops array every frame.
+        val maskBrushCache = remember(layout) {
+            object {
+                var mix: Float = Float.NaN
+                var brush: Brush? = null
+            }
+        }
         AsciiField(
             staticTime = staticTime,
             active = visible && !conceptSheetOpen && resolved != null,
@@ -871,9 +886,12 @@ internal fun OnboardingAsciiBackdrop(
                 // the draw — no recomposition per frame.
                 .drawWithContent {
                     drawContent()
-                    val stops = layout.morphedMaskStops(vaultMix.value)
-                    drawRect(
-                        brush = Brush.verticalGradient(
+                    val mix = vaultMix.value
+                    val brush = if (maskBrushCache.brush != null && maskBrushCache.mix == mix) {
+                        maskBrushCache.brush!!
+                    } else {
+                        val stops = layout.morphedMaskStops(mix)
+                        Brush.verticalGradient(
                             0f to Color.Transparent,
                             stops.clearEnd to Color.Transparent,
                             stops.opaqueEnd to Color.Black,
@@ -881,7 +899,13 @@ internal fun OnboardingAsciiBackdrop(
                             layout.bottomFadeEnd to
                                 Color.Black.copy(alpha = AsciiFieldLayout.BOTTOM_FLOOR_ALPHA),
                             1f to Color.Black.copy(alpha = AsciiFieldLayout.BOTTOM_FLOOR_ALPHA),
-                        ),
+                        ).also {
+                            maskBrushCache.mix = mix
+                            maskBrushCache.brush = it
+                        }
+                    }
+                    drawRect(
+                        brush = brush,
                         blendMode = BlendMode.DstIn,
                     )
                 },
@@ -1231,10 +1255,17 @@ internal class AsciiFieldRenderer(
                 } else {
                     // Mid-morph: one brightness field lerping into the other,
                     // per cell — the glyphs never crossfade, the landscape
-                    // deforms.
+                    // deforms. Reuse `terrain` so the vault doesn't re-evaluate it.
                     val terrain = AsciiFieldTerrain.brightness(sampleX, sampleY, t).toDouble()
                     val vault =
-                        AsciiFieldVault.brightness(warpedXDp, warpedYDp, vaultCenterX, vaultCenterY, t)
+                        AsciiFieldVault.brightness(
+                            warpedXDp,
+                            warpedYDp,
+                            vaultCenterX,
+                            vaultCenterY,
+                            t,
+                            precomputedTerrain = terrain,
+                        )
                     level = AsciiFieldTerrain.displayLevel(terrain + (vault - terrain) * vaultMix)
                 }
                 if (level < 0) continue
