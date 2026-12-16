@@ -15,10 +15,13 @@ internal fun normalizeUserMintUrl(
     return url
 }
 
-internal fun mintUrlCandidates(rawInput: String): List<String> =
+internal fun mintUrlCandidates(
+    rawInput: String,
+    allowCleartextLocalTestMints: Boolean = false,
+): List<String> =
     rawInput
         .split(Regex("""[\s,;]+"""))
-        .mapNotNull { normalizeUserMintUrl(it) }
+        .mapNotNull { normalizeUserMintUrl(it, allowCleartextLocalTestMints) }
         .distinct()
 
 internal fun shortenMintUrl(url: String): String =

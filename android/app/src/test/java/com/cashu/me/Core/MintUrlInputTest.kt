@@ -33,6 +33,16 @@ class MintUrlInputTest {
     }
 
     @Test
+    fun mintUrlCandidatesTakeLocalTestMintsOnlyWhereTypingDoes() {
+        val local = "http://10.0.2.2:3342/some/path"
+        assertEquals(emptyList<String>(), mintUrlCandidates(local))
+        assertEquals(
+            listOf("http://10.0.2.2:3342/some/path"),
+            mintUrlCandidates(local, allowCleartextLocalTestMints = true),
+        )
+    }
+
+    @Test
     fun shortenMintUrlRemovesSchemeAndTrailingSlash() {
         assertEquals("mint.example.com/path", shortenMintUrl("https://mint.example.com/path/"))
     }

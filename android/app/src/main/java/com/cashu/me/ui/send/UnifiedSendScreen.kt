@@ -477,7 +477,15 @@ fun UnifiedSendScreen(
             amountSats = confirmAmount,
             mint = activeMint,
             meltQuote = meltQuote,
+            heldMints = walletState.mints,
         )
+        // Paying through a mint the wallet adds on the way names it by the
+        // name it was added under, not the host the review had to use.
+        fun namingTargetMint(details: SendPaymentDetails): SendPaymentDetails {
+            val target = (route as? CashuPaymentRequestRoute.AcquireThenPay)?.targetMintUrl
+                ?: return details
+            return details.withMintName(cashuRequestMintLabel(target, walletState.mints))
+        }
         confirmError = null
         if (rail is LockedRail.Melt) cachedMaxMeltQuote = null
         status = SendStatus.Sending(paymentDetails)
@@ -524,9 +532,11 @@ fun UnifiedSendScreen(
                                     )
                                 ) {
                                     is CashuRequestAcquireResult.Paid -> {
-                                        paymentDetails = result.fundingResult
-                                            ?.let(paymentDetails::withMeltResult)
-                                            ?: paymentDetails.resolvingFailed()
+                                        paymentDetails = namingTargetMint(
+                                            result.fundingResult
+                                                ?.let(paymentDetails::withMeltResult)
+                                                ?: paymentDetails.resolvingFailed(),
+                                        )
                                     }
                                     is CashuRequestAcquireResult.NeedsExternalTopUp -> {
                                         topUpContext = CashuRequestTopUpContext(
@@ -558,7 +568,7 @@ fun UnifiedSendScreen(
                 throw cancellation
             } catch (settling: CashuRequestMintSettling) {
                 status = SendStatus.Failed(
-                    paymentDetails.resolvingFailed(),
+                    namingTargetMint(paymentDetails).resolvingFailed(),
                     WalletMessage(
                         text = settling.message.orEmpty(),
                         severity = WalletMessageSeverity.Caution,
@@ -566,7 +576,7 @@ fun UnifiedSendScreen(
                 )
             } catch (t: Throwable) {
                 status = SendStatus.Failed(
-                    paymentDetails.resolvingFailed(),
+                    namingTargetMint(paymentDetails).resolvingFailed(),
                     t.walletMessage,
                     t as? PendingSendRecovery,
                     meltQuoteId = (t as? MeltPaymentRecoveryException)?.takeIf { it.unresolved }?.quoteId,
@@ -1145,6 +1155,7 @@ fun UnifiedSendScreen(
                                 btcPrice = priceState.btcPrice,
                                 currencyCode = priceState.currencyCode,
                                 onPay = { pay() },
+                                heldMints = walletState.mints,
                             )
                         }
                     }
@@ -1250,8 +1261,8 @@ private fun SendStatusTerminal(
         detail = when {
             failure != null -> failure.text
             settlementPending ->
-                "The mint accepted this payment and is settling it. " +
-                    "Your balance will update automatically."
+                "This payment isn't settled yet. The wallet keeps checking " +
+                    "with the mint, and your balance will update automatically."
             else -> null
         },
         settlementPending = settlementPending,
@@ -1648,6 +1659,7 @@ private fun ConfirmFace(
     btcPrice: Double?,
     currencyCode: String,
     onPay: () -> Unit,
+    heldMints: List<MintInfo> = emptyList(),
 ) {
     val isMelt = rail is LockedRail.Melt
     val cashuAmountLabel = (rail as? LockedRail.Creq)?.decoded?.summary?.let(PaymentRequestDecoder::amountLabel)
@@ -1892,6 +1904,7 @@ private fun ConfirmFace(
                 text = cashuRequestPayButtonText(
                     route = cashuRoute,
                     fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol)}",
+                    heldMints = heldMints,
                 ),
                 onClick = onPay,
                 modifier = Modifier.testTag(UiTestTags.SendPaymentSubmit).settlesBeforePresses(),
@@ -1901,6 +1914,7 @@ private fun ConfirmFace(
                 text = cashuRequestPayButtonText(
                     route = cashuRoute,
                     fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol)}",
+                    heldMints = heldMints,
                 ),
                 onClick = onPay,
                 modifier = Modifier.testTag(UiTestTags.SendPaymentSubmit).settlesBeforePresses(),

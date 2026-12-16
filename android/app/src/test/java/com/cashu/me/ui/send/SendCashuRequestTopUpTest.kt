@@ -91,6 +91,21 @@ class SendCashuRequestTopUpTest {
         assertEquals("Add a mint & pay", cashuRequestPayButtonText(choose, "Pay"))
     }
 
+    @Test
+    fun aHeldTargetMintIsNamedByItsNameNotItsHost() {
+        val fund = CashuPaymentRequestRoute.AcquireThenPay(
+            mintUrls = listOf("https://target.example"),
+            targetMintUrl = "https://target.example",
+            amountSats = 42,
+            addsNewMint = false,
+        )
+        val held = listOf(MintInfo(url = "https://target.example/", name = "Target Mint"))
+
+        assertEquals("Fund Target Mint & pay", cashuRequestPayButtonText(fund, "Pay", held))
+        assertEquals("Target Mint", cashuRequestMintLabel("https://target.example", held))
+        assertEquals("target.example", cashuRequestMintLabel("https://target.example", emptyList()))
+    }
+
     private fun mint(
         url: String,
         balance: Long,

@@ -135,6 +135,7 @@ internal fun buildSendPaymentDetails(
     mint: MintInfo?,
     meltQuote: MeltQuoteInfo?,
     cashuInputFeeSats: Long? = null,
+    heldMints: List<MintInfo> = emptyList(),
 ): SendPaymentDetails {
     val rows = when (rail) {
         is LockedRail.Melt -> buildMeltDetails(
@@ -149,6 +150,7 @@ internal fun buildSendPaymentDetails(
             amountSats = amountSats,
             mint = mint,
             inputFeeSats = cashuInputFeeSats,
+            heldMints = heldMints,
         )
     }
     return SendPaymentDetails(rows)
@@ -216,6 +218,7 @@ private fun buildCashuRequestDetails(
     amountSats: Long,
     mint: MintInfo?,
     inputFeeSats: Long?,
+    heldMints: List<MintInfo>,
 ): List<SendPaymentDetailRow> = buildList {
     add(textRow(SendPaymentDetailKey.Method, "Method", "Cashu Request"))
     add(satsRow(SendPaymentDetailKey.Amount, "Amount", amountSats))
@@ -237,7 +240,7 @@ private fun buildCashuRequestDetails(
         ),
     )
 
-    cashuRequestMintValue(route, mint)?.let {
+    cashuRequestMintValue(route, mint, heldMints)?.let {
         add(
             SendPaymentDetailRow(
                 key = SendPaymentDetailKey.Mint,
@@ -270,11 +273,14 @@ private fun meltMethodName(
 private fun cashuRequestMintValue(
     route: CashuPaymentRequestRoute?,
     mint: MintInfo?,
+    heldMints: List<MintInfo>,
 ): SendPaymentDetailValue? = when (route) {
     is CashuPaymentRequestRoute.PayWithEcash ->
         SendPaymentDetailValue.Text(route.mint.name)
     is CashuPaymentRequestRoute.AcquireThenPay ->
-        route.targetMintUrl?.let(::mintDisplayName)?.let(SendPaymentDetailValue::Text)
+        route.targetMintUrl
+            ?.let { cashuRequestMintLabel(it, heldMints) }
+            ?.let(SendPaymentDetailValue::Text)
     is CashuPaymentRequestRoute.PayBolt11Fallback -> SendPaymentDetailValue.Pending
     is CashuPaymentRequestRoute.UnsupportedUnit,
     CashuPaymentRequestRoute.MissingAmount,

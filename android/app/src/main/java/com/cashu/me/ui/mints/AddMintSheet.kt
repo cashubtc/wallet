@@ -90,7 +90,9 @@ fun AddMintFormBody(
 
     fun pasteFromClipboard() {
         val clipboardText = clipboard.getText()?.text
-        val candidate = clipboardText?.let { mintUrlCandidates(it).firstOrNull() }
+        val candidate = clipboardText?.let {
+            mintUrlCandidates(it, allowCleartextLocalTestMints).firstOrNull()
+        }
         when {
             // The affordance only shows when the clipboard holds something, so
             // this branch is a guard against the clipboard changing underneath
