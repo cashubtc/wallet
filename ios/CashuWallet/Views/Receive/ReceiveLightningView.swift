@@ -282,10 +282,15 @@ struct ReceiveLightningView: View {
                 }
             }
             .sheet(isPresented: $showMintPicker) {
-                MintSelectorSheet(selectedMint: Binding(
-                    get: { receiveMint },
-                    set: { pickedMintURL = $0?.url }
-                ))
+                // onSelect keeps the pick on this screen. Without it the shared
+                // picker also saves the tapped mint as the wallet's default.
+                MintSelectorSheet(
+                    selectedMint: Binding(
+                        get: { receiveMint },
+                        set: { pickedMintURL = $0?.url }
+                    ),
+                    onSelect: { pickedMintURL = $0.url }
+                )
                     .environmentObject(walletManager)
             }
             .fullScreenCover(isPresented: $showLightningAddress) {
