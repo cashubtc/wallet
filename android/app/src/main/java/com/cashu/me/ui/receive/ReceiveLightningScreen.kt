@@ -337,9 +337,12 @@ fun ReceiveLightningScreen(
         }
     }
 
+    // The mint this receive uses. The picker below sets it for this screen
+    // only; the wallet's default mint is left alone.
+    var pickedMintUrl by remember { mutableStateOf<String?>(null) }
     val activeMint = if (displayedQuote != null) {
         walletState.mints.firstOrNull { it.url == displayedQuote.mintUrl }
-    } else walletState.activeMint
+    } else receiveMintSelection(walletState.mints, pickedMintUrl, walletState.activeMint)
     val supportedMethods = activeMint?.supportedMintMethods?.ifEmpty { listOf(PaymentMethodKind.Bolt11) }
         ?: listOf(PaymentMethodKind.Bolt11)
     // Fail closed: only mints that advertised NUT-04 bolt12 description=true
@@ -666,7 +669,7 @@ fun ReceiveLightningScreen(
                         formatter.formatWalletSats(it, settings.useBitcoinSymbol)
                     },
                     mintName = walletState.mints.firstOrNull { it.url == refreshed?.mintUrl }?.name
-                        ?: walletState.activeMint?.name,
+                        ?: activeMint?.name,
                     method = refreshed?.paymentMethod ?: PaymentMethodKind.Onchain,
                 )
                 return@LaunchedEffect // terminal owns the sheet now
@@ -1327,9 +1330,10 @@ fun ReceiveLightningScreen(
         MintPickerSheet(
             mints = walletState.mints,
             activeMintUrl = activeMint?.url,
-            // Applied on the tap; the sheet closes itself through onDismiss.
+            // Applied on the tap, to this receive only; the sheet closes
+            // itself through onDismiss.
             onSelect = { mint ->
-                mint?.let { scope.launch { walletManager.setActiveMint(it) } }
+                mint?.let { pickedMintUrl = it.url }
                 amount = ""
                 errorText = null
             },
