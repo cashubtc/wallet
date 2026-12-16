@@ -34,6 +34,11 @@ object TransactionDisplay {
         transaction.status == TransactionStatus.Failed &&
             transaction.type == TransactionType.Outgoing &&
             transaction.kind != TransactionKind.Ecash -> "Payment failed"
+        transaction.isReclaimedEcash -> "Ecash reclaimed"
+        // Still with the mint: "paid" would claim a settlement that hasn't
+        // happened. It becomes "Lightning paid" or "Payment failed" once it
+        // settles; the muted amount marks it pending, as for sent ecash.
+        transaction.isPendingLightningPayment -> "Lightning payment"
         else -> when (transaction.kind) {
             TransactionKind.Lightning -> when {
                 transaction.type != TransactionType.Incoming -> "Lightning paid"
@@ -81,7 +86,7 @@ object TransactionDisplay {
                 transaction.statusNote?.takeIf {
                     transaction.kind == TransactionKind.Onchain && transaction.type == TransactionType.Incoming
                 } ?: "Pending"
-            TransactionStatus.Failed -> "Failed"
+            TransactionStatus.Failed -> if (transaction.isReclaimedEcash) "Reclaimed" else "Failed"
             TransactionStatus.Expired -> "Expired"
         }
     }

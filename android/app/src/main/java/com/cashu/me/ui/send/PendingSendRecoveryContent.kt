@@ -45,10 +45,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -607,6 +610,13 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     }
 }
 
+/** TalkBack's reading of a pending token's copy row (iOS: label "Token", the short value). */
+internal fun pendingTokenRowDescription(token: String): String =
+    "Token, ${TransactionDisplay.middleTruncated(token)}"
+
+/** What a double tap on the token row does, as the iOS row's hint says it. */
+internal const val PENDING_TOKEN_ROW_ACTION = "Copy the ecash token"
+
 @Composable
 private fun TokenBlock(
     send: PendingSend,
@@ -661,11 +671,19 @@ private fun TokenBlock(
                 if (send.token != null) {
                     // The receipts' way with an opaque value: the fixed short
                     // cut, and a tap copies all of it.
+                    val copyToken = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") }
                     InspectorRow(
                         label = "Token",
                         value = TransactionDisplay.middleTruncated(send.token),
-                        onClick = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") },
+                        onClick = copyToken,
                         trailingIcon = Icons.Outlined.ContentCopy,
+                        // One spoken element, read the way VoiceOver reads the
+                        // iOS row: its label and short value, then what a tap does.
+                        modifier = Modifier.clearAndSetSemantics {
+                            contentDescription = pendingTokenRowDescription(send.token)
+                            role = Role.Button
+                            onClick(label = PENDING_TOKEN_ROW_ACTION) { copyToken(); true }
+                        },
                     )
                 }
                 // A failed check or reclaim, after the rows it is about.

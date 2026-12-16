@@ -131,7 +131,7 @@ fun TransactionRow(
             )
             .padding(horizontal = LedgerRowHorizontalPadding, vertical = LedgerRowVerticalPadding),
         icon = {
-            DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.status == TransactionStatus.Failed)
+            DirectionIcon(incoming = incoming, isTransfer = isTransfer, isFailed = tx.showsFailure)
         },
         title = {
             Text(

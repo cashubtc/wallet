@@ -23,9 +23,38 @@ class TransactionDisplayTest {
                 .copy(status = TransactionStatus.Failed)
             assertEquals("Payment failed", TransactionDisplay.title(failed))
         }
-        val failedEcash = transaction(kind = TransactionKind.Ecash, type = TransactionType.Outgoing)
+    }
+
+    @Test
+    fun reclaimedEcashReadsAsReclaimedNotFailed() {
+        // CDK closes a reclaimed send as failed; the ecash is back in the wallet.
+        val reclaimed = transaction(kind = TransactionKind.Ecash, type = TransactionType.Outgoing)
             .copy(status = TransactionStatus.Failed)
-        assertEquals("Ecash sent", TransactionDisplay.title(failedEcash))
+        assertTrue(reclaimed.isReclaimedEcash)
+        assertEquals(false, reclaimed.showsFailure)
+        assertEquals("Ecash reclaimed", TransactionDisplay.title(reclaimed))
+        assertEquals("Reclaimed", TransactionDisplay.statusText(reclaimed))
+        assertEquals("Reclaimed", reclaimed.displayStatusText)
+        val failedPayment = transaction(kind = TransactionKind.Lightning, type = TransactionType.Outgoing)
+            .copy(status = TransactionStatus.Failed)
+        assertEquals(false, failedPayment.isReclaimedEcash)
+        assertTrue(failedPayment.showsFailure)
+        assertEquals("Failed", TransactionDisplay.statusText(failedPayment))
+    }
+
+    @Test
+    fun pendingLightningPaymentIsNotTitledPaidUntilItSettles() {
+        val pending = transaction(kind = TransactionKind.Lightning, type = TransactionType.Outgoing, invoice = "lnbc1test")
+            .copy(status = TransactionStatus.Pending)
+        assertTrue(pending.isPendingLightningPayment)
+        assertEquals("Lightning payment", TransactionDisplay.title(pending))
+        assertEquals("Pending", TransactionDisplay.statusText(pending))
+        assertTrue("The muted amount marks it pending", pending.isUnsettled)
+        assertEquals("Lightning paid", TransactionDisplay.title(pending.copy(status = TransactionStatus.Completed)))
+        assertEquals("Payment failed", TransactionDisplay.title(pending.copy(status = TransactionStatus.Failed)))
+        val invoice = transaction(kind = TransactionKind.Lightning, type = TransactionType.Incoming)
+            .copy(status = TransactionStatus.Pending)
+        assertEquals(false, invoice.isPendingLightningPayment)
     }
 
     @Test

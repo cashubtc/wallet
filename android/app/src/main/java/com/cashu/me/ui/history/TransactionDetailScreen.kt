@@ -211,7 +211,7 @@ fun TransactionReceiptSheet(
                 // iOS sets the receipt's check 16pt under the title.
                 modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(COMPLETED_RECEIPT_GLYPH_SIZE),
             )
-            current.status == TransactionStatus.Failed -> Icon(
+            current.showsFailure -> Icon(
                 imageVector = Icons.Filled.Cancel,
                 contentDescription = "Failed",
                 tint = MaterialTheme.colorScheme.error,

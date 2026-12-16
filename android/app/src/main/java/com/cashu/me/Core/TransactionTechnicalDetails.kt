@@ -190,7 +190,7 @@ object TransactionTechnicalDetails {
         }
         add(plain("Method", methodLabel(transaction, quoteMethod)))
         add(plain("Direction", if (transaction.type == TransactionType.Incoming) "Incoming" else "Outgoing"))
-        add(plain("Status", transaction.status.displayText))
+        add(plain("Status", if (transaction.isReclaimedEcash) "Reclaimed" else transaction.status.displayText))
         transaction.statusNote
             ?.takeIf { transaction.status == TransactionStatus.Pending && it.isNotEmpty() }
             ?.let { add(plain("Status detail", it)) }
