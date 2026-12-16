@@ -174,7 +174,7 @@ struct PaymentStatusView: View {
         if case .failure(let message, _, _) = phase, !message.isEmpty { return message }
         if case .success = phase, settlementPending {
             return settlementMessage
-                ?? "The mint accepted this payment and is settling it. Your balance will update automatically."
+                ?? "This payment isn't settled yet. The wallet keeps checking with the mint, and your balance will update automatically."
         }
         return nil
     }

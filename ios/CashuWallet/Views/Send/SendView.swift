@@ -3001,7 +3001,18 @@ struct UnifiedSendView: View {
         return selectedAddMintURL ?? creq.mints.first
     }
 
-    private var acquireTargetHost: String? { acquireTargetURL.map(extractMintHost) }
+    /// The target mint as the wallet names it: by its held name, so the pay
+    /// button and the Mint row agree, and by its host only while the wallet
+    /// doesn't hold it (a payment that adds the mint picks up its name).
+    private var acquireTargetName: String? {
+        guard let url = acquireTargetURL else { return nil }
+        let target = MintURLIdentity.normalized(url)
+        if let mint = walletManager.mints.first(where: { MintURLIdentity.normalized($0.url) == target }),
+           !mint.name.isEmpty {
+            return mint.name
+        }
+        return extractMintHost(url)
+    }
     private var needsAcquire: Bool { acquireTargetURL != nil }
     private var acquireAddsNewMint: Bool { selectedPaymentMint == nil }
 
@@ -3024,9 +3035,9 @@ struct UnifiedSendView: View {
             if let creq = currentCreq, creq.mints.count > 1, selectedAddMintURL == nil {
                 return "Add a mint & pay"
             }
-            return acquireTargetHost.map { "Add \($0) & pay" } ?? "Add mint & pay"
+            return acquireTargetName.map { "Add \($0) & pay" } ?? "Add mint & pay"
         }
-        return acquireTargetHost.map { "Fund \($0) & pay" } ?? "Fund mint & pay"
+        return acquireTargetName.map { "Fund \($0) & pay" } ?? "Fund mint & pay"
     }
 
     // creq fee
@@ -3074,7 +3085,7 @@ struct UnifiedSendView: View {
         if let mint = selectedPaymentMint {
             return .init(label: "Mint", value: mint.name)
         }
-        if let host = acquireTargetHost {
+        if let host = acquireTargetName {
             return .init(label: "Mint", value: host)
         }
         return .init(label: "Mint", value: "", isPending: true)
