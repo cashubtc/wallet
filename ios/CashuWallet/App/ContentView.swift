@@ -59,7 +59,7 @@ struct ContentView: View {
             coverView(for: cover)
         }
         .onChange(of: navigationManager.activeFlowCover?.id) { presentedCoverChanged() }
-        .onChange(of: navigationManager.heldDeepLinkTokens) { presentInterruptsIfIdle() }
+        .onChange(of: navigationManager.heldDeepLinks) { presentInterruptsIfIdle() }
         .onChange(of: navigationManager.isFlowSurfaceOpen) { presentInterruptsIfIdle() }
         .onChange(of: walletManager.isRuntimeReady, initial: true) { presentInterruptsIfIdle() }
         .onChange(of: cashuRequestListener.heldForApproval) { presentInterruptsIfIdle() }
@@ -115,7 +115,7 @@ struct ContentView: View {
         lastPresentedCover = current
     }
 
-    /// Present the next queued unprompted surface (deep-linked token, incoming
+    /// Present the next queued unprompted surface (deep-linked payload, incoming
     /// NUT-18 approval) once every flow surface is idle — the iOS mirror of
     /// Android's shell idle gate. Nothing is dropped: skipped items re-present
     /// on the next idle transition, and a NUT-18 payment additionally stays
@@ -126,8 +126,8 @@ struct ContentView: View {
               handoff.session == nil,
               !appLock.isLocked,
               !navigationManager.isFlowSurfaceOpen else { return }
-        if let token = navigationManager.consumeHeldDeepLinkToken() {
-            navigationManager.present(.cover(.receiveToken(token)))
+        if let deepLink = navigationManager.consumeHeldDeepLink() {
+            navigationManager.present(NavigationManager.surface(for: deepLink))
         } else if let held = cashuRequestListener.heldForApproval {
             navigationManager.present(.cover(.heldApproval(held)))
         }

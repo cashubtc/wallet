@@ -422,3 +422,40 @@ final class PaymentRequestDecoderCachingTests: XCTestCase {
         XCTAssertEqual(counter.value, capacity + 2)
     }
 }
+
+/// Receive's paste and scan table: a token that won't decode stays in Receive
+/// with a plain hint instead of opening the claim page.
+final class ReceiveInputRouteTests: XCTestCase {
+    /// A token from https://preview.invalid (TokenServiceTests' preview fixture).
+    private let token = "cashuBpGFtd2h0dHBzOi8vcHJldmlldy5pbnZhbGlkYXVjdXNkYWRsUHJldmlldyBtZW1vYXSBomFpSAGrq6urq6urYXCBo2FhCGFzaXByZXZpZXctMGFjWCECeb5mfvncu6xVoGKVzocLBwKb_NstzijZWfKBWxb4F5g"
+
+    func testDecodableTokenOpensTheClaimPage() {
+        XCTAssertEqual(ReceiveInputRoute.route(token), .claimToken(token))
+        XCTAssertEqual(ReceiveInputRoute.route("cashu:" + token), .claimToken(token))
+    }
+
+    func testUndecodableTokenStaysWithAPlainHint() {
+        XCTAssertEqual(
+            ReceiveInputRoute.route("cashuBnotarealtoken"),
+            .hint(ReceiveInputRoute.unreadableTokenMessage)
+        )
+        // A token cut short when copied is the common case.
+        XCTAssertEqual(
+            ReceiveInputRoute.route(String(token.prefix(40))),
+            .hint(ReceiveInputRoute.unreadableTokenMessage)
+        )
+    }
+
+    func testUnrecognizedInputKeepsTheNotATokenHint() {
+        XCTAssertEqual(ReceiveInputRoute.route("hello"), .hint(ReceiveInputRoute.notATokenMessage))
+    }
+
+    func testPayableHandsBackToSend() throws {
+        let creq = try PaymentRequestBuilder.build(
+            id: "receive-paste", amount: 21, unit: "sat", mints: [],
+            description: nil, nostrPubkeyHex: String(repeating: "b", count: 64),
+            relays: ["wss://relay.example.com"]
+        )
+        XCTAssertEqual(ReceiveInputRoute.route(creq), .send)
+    }
+}

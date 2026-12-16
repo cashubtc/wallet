@@ -178,7 +178,7 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
 
         // Queued on its own, the deep link still presents once home is idle.
         XCTAssertFalse(nav.isFlowSurfaceOpen)
-        XCTAssertEqual(nav.consumeHeldDeepLinkToken(), "cashuAheldlink")
+        XCTAssertEqual(nav.consumeHeldDeepLink(), .token("cashuAheldlink"))
     }
 
     func testParkingStillWorksAfterADroppedHandoff() {
@@ -201,10 +201,10 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
         nav.handleDeepLink(url: URL(string: "cashu:cashuAfirsttoken")!)
         nav.handleDeepLink(url: URL(string: "cashu:cashuBsecondtoken")!)
 
-        XCTAssertEqual(nav.heldDeepLinkTokens, ["cashuAfirsttoken", "cashuBsecondtoken"])
-        XCTAssertEqual(nav.consumeHeldDeepLinkToken(), "cashuAfirsttoken")
-        XCTAssertEqual(nav.consumeHeldDeepLinkToken(), "cashuBsecondtoken")
-        XCTAssertNil(nav.consumeHeldDeepLinkToken())
+        XCTAssertEqual(nav.heldDeepLinks, [.token("cashuAfirsttoken"), .token("cashuBsecondtoken")])
+        XCTAssertEqual(nav.consumeHeldDeepLink(), .token("cashuAfirsttoken"))
+        XCTAssertEqual(nav.consumeHeldDeepLink(), .token("cashuBsecondtoken"))
+        XCTAssertNil(nav.consumeHeldDeepLink())
     }
 
     func testDeepLinkWhileSurfaceOpenLeavesSurfaceUntouched() {
@@ -215,7 +215,7 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
 
         // The open flow is never interrupted; the token just queues.
         XCTAssertEqual(nav.activeWalletSheet?.id, "send")
-        XCTAssertEqual(nav.heldDeepLinkTokens, ["cashuAheld"])
+        XCTAssertEqual(nav.heldDeepLinks, [.token("cashuAheld")])
     }
 
     func testInvalidDeepLinkIsIgnored() {
@@ -224,6 +224,39 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
         nav.handleDeepLink(url: URL(string: "cashu:notatoken")!)
         nav.handleDeepLink(url: URL(string: "https://example.com")!)
 
-        XCTAssertTrue(nav.heldDeepLinkTokens.isEmpty)
+        XCTAssertTrue(nav.heldDeepLinks.isEmpty)
+    }
+
+    func testCashuRequestDeepLinkOpensSendWithTheRequest() throws {
+        let creq = try PaymentRequestBuilder.build(
+            id: "deep-link", amount: 21, unit: "sat", mints: ["https://mint.example.com"],
+            description: nil, nostrPubkeyHex: String(repeating: "b", count: 64),
+            relays: ["wss://relay.example.com"]
+        )
+        let nav = NavigationManager()
+
+        nav.handleDeepLink(url: URL(string: "cashu:\(creq)")!)
+        nav.handleDeepLink(url: URL(string: "cashu://\(creq)")!)
+
+        // Both URL forms keep the request intact and queue it as a payable.
+        XCTAssertEqual(nav.heldDeepLinks, [.payable(creq), .payable(creq)])
+        let deepLink = try XCTUnwrap(nav.consumeHeldDeepLink())
+        nav.present(NavigationManager.surface(for: deepLink))
+
+        // Same landing as pasting the request into Send.
+        guard case .send(let prefill) = nav.activeWalletSheet else {
+            return XCTFail("expected the Send sheet")
+        }
+        XCTAssertEqual(prefill, creq)
+    }
+
+    func testTokenDeepLinkOpensTheClaimPage() {
+        let nav = NavigationManager()
+        nav.handleDeepLink(url: URL(string: "cashu:cashuBtoken")!)
+
+        let deepLink = nav.consumeHeldDeepLink()!
+        nav.present(NavigationManager.surface(for: deepLink))
+
+        XCTAssertEqual(nav.activeFlowCover?.id, FlowCover.receiveToken("cashuBtoken").id)
     }
 }

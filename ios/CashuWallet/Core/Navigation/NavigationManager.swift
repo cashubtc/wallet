@@ -61,6 +61,13 @@ enum FlowCover: Identifiable {
     }
 }
 
+/// What a cashu: deep link carries: an ecash token to claim, or something
+/// to pay (a Cashu payment request, invoice, address).
+enum DeepLinkPayload: Equatable {
+    case token(String)
+    case payable(String)
+}
+
 /// One of the two mutually exclusive flow-surface slots.
 enum FlowSurface {
     case sheet(WalletSheet)
@@ -107,9 +114,9 @@ final class NavigationManager: ObservableObject {
     /// `WalletFlowHandoffCoordinator`. Consume-once; last request wins.
     private var pendingSurface: FlowSurface?
 
-    /// Deep-linked tokens held until the shell is idle. Nothing is dropped:
-    /// the queue drains one token per idle transition.
-    @Published private(set) var heldDeepLinkTokens: [String] = []
+    /// Deep-linked payloads held until the shell is idle. Nothing is dropped:
+    /// the queue drains one payload per idle transition.
+    @Published private(set) var heldDeepLinks: [DeepLinkPayload] = []
 
     var isFlowSurfaceOpen: Bool {
         activeWalletSheet != nil || activeFlowCover != nil || dismissalInFlight
@@ -172,32 +179,61 @@ final class NavigationManager: ObservableObject {
 
     // MARK: Deep links
 
-    /// Handle an incoming cashu: URL. The token is queued, never presented
-    /// directly — `ContentView` presents it once the shell is idle and the
+    /// Handle an incoming cashu: URL. The payload is queued, never presented
+    /// directly: `ContentView` presents it once the shell is idle and the
     /// wallet runtime is ready. An open payment flow is never interrupted.
     func handleDeepLink(url: URL) {
-        // Format: cashu:cashuA... or cashu://cashuA...
-        guard url.scheme?.lowercased() == "cashu" else { return }
-
-        var token: String
-        if let host = url.host {
-            token = host + url.path
-        } else {
-            token = String(url.absoluteString.dropFirst("cashu:".count))
-        }
-        token = token.removingPercentEncoding ?? token
-
-        guard TokenParser.isCashuDeepLinkToken(token) else {
-            AppLogger.wallet.debug("Invalid cashu token in deep link")
+        guard let payload = Self.deepLinkPayload(for: url) else {
+            AppLogger.wallet.debug("Unrecognized cashu deep link")
             return
         }
-        heldDeepLinkTokens.append(token)
+        heldDeepLinks.append(payload)
     }
 
-    /// Pop the next queued deep-link token. Call only when about to present it.
-    func consumeHeldDeepLinkToken() -> String? {
-        guard !heldDeepLinkTokens.isEmpty else { return nil }
-        return heldDeepLinkTokens.removeFirst()
+    /// Pop the next queued deep link. Call only when about to present it.
+    func consumeHeldDeepLink() -> DeepLinkPayload? {
+        guard !heldDeepLinks.isEmpty else { return nil }
+        return heldDeepLinks.removeFirst()
+    }
+
+    /// The surface a held deep link opens. A payable goes to Send with the
+    /// payload filled in, the same as pasting it there, so Send's own
+    /// routing (ecash, Lightning fallback, can't-pay face) applies.
+    static func surface(for payload: DeepLinkPayload) -> FlowSurface {
+        switch payload {
+        case .token(let token): return .cover(.receiveToken(token))
+        case .payable(let payable): return .sheet(.send(prefill: payable))
+        }
+    }
+
+    /// Classify a cashu: URL (cashu:<payload> or cashu://<payload>). Mirrors
+    /// Android's `NavigationManager.routeForDeepLink`: a token opens the claim
+    /// page; a Cashu payment request or any other payable opens Send.
+    static func deepLinkPayload(for url: URL) -> DeepLinkPayload? {
+        guard url.scheme?.lowercased() == "cashu" else { return nil }
+
+        var payload: String
+        if let host = url.host {
+            payload = host + url.path
+        } else {
+            payload = String(url.absoluteString.dropFirst("cashu:".count))
+        }
+        payload = (payload.removingPercentEncoding ?? payload)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !payload.isEmpty else { return nil }
+
+        if TokenParser.isCashuDeepLinkToken(payload) {
+            return .token(payload)
+        }
+        if PaymentRequestDecoder.encodedCashuPaymentRequest(from: payload) != nil {
+            return .payable(payload)
+        }
+        switch PaymentRequestDecoder.decode(
+            payload, includeCashuPaymentRequests: true, preferCashuPaymentRequests: true
+        ) {
+        case .unrecognized: return nil
+        default: return .payable(payload)
+        }
     }
 
     // MARK: Home-scanner intake

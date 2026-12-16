@@ -1,6 +1,34 @@
 import SwiftUI
 import UIKit
 
+// MARK: - Receive input routing
+
+/// Where text pasted, typed or scanned into Receive leads. Pure, so the
+/// table is unit tested.
+enum ReceiveInputRoute: Equatable {
+    case claimToken(String)
+    case send
+    case hint(String)
+
+    static let notATokenMessage = "That doesn't look like a Cashu token. Paste an ecash token to receive."
+    static let unreadableTokenMessage = "This token can't be read. Check that you copied all of it."
+
+    static func route(_ trimmed: String) -> ReceiveInputRoute {
+        if let token = TokenParser.normalizedToken(from: trimmed) {
+            // A token-shaped string that won't decode stays here with a plain
+            // hint, like any other bad input, instead of opening the claim
+            // page on a raw decoder error.
+            guard TokenParser.isDecodableToken(token) else { return .hint(unreadableTokenMessage) }
+            return .claimToken(token)
+        }
+        let decoded = PaymentRequestDecoder.decode(
+            trimmed, includeCashuPaymentRequests: true, preferCashuPaymentRequests: true
+        )
+        if case .unrecognized = decoded { return .hint(notATokenMessage) }
+        return .send
+    }
+}
+
 // MARK: - Unified receive sheet (Send-style)
 
 /// The single entry point for receiving — the mirror of `UnifiedSendView`'s
@@ -275,19 +303,15 @@ struct UnifiedReceiveView: View {
     /// `UnifiedSendView.advance`'s token special-case.
     private func autoRoute(_ trimmed: String) {
         guard !trimmed.isEmpty, route == nil else { return }
-        if let token = TokenParser.normalizedToken(from: trimmed) {
+        switch ReceiveInputRoute.route(trimmed) {
+        case .claimToken(let token):
             HapticFeedback.selection()
             onOpenReceiveToken(token)
-            return
-        }
-        let decoded = PaymentRequestDecoder.decode(
-            trimmed, includeCashuPaymentRequests: true, preferCashuPaymentRequests: true
-        )
-        if case .unrecognized = decoded {
-            inputHint = "That doesn't look like a Cashu token. Paste an ecash token to receive."
-        } else {
+        case .send:
             HapticFeedback.selection()
             onSend(trimmed)
+        case .hint(let message):
+            inputHint = message
         }
     }
 
