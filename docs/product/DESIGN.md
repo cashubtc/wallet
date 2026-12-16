@@ -1155,6 +1155,13 @@ The canonical list pattern. Defined in
   only once the invoice is paid. "Received" must never assert money that hasn't
   arrived; this also covers the expired state, which keeps the invoice title.
   Mirrors the request-row precedent `CashuRequest.displayTitle`.)*
+  *(2026-12-16: the same rule for payments out. A Lightning payment the mint
+  is still holding titles **"Lightning payment"**, with the bare muted amount
+  of any pending row, until it settles as "Lightning paid" or "Payment
+  failed". A sent token the user reclaimed titles **"Ecash reclaimed"**, its
+  receipt Status reads **Reclaimed**, and it carries no X or red glyph: CDK
+  closes a reclaimed send as failed, but the ecash is back in the wallet.
+  `isPendingLightningPayment` / `isReclaimedEcash`.)*
   *(2026-09-30: a transfer between two held mints is one row titled
   **"Transfer"** with a two-way `arrow.left.arrow.right` in the leading circle.
   It is neither received nor sent: the amount is unsigned `.primary`, never

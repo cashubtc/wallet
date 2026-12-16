@@ -383,7 +383,7 @@ struct TransactionDetailView: View {
                 .foregroundStyle(.green)
                 .padding(.top, 16)
                 .accessibilityLabel("Completed")
-        } else if transaction.status == .failed {
+        } else if transaction.showsFailure {
             Image(systemName: "xmark.circle.fill")
                 .font(.statusGlyph)
                 .foregroundStyle(ErrorSeverity.error.foreground)
@@ -396,7 +396,8 @@ struct TransactionDetailView: View {
     /// an expired invoice — deliberately quiet, no glyph), so the amount gets top
     /// breathing room instead of butting against the nav bar.
     private var heroSlotIsEmpty: Bool {
-        !showsQR && transaction.isUnsettled
+        // A reclaimed send has no glyph either: it neither failed nor paid.
+        !showsQR && (transaction.isUnsettled || transaction.isReclaimedEcash)
     }
 
     /// The lifecycle word for the Status row. Direction/rail come from the nav
@@ -421,7 +422,7 @@ struct TransactionDetailView: View {
                 return stage
             }
             return "Pending"
-        case .failed:  return "Failed"
+        case .failed:  return transaction.isReclaimedEcash ? "Reclaimed" : "Failed"
         case .expired: return "Expired"
         }
     }

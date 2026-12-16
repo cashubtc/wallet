@@ -146,7 +146,27 @@ struct WalletTransaction: Identifiable {
         mintQuoteIdForStatusRefresh != nil && status == .pending
     }
 
+    /// Sent ecash the user took back. CDK closes a reclaimed send as failed,
+    /// but nothing failed: the ecash is back in the wallet, so it reads as
+    /// reclaimed, the word the Pending Ecash screen uses, and shows no X.
+    var isReclaimedEcash: Bool {
+        transfer == nil && kind == .ecash && type == .outgoing && status == .failed
+    }
+
+    /// An outgoing Lightning payment the mint hasn't settled yet. It is not
+    /// paid until it settles, so its title must not say so.
+    var isPendingLightningPayment: Bool {
+        transfer == nil && kind == .lightning && type == .outgoing && status == .pending
+    }
+
+    /// Failed in a way the user should see as a failure: the row's X and the
+    /// receipt's red glyph. A reclaimed send is not one.
+    var showsFailure: Bool {
+        status == .failed && !isReclaimedEcash
+    }
+
     var displayStatusText: String {
+        if isReclaimedEcash { return "Reclaimed" }
         if status == .pending {
             return statusNote ?? status.displayText
         }
@@ -168,6 +188,11 @@ struct WalletTransaction: Identifiable {
         // A failed Lightning or on-chain payment never left the wallet, so
         // its title says it failed rather than "paid" or "sent".
         if status == .failed, type == .outgoing, kind != .ecash { return "Payment failed" }
+        if isReclaimedEcash { return "Ecash reclaimed" }
+        // Still with the mint: "paid" would claim a settlement that hasn't
+        // happened. It becomes "Lightning paid" or "Payment failed" once it
+        // settles; the muted amount marks it pending, as for sent ecash.
+        if isPendingLightningPayment { return "Lightning payment" }
         switch (kind, type) {
         case (.ecash,     .incoming): return "Ecash received"
         case (.ecash,     .outgoing): return "Ecash sent"
