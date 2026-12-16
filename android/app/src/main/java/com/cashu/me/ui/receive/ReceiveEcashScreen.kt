@@ -48,6 +48,7 @@ import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.CashuRequestNostrReadiness
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.createNostrCashuRequest
@@ -75,6 +76,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 private const val TYPE_DEBOUNCE_MS = 400L
+
+/** Same words as iOS's Receive for a token that won't decode. */
+internal const val UNREADABLE_TOKEN_HINT = "This token can't be read. Check that you copied all of it."
 
 /**
  * The Receive surface — the mirror of [com.cashu.me.ui.send.UnifiedSendScreen]'s
@@ -165,7 +169,11 @@ fun ReceiveEcashScreen(
             keyboardController?.hide()
         }
         when (val res = resolveSendDestination(trimmed, walletState.mints)) {
-            is SendDestinationResolution.EcashToken -> {
+            // A token cut short or mangled stays here with a plain hint,
+            // instead of opening the claim page on a decoder error (as iOS).
+            is SendDestinationResolution.EcashToken -> if (!TokenParser.decodes(res.token)) {
+                inputHint = UNREADABLE_TOKEN_HINT
+            } else {
                 routed = true
                 leaveWithKeyboardDown()
                 onOpenReceiveToken(res.token)
