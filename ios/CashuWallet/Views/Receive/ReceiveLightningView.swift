@@ -22,6 +22,20 @@ private struct ReceiveRequestFailure {
     let retry: Retry
 }
 
+/// The mint a Receive Bitcoin request uses. Picking a mint on that screen
+/// applies to this receive only, so the pick lives on the screen and the
+/// wallet's default mint is never changed by it. With no pick, or once the
+/// picked mint has been removed, the receive falls back to the default mint,
+/// and then to the first mint.
+enum ReceiveMintSelection {
+    static func mint(in mints: [MintInfo], pickedURL: String?, defaultMint: MintInfo?) -> MintInfo? {
+        if let pickedURL, let picked = mints.first(where: { $0.url == pickedURL }) {
+            return picked
+        }
+        return defaultMint ?? mints.first
+    }
+}
+
 struct ReceiveLightningView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
@@ -46,6 +60,9 @@ struct ReceiveLightningView: View {
     @State private var reusablePaymentObservation = ReusableMintPaymentObservation()
     @State private var requestFailure: ReceiveRequestFailure?
     @State private var showMintPicker = false
+    /// The mint picked on this screen, for this receive only. Nil until the
+    /// person picks one, so the screen opens on the default mint.
+    @State private var pickedMintURL: String?
     /// Reusable BOLT12 offer: drives the Amount-row pencil → amount picker sheet.
     @State private var showReusableAmountPicker = false
     /// Reusable BOLT12 offer: drives the Description-row pencil → editor sheet.
@@ -249,7 +266,7 @@ struct ReceiveLightningView: View {
                 // can mint more than one unit (on-chain is amountless, no unit).
                 // Declared after the method button so it sits to its right.
                 if requestFailure == nil, mintQuote == nil, selectedMethod != .onchain,
-                   let mint = walletManager.activeMint, mint.supportsMultipleMintUnits {
+                   let mint = receiveMint, mint.supportsMultipleMintUnits {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             HapticFeedback.selection()
@@ -265,7 +282,10 @@ struct ReceiveLightningView: View {
                 }
             }
             .sheet(isPresented: $showMintPicker) {
-                MintSelectorSheet(selectedMint: $walletManager.activeMint)
+                MintSelectorSheet(selectedMint: Binding(
+                    get: { receiveMint },
+                    set: { pickedMintURL = $0?.url }
+                ))
                     .environmentObject(walletManager)
             }
             .fullScreenCover(isPresented: $showLightningAddress) {
@@ -281,7 +301,7 @@ struct ReceiveLightningView: View {
             }
             .sheet(isPresented: $showUnitPicker) {
                 UnitSelectorSheet(
-                    units: walletManager.activeMint?.mintUnits ?? ["sat"],
+                    units: receiveMint?.mintUnits ?? ["sat"],
                     selectedUnit: effectiveUnit,
                     onSelect: selectReceiveUnit
                 )
@@ -290,7 +310,7 @@ struct ReceiveLightningView: View {
                 syncSelectedMethodWithActiveMint()
                 loadStoredOfferDescriptionIfNeeded()
             }
-            .onChange(of: walletManager.activeMint?.id) {
+            .onChange(of: receiveMint?.id) {
                 syncSelectedMethodWithActiveMint()
                 // Drop the previous mint's description and re-restore.
                 offerDescription = nil
@@ -358,8 +378,18 @@ struct ReceiveLightningView: View {
 
     // MARK: - Computed Properties
 
+    /// The mint this receive uses: the screen's own pick, else the default
+    /// mint. A request on screen always speaks for its own quote's mint.
+    private var receiveMint: MintInfo? {
+        ReceiveMintSelection.mint(
+            in: walletManager.mints,
+            pickedURL: pickedMintURL,
+            defaultMint: walletManager.activeMint
+        )
+    }
+
     private var availableMintMethods: [PaymentMethodKind] {
-        let methods = walletManager.activeMint?.supportedMintMethods ?? [.bolt11]
+        let methods = receiveMint?.supportedMintMethods ?? [.bolt11]
         let orderedMethods = PaymentMethodKind.allCases.filter { methods.contains($0) }
         return orderedMethods.isEmpty ? [.bolt11] : orderedMethods
     }
@@ -370,7 +400,7 @@ struct ReceiveLightningView: View {
         if let mintQuote {
             return walletManager.mints.first { $0.url == mintQuote.mintURL }?.supportsBolt12MintDescription == true
         }
-        return walletManager.activeMint?.supportsBolt12MintDescription == true
+        return receiveMint?.supportsBolt12MintDescription == true
     }
 
     /// Description threaded into mintQuote only when the mint advertises it.
@@ -457,7 +487,7 @@ struct ReceiveLightningView: View {
     /// mint it, otherwise the mint's default mintable unit. Auto-resets when the
     /// active mint changes to one that can't mint the selection.
     private var effectiveUnit: String {
-        mintQuote?.unit ?? walletManager.activeMint?.resolvedMintUnit(selectedReceiveUnit) ?? "sat"
+        mintQuote?.unit ?? receiveMint?.resolvedMintUnit(selectedReceiveUnit) ?? "sat"
     }
 
     private var isSatReceive: Bool { effectiveUnit.lowercased() == "sat" }
@@ -533,7 +563,7 @@ struct ReceiveLightningView: View {
             // re-centred the hero amount 28pt lower in a single frame. Disabled
             // rather than stripped of its chevron, which would re-centre the
             // mint's name.
-            if let mint = walletManager.activeMint {
+            if let mint = receiveMint {
                 mintSelector(mint: mint)
                     .disabled(isCreatingRequest)
                     // Aligned to the number pad below, not the CTA.
@@ -1214,7 +1244,7 @@ struct ReceiveLightningView: View {
         mintURL: String? = nil,
         unit: String? = nil
     ) {
-        let requestedMintURL = mintURL ?? mintQuote?.mintURL ?? walletManager.activeMint?.url
+        let requestedMintURL = mintURL ?? mintQuote?.mintURL ?? receiveMint?.url
         let requestedUnit = unit ?? mintQuote?.unit ?? effectiveUnit
         let target: UInt64? = (amount ?? 0) > 0 ? amount : nil
         isAmountless = (target == nil)
@@ -1298,7 +1328,7 @@ struct ReceiveLightningView: View {
     /// reverting to the plain one.
     private func loadStoredOfferDescriptionIfNeeded() {
         guard !offerDescriptionLoaded else { return }
-        guard let mintUrl = mintQuote?.mintURL ?? walletManager.activeMint?.url else { return }
+        guard let mintUrl = mintQuote?.mintURL ?? receiveMint?.url else { return }
         guard mintSupportsBolt12Description else {
             offerDescription = nil
             offerDescriptionLoaded = true
@@ -1322,7 +1352,7 @@ struct ReceiveLightningView: View {
         mintURL: String? = nil,
         unit: String? = nil
     ) {
-        let requestedMintURL = mintURL ?? mintQuote?.mintURL ?? walletManager.activeMint?.url
+        let requestedMintURL = mintURL ?? mintQuote?.mintURL ?? receiveMint?.url
         let requestedUnit = unit ?? effectiveUnit
         requestCreationTask?.cancel()
         isCreatingRequest = true
@@ -1393,7 +1423,7 @@ struct ReceiveLightningView: View {
 
     private func createRequest(method requestMethod: PaymentMethodKind, amountless: Bool, forceNew: Bool = false) {
         let requestedUnit = effectiveUnit
-        let requestedMintURL = mintQuote?.mintURL ?? walletManager.activeMint?.url
+        let requestedMintURL = mintQuote?.mintURL ?? receiveMint?.url
         // Onchain is always amountless (sender decides). Lightning/BOLT12 require a value.
         // Amount is in the active unit's base units (sats, or eur/usd cents, …).
         let requestAmount: UInt64? = (amountless || requestMethod == .onchain) ? nil : (amountBaseUnits > 0 ? amountBaseUnits : nil)

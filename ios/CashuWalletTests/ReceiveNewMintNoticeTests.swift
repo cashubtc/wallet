@@ -42,3 +42,40 @@ final class ReturnClosesKeyboardTests: XCTestCase {
         XCTAssertFalse(ReturnClosesKeyboard.isTypedReturn(old: "ab", new: "a\nc"))
     }
 }
+
+/// Picking a mint in Receive Bitcoin applies to that receive only, so the
+/// screen keeps its own pick and falls back to the default mint.
+final class ReceiveMintSelectionTests: XCTestCase {
+    private let alpha = MintInfo(url: "https://alpha.example", name: "Alpha", isActive: true, balance: 0)
+    private let beta = MintInfo(url: "https://beta.example", name: "Beta", isActive: true, balance: 0)
+
+    func testOpensOnTheDefaultMint() {
+        let mint = ReceiveMintSelection.mint(in: [alpha, beta], pickedURL: nil, defaultMint: beta)
+        XCTAssertEqual(mint?.url, beta.url)
+    }
+
+    func testAPickOverridesTheDefaultForThisReceive() {
+        let mint = ReceiveMintSelection.mint(in: [alpha, beta], pickedURL: alpha.url, defaultMint: beta)
+        XCTAssertEqual(mint?.url, alpha.url)
+    }
+
+    func testARemovedPickFallsBackToTheDefault() {
+        let mint = ReceiveMintSelection.mint(in: [beta], pickedURL: alpha.url, defaultMint: beta)
+        XCTAssertEqual(mint?.url, beta.url)
+    }
+
+    func testNoDefaultFallsBackToTheFirstMint() {
+        let mint = ReceiveMintSelection.mint(in: [alpha, beta], pickedURL: nil, defaultMint: nil)
+        XCTAssertEqual(mint?.url, alpha.url)
+    }
+
+    func testNoMintsMeansNoSelection() {
+        XCTAssertNil(ReceiveMintSelection.mint(in: [], pickedURL: alpha.url, defaultMint: nil))
+    }
+
+    func testUsesTheLatestRecordForThePickedMint() {
+        let refreshed = MintInfo(url: alpha.url, name: "Alpha", isActive: true, balance: 42)
+        let mint = ReceiveMintSelection.mint(in: [refreshed, beta], pickedURL: alpha.url, defaultMint: beta)
+        XCTAssertEqual(mint?.balance, 42)
+    }
+}
