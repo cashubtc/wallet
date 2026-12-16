@@ -686,59 +686,6 @@ final class SettingsUITests: UITestBase {
             .firstMatch
     }
 
-    private func setSwitch(_ element: XCUIElement, toOn: Bool) {
-        XCTAssertTrue(element.waitUntilEnabledAndHittable(timeout: 10))
-        let isOn = (element.value as? String) == "1"
-        let expectedValue = toOn ? "1" : "0"
-        if isOn != toOn {
-            tapSwitchControl(element)
-            let changed = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value == %@", expectedValue), object: element
-            )
-            if XCTWaiter.wait(for: [changed], timeout: 5) != .completed {
-                // A touch can be swallowed while the scroll view settles. Retry
-                // only after observing that the switch still has its old value.
-                XCTAssertEqual(element.value as? String, toOn ? "0" : "1")
-                tapSwitchControl(element)
-            }
-        }
-        let finalState = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", expectedValue), object: element
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [finalState], timeout: 5), .completed,
-                       "Switch must reach the requested state before continuing")
-    }
-
-    /// SwiftUI can replace the nested native switch while the settings page
-    /// settles. Wait for its geometry to stabilize before delivering a touch.
-    private func tapSwitchControl(_ element: XCUIElement) {
-        XCTAssertTrue(element.waitUntilEnabledAndHittable(timeout: 10))
-        let control = element.switches.firstMatch
-        let target = control.exists ? control : element
-        XCTAssertTrue(target.waitUntilEnabledAndHittable(timeout: 10))
-        var previousFrame = CGRect.null
-        var stableSince = Date()
-        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            guard target.exists, target.isEnabled, target.isHittable else {
-                previousFrame = .null
-                stableSince = Date()
-                return false
-            }
-            let frame = target.frame
-            guard !frame.isEmpty, !frame.isInfinite, frame == previousFrame else {
-                previousFrame = frame
-                stableSince = Date()
-                return false
-            }
-            return Date().timeIntervalSince(stableSince) >= 0.5
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed,
-                       "Switch must settle before interaction")
-        // A short press gives the enclosing scroll view time to deliver the
-        // touch to the switch. The caller observes the value before any retry.
-        target.press(forDuration: 0.1)
-    }
-
     func testWebSocketsToggleStaysEnabledWhenPollingDisabled() throws {
         navigateToSettings()
 
