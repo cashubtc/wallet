@@ -30,6 +30,11 @@ enum CashuMotion {
     /// A face, row or block arriving, or content reflowing around it.
     static let reflow: Animation = .smooth(duration: 0.3)
 
+    /// A content-fit sheet resizing across a step change.
+    static func stepResize(duration: Double) -> Animation {
+        .smooth(duration: duration)
+    }
+
     // MARK: Cross-fades
 
     /// Two faces of one thing trading places by opacity.
