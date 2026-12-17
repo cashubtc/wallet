@@ -243,6 +243,9 @@ final class OnchainSendReviewUITests: UITestBase {
             ("card", card), ("To", route), ("Address", address), ("Amount", amount),
             ("Copy Address", primary),
         ]
+        // Switching source cross-fades rows and resizes the sheet. Measure the
+        // settled card, not a frame of that animation.
+        waitForStableFrame(card)
         return elements.map { name, element in
             XCTAssertTrue(element.waitForExistence(timeout: 10), "\(name) should be on the card")
             return (name, element.frame)
@@ -293,6 +296,29 @@ final class OnchainSendReviewUITests: UITestBase {
         XCTAssertFalse(reason.isEmpty, "\(row.label) says why", file: file, line: line)
         XCTAssertFalse(reason.hasSuffix("available") && !reason.hasPrefix("Not enough"),
                        "the reason replaces the balance line: \(reason)", file: file, line: line)
+    }
+
+    /// Waits until [element]'s frame has held still for half a second.
+    private func waitForStableFrame(_ element: XCUIElement, timeout: TimeInterval = 10,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        var previous = CGRect.null
+        var stableSince = Date()
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard element.exists else {
+                previous = .null
+                stableSince = Date()
+                return false
+            }
+            let frame = element.frame
+            guard frame == previous else {
+                previous = frame
+                stableSince = Date()
+                return false
+            }
+            return Date().timeIntervalSince(stableSince) >= 0.5
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: timeout), .completed,
+                       "The card should settle", file: file, line: line)
     }
 
     private func waitForLabel(of element: XCUIElement, _ label: String, timeout: TimeInterval = 10) -> Bool {
