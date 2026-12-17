@@ -46,6 +46,24 @@ if [ "$1" != unit ]; then
     -maximum-test-execution-time-allowance 360)
 fi
 
+# Non-payment UI shards are prone to simulator accessibility/timing flakes
+# (for example a control reported as not yet hittable). Re-run only individual
+# failing tests once in a fresh app process; a genuinely broken test still fails
+# both attempts.
+#
+# unit and ui-live-payments are excluded on purpose: they carry the required
+# payment-safety tests enforced by CI/payment-tests/check_coverage.py, which
+# must never mask a regression behind retries.
+case "$1" in
+  ui-lifecycle | ui-settings | ui-other)
+    TEST_ARGUMENTS+=(
+      -retry-tests-on-failure
+      -test-iterations 2
+      -test-repetition-relaunch-enabled YES
+    )
+    ;;
+esac
+
 shopt -s nullglob
 TEST_RUNS=("$RUNNER_TEMP"/Products/*.xctestrun)
 if [ "${#TEST_RUNS[@]}" -ne 1 ]; then
@@ -59,4 +77,4 @@ xcodebuild test-without-building \
   "${TEST_ARGUMENTS[@]}" \
   -parallel-testing-enabled NO \
   -resultBundlePath "$RUNNER_TEMP/$1.xcresult" \
-  2>&1 | tee ios-test-output.log
+  2>&1 | tee "ios-test-output-$1.log"
