@@ -243,9 +243,8 @@ final class WalletLifecycleUITests: UITestBase {
         }
         tapWhenReady(privacy)
         let polling = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Check sent ecash")).firstMatch
-        if (polling.value as? String) != "0" {
-            polling.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        }
+        XCTAssertTrue(polling.waitForExistence(timeout: 10), "Privacy settings should appear")
+        setSwitch(polling, toOn: false)
         tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
         tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
         openSendEcash()
@@ -280,9 +279,9 @@ final class WalletLifecycleUITests: UITestBase {
         }
         tapWhenReady(row)
         let quickLock = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Quick lock to my key")).firstMatch
-        if (quickLock.value as? String) != "1" {
-            quickLock.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        }
+        XCTAssertTrue(quickLock.waitForExistence(timeout: 10), "Locked Ecash settings should appear")
+        // The relaunch below kills the app, so the switch must read on first.
+        setSwitch(quickLock, toOn: true)
         relaunchPreservingWallet()
         openSendEcash()
         tapWhenReady(app.buttons["2"])
