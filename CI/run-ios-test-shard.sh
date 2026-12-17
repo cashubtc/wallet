@@ -44,13 +44,23 @@ if [ "$1" != unit ]; then
   TEST_ARGUMENTS+=(-test-timeouts-enabled YES
     -default-test-execution-time-allowance 90
     -maximum-test-execution-time-allowance 360)
-  # UI tests are prone to simulator accessibility/timing flakes (for example a
-  # control that is not yet hittable). Re-run only the individual tests that
-  # fail, up to three attempts; the shard passes if any attempt passes. A test
-  # that is genuinely broken still fails every attempt, so this masks flakes
-  # without hiding real regressions. Unit tests are excluded on purpose.
-  TEST_ARGUMENTS+=(-retry-tests-on-failure -test-iterations 3)
 fi
+
+# Fast UI shards are prone to simulator accessibility/timing flakes (for example
+# a control that is not yet hittable). Re-run only the individual tests that
+# fail, up to three attempts; the shard passes if any attempt passes. A test
+# that is genuinely broken still fails every attempt, so this masks flakes
+# without hiding real regressions.
+#
+# ui-live-payments is deliberately excluded: its suite already runs for ~20 of
+# the 25-minute step budget, and retrying a failing test there overruns the
+# step timeout (the job is then cancelled and its diagnostics are never
+# uploaded). unit tests are excluded so real regressions are never masked.
+case "$1" in
+  ui-lifecycle | ui-settings | ui-other)
+    TEST_ARGUMENTS+=(-retry-tests-on-failure -test-iterations 3)
+    ;;
+esac
 
 shopt -s nullglob
 TEST_RUNS=("$RUNNER_TEMP"/Products/*.xctestrun)
