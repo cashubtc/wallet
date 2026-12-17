@@ -55,6 +55,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -185,9 +186,14 @@ internal fun CashuNavigationBar(
                     val inset = TabBarInset.toPx()
                     val cell = (size.width - inset * 2) / tabs.size
                     val pill = Size(cell, size.height - inset * 2)
+                    val visualIndex = if (layoutDirection == LayoutDirection.Rtl) {
+                        tabs.lastIndex - pillIndex.value
+                    } else {
+                        pillIndex.value
+                    }
                     drawRoundRect(
                         color = colors.tabBarSelection,
-                        topLeft = Offset(inset + cell * pillIndex.value, inset),
+                        topLeft = Offset(inset + cell * visualIndex, inset),
                         size = pill,
                         cornerRadius = CornerRadius(pill.height / 2),
                     )

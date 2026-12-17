@@ -1590,6 +1590,10 @@ class WalletManager(
         targetMintUrl: String,
     ): CashuRequestAcquireResult = withLoadingResult {
         val trackedTargetMintUrl = ensureMintTracked(targetMintUrl)
+        // Refresh live balances before computing the shortfall so we neither
+        // under-fund from a stale-high cache nor mint an unnecessary 1 sat if
+        // the target mint already holds enough balance.
+        refreshBalance()
         val inputFeePpk = try {
             gateway.activeMintInputFeePpk(trackedTargetMintUrl)
         } catch (cancellation: CancellationException) {
@@ -1602,7 +1606,17 @@ class WalletManager(
         val heldBalance = mutableState.value.mints
             .firstOrNull { normalizedMintUrlForSelection(it.url) == normalizedTarget }
             ?.balance ?: 0L
-        val mintAmount = cashuRequestTopUpAmount(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
+        val shortfall = cashuRequestTopUpShortfall(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
+        if (shortfall == 0L) {
+            payCashuPaymentRequestAndRefresh(
+                encoded, amountSats, trackedTargetMintUrl,
+                payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
+                refreshBalance = { refreshBalance() },
+                loadTransactions = { loadTransactions(includeRemoteObservations = false) },
+            )
+            return@withLoadingResult CashuRequestAcquireResult.Paid(null)
+        }
+        val mintAmount = shortfall
         val targetQuote = gateway.createMintQuote(
             amount = mintAmount,
             method = PaymentMethodKind.Bolt11,
@@ -1683,20 +1697,16 @@ class WalletManager(
         targetMintUrl: String,
         quoteId: String,
     ) {
+        // Throws CashuRequestMintSettling if issuance hasn't completed yet.
+        // Once this returns, proofs are issued — do not mislabel a subsequent
+        // insufficient-balance error as still settling (retrying would double-melt).
         mintCashuRequestTopUpWithRetries(quoteId)
-        try {
-            payCashuPaymentRequestAndRefresh(
-                encoded, amountSats, targetMintUrl,
-                payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
-                refreshBalance = { refreshBalance() },
-                loadTransactions = { loadTransactions(includeRemoteObservations = false) },
-            )
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: Throwable) {
-            if (failure.isInsufficientBalance) throw CashuRequestMintSettling()
-            throw failure
-        }
+        payCashuPaymentRequestAndRefresh(
+            encoded, amountSats, targetMintUrl,
+            payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
+            refreshBalance = { refreshBalance() },
+            loadTransactions = { loadTransactions(includeRemoteObservations = false) },
+        )
     }
 
     private suspend fun mintCashuRequestTopUpWithRetries(quoteId: String) {

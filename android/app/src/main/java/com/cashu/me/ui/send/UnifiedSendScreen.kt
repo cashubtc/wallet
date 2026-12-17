@@ -37,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -490,9 +491,11 @@ fun UnifiedSendScreen(
         if (rail is LockedRail.Melt) cachedMaxMeltQuote = null
         status = SendStatus.Sending(paymentDetails)
         scope.launch {
+            var tracksMeltSettlement = false
             try {
                 when (rail) {
                     is LockedRail.Melt -> {
+                        tracksMeltSettlement = true
                         val quote = meltQuote ?: error("No quote.")
                         val result = walletManager.meltTokens(quote.id, activeMintUrl)
                         paymentDetails = paymentDetails.withMeltResult(result)
@@ -504,6 +507,7 @@ fun UnifiedSendScreen(
                                 walletManager.payCashuPaymentRequest(rail.raw, route.amountSats, route.mint.url)
                             }
                             is CashuPaymentRequestRoute.PayBolt11Fallback -> {
+                                tracksMeltSettlement = true
                                 val quote = walletManager.createMeltQuote(
                                     request = route.lightningRequest,
                                     amountSats = null,
@@ -576,11 +580,18 @@ fun UnifiedSendScreen(
                     ),
                 )
             } catch (t: Throwable) {
+                // Only follow melt settlement for direct Lightning melts; a
+                // Cashu Request funding melt settling pays our target mint,
+                // not the request recipient.
                 status = SendStatus.Failed(
                     namingTargetMint(paymentDetails).resolvingFailed(),
                     t.walletMessage,
                     t as? PendingSendRecovery,
-                    meltQuoteId = (t as? MeltPaymentRecoveryException)?.takeIf { it.unresolved }?.quoteId,
+                    meltQuoteId = if (tracksMeltSettlement) {
+                        (t as? MeltPaymentRecoveryException)?.takeIf { it.unresolved }?.quoteId
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -2109,7 +2120,7 @@ private fun TopUpQuoteSheet(
         }
     }
 
-    BackHandler(enabled = phase == CashuRequestTopUpPhase.PayingRequest) {}
+    val payingRequest = phase == CashuRequestTopUpPhase.PayingRequest
     CashuModalBottomSheet(
         onDismissRequest = {
             when (phase) {
@@ -2125,8 +2136,13 @@ private fun TopUpQuoteSheet(
             }
         },
         sheetState = sheetState,
-        sheetGesturesEnabled = !dismiss.isDismissing,
+        sheetGesturesEnabled = !dismiss.isDismissing && !payingRequest,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = !payingRequest,
+            shouldDismissOnClickOutside = !payingRequest,
+        ),
     ) {
+        BackHandler(enabled = payingRequest) {}
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -39,10 +39,10 @@ class CopyAction internal constructor(
     ) {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
         val clip = ClipData.newPlainText(label, text)
-        if (sensitive) SensitiveClipboard.markSensitive(clip)
+        val clipId = if (sensitive) SensitiveClipboard.markSensitive(clip) else null
         val copied = runCatching { clipboard.setPrimaryClip(clip) }.isSuccess
         if (!copied) return
-        if (sensitive) SensitiveClipboard.didCopy(context)
+        if (clipId != null) SensitiveClipboard.didCopy(context, clipId)
         haptics.perform(WalletHaptic.Selection)
         if (toastMessage != null) toast?.show(toastMessage)
     }

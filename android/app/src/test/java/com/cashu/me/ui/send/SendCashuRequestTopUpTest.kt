@@ -2,6 +2,7 @@ package com.cashu.me.ui.send
 
 import com.cashu.me.Core.CashuPaymentRequestRoute
 import com.cashu.me.Core.cashuRequestTopUpAmount
+import com.cashu.me.Core.cashuRequestTopUpShortfall
 import com.cashu.me.Core.selectCashuRequestFundingSource
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.PaymentMethodKind
@@ -57,8 +58,12 @@ class SendCashuRequestTopUpTest {
         assertEquals(514, cashuRequestTopUpAmount(8_500, inputFeePpk = 0, heldBalanceSats = 7_986))
         // 32 proofs at 100 ppk round up to a 4 sat buffer, kept on top of the shortfall.
         assertEquals(44, cashuRequestTopUpAmount(100, inputFeePpk = 100, heldBalanceSats = 60))
-        // Never asks the mint for zero.
+        // Never asks the mint for zero, while shortfall reports zero so the
+        // caller can pay directly without an unnecessary 1-sat top-up.
         assertEquals(1, cashuRequestTopUpAmount(10, inputFeePpk = 0, heldBalanceSats = 10))
+        assertEquals(0, cashuRequestTopUpShortfall(10, inputFeePpk = 0, heldBalanceSats = 10))
+        assertEquals(0, cashuRequestTopUpShortfall(10, inputFeePpk = 100, heldBalanceSats = 14))
+        assertEquals(1, cashuRequestTopUpShortfall(10, inputFeePpk = 100, heldBalanceSats = 13))
     }
 
     @Test

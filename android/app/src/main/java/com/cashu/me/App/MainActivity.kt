@@ -25,6 +25,14 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // When returning directly into a ModalBottomSheet dialog window,
+        // `onWindowFocusChanged` does not fire on the activity until the sheet
+        // closes. Post a foreground check once focus settles.
+        window.decorView.post { SensitiveClipboard.onAppInFront(this) }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // The first moment Android lets the app look at the clipboard again,

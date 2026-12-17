@@ -322,7 +322,7 @@ class ActivityDetailJourneyTest {
             status = TransactionStatus.Pending, mintUrl = FakeWalletGateway.TestMintUrl)
         fixture.fakeGateway!!.addTransaction(tx)
         runBlocking { fixture.container.walletManager.loadTransactions() }
-        robot.tapText("History").tapText("Lightning paid")
+        robot.tapText("History").tapText("Lightning payment")
         compose.onNodeWithTag(UiTestTags.HistoryTransactionDetails).performScrollTo().performClick()
         robot.awaitTag(UiTestTags.TransactionDetailsSheet)
         compose.onNode(hasText("Pending") and hasAnyAncestor(hasTestTag(UiTestTags.TransactionDetailsSheet))).assertIsDisplayed()

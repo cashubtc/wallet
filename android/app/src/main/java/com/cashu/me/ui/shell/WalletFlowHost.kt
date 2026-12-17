@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import android.view.WindowManager
 import com.cashu.me.ui.components.CashuModalBottomSheet
+import com.cashu.me.ui.components.KeepSheetUpWhileLocked
 import com.cashu.me.ui.components.awaitSwapSettled
 import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.components.CompactSheetContent
@@ -215,6 +217,7 @@ fun WalletFlowSheetHost(
         confirmValueChange = confirmValueChange,
     )
     val dismiss = rememberSheetDismissAction(sheetState)
+    KeepSheetUpWhileLocked(sheetState, locked = dismissLocked)
     val close: () -> Unit = { dismiss(onDismissed) }
     // Held from the moment a hand-off starts the sheet down until it has gone,
     // so a press that cancels the waiting page doesn't lock the screen again.
@@ -242,9 +245,13 @@ fun WalletFlowSheetHost(
     // had even started to slide; its content pads for the keyboard itself.
     val keyboardBlind = flow == WalletFlow.Send || flow == WalletFlow.ReceiveEcash
     CashuModalBottomSheet(
-        onDismissRequest = onDismissed,
+        onDismissRequest = { if (!dismissLocked) onDismissed() },
         sheetState = sheetState,
-        sheetGesturesEnabled = !dismiss.isDismissing,
+        sheetGesturesEnabled = !dismiss.isDismissing && !dismissLocked,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = !dismissLocked,
+            shouldDismissOnClickOutside = !dismissLocked,
+        ),
         containerColor = containerColor,
         onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         contentWindowInsets = { if (keyboardBlind) sheetInsets.exclude(imeInsets) else sheetInsets },
