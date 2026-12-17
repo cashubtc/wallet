@@ -77,4 +77,4 @@ xcodebuild test-without-building \
   "${TEST_ARGUMENTS[@]}" \
   -parallel-testing-enabled NO \
   -resultBundlePath "$RUNNER_TEMP/$1.xcresult" \
-  2>&1 | tee ios-test-output.log
+  2>&1 | tee "ios-test-output-$1.log"
