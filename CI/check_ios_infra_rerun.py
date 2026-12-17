@@ -3,7 +3,9 @@
 
 Returns exit code 0 only when the run failed exclusively because one or more
 hosted runners were not acquired, with no genuine build/test failure and no
-concurrency/manual cancellation.
+concurrency/manual cancellation, and no newer iOS Tests run exists for the same
+branch. Rerunning a superseded run would rejoin the `ios-tests-<ref>`
+concurrency group and cancel the newer, in-progress run.
 """
 
 import argparse
@@ -44,6 +46,42 @@ def should_rerun(jobs, get_annotations):
     return True, f"hosted runner was not acquired for: {names}"
 
 
+def is_superseded(run, branch_runs):
+    """Return True when a newer run of the same workflow exists on the branch."""
+    run_id = run.get("id")
+    created_at = run.get("created_at") or ""
+    return any(
+        other.get("id") != run_id and (other.get("created_at") or "") > created_at
+        for other in branch_runs
+    )
+
+
+def fetch_run(repo, run_id):
+    output = subprocess.check_output(
+        ["gh", "api", f"repos/{repo}/actions/runs/{run_id}"],
+        text=True,
+    )
+    return json.loads(output)
+
+
+def fetch_branch_runs(repo, run):
+    output = subprocess.check_output(
+        [
+            "gh",
+            "api",
+            "--method",
+            "GET",
+            f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs",
+            "-f",
+            f"branch={run['head_branch']}",
+            "-f",
+            "per_page=10",
+        ],
+        text=True,
+    )
+    return json.loads(output).get("workflow_runs", [])
+
+
 def fetch_run_jobs(repo, run_id):
     output = subprocess.check_output(
         ["gh", "api", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100"],
@@ -65,6 +103,11 @@ def main():
     parser.add_argument("--repo", required=True, help="owner/repo")
     parser.add_argument("--run-id", required=True, help="workflow run ID")
     args = parser.parse_args()
+
+    run = fetch_run(args.repo, args.run_id)
+    if is_superseded(run, fetch_branch_runs(args.repo, run)):
+        print(f"a newer iOS Tests run exists for branch '{run.get('head_branch')}'; not rerunning")
+        return 1
 
     jobs = fetch_run_jobs(args.repo, args.run_id)
     rerun, reason = should_rerun(jobs, lambda job_id: fetch_job_annotations(args.repo, job_id))
