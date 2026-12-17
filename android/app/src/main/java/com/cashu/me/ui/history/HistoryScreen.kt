@@ -91,6 +91,8 @@ import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.TabTopBar
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.TransactionRow
+import com.cashu.me.ui.bitcoin.LocalPaymentRails
+import com.cashu.me.ui.bitcoin.collectUnifiedWalletState
 import com.cashu.me.ui.components.TransactionRowModel
 import com.cashu.me.ui.components.formatRelativeTimestamp
 import com.cashu.me.ui.theme.CashuTheme
@@ -107,7 +109,9 @@ fun HistoryScreen(
     onOpenCashuRequest: (CashuRequest) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    val walletState by walletManager.state.collectAsState()
+    // One history across rails: on-chain rail rows merge in, newest first.
+    val walletState by collectUnifiedWalletState(walletManager)
+    val rails = LocalPaymentRails.current
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
     val requestState by cashuRequestStore.state.collectAsState()
@@ -239,6 +243,7 @@ fun HistoryScreen(
                         walletManager.syncPendingMintQuotes(force = true)
                         walletManager.checkAllPendingTokens()
                     }
+                    runCatching { rails?.onchain?.refresh() }
                     refreshing = false
                 }
             },

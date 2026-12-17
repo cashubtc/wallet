@@ -671,10 +671,14 @@ class LightningService: ObservableObject {
         }
     }
 
+    /// `feeTier` picks the mint's cheapest fee option for that speed (by its
+    /// confirmation target, `FeeTier(estimatedBlocks:)`); nil, or a speed
+    /// the mint doesn't offer, takes its first option.
     func createOnchainMeltQuote(
         address: String,
         amount: UInt64,
-        preferredMintURL: String? = nil
+        preferredMintURL: String? = nil,
+        feeTier: FeeTier? = nil
     ) async throws -> MeltQuoteInfo {
         guard let repo = walletRepository() else {
             throw WalletError.notInitialized
@@ -706,12 +710,26 @@ class LightningService: ObservableObject {
                 maxFeeAmount: nil
             )
 
-            guard let quoteOption = quoteOptions.first else {
+            guard let firstOption = quoteOptions.first else {
                 throw WalletError.networkError("Mint returned no on-chain melt fee options.")
             }
+            // The cheapest option at that speed, as on Android
+            // (`MintOnchainFeeTiers.selectIndex`) and as the Speed sheet shows.
+            let quoteOption = feeTier.flatMap { tier in
+                quoteOptions
+                    .filter { $0.estimatedBlocks.map(FeeTier.init(estimatedBlocks:)) == tier }
+                    .min { $0.feeReserve.value < $1.feeReserve.value }
+            } ?? firstOption
 
             let quote = try await wallet.selectOnchainMeltQuote(quote: quoteOption)
-            return meltQuoteInfo(from: quote, paymentMethod: .onchain, fallbackMintUrl: mint.url)
+            var info = meltQuoteInfo(from: quote, paymentMethod: .onchain, fallbackMintUrl: mint.url)
+            info.estimatedBlocks = quote.estimatedBlocks ?? quoteOption.estimatedBlocks
+            info.onchainFeeOptions = quoteOptions.compactMap { option in
+                option.estimatedBlocks.map {
+                    OnchainMeltFeeOption(estimatedBlocks: $0, feeReserve: option.feeReserve.value)
+                }
+            }
+            return info
         }
     }
 
@@ -1663,26 +1681,16 @@ class LightningService: ObservableObject {
         return mintQuoteInfo(from: quote, fallbackAmount: nil, paymentMethod: .onchain)
     }
 
+    /// The mint's network for its own calls
+    /// (`OnchainNetwork.forMint`: the network read from the mint's deposit
+    /// address, the hostname only before that is known).
     private func bitcoinNetwork(for mintURLString: String) -> BitcoinNetwork {
-        guard let host = URL(string: mintURLString)?.host?.lowercased() else {
-            return .bitcoin
+        switch OnchainNetwork.forMint(mintURLString) {
+        case .bitcoin: return .bitcoin
+        case .signet: return .signet
+        case .testnet: return .testnet
+        case .regtest: return .regtest
         }
-
-        if host == "onchain.cashudevkit.org"
-            || host.contains("signet")
-            || host.contains("mutinynet") {
-            return .signet
-        }
-
-        if host.contains("regtest") {
-            return .regtest
-        }
-
-        if host.contains("testnet") {
-            return .testnet
-        }
-
-        return .bitcoin
     }
 
 }

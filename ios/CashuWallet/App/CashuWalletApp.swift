@@ -57,6 +57,8 @@ struct SceneForegroundResumeGate {
 @main
 struct CashuWalletApp: App {
     @StateObject private var walletManager: WalletManager
+    /// The payment rails (ecash, on-chain), created next to the wallet manager.
+    @StateObject private var railRegistry: PaymentRailRegistry
     @StateObject private var navigationManager: NavigationManager
     @StateObject private var appLockManager: AppLockManager
     @Environment(\.scenePhase) private var scenePhase
@@ -80,11 +82,31 @@ struct CashuWalletApp: App {
             SettingsStore.shared.appLockEnabled = false
             SettingsStore.shared.hideBalances = false
             SettingsStore.shared.amountDisplayPrimary = AmountDisplayPrimary.sats.rawValue
+            SettingsStore.shared.sendPrivacyPreference = .private
+            SettingsStore.shared.receivePrivacyPreference = .private
         }
         #endif
-        _walletManager = StateObject(wrappedValue: WalletManager())
+        let walletManager = WalletManager()
+        _walletManager = StateObject(wrappedValue: walletManager)
+        _railRegistry = StateObject(wrappedValue: Self.makeRailRegistry(walletManager: walletManager))
         _navigationManager = StateObject(wrappedValue: NavigationManager())
         _appLockManager = StateObject(wrappedValue: AppLockManager.shared)
+    }
+
+    private static func makeRailRegistry(walletManager: WalletManager) -> PaymentRailRegistry {
+        #if DEBUG
+        // UI tests can drive the on-chain rail without BDK or a chain server.
+        if let sats = IntegrationTestConfig.fakeOnchainBalanceSat {
+            let balance = OnchainBalance(confirmed: sats, trustedPending: 0, untrustedPending: 0, immature: 0, total: sats)
+            return PaymentRailRegistry(
+                walletManager: walletManager,
+                onchainService: FakeOnchainWalletService(
+                    snapshot: OnchainWalletSnapshot(balance: balance, transactions: [], tipHeight: 100)
+                )
+            )
+        }
+        #endif
+        return PaymentRailRegistry(walletManager: walletManager)
     }
 
     var body: some Scene {
@@ -95,6 +117,7 @@ struct CashuWalletApp: App {
                     page: .init(rawValue: IntegrationTestConfig.componentCatalogPage)
                 )
                 .environmentObject(walletManager)
+                .environmentObject(railRegistry)
             } else {
                 root
             }
@@ -111,6 +134,7 @@ struct CashuWalletApp: App {
             ZStack {
                 ContentView()
                     .environmentObject(walletManager)
+                    .environmentObject(railRegistry)
                     .environmentObject(navigationManager)
                     .environmentObject(appLockManager)
                     .task {
@@ -118,6 +142,9 @@ struct CashuWalletApp: App {
                             SentryService.initialize()
                         }
                         await walletManager.initialize()
+                        // The on-chain rail turns on by itself when a mint
+                        // advertises on-chain minting (or funds remain).
+                        railRegistry.reevaluate()
                         // Start price refresh deterministically on cold launch
                         // once initial wallet state is loaded; scenePhase
                         // resume is gated on returning from background.
@@ -146,6 +173,7 @@ struct CashuWalletApp: App {
                 }
             }
             .onChange(of: scenePhase) { oldPhase, newPhase in
+                railRegistry.handleScenePhase(newPhase)
                 guard IntegrationTestConfig.shouldRunPaymentServices else { return }
                 let shouldResumeFromBackground = foregroundResumeGate.handleTransition(
                     from: oldPhase,

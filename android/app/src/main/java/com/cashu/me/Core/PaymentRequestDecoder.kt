@@ -310,8 +310,11 @@ object PaymentRequestDecoder {
             is PaymentRequestDecodeResult.Bolt11,
             is PaymentRequestDecodeResult.Bolt12 -> middleTruncated(trimmed.lowercase())
             is PaymentRequestDecodeResult.Onchain -> {
-                val lowered = trimmed.lowercase()
-                middleTruncated(if (listOf("bc1", "tb1", "bcrt1").any { lowered.startsWith(it) }) lowered else trimmed)
+                // A BIP21 URI shows its address, like a plain address does:
+                // never the `bitcoin:` scheme or the `?amount=` query.
+                val address = PaymentRequestParser.normalizeBitcoinRequest(trimmed)
+                val lowered = address.lowercase()
+                middleTruncated(if (listOf("bc1", "tb1", "bcrt1").any { lowered.startsWith(it) }) lowered else address)
             }
             is PaymentRequestDecodeResult.CashuPaymentRequest,
             PaymentRequestDecodeResult.Unrecognized -> middleTruncated(trimmed)

@@ -1,6 +1,15 @@
 {
   "pins": [
     {
+      "identity": "bdk-swift",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/bitcoindevkit/bdk-swift",
+      "state": {
+        "revision": "0548979f4be34d2495a361edd3f54e8e631e159a",
+        "version": "3.2.0"
+      }
+    },
+    {
       "identity": "cdk-swift",
       "kind": "remoteSourceControl",
       "location": "https://github.com/cashubtc/cdk-swift",

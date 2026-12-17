@@ -35,11 +35,12 @@ fun ExplorerLinkRow(
     modifier: Modifier = Modifier,
     label: String = "View in block explorer",
     style: InspectorRowStyle = InspectorRowStyle.Payment,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = (if (style == InspectorRowStyle.Payment) modifier.paymentDetailWidth() else modifier.fillMaxWidth())
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(
                 horizontal = CashuTheme.spacing.comfortable,
                 vertical = if (style == InspectorRowStyle.Payment) CashuTheme.spacing.snug else CashuTheme.spacing.default,

@@ -2,6 +2,18 @@ package com.cashu.me.Core
 
 import java.security.MessageDigest
 
+/** Which chain family an address belongs to, from its HRP or version byte. */
+enum class BitcoinAddressChain {
+    /** `bc1`, `1`, `3`. */
+    Main,
+
+    /** `tb1`, `m`, `n`, `2`: testnet and signet share these. */
+    Test,
+
+    /** `bcrt1`. */
+    Regtest,
+}
+
 object BitcoinAddressValidator {
     private const val base58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
     private const val bech32Alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
@@ -17,15 +29,40 @@ object BitcoinAddressValidator {
         return isValidBech32Address(trimmed) || isValidBase58CheckAddress(trimmed)
     }
 
-    private fun isValidBase58CheckAddress(address: String): Boolean {
-        val decoded = decodeBase58(address) ?: return false
-        if (decoded.size != 25) return false
+    /**
+     * The chain family of a valid address (checksum included), from its
+     * bech32/bech32m HRP or base58check version byte; null when invalid.
+     */
+    fun chain(address: String): BitcoinAddressChain? {
+        val trimmed = address.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() } || trimmed.contains("@")) return null
+        if (isValidBech32Address(trimmed)) {
+            return when (trimmed.lowercase().substringBeforeLast('1')) {
+                "bc" -> BitcoinAddressChain.Main
+                "tb" -> BitcoinAddressChain.Test
+                "bcrt" -> BitcoinAddressChain.Regtest
+                else -> null
+            }
+        }
+        return when (base58CheckVersion(trimmed)) {
+            0x00, 0x05 -> BitcoinAddressChain.Main
+            0x6f, 0xc4 -> BitcoinAddressChain.Test
+            else -> null
+        }
+    }
+
+    private fun isValidBase58CheckAddress(address: String): Boolean = base58CheckVersion(address) != null
+
+    /** The version byte of a valid base58check address, or null. */
+    private fun base58CheckVersion(address: String): Int? {
+        val decoded = decodeBase58(address) ?: return null
+        if (decoded.size != 25) return null
         val payload = decoded.take(21).map { it.toByte() }.toByteArray()
         val checksum = decoded.takeLast(4)
-        val version = payload.firstOrNull()?.toInt()?.and(0xff) ?: return false
-        if (version !in base58VersionBytes) return false
+        val version = payload.firstOrNull()?.toInt()?.and(0xff) ?: return null
+        if (version !in base58VersionBytes) return null
         val secondHash = sha256(sha256(payload)).map { it.toInt().and(0xff) }
-        return secondHash.take(4) == checksum
+        return version.takeIf { secondHash.take(4) == checksum }
     }
 
     private fun decodeBase58(address: String): List<Int>? {

@@ -96,8 +96,10 @@ class OnchainHistoryJourneyTest {
             robot.tapText("History").awaitText("Bitcoin sent").awaitText("Bitcoin received")
             compose.onNodeWithTag(UiTestTags.transactionRow(sent.id)).assertIsDisplayed()
             compose.onNodeWithTag(UiTestTags.transactionRow(received.id)).assertIsDisplayed()
+            // A sent receipt names the recipient in its To row (§8).
             robot.tapTag(UiTestTags.transactionRow(sent.id))
-                .awaitText("Pending").awaitText("Address").awaitText("Transaction ID")
+            // The receipt's rows run past the fold on short screens (§8).
+            robot.revealText("Pending").revealText("To").revealText("Transaction ID")
                 .pressSystemBack()
 
             fixture.fakeGateway!!.addTransaction(sent.copy(status = TransactionStatus.Completed))
@@ -107,7 +109,7 @@ class OnchainHistoryJourneyTest {
                 .tapDescription("Search history").typeIntoTag(UiTestTags.HistorySearch, "bitcoin")
                 .awaitText("Bitcoin sent").awaitText("Bitcoin received")
             robot.tapTag(UiTestTags.transactionRow(sent.id))
-                .awaitText("Confirmed").awaitText("Address").awaitText("Transaction ID")
+                .revealText("Confirmed").revealText("To").revealText("Transaction ID")
         }
     }
 
@@ -131,7 +133,8 @@ class OnchainHistoryJourneyTest {
             robot.tapTag(UiTestTags.transactionRow(quote.id))
                 .awaitTag(UiTestTags.ReceiveLightningScreen)
                 .awaitText("Address").awaitText("Copy address")
-                .tapTag(UiTestTags.HistoryTransactionDetails).awaitText("Quote ID")
+                // Details lives behind ⋯ on a deposit address (one look for both sources, §8).
+                .tapDescription("More options").tapText("Details").awaitText("Quote ID")
                 .pressSystemBack().awaitTag(UiTestTags.ReceiveLightningScreen)
             compose.onAllNodesWithText("0 sat").assertCountEquals(0)
             compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)

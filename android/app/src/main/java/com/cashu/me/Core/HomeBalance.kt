@@ -25,6 +25,17 @@ object HomeBalance {
     fun showsUnitPager(
         balancesByUnit: Map<String, Long>,
     ): Boolean = homeBalanceUnits(balancesByUnit).size > 1
+
+    /**
+     * What the sat balance adds for TalkBack once Savings exists
+     * (docs/product/onchain-wallet.md §2): "Spending 849,719 sats, Savings
+     * 79,438 sats". There is no second visible balance.
+     */
+    fun sourceSplitSpoken(spendingSat: Long, savingsSat: Long, formatter: AmountFormatter = AmountFormatter()): String =
+        "Spending ${spokenSats(spendingSat, formatter)}, Savings ${spokenSats(savingsSat, formatter)}"
+
+    private fun spokenSats(amount: Long, formatter: AmountFormatter): String =
+        "${formatter.grouped(amount)} ${if (amount == 1L) "sat" else "sats"}"
 }
 
 /**

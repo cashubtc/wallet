@@ -11,8 +11,11 @@ internal data class FirstMintUrlDraft(
     fun updateInput(value: String): FirstMintUrlDraft =
         if (value == input) this else copy(input = value, error = null)
 
-    fun stage(existingUrls: Collection<String>): FirstMintUrlStage {
-        val normalized = normalizeUserMintUrl(input)
+    fun stage(
+        existingUrls: Collection<String>,
+        allowCleartextLocalTestMints: Boolean = false,
+    ): FirstMintUrlStage {
+        val normalized = normalizeUserMintUrl(input, allowCleartextLocalTestMints)
             ?: return FirstMintUrlStage(
                 draft = copy(error = InvalidFirstMintUrlMessage),
             )

@@ -397,6 +397,7 @@ class TransactionService: ObservableObject {
     ) async -> [WalletTransaction] {
         var transactions: [WalletTransaction] = []
         let savedObservations = walletStore.loadOnchainPaymentObservations()
+        let networkProbeQuoteIDs = walletStore.loadOnchainNetworkProbeQuoteIDs()
         let retryStates = retryStates ?? onchainRetryStates()
         var savedPreimages = walletStore.loadPaymentPreimages()
         var savedPreimagesDirty = false
@@ -438,10 +439,16 @@ class TransactionService: ObservableObject {
                 timestamp = firstSeen
             }
             let createdAt = Date(timeIntervalSince1970: timestamp)
+            let isUnfundedProbe = networkProbeQuoteIDs.contains(quote.id)
+                && quote.amountPaid.value == 0
+                && quote.amountIssued.value == 0
+                && quote.state != .paid
+                && quote.state != .issued
             // Inspect amountless addresses before requiring a mint-reported
             // amount, which can remain zero until enough confirmations arrive.
+            // Never query external explorers for hidden network-detection probes.
             let observation: OnchainPaymentObservation?
-            if includeRemoteObservations, paymentMethod == .onchain,
+            if includeRemoteObservations, paymentMethod == .onchain, !isUnfundedProbe,
                observingQuoteID == nil || observingQuoteID == quote.id {
                 observation = await observeOnchainPayment(quote.request, quote.mintUrl.url, 1, createdAt)
             } else {
@@ -481,6 +488,12 @@ class TransactionService: ObservableObject {
             }
 
             guard let amount, amount > 0 || isUnfundedAddress else {
+                continue
+            }
+            // An address made only to read the mint's network (on-chain rail
+            // activation) isn't a request the user made: it lists once
+            // Receive shows it or money reaches it.
+            if isUnfundedAddress, networkProbeQuoteIDs.contains(quote.id) {
                 continue
             }
 

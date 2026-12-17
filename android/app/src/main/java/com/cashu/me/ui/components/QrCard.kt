@@ -63,6 +63,8 @@ fun QrCard(
     loading: Boolean = false,
     shareSubject: String = "Cashu",
     confirmationMessage: String = "Copied",
+    /** Called when the long-press menu copies or shares [content]. */
+    onContentUsed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -128,6 +130,7 @@ fun QrCard(
                     menuOpen = false
                     clipboard.setText(AnnotatedString(content))
                     confirmationToastController?.show(confirmationMessage)
+                    onContentUsed()
                 },
             )
             DropdownMenuItem(
@@ -136,6 +139,7 @@ fun QrCard(
                 onClick = {
                     menuOpen = false
                     context.shareText(content, shareSubject)
+                    onContentUsed()
                 },
             )
         }

@@ -43,6 +43,11 @@ fun <T> TwoFaceScreen(
     modifier: Modifier = Modifier,
     forward: (initial: T, target: T) -> Boolean = { _, _ -> true },
     label: String = "two-face",
+    /**
+     * Faces with the same anatomy (a Bitcoin address either way, §8) swap
+     * with a cross-fade in place instead of the shared-axis slide.
+     */
+    crossFade: (initial: T, target: T) -> Boolean = { _, _ -> false },
     content: @Composable (T) -> Unit,
 ) {
     val reducedMotion = rememberReducedMotion()
@@ -51,7 +56,7 @@ fun <T> TwoFaceScreen(
         targetState = targetState,
         modifier = modifier,
         transitionSpec = {
-            val swap = if (reducedMotion) {
+            val swap = if (reducedMotion || crossFade(initialState, targetState)) {
                 fadeIn(tween(SharedAxisDurationMillis))
                     .togetherWith(fadeOut(tween(SharedAxisDurationMillis)))
             } else {

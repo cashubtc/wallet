@@ -192,6 +192,22 @@ class PaymentRequestDecoderTest {
     }
 
     @Test
+    fun bip21UrisShowTheirShortenedAddress() {
+        val address = "tb1qs0yjxhh2yyfzqwq6dgr4vxhsdewwvpsrstl8rzh0sxmrhy4nr7cqfd3636"
+        listOf(
+            "bitcoin:$address?amount=0.0003",
+            "BITCOIN:${address.uppercase()}?AMOUNT=0.0003",
+            "bitcoin://$address?label=Shop&amount=0.0003",
+        ).forEach { uri ->
+            assertEquals(
+                uri,
+                "tb1qs0yj…fd3636",
+                PaymentRequestDecoder.displayRequest(uri, PaymentRequestDecodeResult.Onchain(address)),
+            )
+        }
+    }
+
+    @Test
     fun caseSensitiveRequestsKeepTheirCase() {
         val base58 = "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"
         assertEquals(

@@ -9,7 +9,8 @@ extension WalletManager {
         method: PaymentMethodKind = .bolt11,
         targetMintURL: String? = nil,
         unit: String = "sat",
-        description: String? = nil
+        description: String? = nil,
+        onCreated: ((MintQuoteInfo) -> Void)? = nil
     ) async throws -> MintQuoteInfo {
         try await operationCoordinator.perform(
             kind: .mintQuote,
@@ -22,6 +23,7 @@ extension WalletManager {
                 unit: PaymentRequestDecoder.currencyUnit(from: unit),
                 description: description
             )
+            onCreated?(quote)
             self.rememberMintQuoteForScheduling(quote)
             await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
             return quote
@@ -149,7 +151,8 @@ extension WalletManager {
     func createOnchainMeltQuote(
         address: String,
         amount: UInt64,
-        preferredMintURL: String? = nil
+        preferredMintURL: String? = nil,
+        feeTier: FeeTier? = nil
     ) async throws -> MeltQuoteInfo {
         try await operationCoordinator.perform(
             kind: .meltQuote,
@@ -158,7 +161,8 @@ extension WalletManager {
             try await self.lightningService.createOnchainMeltQuote(
                 address: address,
                 amount: amount,
-                preferredMintURL: preferredMintURL
+                preferredMintURL: preferredMintURL,
+                feeTier: feeTier
             )
         }
     }

@@ -70,6 +70,9 @@ import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.Models.liveDetail
+import com.cashu.me.ui.bitcoin.LocalPaymentRails
+import com.cashu.me.ui.bitcoin.SpeedUpSheet
+import com.cashu.me.ui.bitcoin.collectUnifiedWalletState
 import com.cashu.me.ui.components.ActivityDetailSheet
 import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.components.shareText
@@ -119,7 +122,9 @@ fun TransactionReceiptSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     val dismiss = rememberSheetDismissAction(sheetState)
-    val walletState by walletManager.state.collectAsState()
+    // On-chain rail rows live only in the unified history.
+    val walletState by collectUnifiedWalletState(walletManager)
+    val rails = LocalPaymentRails.current
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
     val context = LocalContext.current
@@ -130,12 +135,13 @@ fun TransactionReceiptSheet(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Pending mint-quote rows use id == quoteId; after mint CDK swaps in a new
-    // transaction id with the same quoteId. Keep the open-time identity so the
-    // sheet can follow Pending → Completed without going blank.
+    // transaction id with the same quoteId. For RBF speed-ups, followedId tracks
+    // the replacement txid so the sheet stays open on the bumped payment (iOS parity).
+    var followedId by remember(transaction.id) { mutableStateOf(transaction.id) }
     var openSnapshot by remember(transaction.id) { mutableStateOf(transaction) }
-    val resolved = remember(walletState.transactions, transaction.id, openSnapshot) {
+    val resolved = remember(walletState.transactions, followedId, openSnapshot) {
         walletState.transactions.liveDetail(
-            openId = transaction.id,
+            openId = followedId,
             openQuoteId = openSnapshot.quoteId ?: openSnapshot.id,
         )
     }
@@ -148,6 +154,7 @@ fun TransactionReceiptSheet(
     var recoveringSend by remember { mutableStateOf(false) }
     var checkingClaim by remember(transaction.id) { mutableStateOf(false) }
     var showTechnicalDetails by remember(transaction.id) { mutableStateOf(false) }
+    var speedUpOpen by remember(transaction.id) { mutableStateOf(false) }
     var manualCheckResult: PendingTokenClaimCheckResult? by remember(transaction.id) {
         mutableStateOf(null)
     }
@@ -169,6 +176,21 @@ fun TransactionReceiptSheet(
         }
     }
 
+    // An unconfirmed payment of the on-chain rail: sync while it is open, more
+    // often while Speed up is, so a confirmation removes Speed up here and
+    // settles the sheet instead of waiting for the minute-long poll.
+    val watchedOnchainTxid = current.onchainRail?.txid?.takeIf { current.status == TransactionStatus.Pending }
+    LaunchedEffect(watchedOnchainTxid, speedUpOpen, lifecycleOwner) {
+        val rail = rails?.onchain ?: return@LaunchedEffect
+        if (watchedOnchainTxid == null) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                rail.refresh()
+                kotlinx.coroutines.delay(if (speedUpOpen) OnchainWatchWhileSpeedingUpMillis else OnchainWatchMillis)
+            }
+        }
+    }
+
     val showsQr = TransactionDisplay.showsQr(current)
     val qrContent = TransactionDisplay.qrContent(current)
     val copyableContent = TransactionDisplay.copyableContent(current)
@@ -184,8 +206,16 @@ fun TransactionReceiptSheet(
         if (pendingDeposit != null) current.mintUrl?.let(walletManager::refreshOnchainConfirmations)
     }
     val uses24HourClock = DateDisplay.systemUses24HourClock
-    val fields = remember(current, walletState.mints, uses24HourClock) {
-        TransactionDisplay.detailFields(current) { com.cashu.me.Core.mintDisplayName(it, walletState.mints) }
+    // Private: Yes/No appears once the wallet has a second rail to compare with.
+    val showsPrivacy = current.onchainRail != null || rails?.isOnchainAvailable == true
+    val fields = remember(current, walletState.mints, uses24HourClock, showsPrivacy, settings.useBitcoinSymbol) {
+        TransactionDisplay.detailFields(
+            current,
+            showsPrivacy = showsPrivacy,
+            useBitcoinSymbol = settings.useBitcoinSymbol,
+        ) {
+            com.cashu.me.Core.mintDisplayName(it, walletState.mints)
+        }
             .filterNot { it.label == "Memo" }
             .filterNot { it.label == "Status" && current.isPendingOnchainDeposit && current.onchainDeposit?.isSeen == true }
     }
@@ -274,8 +304,10 @@ fun TransactionReceiptSheet(
                         style = InspectorRowStyle.History,
                         label = field.label,
                         value = field.value,
-                        valueMonospaced = field.label !in MintNameLabels &&
-                            (field.value.length > 24 || field.label in MonospacedLabels),
+                        valueMonospaced = field.monospaced ?: (
+                            field.label !in MintNameLabels &&
+                                (field.value.length > 24 || field.label in MonospacedLabels)
+                            ),
                         onClick = field.copyValue?.let { full ->
                             {
                                 scope.launch {
@@ -283,7 +315,7 @@ fun TransactionReceiptSheet(
                                         ClipEntry(ClipData.newPlainText(field.label, full)),
                                     )
                                     confirmationToastController?.show(
-                                        copyConfirmationMessage(field.label),
+                                        field.copyMessage ?: copyConfirmationMessage(field.label),
                                     )
                                 }
                             }
@@ -305,11 +337,15 @@ fun TransactionReceiptSheet(
                 // Last row: the identifiers behind the payment (quote ID,
                 // request, proof) open in a nested full-height sheet, like the
                 // description reader (iOS parity).
-                DisclosureRow(
-                    label = "Details",
-                    onClick = { showTechnicalDetails = true },
-                    modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
-                )
+                // An on-chain rail payment has no mint records behind it; its
+                // identifiers are all in the rows above.
+                if (current.onchainRail == null) {
+                    DisclosureRow(
+                        label = "Details",
+                        onClick = { showTechnicalDetails = true },
+                        modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
+                    )
+                }
                 DetailNotes(
                     notes = listOfNotNull(manualCheckResult.detailNote().takeIf { offersManualClaimCheck }),
                     style = InspectorRowStyle.History,
@@ -322,6 +358,17 @@ fun TransactionReceiptSheet(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
         ) {
+            // Speed up (RBF): our own unconfirmed on-chain send.
+            val onchainRail = rails?.onchain
+            if (current.onchainRail?.canSpeedUp == true && current.status == TransactionStatus.Pending &&
+                onchainRail != null
+            ) {
+                PrimaryButton(
+                    text = "Speed up",
+                    onClick = { speedUpOpen = true },
+                    modifier = Modifier.fillMaxWidth().testTag(UiTestTags.HistoryOnchainSpeedUp),
+                )
+            }
             if (pendingDeposit?.needsAttention == true) {
                 val quoteId = current.quoteId ?: current.id
                 PrimaryButton(
@@ -420,6 +467,31 @@ fun TransactionReceiptSheet(
         } else null,
         modifier = Modifier.testTag(UiTestTags.TransactionReceiptSheet),
     ) {
+        val speedUpRail = rails?.onchain
+        val speedUpDetails = current.onchainRail
+        if (speedUpOpen && speedUpRail != null && speedUpDetails != null) {
+            SpeedUpSheet(
+                rail = speedUpRail,
+                txid = speedUpDetails.txid,
+                currentFeeRate = speedUpDetails.feeRateSatPerVb,
+                formatter = formatter,
+                useBitcoinSymbol = settings.useBitcoinSymbol,
+                btcPrice = priceState.btcPrice.takeIf { settings.showFiatBalance && it > 0 },
+                currencyCode = priceState.currencyCode,
+                onDone = { result ->
+                    speedUpOpen = false
+                    confirmationToastController?.show("Payment sped up")
+                    // Follow the replacement in place so the user sees its new fee and txid (iOS parity).
+                    val replacementTxid = result.txid?.takeIf { it.isNotBlank() }
+                    if (replacementTxid != null) {
+                        followedId = com.cashu.me.Core.Rails.Onchain.onchainActivityId(replacementTxid)
+                    } else {
+                        dismiss { onDismissRequest() }
+                    }
+                },
+                onDismiss = { speedUpOpen = false },
+            )
+        }
         if (showTechnicalDetails) {
             TransactionTechnicalDetailsSheet(
                 transaction = current,
@@ -462,6 +534,10 @@ fun TransactionReceiptSheet(
 }
 
 // Status glyphs stay at the same restrained scale for every outcome.
+/** How often an open, unconfirmed on-chain rail payment is re-synced. */
+private const val OnchainWatchMillis = 30_000L
+private const val OnchainWatchWhileSpeedingUpMillis = 15_000L
+
 private val COMPLETED_RECEIPT_GLYPH_SIZE = 64.dp
 private val FAILED_GLYPH_SIZE = 64.dp
 
@@ -542,6 +618,8 @@ internal fun transactionReceiptAmountDisplay(
 
 internal fun WalletTransaction.explorerUrl(): String? {
     if (kind != TransactionKind.Onchain) return null
+    // The on-chain rail's network decides its explorer, not a mint.
+    onchainRail?.let { return it.explorerUrl }
     return preimage?.let {
         OnchainExplorer.transactionWebUrl(txid = it, address = invoice, mintUrl = mintUrl)
     } ?: invoice?.let {

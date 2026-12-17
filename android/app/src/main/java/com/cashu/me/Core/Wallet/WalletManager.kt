@@ -99,6 +99,14 @@ class WalletManager(
 
     internal var cashuRequestListener: CashuRequestListener? = null
 
+    /**
+     * Wired by AppContainer: closes the on-chain rail's wallet before this
+     * wallet's seed or files change (delete, restore, new wallet), so its
+     * database moves or goes with the rest of the wallet.
+     */
+    internal var walletBoundaryHandler: (suspend () -> Unit)? = null
+    internal var walletBoundaryResumeHandler: (suspend () -> Unit)? = null
+
     private val exceptionHandler = CoroutineExceptionHandler { _, error ->
         AppLogger.wallet.error("Unhandled wallet coroutine error", error)
         update { copy(isLoading = false, errorMessage = error.message ?: error::class.simpleName) }
@@ -123,7 +131,11 @@ class WalletManager(
     )
     private val focusedMintQuoteMonitor = FocusedMintQuoteMonitor()
     private val mintInfoRefresher = MintInfoRefresher()
-    private val transactionLoader = WalletTransactionLoader(walletStore, gateway)
+    private val transactionLoader = WalletTransactionLoader(
+        walletStore = walletStore,
+        gateway = gateway,
+        probeQuoteIds = { settingsManager.state.value.onchainProbeQuoteIds },
+    )
     private val npcQuotesInFlight = mutableSetOf<String>()
     private var processedNPCQuotes = walletStore.loadProcessedNPCQuotes().toMutableSet()
 
@@ -385,28 +397,34 @@ class WalletManager(
             initializationMutex.withLock {
                 cashuRequestListener?.pauseForWalletBoundary()
                 nwcManager.stop()
-                gateway.closeWalletRepository()
-                recoverWalletReplacement()
-                withContext(Dispatchers.IO) { replacement.finishRestore() }
-                recoverWalletReplacement()
-                nwcManager.resetForWalletBoundary()
-                secureStorage.delete(StorageKeys.secureWalletMnemonic)
-                secureStorage.delete(StorageKeys.secureNostrPrivateKey)
-                databasePathManager.removeWalletDatabaseFiles()
-                cashuRequestStore.resetForWalletBoundary()
-                walletStore.removeAllWalletData()
-                settingsManager.resetWalletScopedData()
-                npcService.resetForWalletBoundary()
-                nostrMintBackupService.resetForWalletBoundary()
-                cashuRequestListener?.resetForWalletBoundary(restart = false)
-                mintInfoRefresher.clear()
-                MintLogoBitmapCache.clear()
-                update {
-                    WalletState(
-                        isInitialized = true,
-                        isRuntimeReady = true,
-                        needsOnboarding = true,
-                    )
+                walletBoundaryHandler?.invoke()
+                try {
+                    gateway.closeWalletRepository()
+                    recoverWalletReplacement()
+                    withContext(Dispatchers.IO) { replacement.finishRestore() }
+                    recoverWalletReplacement()
+                    nwcManager.resetForWalletBoundary()
+                    secureStorage.delete(StorageKeys.secureWalletMnemonic)
+                    secureStorage.delete(StorageKeys.secureNostrPrivateKey)
+                    databasePathManager.removeWalletDatabaseFiles()
+                    cashuRequestStore.resetForWalletBoundary()
+                    walletStore.removeAllWalletData()
+                    settingsManager.resetWalletScopedData()
+                    npcService.resetForWalletBoundary()
+                    nostrMintBackupService.resetForWalletBoundary()
+                    cashuRequestListener?.resetForWalletBoundary(restart = false)
+                    mintInfoRefresher.clear()
+                    MintLogoBitmapCache.clear()
+                    update {
+                        WalletState(
+                            isInitialized = true,
+                            isRuntimeReady = true,
+                            needsOnboarding = true,
+                        )
+                    }
+                } catch (error: Throwable) {
+                    walletBoundaryResumeHandler?.invoke()
+                    throw error
                 }
             }
         }
@@ -691,7 +709,34 @@ class WalletManager(
             quotes = gateway.listUnissuedMintQuotes(),
             mintUrl = mintUrl,
             nowEpochSeconds = System.currentTimeMillis() / 1000,
+        )?.also { quote ->
+            // Receive shows it now: a network probe becomes an ordinary
+            // deposit address, listed and polled from here on (§1).
+            val wasProbe = quote.id in settingsManager.state.value.onchainProbeQuoteIds
+            settingsManager.releaseOnchainProbeQuote(quote.id)
+            if (wasProbe) loadTransactions(includeRemoteObservations = false)
+        }
+    }
+
+    /**
+     * The address of an unpaid on-chain mint quote at [mintUrl], for reading
+     * the mint's network (docs/product/onchain-wallet.md §1 "Network"). Reuses
+     * the address Receive would hand out; creates one only when there is none,
+     * which Receive then reuses. No loading state: this runs in the background.
+     */
+    suspend fun onchainDepositAddressForNetwork(mintUrl: String): String {
+        val existing = findReusableOnchainAddress(
+            quotes = gateway.listUnissuedMintQuotes(),
+            mintUrl = mintUrl,
+            nowEpochSeconds = System.currentTimeMillis() / 1000,
         )
+        val quote = existing ?: gateway.createMintQuote(null, PaymentMethodKind.Onchain, mintUrl, "sat", null).also {
+            // Created only to learn the network: a probe, invisible in
+            // History, pending payments and polling until Receive shows it.
+            settingsManager.markOnchainProbeQuote(it.id)
+            mintQuoteSyncService.rememberMintQuoteTimestamp(it.id)
+        }
+        return quote.request
     }
 
     /**
@@ -897,11 +942,22 @@ class WalletManager(
             // CDK drops a quote from its unissued list the moment it issues,
             // which saga recovery can do without passing through this sweep.
             // A committed transfer's quote stays listed until it is seen issued.
+            val unfundedProbeIds = databaseQuotes
+                .filter {
+                    it.id in settingsManager.state.value.onchainProbeQuoteIds &&
+                        it.amountPaid == 0L &&
+                        it.amountIssued == 0L &&
+                        it.state == com.cashu.me.Models.MintQuoteState.Unpaid
+                }
+                .mapTo(HashSet()) { it.id }
             val quoteIds = (databaseQuotes.map { it.id } + intentQuoteIds + awaitingIssuanceQuoteIds)
                 .distinct()
                 // A transfer still under review has an invoice nothing will
                 // pay until the user confirms.
                 .minus(transfers.draftMintQuoteIds)
+                // An unfunded network-detection probe nobody was shown stays quiet (§1),
+                // but a funded one is always reconciled so money is never stranded.
+                .minus(unfundedProbeIds)
                 .sorted()
             if (!force && focusedMintQuoteMonitor.isActive) return 0
             val selectedQuoteIds = mintQuoteSyncService.selectQuoteIdsForSync(
@@ -1001,6 +1057,15 @@ class WalletManager(
 
     suspend fun createMeltQuote(request: String, amountSats: Long? = null, preferredMintURL: String? = null): MeltQuoteInfo =
         withLoadingResult { gateway.createMeltQuote(request, amountSats, preferredMintURL) }
+
+    /** An on-chain melt quote at the mint's fee option for [feeTier] (§8); null is the mint's first. */
+    suspend fun createOnchainMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        feeTier: com.cashu.me.Core.Rails.FeeTier?,
+    ): MeltQuoteInfo =
+        withLoadingResult { gateway.createOnchainMeltQuote(request, amountSats, preferredMintURL, feeTier) }
 
     suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltPaymentResult =
         withLoadingResult {
@@ -1962,6 +2027,7 @@ class WalletManager(
         pendingMeltWaiters.values.toList().forEach { it.cancelAndJoin() }
         pendingMeltWaiters.clear()
         nwcManager.stop()
+        walletBoundaryHandler?.invoke()
         gateway.closeWalletRepository()
         mintInfoRefresher.clear()
         update { copy(isRuntimeReady = false) }

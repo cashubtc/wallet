@@ -112,9 +112,18 @@ class LivePaymentUITestBase: UITestBase {
         // The fixture permits 30 seconds per upstream request. Quote creation,
         // status polling and issuance are separate operations, so a 30-second
         // end-to-end deadline can expire while a valid status check is running.
-        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 90),
+        let received = app.staticTexts["Payment Received!"]
+        XCTAssertTrue(received.waitForExistence(timeout: 90),
                       "The live invoice must settle and issue ecash before continuing")
-        tapWhenReady(app.buttons["Done"])
+        let done = app.buttons["Done"]
+        tapWhenReady(done)
+        // A tap made while the success screen is still animating in can be
+        // dropped. The tab bar exists under that screen, so check the screen
+        // itself closed, and tap once more only if it is still showing.
+        if !received.waitForNonExistence(timeout: 5), done.exists, done.isHittable {
+            done.tap()
+        }
+        XCTAssertTrue(received.waitForNonExistence(timeout: 10), "Done should close the receive screen")
         waitForMainTab()
     }
 

@@ -192,7 +192,10 @@ object TransactionTechnicalDetails {
         add(plain("Direction", if (transaction.type == TransactionType.Incoming) "Incoming" else "Outgoing"))
         add(plain("Status", transaction.status.displayText))
         transaction.statusNote
-            ?.takeIf { transaction.status == TransactionStatus.Pending && it.isNotEmpty() }
+            ?.takeIf {
+                transaction.status == TransactionStatus.Pending && it.isNotEmpty() &&
+                    it != transaction.status.displayText
+            }
             ?.let { add(plain("Status detail", it)) }
         add(dateRow("Date", transaction.dateEpochMillis))
         add(plain("Amount", nativeAmount(transaction.amount, transaction.unit)))

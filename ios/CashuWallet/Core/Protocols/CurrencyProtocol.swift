@@ -205,6 +205,13 @@ private final class CurrencyAmountFormatterCache: @unchecked Sendable {
 /// positive balance in follows, sorted. A wallet with only sat — or no non-sat
 /// balance — yields just `["sat"]`, so the home shows its single hero unchanged.
 enum HomeBalance {
+    /// The Home balance's spoken split between the two sources, once
+    /// Savings exists (onchain-wallet.md §2). Always "sats", never a bare ₿.
+    static func spokenSplit(spendingSat: UInt64, savingsSat: UInt64, locale: Locale = .current) -> String {
+        "Spending \(AmountFormatter.grouped(spendingSat, locale: locale)) sats, "
+            + "Savings \(AmountFormatter.grouped(savingsSat, locale: locale)) sats"
+    }
+
     static func homeBalanceUnits(_ balancesByUnit: [String: UInt64]) -> [String] {
         let nonSat = balancesByUnit
             .filter { $0.key.lowercased() != "sat" && $0.value > 0 }

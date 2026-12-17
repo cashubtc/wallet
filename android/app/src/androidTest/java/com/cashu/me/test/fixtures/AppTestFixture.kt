@@ -120,7 +120,14 @@ object AppTestFixture {
         }
         val dependencies = AppContainerDependencies(
             runtimePolicy = if (mode == FixtureMode.LivePayments) {
-                UiRuntimePolicy.DeterministicTest.copy(runStartupMaintenance = true, pollQuotesInForeground = true)
+                // The CDK test mint's fake backend pays 1,000 sat into every
+                // on-chain quote, so a network probe would fund the wallet
+                // mid-test. Live-payment journeys don't use on-chain.
+                UiRuntimePolicy.DeterministicTest.copy(
+                    runStartupMaintenance = true,
+                    pollQuotesInForeground = true,
+                    detectOnchainMintNetworks = false,
+                )
             } else UiRuntimePolicy.DeterministicTest,
             walletGateway = { fake ?: CdkWalletGatewayImpl() },
             npcService = { context, settings ->
