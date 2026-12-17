@@ -26,6 +26,9 @@ struct CashuRequestDetailView: View {
     /// That payment, so the receipt names the mint it was credited to.
     @State private var receivedPayment: CashuRequestPayment?
     @State private var showPaymentSuccess = false
+    /// Only settle Copy / New Request when returning from the payment receipt
+    /// (whose Done sat in the same spot), not on initial presentation.
+    @State private var returningFromPaymentSuccess = false
     /// VoiceOver Share action for the QR: ShareLink can't be invoked
     /// imperatively, so the accessibility action presents the share sheet.
     @State private var showShareSheet = false
@@ -81,6 +84,9 @@ struct CashuRequestDetailView: View {
             }
         }
         .animation(CashuMotion.reflow, value: showPaymentSuccess)
+        .onChange(of: showPaymentSuccess) { _, shown in
+            if shown { returningFromPaymentSuccess = true }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -317,8 +323,8 @@ struct CashuRequestDetailView: View {
             }
             .multilineTextAlignment(.center)
             // Copy and New Request come back where the receipt's Done was, so
-            // they wait out the swap before taking a tap.
-            .settlesBeforeTaps()
+            // they wait out the swap when returning from the receipt.
+            .settlesBeforeTaps(when: returningFromPaymentSuccess)
             .padding(.horizontal)
             .padding(.bottom, 16)
         }

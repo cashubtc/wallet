@@ -650,6 +650,9 @@ final class CashuRequestTopUpTests: XCTestCase {
 
     func testTopUpNeverAsksForZero() {
         XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 10, inputFeePpk: 0, heldBalance: 10), 1)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: 0, heldBalance: 10), 0)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: 100, heldBalance: 14), 0)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: 100, heldBalance: 13), 1)
     }
 
     func testHugeAdvertisedFeeSaturatesInsteadOfTrapping() {

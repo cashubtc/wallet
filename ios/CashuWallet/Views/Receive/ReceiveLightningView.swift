@@ -1158,9 +1158,13 @@ struct ReceiveLightningView: View {
 
     private func syncSelectedMethodWithActiveMint() {
         guard mintQuote == nil else { return }
+        let previousUnit = effectiveUnit
         // A different mint may not mint the previously-picked unit — clear the
         // explicit choice so `effectiveUnit` falls back to the new mint's default.
         selectedReceiveUnit = nil
+        if effectiveUnit != previousUnit {
+            amountString = ""
+        }
         guard availableMintMethods.contains(selectedMethod) else {
             let fallback = availableMintMethods.first ?? .bolt11
             selectedMethod = fallback

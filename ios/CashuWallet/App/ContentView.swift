@@ -197,6 +197,10 @@ struct MainTabView: View {
         .onChange(of: selectedTab) { _, tab in
             if tab != .wallet { navigationManager.cancelPendingSurface() }
         }
+        // Host flow sheets at the TabView level so deep links (such as
+        // `cashu:creq...`) can present Send over whichever tab is active
+        // instead of failing silently when Wallet is not selected.
+        .walletFlowSheets(onViewHistory: { selectedTab = .history })
     }
 
     @ViewBuilder

@@ -1367,9 +1367,9 @@ struct CashuPaymentRequestPayView: View {
                 errorSeverity = walletMessage.severity
                 paymentAwaitsMint = walletMessage.awaitsMintConfirmation
                 paymentFundsReturned = walletMessage.fundsReturned
-                awaitedMeltQuoteID = walletMessage.awaitsMintConfirmation
-                    ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
-                    : nil
+                // A Cashu Request pay never settles solely via a melt quote;
+                // do not promote a funding melt's settlement to request success.
+                awaitedMeltQuoteID = nil
                 withAnimation(CashuMotion.reflow) {
                     paymentPhase = .failure(
                         message: walletMessage.text,
@@ -1469,9 +1469,9 @@ struct CashuPaymentRequestPayView: View {
                 errorSeverity = walletMessage.severity
                 paymentAwaitsMint = walletMessage.awaitsMintConfirmation
                 paymentFundsReturned = walletMessage.fundsReturned
-                awaitedMeltQuoteID = walletMessage.awaitsMintConfirmation
-                    ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
-                    : nil
+                // Never treat a funding melt settling as paying the Cashu Request
+                // recipient: proofs still need to be minted and sent to the payee.
+                awaitedMeltQuoteID = nil
                 withAnimation(CashuMotion.reflow) {
                     // A failure after the funding transfer loses its result.
                     fundingFee = .finished(nil)

@@ -259,4 +259,15 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(nav.activeFlowCover?.id, FlowCover.receiveToken("cashuBtoken").id)
     }
+
+    func testCashuDoubleSlashPreservesQueryParameters() throws {
+        let creq = try PaymentRequestBuilder.build(
+            id: "bip321-query", amount: 21, unit: "sat", mints: ["https://mint.example.com"],
+            description: nil, nostrPubkeyHex: String(repeating: "c", count: 64),
+            relays: ["wss://relay.example.com"]
+        )
+        let bip321 = "bitcoin:bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh?creq=\(creq)"
+        let url = try XCTUnwrap(URL(string: "cashu://bitcoin%3Abc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh?creq=\(creq)"))
+        XCTAssertEqual(NavigationManager.deepLinkPayload(for: url), .payable(bip321))
+    }
 }

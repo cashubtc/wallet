@@ -137,16 +137,22 @@ enum CashuRequestFundingFee {
 enum CashuRequestTopUp {
     static let maximumInputProofs: UInt64 = 32
 
-    static func mintAmount(requested: UInt64, inputFeePpk: UInt64, heldBalance: UInt64) -> UInt64 {
+    /// Returns the shortfall that must be minted at the target mint, or `0`
+    /// when `heldBalance` already covers `requested` plus the input-fee buffer.
+    static func shortfall(requested: UInt64, inputFeePpk: UInt64, heldBalance: UInt64) -> UInt64 {
         // Saturating arithmetic: a mint's advertised fee must never trap the app.
         let totalPpk = inputFeePpk.multipliedReportingOverflow(by: maximumInputProofs)
         let feeBuffer: UInt64 = inputFeePpk == 0 ? 0
             : totalPpk.overflow ? .max : max(1, totalPpk.partialValue / 1000 + (totalPpk.partialValue % 1000 == 0 ? 0 : 1))
         let sum = requested.addingReportingOverflow(feeBuffer)
         let needed = sum.overflow ? UInt64.max : sum.partialValue
+        return needed > heldBalance ? needed - heldBalance : 0
+    }
+
+    static func mintAmount(requested: UInt64, inputFeePpk: UInt64, heldBalance: UInt64) -> UInt64 {
         // A mint can't issue zero, and the route only funds a mint whose
         // balance falls short, so at least one sat is always minted.
-        return needed > heldBalance ? needed - heldBalance : 1
+        return max(1, shortfall(requested: requested, inputFeePpk: inputFeePpk, heldBalance: heldBalance))
     }
 }
 
@@ -375,7 +381,7 @@ extension WalletManager {
         amount: UInt64,
         targetMintURL: String,
         onStage: (AddMintPayStage) -> Void
-    ) async throws -> MeltPaymentResult {
+    ) async throws -> MeltPaymentResult? {
         // 1. Commit the mint to the wallet so the final pay can select it.
         onStage(.addingMint)
         try await operationCoordinator.perform(
@@ -385,15 +391,25 @@ extension WalletManager {
             await self.mintService.ensureMintTracked(url: targetMintURL)
         }
 
-        // 2. Mint only what the target is missing: a held mint's balance counts
-        //    toward the request (a new mint holds nothing), plus a buffer for the
-        //    target's input fee so the proofs can still send exactly `amount`.
+        // 2. Refresh live balances before computing the shortfall so we neither
+        //    under-fund from a stale-high cache nor mint an unnecessary 1 sat
+        //    if the target mint already received enough funds.
+        await refreshBalance()
         let ppk = await mintInputFeePpk(mintURL: targetMintURL) ?? 0
         let target = MintURLIdentity.normalized(targetMintURL)
         let heldBalance = mints.first { MintURLIdentity.normalized($0.url) == target }?.balance ?? 0
-        let mintAmount = CashuRequestTopUp.mintAmount(
+        let shortfall = CashuRequestTopUp.shortfall(
             requested: amount, inputFeePpk: ppk, heldBalance: heldBalance
         )
+        if shortfall == 0 {
+            try await payCashuPaymentRequest(
+                encoded: summary.encoded,
+                customAmountSats: summary.amount == nil ? amount : nil,
+                preferredMintURL: targetMintURL
+            )
+            return nil
+        }
+        let mintAmount = shortfall
 
         // 3. Mint quote at the TARGET mint → the bolt11 we must pay.
         onStage(.preparingTransfer)
@@ -447,7 +463,7 @@ extension WalletManager {
         targetMintURL: String,
         targetQuoteId: String
     ) async throws {
-        _ = await mintWithRetries(quoteId: targetQuoteId)
+        let minted = await mintWithRetries(quoteId: targetQuoteId)
         do {
             try await payCashuPaymentRequest(
                 encoded: summary.encoded,
@@ -455,7 +471,10 @@ extension WalletManager {
                 preferredMintURL: targetMintURL
             )
         } catch {
-            if error.isInsufficientBalanceError { throw MintSettling() }
+            // Only report "still settling" when minting hasn't issued proofs yet.
+            // Once proofs are issued, an insufficient-balance error won't heal
+            // on its own and retrying would double-melt from the source mint.
+            if !minted, error.isInsufficientBalanceError { throw MintSettling() }
             throw error
         }
     }

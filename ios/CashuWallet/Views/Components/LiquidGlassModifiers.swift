@@ -1258,15 +1258,15 @@ extension View {
     /// the length of a face swap, so the second tap of a double tap cannot
     /// press it. It looks as it always does; only hit testing waits. Reduce
     /// Motion keeps the wait, since the double tap is just as likely there.
-    func settlesBeforeTaps() -> some View {
-        modifier(SettlesBeforeTaps(trigger: true))
+    func settlesBeforeTaps(when enabled: Bool = true) -> some View {
+        modifier(SettlesBeforeTaps(trigger: true, waitOnAppear: enabled))
     }
 
     /// The same wait for a control that stays in place while its job changes
     /// (a Back that becomes a leave, a button relabelled for the next step):
     /// it starts again each time `trigger` changes.
     func settlesBeforeTaps<Trigger: Hashable>(after trigger: Trigger) -> some View {
-        modifier(SettlesBeforeTaps(trigger: trigger))
+        modifier(SettlesBeforeTaps(trigger: trigger, waitOnAppear: false))
     }
 }
 
@@ -1285,6 +1285,7 @@ final class StepTapGate {
     }
 
     var isSettled: Bool {
+        if IntegrationTestConfig.shouldDisableAnimations { return true }
         guard let changedAt else { return true }
         return ContinuousClock.now - changedAt >= SharedAxis.duration
     }
@@ -1292,15 +1293,36 @@ final class StepTapGate {
 
 private struct SettlesBeforeTaps<Trigger: Hashable>: ViewModifier {
     let trigger: Trigger
+    let waitOnAppear: Bool
     /// The trigger the control has settled for. A new trigger reads as
     /// unsettled in the same update that brings it, so no touch slips through
     /// before the wait starts.
     @State private var settledFor: Trigger?
 
+    init(trigger: Trigger, waitOnAppear: Bool) {
+        self.trigger = trigger
+        self.waitOnAppear = waitOnAppear
+        let skipWait = !waitOnAppear || IntegrationTestConfig.shouldDisableAnimations
+        _settledFor = State(initialValue: skipWait ? trigger : nil)
+    }
+
     func body(content: Content) -> some View {
+        let settled = IntegrationTestConfig.shouldDisableAnimations || settledFor == trigger
         content
-            .allowsHitTesting(settledFor == trigger)
+            .allowsHitTesting(settled)
+            .onChange(of: trigger) { _, _ in
+                if IntegrationTestConfig.shouldDisableAnimations {
+                    settledFor = trigger
+                } else {
+                    settledFor = nil
+                }
+            }
             .task(id: trigger) {
+                guard settledFor != trigger else { return }
+                if IntegrationTestConfig.shouldDisableAnimations {
+                    settledFor = trigger
+                    return
+                }
                 try? await Task.sleep(for: SharedAxis.duration)
                 guard !Task.isCancelled else { return }
                 settledFor = trigger

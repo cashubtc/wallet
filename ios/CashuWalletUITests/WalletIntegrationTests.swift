@@ -326,10 +326,10 @@ final class LiveCashuRequestRecoveryUITests: LivePaymentUITestBase {
         relaunchPreservingWallet()
         XCTAssertTrue(balance.waitForExistence(timeout: 10))
         tapTab("History")
-        let failedReceipt = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS %@ AND label CONTAINS[c] %@", "Ecash sent", "failed"
+        let reclaimedReceipt = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS[c] %@", "Ecash reclaimed", "reclaimed"
         )).firstMatch
-        XCTAssertTrue(failedReceipt.waitForExistence(timeout: 10))
+        XCTAssertTrue(reclaimedReceipt.waitForExistence(timeout: 10))
     }
 }
 

@@ -212,13 +212,14 @@ final class NavigationManager: ObservableObject {
     static func deepLinkPayload(for url: URL) -> DeepLinkPayload? {
         guard url.scheme?.lowercased() == "cashu" else { return nil }
 
-        var payload: String
-        if let host = url.host {
-            payload = host + url.path
+        let raw = url.absoluteString
+        let payloadRaw: String
+        if raw.lowercased().hasPrefix("cashu://") {
+            payloadRaw = String(raw.dropFirst("cashu://".count))
         } else {
-            payload = String(url.absoluteString.dropFirst("cashu:".count))
+            payloadRaw = String(raw.dropFirst("cashu:".count))
         }
-        payload = (payload.removingPercentEncoding ?? payload)
+        let payload = (payloadRaw.removingPercentEncoding ?? payloadRaw)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !payload.isEmpty else { return nil }
 

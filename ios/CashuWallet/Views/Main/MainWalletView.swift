@@ -38,7 +38,6 @@ struct MainWalletView: View {
     @State private var isRootOnScreen = false
     /// True from opening a transaction's sheet until it has finished leaving.
     @State private var isDetailSheetUp = false
-    @State private var contactlessCoordinator = ContactlessPaymentCoordinator()
     @State private var selectedTransaction: WalletTransaction?
     @State private var isSheetDismissing = false
     @State private var topInsetHeight: CGFloat = 0
@@ -74,7 +73,7 @@ struct MainWalletView: View {
     private let pageDotGap: CGFloat = 0
 
     private var isBottomSheetPresented: Bool {
-        navigationManager.activeWalletSheet != nil || selectedTransaction != nil
+        selectedTransaction != nil
     }
 
     /// Balances as home shows them: held while something covers home, then
@@ -162,16 +161,6 @@ struct MainWalletView: View {
                     .accessibilityHint("Opens the QR scanner")
                 }
             }
-            // The one flow-sheet slot. `onDismiss` fires after the dismiss
-            // animation and promotes any surface parked by
-            // `NavigationManager.present` — sheets replace, never stack.
-            .sheet(
-                item: $navigationManager.activeWalletSheet,
-                onDismiss: { navigationManager.sheetDidDismiss() }
-            ) { sheet in
-                sheetView(for: sheet)
-                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
-            }
             // A row tapped while the last detail sheet slides away has already
             // picked the next one when this runs; home stays covered by it.
             .sheet(item: $selectedTransaction, onDismiss: { isDetailSheetUp = selectedTransaction != nil }) { transaction in
@@ -213,14 +202,7 @@ struct MainWalletView: View {
         }
         .onDisappear { receivedFeedback.clear() }
         .onChange(of: scenePhase) { _, phase in
-            // Core NFC's system sheet can make the foreground scene inactive.
-            if phase == .background {
-                contactlessCoordinator.stop()
-            }
             if phase == .background { receivedFeedback.clear() }
-        }
-        .onChange(of: appLock.isLocked) { _, locked in
-            if locked { contactlessCoordinator.stop() }
         }
     }
 
@@ -793,6 +775,55 @@ struct MainWalletView: View {
         guard display.secondary != nil else { return nil }
         return display.effectivePrimary == .fiat ? Double(sats) : priceService.satsToFiat(sats)
     }
+}
+
+extension View {
+    /// Hosts the app's single flow-sheet slot (`NavigationManager.activeWalletSheet`)
+    /// so deep links and home actions present reliably from any active tab.
+    func walletFlowSheets(onViewHistory: @escaping () -> Void) -> some View {
+        modifier(WalletFlowSheetHostModifier(onViewHistory: onViewHistory))
+    }
+}
+
+private struct WalletFlowSheetHostModifier: ViewModifier {
+    let onViewHistory: () -> Void
+
+    @EnvironmentObject var walletManager: WalletManager
+    @EnvironmentObject var navigationManager: NavigationManager
+    @ObservedObject private var appLock = AppLockManager.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var contactlessCoordinator = ContactlessPaymentCoordinator()
+    @State private var isSheetDismissing = false
+
+    func body(content: Content) -> some View {
+        content
+            // The one flow-sheet slot. `onDismiss` fires after the dismiss
+            // animation and promotes any surface parked by
+            // `NavigationManager.present` — sheets replace, never stack.
+            .sheet(
+                item: $navigationManager.activeWalletSheet,
+                onDismiss: { navigationManager.sheetDidDismiss() }
+            ) { sheet in
+                sheetView(for: sheet)
+                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
+            }
+            .bottomSheetBackdrop(
+                isPresented: navigationManager.activeWalletSheet != nil && !isSheetDismissing
+            )
+            .onChange(of: navigationManager.activeWalletSheet != nil) { _, presented in
+                if presented { isSheetDismissing = false }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // Core NFC's system sheet can make the foreground scene inactive.
+                if phase == .background {
+                    contactlessCoordinator.stop()
+                }
+            }
+            .onChange(of: appLock.isLocked) { _, locked in
+                if locked { contactlessCoordinator.stop() }
+            }
+    }
 
     @ViewBuilder
     private func sheetView(for sheet: WalletSheet) -> some View {
@@ -941,7 +972,7 @@ struct MainWalletView: View {
     /// hasn't confirmed yet shows as pending and resolves.
     private func viewHistoryFromSheet() {
         navigationManager.activeWalletSheet = nil
-        onViewAllHistory()
+        onViewHistory()
     }
 }
 

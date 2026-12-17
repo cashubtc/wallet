@@ -1260,7 +1260,7 @@ struct UnifiedSendView: View {
         awaitedMeltQuoteID = nil
     }
 
-    private func presentError(from error: Error) {
+    private func presentError(from error: Error, tracksMeltSettlement: Bool = true) {
         sendRecovery = error as? PendingSendRecovery
         let walletMessage = error.walletMessage
         errorMessage = walletMessage.text
@@ -1269,7 +1269,7 @@ struct UnifiedSendView: View {
         errorIsTerminal = walletMessage.recoverability == .terminal
         errorAwaitsMint = walletMessage.awaitsMintConfirmation
         errorFundsReturned = walletMessage.fundsReturned
-        awaitedMeltQuoteID = walletMessage.awaitsMintConfirmation
+        awaitedMeltQuoteID = (tracksMeltSettlement && walletMessage.awaitsMintConfirmation)
             ? (error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
             : nil
     }
@@ -1279,6 +1279,7 @@ struct UnifiedSendView: View {
     /// since CDK has returned the held funds; a success takes the success face.
     private func applyMeltFinalOutcome(_ outcome: MeltFinalOutcome, quoteID: String) {
         guard awaitedMeltQuoteID == quoteID, step == .failed || step == .sent else { return }
+        if case .cashuRequest = locked { return }
         withAnimation(CashuMotion.reflow) {
             awaitedMeltQuoteID = nil
             switch outcome {
@@ -2847,6 +2848,9 @@ struct UnifiedSendView: View {
     }
 
     private func payCreq() {
+        // One payment at a time: a fast second tap before redraw must not start
+        // a second Cashu Request payment over the first.
+        guard step == .confirm else { return }
         // Can't pay from current ecash — add/fund the target mint, then pay.
         if needsAcquire {
             if acquireAddsNewMint, let creq = currentCreq, creq.mints.count > 1, selectedAddMintURL == nil {
@@ -2875,7 +2879,7 @@ struct UnifiedSendView: View {
                 )
                 withAnimation(CashuMotion.reflow) { step = .sent }
             } catch {
-                presentError(from: error)
+                presentError(from: error, tracksMeltSettlement: false)
                 withAnimation(CashuMotion.reflow) { step = .failed }
             }
         }
@@ -2954,7 +2958,9 @@ struct UnifiedSendView: View {
                     step = .failed
                 }
             } catch {
-                presentError(from: error)
+                // Never track a funding melt's settlement as request success:
+                // the funding melt only pays our target mint, not the recipient.
+                presentError(from: error, tracksMeltSettlement: false)
                 withAnimation(CashuMotion.reflow) {
                     // A failure after the funding transfer loses its result.
                     fundingFee = .finished(nil)
