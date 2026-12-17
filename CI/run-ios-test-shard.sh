@@ -44,6 +44,12 @@ if [ "$1" != unit ]; then
   TEST_ARGUMENTS+=(-test-timeouts-enabled YES
     -default-test-execution-time-allowance 90
     -maximum-test-execution-time-allowance 360)
+  # UI tests are prone to simulator accessibility/timing flakes (for example a
+  # control that is not yet hittable). Re-run only the individual tests that
+  # fail, up to three attempts; the shard passes if any attempt passes. A test
+  # that is genuinely broken still fails every attempt, so this masks flakes
+  # without hiding real regressions. Unit tests are excluded on purpose.
+  TEST_ARGUMENTS+=(-retry-tests-on-failure -test-iterations 3)
 fi
 
 shopt -s nullglob

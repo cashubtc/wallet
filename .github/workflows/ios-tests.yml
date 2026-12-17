@@ -256,3 +256,26 @@ jobs:
         python3 CI/payment-tests/check_coverage.py --platform ios --tier "$PAYMENT_TIER" --ios-json \
           ios-results/unit.json ios-results/ui-lifecycle.json \
           ios-results/ui-settings.json ios-results/ui-live-payments.json ios-results/ui-other.json
+
+  rerun-on-infra-cancellation:
+    # Hosted macOS runners are sometimes not acquired ("The job was not acquired
+    # by Runner of type hosted even after multiple attempts"), which cancels the
+    # job and reds the required check for reasons unrelated to the code. Re-run
+    # the failed/cancelled jobs once. Bounded to the first attempt so this can
+    # never loop. A genuine test failure is not cancelled, so it is not retried.
+    name: Rerun once if a runner was not acquired
+    needs: [build, test]
+    if: >-
+      always() && github.run_attempt < 2 &&
+      (needs.build.result == 'cancelled' || needs.test.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+    - name: Re-dispatch failed jobs
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        echo "A job was cancelled (a hosted runner was likely not acquired); re-running failed jobs once."
+        gh run rerun "${{ github.run_id }}" --failed --repo "${{ github.repository }}"
