@@ -48,11 +48,14 @@ sys.exit(int(os.environ.get('TEST_EXIT_CODE', '0')))
                 self.assertIn(str(self.root / 'Products/CashuWallet.xctestrun'), args)
                 self.assertEqual(args[args.index('-parallel-testing-enabled') + 1], 'NO')
                 self.assertEqual('-test-timeouts-enabled' in args, shard != 'unit')
-                # Fast UI shards retry flaky tests. unit (real regressions) and
-                # ui-live-payments (overruns the step timeout when retried) must
-                # not be retried.
-                self.assertEqual('-retry-tests-on-failure' in args,
-                                 shard in ('ui-lifecycle', 'ui-settings', 'ui-other'))
+                # Non-payment UI shards retry flaky tests once in a relaunched
+                # app process. unit and ui-live-payments carry required payment
+                # safety tests and must not mask regressions behind retries.
+                retries = shard in ('ui-lifecycle', 'ui-settings', 'ui-other')
+                self.assertEqual('-retry-tests-on-failure' in args, retries)
+                if retries:
+                    self.assertEqual(args[args.index('-test-iterations') + 1], '2')
+                    self.assertEqual(args[args.index('-test-repetition-relaunch-enabled') + 1], 'YES')
                 selections.append(([a.split(':', 1)[1] for a in args if a.startswith('-only-testing:')],
                                    [a.split(':', 1)[1] for a in args if a.startswith('-skip-testing:')]))
         for case in ['CashuWalletTests/Payments/testPayment',

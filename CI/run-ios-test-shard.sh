@@ -46,19 +46,21 @@ if [ "$1" != unit ]; then
     -maximum-test-execution-time-allowance 360)
 fi
 
-# Fast UI shards are prone to simulator accessibility/timing flakes (for example
-# a control that is not yet hittable). Re-run only the individual tests that
-# fail, up to three attempts; the shard passes if any attempt passes. A test
-# that is genuinely broken still fails every attempt, so this masks flakes
-# without hiding real regressions.
+# Non-payment UI shards are prone to simulator accessibility/timing flakes
+# (for example a control reported as not yet hittable). Re-run only individual
+# failing tests once in a fresh app process; a genuinely broken test still fails
+# both attempts.
 #
-# ui-live-payments is deliberately excluded: its suite already runs for ~20 of
-# the 25-minute step budget, and retrying a failing test there overruns the
-# step timeout (the job is then cancelled and its diagnostics are never
-# uploaded). unit tests are excluded so real regressions are never masked.
+# unit and ui-live-payments are excluded on purpose: they carry the required
+# payment-safety tests enforced by CI/payment-tests/check_coverage.py, which
+# must never mask a regression behind retries.
 case "$1" in
   ui-lifecycle | ui-settings | ui-other)
-    TEST_ARGUMENTS+=(-retry-tests-on-failure -test-iterations 3)
+    TEST_ARGUMENTS+=(
+      -retry-tests-on-failure
+      -test-iterations 2
+      -test-repetition-relaunch-enabled YES
+    )
     ;;
 esac
 
