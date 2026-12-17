@@ -796,7 +796,9 @@ private struct ContentFitDetent: ViewModifier {
     /// frame in. Measured: one intermediate height instead of twenty-plus.
     private var detents: Set<PresentationDetent> {
         guard stepResize != nil, moving else { return [detent, selection] }
-        return Set(knownPerStep.values).union([detent, selection])
+        var members = Set(knownPerStep.values).union([detent, selection])
+        if let heldDetent { members.insert(heldDetent) }
+        return members
     }
 
     func body(content: Content) -> some View {
@@ -810,6 +812,8 @@ private struct ContentFitDetent: ViewModifier {
             .presentationDetents(detents, selection: $selection)
             .onAppear { apply(detent) }
             .onChange(of: detent) { _, newDetent in apply(newDetent) }
+            // Keep `lastStep` current even when two steps resolve to the same detent.
+            .onChange(of: step) { apply(detent) }
             // A height can change in the same update as the step (the request
             // growing as its rows arrive); make sure it reaches `apply`.
             .onChange(of: contentHeight) { apply(detent) }
@@ -821,14 +825,16 @@ private struct ContentFitDetent: ViewModifier {
                 guard !Task.isCancelled else { return }
                 // A height that arrived mid-move was held (see `apply`): move
                 // onto it now, with the old height still in the set so the
-                // animation runs, then settle.
-                if let held = heldDetent, held != selection {
-                    withAnimation(.smooth(duration: stepResize.seconds)) { selection = held }
+                // animation runs, and drain any further updates that arrive
+                // before this settle finishes.
+                while let held = heldDetent {
+                    heldDetent = nil
+                    guard held != selection else { continue }
+                    withAnimation(CashuMotion.stepResize(duration: stepResize.seconds)) { selection = held }
                     try? await Task.sleep(for: stepResize + .milliseconds(120))
                     guard !Task.isCancelled else { return }
                     knownPerStep[step] = held
                 }
-                heldDetent = nil
                 moving = false
             }
     }
@@ -852,13 +858,15 @@ private struct ContentFitDetent: ViewModifier {
             if stepResize != nil { knownPerStep[step] = newDetent }
         }
         guard let stepResize, step != lastStep, !reduceMotion else {
+            moving = false
+            heldDetent = nil
             selection = newDetent
             return
         }
         moving = true
         moves += 1
         heldDetent = nil
-        withAnimation(.smooth(duration: stepResize.seconds)) { selection = newDetent }
+        withAnimation(CashuMotion.stepResize(duration: stepResize.seconds)) { selection = newDetent }
     }
 }
 
