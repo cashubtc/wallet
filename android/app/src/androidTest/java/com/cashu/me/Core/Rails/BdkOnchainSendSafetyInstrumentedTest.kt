@@ -248,7 +248,9 @@ class BdkOnchainSendSafetyInstrumentedTest {
             service.open()
             receiveUnconfirmed(service)
             unconfirmedChange(service)
-            val firstChangeAddress = service.peekAddress(change = true, index = 0)
+            // Change index 0 holds the coin this send spends, so the send's
+            // change belongs at index 1, the first unused one.
+            val firstChangeAddress = service.peekAddress(change = true, index = 1)
             // 25 previews exceed BDK's stop gap of 20; if previews leaked change
             // indices, the subsequent send's change would sit beyond the stop gap.
             repeat(25) {

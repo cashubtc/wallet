@@ -166,7 +166,9 @@ object TransactionDisplay {
             ?: bitcoinReceiveDetailFields(transaction, showsPrivacy, mintName) ?: buildList {
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
-            if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit, useBitcoinSymbol)))
+            // Always "N sat", as iOS shows it; only the Bitcoin receipt rows
+            // above follow the ₿ symbol setting.
+            if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit)))
             transaction.transfer?.let { transfer ->
                 // Both ends are the user's own mints; the Lightning payment
                 // between them is plumbing, so its proof is not shown.

@@ -29,6 +29,12 @@ data class UiRuntimePolicy(
     val useDeterministicCameraPermission: Boolean = false,
     /** Lets the on-chain rail reach its chain server; off in deterministic UI tests. */
     val syncOnchainRail: Boolean = true,
+    /**
+     * Lets the on-chain rail ask an on-chain mint for a deposit address to
+     * learn its network. Off for live-payment UI tests: the test mint's fake
+     * backend pays every on-chain quote, so a probe would fund the wallet.
+     */
+    val detectOnchainMintNetworks: Boolean = true,
 ) {
     companion object {
         val Production = production(debugBuild = com.cashu.me.BuildConfig.DEBUG)

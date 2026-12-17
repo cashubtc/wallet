@@ -127,12 +127,16 @@ class AppContainer(
         syncEnabled = runtimePolicy.syncOnchainRail,
         recordFunds = { network, funded -> settingsManager.setOnchainNetworkFunded(network.raw, funded) },
         // The network comes from the mint's own deposit address, never its hostname.
-        networkDetector = OnchainMintNetworkDetector(
-            depositAddress = walletManager::onchainDepositAddressForNetwork,
-            cached = { settingsManager.state.value.onchainMintNetworks },
-            store = { mintUrl, network -> settingsManager.setOnchainMintNetwork(mintUrl, network.raw) },
-            onError = { AppLogger.wallet.error("Couldn't read an on-chain mint's network", it) },
-        ),
+        networkDetector = if (runtimePolicy.detectOnchainMintNetworks) {
+            OnchainMintNetworkDetector(
+                depositAddress = walletManager::onchainDepositAddressForNetwork,
+                cached = { settingsManager.state.value.onchainMintNetworks },
+                store = { mintUrl, network -> settingsManager.setOnchainMintNetwork(mintUrl, network.raw) },
+                onError = { AppLogger.wallet.error("Couldn't read an on-chain mint's network", it) },
+            )
+        } else {
+            null
+        },
         loadPendingBroadcasts = { network ->
             val prefix = "${network.raw}:"
             settingsManager.state.value.onchainPendingBroadcasts
