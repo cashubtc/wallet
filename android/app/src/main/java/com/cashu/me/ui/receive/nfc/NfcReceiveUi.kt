@@ -1,12 +1,11 @@
 package com.cashu.me.ui.receive.nfc
 
 import com.cashu.me.ui.components.findActivity
-import android.app.Activity
 import android.content.ComponentName
-import android.content.Context
 import android.nfc.NfcAdapter
 import android.nfc.cardemulation.CardEmulation
 import android.os.Build
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -39,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -47,11 +45,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,6 +67,7 @@ import com.cashu.me.ui.receive.isNfcTransferActive
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
+import androidx.compose.runtime.getValue
 
 private const val NfcIndicatorResizeMillis = 220
 private const val NfcIndicatorFadeOutMillis = 90
@@ -276,6 +277,16 @@ fun NfcReceiveOverlay(
                 dismissOnClickOutside = false,
             ),
         ) {
+            // The window outlives the overlay's fade-out, full screen; once it
+            // starts to leave, taps and Back go to the screen it uncovers.
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            val leaving = !transitionState.targetState
+            DisposableEffect(window, leaving) {
+                val passThrough = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                if (leaving) window?.addFlags(passThrough) else window?.clearFlags(passThrough)
+                onDispose { }
+            }
             AnimatedVisibility(
                 visibleState = transitionState,
                 enter = fadeIn(quietSpec()),
@@ -329,7 +340,7 @@ internal fun NfcReceiveOverlayContent(
             else -> "Transfer complete — you can move the phones apart."
         },
         successAmount = successAmountLabel,
-        doneLabel = if (phase == NfcReceivePhase.Failure) "Try again" else "Done",
+        doneLabel = if (phase == NfcReceivePhase.Failure) "Try Again" else "Done",
         onDone = when (phase) {
             NfcReceivePhase.Success -> onSuccessDone
             NfcReceivePhase.Failure -> onRetry

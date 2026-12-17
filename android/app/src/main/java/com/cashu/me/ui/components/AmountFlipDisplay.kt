@@ -5,9 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -41,7 +39,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
@@ -51,6 +48,10 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.withMonoDigits
+import com.cashu.me.Core.FiatDecimals
+import com.cashu.me.Core.UnitAmountEntry
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Hero amount whose whole primary/secondary pair toggles units, matching Home.
@@ -397,5 +398,9 @@ internal fun AmountFormatter.entryDisplayText(
     }
 }
 
-private fun AmountFormatter.formatFiatZero(currencyCode: String): String =
-    entryFiatDisplay("0.00", currencyCode)
+/** Zero in the currency's own decimals: "$0.00", but "¥0". */
+private fun AmountFormatter.formatFiatZero(currencyCode: String): String {
+    val decimals = FiatDecimals.of(currencyCode)
+    val raw = if (decimals > 0) "0" + UnitAmountEntry.SEPARATOR + "0".repeat(decimals) else "0"
+    return entryFiatDisplay(raw, currencyCode)
+}

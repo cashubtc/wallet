@@ -10,7 +10,7 @@ class MeltPaymentRecoveryException(
 ) : IllegalStateException(if (unresolved) {
     "The mint hasn't confirmed this payment yet. Your funds are held until it's paid or refunded."
 } else {
-    "The mint returned your funds. Create a new quote before trying again."
+    "The payment didn't go through, and your funds are back in your wallet."
 })
 
 /** Only successful status AND reservation reads can establish that retrying is safe. */

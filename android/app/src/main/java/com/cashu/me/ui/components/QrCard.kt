@@ -23,26 +23,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Views.Components.QRCodeView
 import com.cashu.me.ui.theme.CashuTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * White-cushioned wrapper around the legacy QRCodeView (which is off-limits per memory).
@@ -63,11 +61,13 @@ fun QrCard(
     loading: Boolean = false,
     shareSubject: String = "Cashu",
     confirmationMessage: String = "Copied",
+    // Content that can spend or sign (a Wallet Connect code) is copied like a
+    // private key: marked sensitive and cleared after two minutes.
+    sensitive: Boolean = false,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val copyAction = rememberCopyAction()
     val haptics = LocalHapticFeedback.current
-    val confirmationToastController = LocalConfirmationToastController.current
     var menuOpen by remember { mutableStateOf(false) }
     val qrAlpha by animateFloatAsState(
         targetValue = if (loading) 0.25f else 1f,
@@ -126,8 +126,7 @@ fun QrCard(
                 leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                 onClick = {
                     menuOpen = false
-                    clipboard.setText(AnnotatedString(content))
-                    confirmationToastController?.show(confirmationMessage)
+                    copyAction.copy(content, confirmationMessage, label = shareSubject, sensitive = sensitive)
                 },
             )
             DropdownMenuItem(

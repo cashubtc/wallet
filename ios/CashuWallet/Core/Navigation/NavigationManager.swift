@@ -61,6 +61,13 @@ enum FlowCover: Identifiable {
     }
 }
 
+/// What a cashu: deep link carries: an ecash token to claim, or something
+/// to pay (a Cashu payment request, invoice, address).
+enum DeepLinkPayload: Equatable {
+    case token(String)
+    case payable(String)
+}
+
 /// One of the two mutually exclusive flow-surface slots.
 enum FlowSurface {
     case sheet(WalletSheet)
@@ -107,9 +114,9 @@ final class NavigationManager: ObservableObject {
     /// `WalletFlowHandoffCoordinator`. Consume-once; last request wins.
     private var pendingSurface: FlowSurface?
 
-    /// Deep-linked tokens held until the shell is idle. Nothing is dropped:
-    /// the queue drains one token per idle transition.
-    @Published private(set) var heldDeepLinkTokens: [String] = []
+    /// Deep-linked payloads held until the shell is idle. Nothing is dropped:
+    /// the queue drains one payload per idle transition.
+    @Published private(set) var heldDeepLinks: [DeepLinkPayload] = []
 
     var isFlowSurfaceOpen: Bool {
         activeWalletSheet != nil || activeFlowCover != nil || dismissalInFlight
@@ -128,6 +135,25 @@ final class NavigationManager: ObservableObject {
         if activeWalletSheet != nil { activeWalletSheet = nil }
         if activeFlowCover != nil { activeFlowCover = nil }
     }
+
+    /// Drop the page parked behind a closing surface. A tap on home while a
+    /// sheet hands off (a Recent row, the History tab, Receive, Send or Scan)
+    /// starts something else, so the page it was handing off to must not
+    /// appear later. Held deep links and held payment approvals queue
+    /// separately and are left alone.
+    func cancelPendingSurface() {
+        pendingSurface = nil
+    }
+
+    /// Open a home sheet from a home control. Any page still waiting on a
+    /// closing surface is dropped first: the user's tap wins over it.
+    func openFromHome(_ sheet: WalletSheet) {
+        cancelPendingSurface()
+        activeWalletSheet = sheet
+    }
+
+    /// Whether a page waits for the closing surface to finish.
+    var hasPendingSurface: Bool { pendingSurface != nil }
 
     /// Wire to the home sheet's `onDismiss` — SwiftUI fires it after the
     /// dismiss animation, the equivalent of Android's `invokeOnCompletion`.
@@ -153,32 +179,62 @@ final class NavigationManager: ObservableObject {
 
     // MARK: Deep links
 
-    /// Handle an incoming cashu: URL. The token is queued, never presented
-    /// directly — `ContentView` presents it once the shell is idle and the
+    /// Handle an incoming cashu: URL. The payload is queued, never presented
+    /// directly: `ContentView` presents it once the shell is idle and the
     /// wallet runtime is ready. An open payment flow is never interrupted.
     func handleDeepLink(url: URL) {
-        // Format: cashu:cashuA... or cashu://cashuA...
-        guard url.scheme?.lowercased() == "cashu" else { return }
-
-        var token: String
-        if let host = url.host {
-            token = host + url.path
-        } else {
-            token = String(url.absoluteString.dropFirst("cashu:".count))
-        }
-        token = token.removingPercentEncoding ?? token
-
-        guard TokenParser.isCashuDeepLinkToken(token) else {
-            AppLogger.wallet.debug("Invalid cashu token in deep link")
+        guard let payload = Self.deepLinkPayload(for: url) else {
+            AppLogger.wallet.debug("Unrecognized cashu deep link")
             return
         }
-        heldDeepLinkTokens.append(token)
+        heldDeepLinks.append(payload)
     }
 
-    /// Pop the next queued deep-link token. Call only when about to present it.
-    func consumeHeldDeepLinkToken() -> String? {
-        guard !heldDeepLinkTokens.isEmpty else { return nil }
-        return heldDeepLinkTokens.removeFirst()
+    /// Pop the next queued deep link. Call only when about to present it.
+    func consumeHeldDeepLink() -> DeepLinkPayload? {
+        guard !heldDeepLinks.isEmpty else { return nil }
+        return heldDeepLinks.removeFirst()
+    }
+
+    /// The surface a held deep link opens. A payable goes to Send with the
+    /// payload filled in, the same as pasting it there, so Send's own
+    /// routing (ecash, Lightning fallback, can't-pay face) applies.
+    static func surface(for payload: DeepLinkPayload) -> FlowSurface {
+        switch payload {
+        case .token(let token): return .cover(.receiveToken(token))
+        case .payable(let payable): return .sheet(.send(prefill: payable))
+        }
+    }
+
+    /// Classify a cashu: URL (cashu:<payload> or cashu://<payload>). Mirrors
+    /// Android's `NavigationManager.routeForDeepLink`: a token opens the claim
+    /// page; a Cashu payment request or any other payable opens Send.
+    static func deepLinkPayload(for url: URL) -> DeepLinkPayload? {
+        guard url.scheme?.lowercased() == "cashu" else { return nil }
+
+        let raw = url.absoluteString
+        let payloadRaw: String
+        if raw.lowercased().hasPrefix("cashu://") {
+            payloadRaw = String(raw.dropFirst("cashu://".count))
+        } else {
+            payloadRaw = String(raw.dropFirst("cashu:".count))
+        }
+        let payload = (payloadRaw.removingPercentEncoding ?? payloadRaw)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !payload.isEmpty else { return nil }
+
+        if TokenParser.isCashuDeepLinkToken(payload) {
+            return .token(payload)
+        }
+        if PaymentRequestDecoder.encodedCashuPaymentRequest(from: payload) != nil {
+            return .payable(payload)
+        }
+        switch PaymentRequestDecoder.decode(
+            payload, includeCashuPaymentRequests: true, preferCashuPaymentRequests: true
+        ) {
+        case .unrecognized: return nil
+        default: return .payable(payload)
+        }
     }
 
     // MARK: Home-scanner intake
@@ -198,7 +254,7 @@ final class NavigationManager: ObservableObject {
     func handleScannedPayload(
         _ content: String,
         routeForCashuPaymentRequest: (CashuPaymentRequestSummary, String) -> CashuRequestRoute,
-        copyMintURL: (String) -> Void = { UIPasteboard.general.string = $0 }
+        copyMintURL: @MainActor (String) -> Void = { Clipboard.copy($0, confirmation: nil) }
     ) -> ScanIntake {
         switch ScanRouter.route(
             content,
@@ -217,7 +273,7 @@ final class NavigationManager: ObservableObject {
             return .accept
         case .mintURL(let url):
             copyMintURL(url)
-            return .notice(message: "Mint URL copied to clipboard")
+            return .notice(message: "Copied mint URL")
         case .unrecognized:
             return .reject(
                 message: "This QR code isn't a payment code we recognize. Scan a Lightning invoice, ecash token, or Cashu Request."

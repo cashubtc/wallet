@@ -161,7 +161,7 @@ class FunctionalWalletJourneyTest {
         robot.tapTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive")
             .awaitText("Couldn't Receive")
             .awaitText("Nutshell UI Test Mint")
-            .tapText("Try again")
+            .tapText("Try Again")
             .awaitText("Receive Ecash")
             .awaitText("Nutshell UI Test Mint")
         compose.onNodeWithText(FakeWalletGateway.TestMintUrl).assertDoesNotExist()

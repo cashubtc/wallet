@@ -38,6 +38,31 @@ class CashuRequestFeeEstimateTest {
     }
 
     @Test
+    fun reviewNamesTheNetworkFeeForAcquireAndPayInsteadOfUnavailable() {
+        assertEquals(
+            CashuRequestFeePresentation(value = "Network fee"),
+            CashuRequestFeeEstimate.Unrequested.reviewPresentation(
+                usesNetworkRoute = true,
+                formatAmount = { "$it sat" },
+            ),
+        )
+        assertEquals(
+            CashuRequestFeePresentation(value = "Unavailable"),
+            CashuRequestFeeEstimate.Unavailable(key).reviewPresentation(
+                usesNetworkRoute = false,
+                formatAmount = { "$it sat" },
+            ),
+        )
+        assertEquals(
+            CashuRequestFeePresentation(value = "3 sat", valueMonospaced = true),
+            CashuRequestFeeEstimate.Amount(key, sats = 3L).reviewPresentation(
+                usesNetworkRoute = false,
+                formatAmount = { "$it sat" },
+            ),
+        )
+    }
+
+    @Test
     fun amountEntryDescribesAcquireAndPayAsANetworkFee() {
         assertEquals(
             CashuRequestFeePresentation(value = "Network fee"),

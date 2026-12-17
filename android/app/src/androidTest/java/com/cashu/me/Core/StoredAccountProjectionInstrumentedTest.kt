@@ -190,7 +190,9 @@ class StoredAccountProjectionInstrumentedTest {
                     assertEquals("bc1qhistoryfixture", row.invoice)
                     assertEquals("b".repeat(64), row.preimage)
                     val incomingTitle = if (row.isPendingOnchainDeposit) "Receiving Bitcoin" else "Bitcoin received"
-                    assertEquals(if (row.type == TransactionType.Incoming) incomingTitle else "Bitcoin sent", TransactionDisplay.title(row))
+                    // A failed send says so; the others say they were sent.
+                    val outgoingTitle = if (row.status == AppTransactionStatus.Failed) "Payment failed" else "Bitcoin sent"
+                    assertEquals(if (row.type == TransactionType.Incoming) incomingTitle else outgoingTitle, TransactionDisplay.title(row))
                 }
                 for (status in listOf(AppTransactionStatus.Pending, AppTransactionStatus.Completed, AppTransactionStatus.Failed)) {
                     assertEquals(2, rows.count { it.status == status })

@@ -38,7 +38,6 @@ struct MainWalletView: View {
     @State private var isRootOnScreen = false
     /// True from opening a transaction's sheet until it has finished leaving.
     @State private var isDetailSheetUp = false
-    @State private var contactlessCoordinator = ContactlessPaymentCoordinator()
     @State private var selectedTransaction: WalletTransaction?
     @State private var isSheetDismissing = false
     @State private var topInsetHeight: CGFloat = 0
@@ -74,7 +73,7 @@ struct MainWalletView: View {
     private let pageDotGap: CGFloat = 0
 
     private var isBottomSheetPresented: Bool {
-        navigationManager.activeWalletSheet != nil || selectedTransaction != nil
+        selectedTransaction != nil
     }
 
     /// Balances as home shows them: held while something covers home, then
@@ -152,7 +151,7 @@ struct MainWalletView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        navigationManager.activeWalletSheet = .scanner
+                        navigationManager.openFromHome(.scanner)
                     } label: {
                         Image(systemName: "viewfinder")
                             .font(.body.weight(.semibold))
@@ -162,17 +161,9 @@ struct MainWalletView: View {
                     .accessibilityHint("Opens the QR scanner")
                 }
             }
-            // The one flow-sheet slot. `onDismiss` fires after the dismiss
-            // animation and promotes any surface parked by
-            // `NavigationManager.present` — sheets replace, never stack.
-            .sheet(
-                item: $navigationManager.activeWalletSheet,
-                onDismiss: { navigationManager.sheetDidDismiss() }
-            ) { sheet in
-                sheetView(for: sheet)
-                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
-            }
-            .sheet(item: $selectedTransaction, onDismiss: { isDetailSheetUp = false }) { transaction in
+            // A row tapped while the last detail sheet slides away has already
+            // picked the next one when this runs; home stays covered by it.
+            .sheet(item: $selectedTransaction, onDismiss: { isDetailSheetUp = selectedTransaction != nil }) { transaction in
                 TransactionDetailView(transaction: transaction)
                     .environmentObject(walletManager)
                     .observeBottomSheetDismissal { isSheetDismissing = $0 }
@@ -211,14 +202,7 @@ struct MainWalletView: View {
         }
         .onDisappear { receivedFeedback.clear() }
         .onChange(of: scenePhase) { _, phase in
-            // Core NFC's system sheet can make the foreground scene inactive.
-            if phase == .background {
-                contactlessCoordinator.stop()
-            }
             if phase == .background { receivedFeedback.clear() }
-        }
-        .onChange(of: appLock.isLocked) { _, locked in
-            if locked { contactlessCoordinator.stop() }
         }
     }
 
@@ -434,15 +418,26 @@ struct MainWalletView: View {
                 receivedDeltaBeat(amount)
                     .transition(reduceMotion ? .opacity : .asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .opacity))
             } else if !walletManager.isRuntimeReady {
+                // One line, like the fiat it stands in for: the slot is one
+                // body line tall, so a second line would spill onto the
+                // buttons below at the accessibility sizes.
                 Text("Preparing wallet…")
                     .font(.body)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
             } else if !settings.hideBalances, let secondary = display.secondary {
+                // At the accessibility sizes a long fiat figure (won, forint)
+                // outruns the line and was cut mid-number; there it scales
+                // down instead, and so goes without the digit roll.
+                let fitted = typeSize.isAccessibilitySize
                 Text(secondary)
                     .font(.body)
                     .monospacedDigit()
-                    .contentTransition(reduceMotion ? .opacity : .numericText(value: secondaryValue ?? 0))
+                    .lineLimit(1)
+                    .minimumScaleFactor(fitted ? 0.5 : 1)
+                    .contentTransition(reduceMotion || fitted ? .opacity : .numericText(value: secondaryValue ?? 0))
                     .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.valueRoll, value: secondaryValue)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
@@ -469,6 +464,10 @@ struct MainWalletView: View {
         }
         .monospacedDigit()
         .font(.body.weight(.semibold))
+        // Held to the slot's one line; a large receipt at the accessibility
+        // sizes scales down rather than wrapping out of it.
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
         .foregroundStyle(.secondary)
         .accessibilityHidden(true)
     }
@@ -547,26 +546,26 @@ struct MainWalletView: View {
                         "Receive",
                         identifier: "wallet-action-receive",
                         hint: HomeActionAccessibility.receiveHint
-                    ) { navigationManager.activeWalletSheet = .receive }
+                    ) { navigationManager.openFromHome(.receive) }
 
                     actionButton(
                         "Send",
                         identifier: "wallet-action-send",
                         hint: HomeActionAccessibility.sendHint
-                    ) { navigationManager.activeWalletSheet = .send(prefill: nil) }
+                    ) { navigationManager.openFromHome(.send(prefill: nil)) }
                 }
             }
             .disabled(!walletManager.isRuntimeReady)
         } else {
             actionStack {
-                Button { navigationManager.activeWalletSheet = .receive } label: {
+                Button { navigationManager.openFromHome(.receive) } label: {
                     Text("Receive")
                 }
                 .glassButton()
                 .accessibilityIdentifier("wallet-action-receive")
                 .accessibilityHint(HomeActionAccessibility.receiveHint)
 
-                Button { navigationManager.activeWalletSheet = .send(prefill: nil) } label: {
+                Button { navigationManager.openFromHome(.send(prefill: nil)) } label: {
                     Text("Send")
                 }
                 .glassButton()
@@ -625,7 +624,7 @@ struct MainWalletView: View {
                         systemImage: "bitcoinsign.bank.building",
                         description: "Mints custody your ecash. Add one to begin.",
                         actionTitle: "Add mint",
-                        action: { navigationManager.activeWalletSheet = .connectMint }
+                        action: { navigationManager.openFromHome(.connectMint) }
                     )
                 } else if Self.showsNoActivityEmptyState(
                     hasMints: !walletManager.mints.isEmpty,
@@ -648,7 +647,12 @@ struct MainWalletView: View {
                     Color.clear
                 }
             }
-            .containerRelativeFrame(.vertical)
+            // Centred in a screen-high slot, except at the accessibility sizes:
+            // there the empty state is taller than the slot and spilled up
+            // behind the Send button, so it follows the buttons instead.
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(typeSize.isAccessibilitySize ? [] : .vertical)
+            .padding(.top, typeSize.isAccessibilitySize ? 32 : 0)
             .padding(.horizontal, 16)
         } else {
             VStack(spacing: 0) {
@@ -656,9 +660,10 @@ struct MainWalletView: View {
                     .padding(.top, 8)
                     .padding(.horizontal, 16)
                     // Reduce motion: the list cross-fades as a whole instead
-                    // of rows sliding to make room.
+                    // of rows sliding to make room. The old list stops taking
+                    // touches as it fades, so a tap opens the row now shown.
                     .id(reduceMotion ? items.map(\.id) : [])
-                    .transition(.opacity)
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
 
                 // Tail spacer so the last row can scroll under the
                 // Liquid Glass tab bar without sitting flush against it.
@@ -674,6 +679,9 @@ struct MainWalletView: View {
             ForEach(items) { item in
                 TransactionRowView(transaction: item, mints: walletManager.mints) {
                     HapticFeedback.selection()
+                    // A row tapped while a sheet hands off wins: the page it
+                    // was handing off to never opens over this one.
+                    navigationManager.cancelPendingSurface()
                     isDetailSheetUp = true
                     selectedTransaction = item
                 }
@@ -684,13 +692,11 @@ struct MainWalletView: View {
                     Text("View all activity")
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                 }
-                .font(.body.weight(.medium))
-                .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .textLinkButton()
             .accessibilityHint("Switches to the History tab")
         }
     }
@@ -768,6 +774,55 @@ struct MainWalletView: View {
     private func balanceSecondaryNumericValue(_ sats: UInt64, display: AmountDisplayText) -> Double? {
         guard display.secondary != nil else { return nil }
         return display.effectivePrimary == .fiat ? Double(sats) : priceService.satsToFiat(sats)
+    }
+}
+
+extension View {
+    /// Hosts the app's single flow-sheet slot (`NavigationManager.activeWalletSheet`)
+    /// so deep links and home actions present reliably from any active tab.
+    func walletFlowSheets(onViewHistory: @escaping () -> Void) -> some View {
+        modifier(WalletFlowSheetHostModifier(onViewHistory: onViewHistory))
+    }
+}
+
+private struct WalletFlowSheetHostModifier: ViewModifier {
+    let onViewHistory: () -> Void
+
+    @EnvironmentObject var walletManager: WalletManager
+    @EnvironmentObject var navigationManager: NavigationManager
+    @ObservedObject private var appLock = AppLockManager.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var contactlessCoordinator = ContactlessPaymentCoordinator()
+    @State private var isSheetDismissing = false
+
+    func body(content: Content) -> some View {
+        content
+            // The one flow-sheet slot. `onDismiss` fires after the dismiss
+            // animation and promotes any surface parked by
+            // `NavigationManager.present` — sheets replace, never stack.
+            .sheet(
+                item: $navigationManager.activeWalletSheet,
+                onDismiss: { navigationManager.sheetDidDismiss() }
+            ) { sheet in
+                sheetView(for: sheet)
+                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
+            }
+            .bottomSheetBackdrop(
+                isPresented: navigationManager.activeWalletSheet != nil && !isSheetDismissing
+            )
+            .onChange(of: navigationManager.activeWalletSheet != nil) { _, presented in
+                if presented { isSheetDismissing = false }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // Core NFC's system sheet can make the foreground scene inactive.
+                if phase == .background {
+                    contactlessCoordinator.stop()
+                }
+            }
+            .onChange(of: appLock.isLocked) { _, locked in
+                if locked { contactlessCoordinator.stop() }
+            }
     }
 
     @ViewBuilder
@@ -917,7 +972,7 @@ struct MainWalletView: View {
     /// hasn't confirmed yet shows as pending and resolves.
     private func viewHistoryFromSheet() {
         navigationManager.activeWalletSheet = nil
-        onViewAllHistory()
+        onViewHistory()
     }
 }
 

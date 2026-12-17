@@ -1,18 +1,23 @@
 package com.cashu.me.ui.navigation
 
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +32,9 @@ import com.cashu.me.ui.shell.WalletFlow
 import com.cashu.me.ui.shell.WalletFlowSheetHost
 import com.cashu.me.ui.receive.ReceiveLightningScreen
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -58,6 +65,7 @@ import com.cashu.me.ui.settings.P2PKScreen
 import com.cashu.me.ui.settings.LicensesScreen
 import com.cashu.me.ui.settings.PrivacyScreen
 import com.cashu.me.ui.components.animatedBlur
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.settings.SettingsScreen
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.rememberReducedMotion
@@ -142,7 +150,7 @@ fun CashuNavHost(
             onOpenRequest = { request -> receiptRequest = request },
             homeArrival = homeArrival,
         )
-        composable(
+        page(
             route = Routes.MINT_DETAIL,
             arguments = listOf(navArgument("mintUrl") { type = NavType.StringType }),
         ) { entry ->
@@ -153,10 +161,12 @@ fun CashuNavHost(
                 settingsManager = container.settingsManager,
                 priceService = container.priceService,
                 mintUrl = mintUrl,
-                onClose = { navController.popBackStack() },
+                // Also called when a removal finishes, which can be after Back
+                // has already left the page.
+                onClose = { navController.popIfCurrent(entry) },
             )
         }
-        composable(
+        page(
             route = Routes.CASHU_REQUEST_DETAIL,
             arguments = listOf(
                 navArgument("requestId") { type = NavType.StringType },
@@ -178,7 +188,7 @@ fun CashuNavHost(
         }
 
         // Settings is a wallet-origin destination, not a bottom navigation tab.
-        composable(Routes.SETTINGS) {
+        page(Routes.SETTINGS) {
             SettingsScreen(
                 walletManager = container.walletManager,
                 settingsManager = container.settingsManager,
@@ -197,7 +207,7 @@ fun CashuNavHost(
         }
 
         // Settings sub-screens
-        composable(Routes.SETTINGS_BACKUP_RESTORE) {
+        page(Routes.SETTINGS_BACKUP_RESTORE) {
             BackupRestoreScreen(
                 walletManager = container.walletManager,
                 settingsManager = container.settingsManager,
@@ -208,30 +218,32 @@ fun CashuNavHost(
                 onOpenRecoverDeposit = { navController.navigate(Routes.SETTINGS_RECOVER_DEPOSIT) },
             )
         }
-        composable(Routes.SETTINGS_RECOVER_DEPOSIT) {
+        page(Routes.SETTINGS_RECOVER_DEPOSIT) {
             RecoverDepositScreen(walletManager = container.walletManager, onClose = { navController.popBackStack() })
         }
-        composable(Routes.SETTINGS_RESTORE) {
+        page(Routes.SETTINGS_RESTORE) { entry ->
             RestoreWalletScreen(
                 walletManager = container.walletManager,
                 nostrMintBackupService = container.nostrMintBackupService,
-                onClose = { navController.popBackStack() },
+                // Also called when the restore completes, which can be after
+                // Back has already left the page.
+                onClose = { navController.popIfCurrent(entry) },
             )
         }
-        composable(Routes.SETTINGS_APP_LOCK) {
+        page(Routes.SETTINGS_APP_LOCK) {
             AppLockScreen(
                 settingsManager = container.settingsManager,
                 appLockManager = container.appLockManager,
                 onClose = { navController.popBackStack() },
             )
         }
-        composable(Routes.SETTINGS_CONTACTLESS) {
+        page(Routes.SETTINGS_CONTACTLESS) {
             com.cashu.me.ui.settings.ContactlessSettingsScreen(
                 appLockManager = container.appLockManager,
                 onClose = { navController.popBackStack() },
             )
         }
-        composable(Routes.SETTINGS_LIGHTNING) {
+        page(Routes.SETTINGS_LIGHTNING) {
             LightningScreen(
                 walletManager = container.walletManager,
                 npcService = container.npcService,
@@ -239,7 +251,7 @@ fun CashuNavHost(
                 onClose = { navController.popBackStack() },
             )
         }
-        composable(Routes.SETTINGS_P2PK) {
+        page(Routes.SETTINGS_P2PK) {
             P2PKScreen(
                 settingsManager = container.settingsManager,
                 nostrService = container.nostrService,
@@ -248,7 +260,7 @@ fun CashuNavHost(
                 onClose = { navController.popBackStack() },
             )
         }
-        composable(Routes.SETTINGS_P2PK_ADVANCED) {
+        page(Routes.SETTINGS_P2PK_ADVANCED) {
             AdvancedKeysScreen(
                 settingsManager = container.settingsManager,
                 onOpenKey = { keyId ->
@@ -262,7 +274,7 @@ fun CashuNavHost(
                 onClose = { navController.popBackStack() },
             )
         }
-        composable(
+        page(
             route = Routes.SETTINGS_P2PK_KEY,
             arguments = listOf(navArgument("keyId") { type = NavType.StringType }),
         ) { entry ->
@@ -275,7 +287,7 @@ fun CashuNavHost(
                 onClose = { navController.popBackStack() },
             )
         }
-        composable(Routes.SETTINGS_NOSTR) {
+        page(Routes.SETTINGS_NOSTR) {
             NostrScreen(
                 nostrService = container.nostrService,
                 settingsManager = container.settingsManager,
@@ -285,7 +297,7 @@ fun CashuNavHost(
                 onClose = { navController.popBackStack() },
             )
         }
-        composable(Routes.SETTINGS_NWC) {
+        page(Routes.SETTINGS_NWC) {
             NwcSettingsScreen(
                 walletManager = container.walletManager,
                 settingsManager = container.settingsManager,
@@ -293,13 +305,13 @@ fun CashuNavHost(
                 onClose = { navController.popBackStack() },
             )
         }
-        composable(Routes.SETTINGS_PRIVACY) {
+        page(Routes.SETTINGS_PRIVACY) {
             PrivacyScreen(
                 settingsManager = container.settingsManager,
                 onClose = { navController.popBackStack() },
             )
         }
-        composable(Routes.SETTINGS_LICENSES) {
+        page(Routes.SETTINGS_LICENSES) {
             LicensesScreen(onClose = { navController.popBackStack() })
         }
     }
@@ -375,12 +387,13 @@ private fun NavGraphBuilder.tabDestinations(
     onOpenRequest: (CashuRequest) -> Unit,
     homeArrival: HomeArrivalCoordinator,
 ) {
-    composable(
+    page(
         route = Routes.HOME,
         enterTransition = tabEnter,
         exitTransition = tabExit,
         popEnterTransition = tabEnter,
         popExitTransition = tabExit,
+        fadeOutMillis = CashuMotion.TabFadeOutMs,
     ) {
         HomeScreen(
             walletManager = container.walletManager,
@@ -400,12 +413,13 @@ private fun NavGraphBuilder.tabDestinations(
             arrival = homeArrival,
         )
     }
-    composable(
+    page(
         route = Routes.HISTORY,
         enterTransition = tabEnter,
         exitTransition = tabExit,
         popEnterTransition = tabEnter,
         popExitTransition = tabExit,
+        fadeOutMillis = CashuMotion.TabFadeOutMs,
     ) {
         HistoryScreen(
             walletManager = container.walletManager,
@@ -417,12 +431,13 @@ private fun NavGraphBuilder.tabDestinations(
             contentPadding = contentPadding,
         )
     }
-    composable(
+    page(
         route = Routes.MINTS,
         enterTransition = tabEnter,
         exitTransition = tabExit,
         popEnterTransition = tabEnter,
         popExitTransition = tabExit,
+        fadeOutMillis = CashuMotion.TabFadeOutMs,
     ) {
         MintsScreen(
             walletManager = container.walletManager,
@@ -438,6 +453,84 @@ private fun NavGraphBuilder.tabDestinations(
             onScannedMintUrlConsumed = onPendingMintScanConsumed,
         )
     }
+}
+
+/**
+ * [composable] whose page answers no presses once it starts to leave. NavHost
+ * keeps a popped page on top of the one it uncovers until its slide ends, and
+ * that page has faded out long before: a tap on the page coming back landed on
+ * the invisible one's buttons and opened them again.
+ *
+ * [fadeOutMillis] is the length of the page's exit fade (pushExit and popExit,
+ * or tabExit for the tabs). Once that fade has finished the page is no longer
+ * placed, and Compose skips an unplaced page when it looks for who takes a
+ * press, so the page underneath takes it. While the page is still visibly
+ * fading it takes nothing; the page coming in has at most just begun to fade
+ * in by then.
+ */
+private fun NavGraphBuilder.page(
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    enterTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition)? = null,
+    exitTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition)? = null,
+    popEnterTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition)? = enterTransition,
+    popExitTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition)? = exitTransition,
+    fadeOutMillis: Int = CashuMotion.SharedAxisOutMs,
+    content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
+) = composable(
+    route = route,
+    arguments = arguments,
+    enterTransition = enterTransition,
+    exitTransition = exitTransition,
+    popEnterTransition = popEnterTransition,
+    popExitTransition = popExitTransition,
+) { entry ->
+    val pageScope = this
+    LeavingPage(fadeOutMillis) {
+        Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) { pageScope.content(entry) }
+    }
+}
+
+/**
+ * Places [content] while it is the page being shown, or still fading out.
+ *
+ * `shown` runs on the page's own transition with the same length as its exit
+ * fade, so it reaches zero in the frame the page turns invisible, including
+ * when predictive back drags that transition by hand. A page the user comes
+ * back to is placed again in the same frame its target turns Visible.
+ */
+@Composable
+private fun AnimatedContentScope.LeavingPage(fadeOutMillis: Int, content: @Composable () -> Unit) {
+    val pageTransition = transition
+    val shown = pageTransition.animateFloat(
+        transitionSpec = {
+            if (EnterExitState.Visible isTransitioningTo EnterExitState.PostExit) {
+                tween(fadeOutMillis)
+            } else {
+                snap()
+            }
+        },
+        label = "page-shown",
+    ) { state -> if (state == EnterExitState.PostExit) 0f else 1f }
+    Layout(content = content) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints) }
+        val width = placeables.maxOfOrNull { it.width } ?: constraints.minWidth
+        val height = placeables.maxOfOrNull { it.height } ?: constraints.minHeight
+        layout(width, height) {
+            if (pageTransition.targetState == EnterExitState.Visible || shown.value > 0f) {
+                placeables.forEach { it.place(0, 0) }
+            }
+        }
+    }
+}
+
+/**
+ * Pops [entry] only while it is the page on top. A close that lands after the
+ * wait it followed (a removal, a restore) would otherwise pop the page the user
+ * had already gone back to.
+ */
+private fun NavHostController.popIfCurrent(entry: NavBackStackEntry) {
+    if (currentBackStackEntry?.id == entry.id) popBackStack()
 }
 
 /** Navigate to a top-level tab, popping back to the start destination and saving state. */

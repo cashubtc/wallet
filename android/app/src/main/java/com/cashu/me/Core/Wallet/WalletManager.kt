@@ -412,55 +412,71 @@ class WalletManager(
         }
     }
 
+    /**
+     * Runs on the manager's scope: the sheet that asked can be swiped away
+     * mid-add, and the mint still joins the list. That caller is cancelled
+     * as it goes, so nothing it would do with the result runs.
+     */
     suspend fun addMint(url: String) {
-        var addedMintUrl: String? = null
-        withLoading {
-            val normalized = MintUrlIdentity.withDefaultScheme(url)
-            MintUrlIdentity.validationError(normalized, allowCleartextLocalTestMints)?.let { throw IllegalArgumentException(it) }
-            if (mutableState.value.mints.any { it.url == normalized }) {
-                throw IllegalArgumentException("Mint already exists.")
+        scope.async {
+            var addedMintUrl: String? = null
+            withLoading {
+                val normalized = MintUrlIdentity.withDefaultScheme(url)
+                MintUrlIdentity.validationError(normalized, allowCleartextLocalTestMints)?.let { throw IllegalArgumentException(it) }
+                if (mutableState.value.mints.any { it.url == normalized }) {
+                    throw IllegalArgumentException("Mint already exists.")
+                }
+                // Connect and commit first so the Mints view responds promptly.
+                // NUT-09 recovery starts below on the app-lifetime scope and
+                // refreshes balances/history after it completes.
+                gateway.ensureWallet(normalized)
+                val fetched = gateway.fetchMintInfo(normalized)
+                    ?: throw IllegalStateException("Mint did not return info via CDK.")
+                // An add outlives its sheet, so a second add of the same mint
+                // can start while this one is still connecting, and both pass
+                // the check above. Whichever commits second finds the mint
+                // already there and has nothing left to do: the mint the user
+                // asked for is in the list. Nothing suspends between this
+                // check and the save, so the two cannot interleave here.
+                if (mutableState.value.mints.any { it.url == normalized || it.url == fetched.url }) {
+                    return@withLoading
+                }
+                val updated = mutableState.value.mints + fetched
+                walletStore.setMintRemoved(normalized, removed = false)
+                mintInfoRefresher.recordChecked(fetched.url)
+                walletStore.saveMints(updated)
+                if (mutableState.value.activeMint == null) walletStore.activeMintURL = fetched.url
+                // Adding a mint never ends onboarding by itself: the first-mint
+                // step hands off through the ASCII curtain, which calls
+                // completeOnboarding() once it has full cover. Flipping the gate
+                // here let the wallet show through for the curtain's first frames.
+                loadCachedState(needsOnboarding = mutableState.value.needsOnboarding)
+                addedMintUrl = fetched.url
             }
-            // Connect and commit first so the Mints view responds promptly.
-            // NUT-09 recovery starts below on the app-lifetime scope and
-            // refreshes balances/history after it completes.
-            gateway.ensureWallet(normalized)
-            val fetched = gateway.fetchMintInfo(normalized)
-                ?: throw IllegalStateException("Mint did not return info via CDK.")
-            val updated = mutableState.value.mints + fetched
-            walletStore.setMintRemoved(normalized, removed = false)
-            mintInfoRefresher.recordChecked(fetched.url)
-            walletStore.saveMints(updated)
-            if (mutableState.value.activeMint == null) walletStore.activeMintURL = fetched.url
-            // Adding a mint never ends onboarding by itself: the first-mint
-            // step hands off through the ASCII curtain, which calls
-            // completeOnboarding() once it has full cover. Flipping the gate
-            // here let the wallet show through for the curtain's first frames.
-            loadCachedState(needsOnboarding = mutableState.value.needsOnboarding)
-            addedMintUrl = fetched.url
-        }
 
-        addedMintUrl?.let { mintUrl ->
-            scope.launch {
-                if (mutableState.value.mints.none { it.url == mintUrl }) return@launch
+            addedMintUrl?.let { mintUrl ->
+                scope.launch {
+                    if (mutableState.value.mints.none { it.url == mintUrl }) return@launch
 
-                runCatching {
-                    restoreProofsForAddedMint(
-                        mintUrl = mintUrl,
-                        restoreMint = { withContext(Dispatchers.IO) { gateway.restoreMint(it) } },
-                    )
-                    if (mutableState.value.mints.none { it.url == mintUrl }) return@runCatching
-                    refreshBalance()
-                    loadTransactions()
-                }.onSuccess {
-                    AppLogger.wallet.info("Background restore completed for added mint $mintUrl")
-                }.onFailure { error ->
-                    AppLogger.wallet.error("Background restore failed for added mint $mintUrl", error)
+                    runCatching {
+                        restoreProofsForAddedMint(
+                            mintUrl = mintUrl,
+                            restoreMint = { withContext(Dispatchers.IO) { gateway.restoreMint(it) } },
+                        )
+                        if (mutableState.value.mints.none { it.url == mintUrl }) return@runCatching
+                        refreshBalance()
+                        loadTransactions()
+                    }.onSuccess {
+                        AppLogger.wallet.info("Background restore completed for added mint $mintUrl")
+                    }.onFailure { error ->
+                        AppLogger.wallet.error("Background restore failed for added mint $mintUrl", error)
+                    }
                 }
             }
-        }
-        if (externalServicesEnabled) {
-            scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
-        }
+            if (externalServicesEnabled) {
+                scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
+            }
+        }.await()
     }
 
     suspend fun removeMint(mint: MintInfo) {
@@ -1574,6 +1590,10 @@ class WalletManager(
         targetMintUrl: String,
     ): CashuRequestAcquireResult = withLoadingResult {
         val trackedTargetMintUrl = ensureMintTracked(targetMintUrl)
+        // Refresh live balances before computing the shortfall so we neither
+        // under-fund from a stale-high cache nor mint an unnecessary 1 sat if
+        // the target mint already holds enough balance.
+        refreshBalance()
         val inputFeePpk = try {
             gateway.activeMintInputFeePpk(trackedTargetMintUrl)
         } catch (cancellation: CancellationException) {
@@ -1581,7 +1601,22 @@ class WalletManager(
         } catch (_: Throwable) {
             null
         }
-        val mintAmount = cashuRequestTopUpAmount(amountSats, inputFeePpk)
+        // Only the shortfall: a held target's balance counts toward the request.
+        val normalizedTarget = normalizedMintUrlForSelection(trackedTargetMintUrl)
+        val heldBalance = mutableState.value.mints
+            .firstOrNull { normalizedMintUrlForSelection(it.url) == normalizedTarget }
+            ?.balance ?: 0L
+        val shortfall = cashuRequestTopUpShortfall(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
+        if (shortfall == 0L) {
+            payCashuPaymentRequestAndRefresh(
+                encoded, amountSats, trackedTargetMintUrl,
+                payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
+                refreshBalance = { refreshBalance() },
+                loadTransactions = { loadTransactions(includeRemoteObservations = false) },
+            )
+            return@withLoadingResult CashuRequestAcquireResult.Paid(null)
+        }
+        val mintAmount = shortfall
         val targetQuote = gateway.createMintQuote(
             amount = mintAmount,
             method = PaymentMethodKind.Bolt11,
@@ -1631,12 +1666,16 @@ class WalletManager(
         refreshBalance()
         loadTransactions(includeRemoteObservations = false)
 
-        finishCashuRequestTopUpAndPayInternal(
-            encoded = encoded,
-            amountSats = amountSats,
-            targetMintUrl = trackedTargetMintUrl,
-            quoteId = targetQuote.id,
-        )
+        try {
+            finishCashuRequestTopUpAndPayInternal(
+                encoded = encoded,
+                amountSats = amountSats,
+                targetMintUrl = trackedTargetMintUrl,
+                quoteId = targetQuote.id,
+            )
+        } catch (_: CashuRequestMintSettling) {
+            throw CashuRequestMintSettling(fundingConfirmation.result)
+        }
         CashuRequestAcquireResult.Paid(fundingConfirmation.result)
     }
 
@@ -1658,20 +1697,16 @@ class WalletManager(
         targetMintUrl: String,
         quoteId: String,
     ) {
+        // Throws CashuRequestMintSettling if issuance hasn't completed yet.
+        // Once this returns, proofs are issued — do not mislabel a subsequent
+        // insufficient-balance error as still settling (retrying would double-melt).
         mintCashuRequestTopUpWithRetries(quoteId)
-        try {
-            payCashuPaymentRequestAndRefresh(
-                encoded, amountSats, targetMintUrl,
-                payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
-                refreshBalance = { refreshBalance() },
-                loadTransactions = { loadTransactions(includeRemoteObservations = false) },
-            )
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: Throwable) {
-            if (failure.isInsufficientBalance) throw CashuRequestMintSettling()
-            throw failure
-        }
+        payCashuPaymentRequestAndRefresh(
+            encoded, amountSats, targetMintUrl,
+            payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
+            refreshBalance = { refreshBalance() },
+            loadTransactions = { loadTransactions(includeRemoteObservations = false) },
+        )
     }
 
     private suspend fun mintCashuRequestTopUpWithRetries(quoteId: String) {

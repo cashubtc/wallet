@@ -1,11 +1,15 @@
 package com.cashu.me.ui.send
 
 import android.content.ClipboardManager
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.PendingTokenClaimNotice
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,7 +22,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,21 +37,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,12 +57,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -76,17 +72,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.PendingTokenClaimCheckResult
@@ -107,10 +98,6 @@ import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
 import com.cashu.me.ui.components.AmountNoteLine
 import com.cashu.me.ui.components.AmountNoteLinePlaceholder
-import com.cashu.me.ui.components.CashuTextField
-import com.cashu.me.ui.components.GhostButton
-import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.MintSelectorDirection
@@ -118,10 +105,11 @@ import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.NumberPadFooter
+import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SheetHeader
-import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.TwoFaceScreen
 import com.cashu.me.ui.components.UnitPickerSheet
@@ -136,15 +124,34 @@ import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.statusSwap
-import com.cashu.me.ui.theme.withMonoDigits
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.Core.PendingSendRecovery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.cashu.me.ui.components.rememberCopyAction
+import com.cashu.me.ui.components.rememberAccessibilityAnnouncer
+import com.cashu.me.ui.components.spokenText
+import com.cashu.me.ui.components.NoteRevealSpec
+import com.cashu.me.ui.components.NoteDismissSpec
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // Inline status icons inside dense rows — smaller than the standard 20dp body icon.
 private val CHECKING_PROGRESS_SIZE = 14.dp
+
+// The locked-to block opens and closes without bounce, closing a touch faster
+// than it opens (DetailNotes uses the same pair).
+private val P2pkChipRevealSpec = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMediumLow,
+    visibilityThreshold = IntSize.VisibilityThreshold,
+)
+private val P2pkChipDismissSpec = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMedium,
+    visibilityThreshold = IntSize.VisibilityThreshold,
+)
 
 internal object LockEcashCopy {
     const val Label = "Lock ecash"
@@ -268,6 +275,7 @@ fun SendEcashScreen(
         unitDecimals = currency.decimals,
         preferredPrimary = settings.amountDisplayPrimary,
         btcPrice = entryFiatPrice ?: 0.0,
+        fiatCurrencyCode = priceState.currencyCode,
     )
     var previousAmountEntryContext by remember { mutableStateOf(amountEntryContext) }
     val amountValue = amountEntryContext.amountBaseUnits(amount)
@@ -383,13 +391,13 @@ fun SendEcashScreen(
                         onClick = { onScanP2pk(currentDraft()) },
                     )
                     if (activeMint?.supportsMultipleUnits == true) {
-                        androidx.compose.material3.TextButton(onClick = { unitPickerOpen = true }) {
-                            Text(
-                                text = effectiveUnit.uppercase(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        // A toolbar action: the shared compact text action.
+                        GhostButton(
+                            text = effectiveUnit.uppercase(),
+                            onClick = { unitPickerOpen = true },
+                            context = TextButtonContext.Compact,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             },
@@ -567,7 +575,6 @@ fun SendEcashScreen(
                 amount = ""
                 nonSatBalance = null
                 errorText = null
-                pickerOpen = false
             },
             onDismiss = { pickerOpen = false },
         )
@@ -585,13 +592,13 @@ fun SendEcashScreen(
                     nonSatBalance = null
                     errorText = null
                 }
-                unitPickerOpen = false
             },
             onDismiss = { unitPickerOpen = false },
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun InputFace(
     amount: String,
@@ -706,13 +713,32 @@ private fun InputFace(
                 }
             }
 
-            confirmedP2pkPubkey?.let { pubkey ->
-                P2pkRecipientConfirmation(
-                    confirmedPubkey = pubkey,
-                    recipientIsPrimaryKey = p2pkRecipientIsPrimaryKey,
-                    onEditRecipient = onEditP2pkRecipient,
-                    onRemoveRecipient = onRemoveP2pkRecipient,
-                )
+            // The lock arrives and leaves as a block: its height opens and
+            // closes on a spring with no bounce, so the amount above glides to
+            // its new centre instead of jumping a row in one frame, and nothing
+            // overshoots (Expressive's spatial springs would). Removed, it keeps
+            // showing the key it had while it closes, and takes no second press
+            // on its X or its row (iOS: the chip's opacity and move on reflow).
+            var shownP2pkPubkey by remember { mutableStateOf(confirmedP2pkPubkey) }
+            if (confirmedP2pkPubkey != null) shownP2pkPubkey = confirmedP2pkPubkey
+            AnimatedVisibility(
+                visible = confirmedP2pkPubkey != null,
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                    expandVertically(P2pkChipRevealSpec, expandFrom = Alignment.Top),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    shrinkVertically(P2pkChipDismissSpec, shrinkTowards = Alignment.Top),
+                label = "p2pk-recipient",
+            ) {
+                shownP2pkPubkey?.let { pubkey ->
+                    Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+                        P2pkRecipientConfirmation(
+                            confirmedPubkey = pubkey,
+                            recipientIsPrimaryKey = p2pkRecipientIsPrimaryKey,
+                            onEditRecipient = onEditP2pkRecipient,
+                            onRemoveRecipient = onRemoveP2pkRecipient,
+                        )
+                    }
+                }
             }
         }
 
@@ -949,10 +975,10 @@ private fun GeneratedFace(
     fiatLabel: String?,
     onDone: () -> Unit,
 ) {
-    val clipboard = LocalClipboardManager.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val scope = rememberCoroutineScope()
     var claimState: ClaimState by remember(result.token) { mutableStateOf(ClaimState.Pending) }
+    val announce = rememberAccessibilityAnnouncer()
     var manualCheckResult: PendingTokenClaimCheckResult? by remember(result.token) {
         mutableStateOf(null)
     }
@@ -1020,8 +1046,9 @@ private fun GeneratedFace(
         } else {
 
     // Scroll region + pinned footer, mirroring iOS (ScrollView with the Copy
-    // button outside it) and TransactionDetailScreen's Copy action.
-    Column(modifier = Modifier.fillMaxSize()) {
+    // button outside it) and TransactionDetailScreen's Copy action. Fading
+    // out under Claimed, its QR, Copy and Check Status take no taps.
+    Column(modifier = Modifier.fillMaxSize().then(inertWhileLeaving())) {
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -1042,12 +1069,20 @@ private fun GeneratedFace(
             // The amount and its status line share one slot so "Checking…" can
             // grow in and shrink away (with its own gap) when polling starts or
             // gives up; removing it outright hopped the rows below up a line.
+            // Only for the automatic check: a manual check already shows its
+            // spinner in the Check Status button, and a second line here pushed
+            // the rows down, then gave way to the result notice, so they moved
+            // twice.
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 PaymentConfirmationAmount(presentation = amountPresentation, generatedReceipt = true)
                 AnimatedVisibility(
-                    visible = claimState == ClaimState.Checking,
-                    enter = fadeIn(tween(220)) + expandVertically(tween(220)),
-                    exit = fadeOut(tween(220)) + shrinkVertically(tween(220)),
+                    visible = pollingEnabled && claimState == ClaimState.Checking,
+                    // The notes' reveal: it opens on the effects fade and
+                    // closes faster than it came, as a note after rows does.
+                    enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                        expandVertically(NoteRevealSpec),
+                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                        shrinkVertically(NoteDismissSpec),
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(CashuTheme.spacing.loose))
@@ -1096,10 +1131,7 @@ private fun GeneratedFace(
             // iOS's non-prominent glass capsule; adapts to light/dark.
             PrimaryButton(
                 text = "Copy",
-                onClick = {
-                    clipboard.setText(AnnotatedString(result.token))
-                    confirmationToastController?.show("Copied ecash token")
-                },
+                onClick = { copyAction.copy(result.token, "Copied ecash token", label = "Cashu token") },
                 colors = neutralActionButtonColors(),
             )
             if (!pollingEnabled) {
@@ -1111,18 +1143,25 @@ private fun GeneratedFace(
                     text = if (claimState == ClaimState.Checking) "Checking…" else "Check Status",
                     onClick = {
                         claimState = ClaimState.Checking
-                        manualCheckResult = null
+                        // The last result stays on screen until the new one
+                        // arrives, so nothing hops while the check runs.
                         scope.launch {
                             val outcome = checkGeneratedTokenClaim(
                                 walletManager = walletManager,
                                 token = result.token,
                                 mintUrl = mintUrl,
                             )
+                            if (outcome == manualCheckResult) outcome.spokenText()?.let(announce)
                             manualCheckResult = outcome
-                            claimState = if (outcome == PendingTokenClaimCheckResult.Claimed) {
-                                ClaimState.Claimed
-                            } else {
-                                ClaimState.Pending
+                            // The watcher may have seen the claim while this
+                            // check was out: its late "not yet" must not take
+                            // the Claimed receipt back to the token.
+                            if (claimState != ClaimState.Claimed) {
+                                claimState = if (outcome == PendingTokenClaimCheckResult.Claimed) {
+                                    ClaimState.Claimed
+                                } else {
+                                    ClaimState.Pending
+                                }
                             }
                         }
                     },

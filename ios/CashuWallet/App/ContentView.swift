@@ -20,12 +20,14 @@ struct ContentView: View {
         // cold-launch LoadingView → root swap stays instant for returning users.
         ZStack {
             if walletManager.isInitialized {
+                // The root on its way out stops taking touches, so a tap in the
+                // fade cannot open a sheet on a wallet that was just deleted.
                 if walletManager.needsOnboarding {
                     OnboardingView()
-                        .transition(.opacity)
+                        .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 } else {
                     MainTabView()
-                        .transition(.opacity)
+                        .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 }
             } else {
                 LoadingView()
@@ -57,11 +59,15 @@ struct ContentView: View {
             coverView(for: cover)
         }
         .onChange(of: navigationManager.activeFlowCover?.id) { presentedCoverChanged() }
-        .onChange(of: navigationManager.heldDeepLinkTokens) { presentInterruptsIfIdle() }
+        .onChange(of: navigationManager.heldDeepLinks) { presentInterruptsIfIdle() }
         .onChange(of: navigationManager.isFlowSurfaceOpen) { presentInterruptsIfIdle() }
         .onChange(of: walletManager.isRuntimeReady, initial: true) { presentInterruptsIfIdle() }
         .onChange(of: cashuRequestListener.heldForApproval) { presentInterruptsIfIdle() }
         .onChange(of: appLock.isLocked) { presentInterruptsIfIdle() }
+        // A token deep-linked during onboarding waits for the wallet, and for
+        // the handoff curtain to clear, rather than covering it mid-play.
+        .onChange(of: walletManager.needsOnboarding) { presentInterruptsIfIdle() }
+        .onChange(of: handoff.session == nil) { presentInterruptsIfIdle() }
         .onAppear { presentInterruptsIfIdle() }
         .environmentObject(handoff)
     }
@@ -109,7 +115,7 @@ struct ContentView: View {
         lastPresentedCover = current
     }
 
-    /// Present the next queued unprompted surface (deep-linked token, incoming
+    /// Present the next queued unprompted surface (deep-linked payload, incoming
     /// NUT-18 approval) once every flow surface is idle — the iOS mirror of
     /// Android's shell idle gate. Nothing is dropped: skipped items re-present
     /// on the next idle transition, and a NUT-18 payment additionally stays
@@ -117,10 +123,11 @@ struct ContentView: View {
     private func presentInterruptsIfIdle() {
         guard walletManager.isRuntimeReady,
               !walletManager.needsOnboarding,
+              handoff.session == nil,
               !appLock.isLocked,
               !navigationManager.isFlowSurfaceOpen else { return }
-        if let token = navigationManager.consumeHeldDeepLinkToken() {
-            navigationManager.present(.cover(.receiveToken(token)))
+        if let deepLink = navigationManager.consumeHeldDeepLink() {
+            navigationManager.present(NavigationManager.surface(for: deepLink))
         } else if let held = cashuRequestListener.heldForApproval {
             navigationManager.present(.cover(.heldApproval(held)))
         }
@@ -132,7 +139,7 @@ struct LoadingView: View {
         VStack(spacing: 20) {
             ProgressView()
                 .scaleEffect(1.5)
-            Text("Loading Wallet...")
+            Text("Loading Wallet…")
                 .font(.headline)
                 .foregroundStyle(.secondary)
         }
@@ -141,6 +148,7 @@ struct LoadingView: View {
 
 struct MainTabView: View {
     @EnvironmentObject var walletManager: WalletManager
+    @EnvironmentObject var navigationManager: NavigationManager
     @State private var selectedTab: Tab
 
     enum Tab {
@@ -183,6 +191,16 @@ struct MainTabView: View {
                 .tag(Tab.mints)
             
         }
+        // Leaving the wallet (the History tab, View all activity) while a
+        // sheet hands off drops the page it was handing off to, so it does
+        // not open on the way back to the wallet.
+        .onChange(of: selectedTab) { _, tab in
+            if tab != .wallet { navigationManager.cancelPendingSurface() }
+        }
+        // Host flow sheets at the TabView level so deep links (such as
+        // `cashu:creq...`) can present Send over whichever tab is active
+        // instead of failing silently when Wallet is not selected.
+        .walletFlowSheets(onViewHistory: { selectedTab = .history })
     }
 
     @ViewBuilder

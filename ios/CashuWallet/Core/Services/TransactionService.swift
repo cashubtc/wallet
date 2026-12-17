@@ -26,6 +26,16 @@ class TransactionService: ObservableObject {
     /// reset, so an empty list can be told apart from one not read yet.
     @Published private(set) var hasLoadedTransactions = false
 
+    #if DEBUG
+    /// Publishes fixture rows as a finished load, for the debug component
+    /// catalog: with no wallet behind it, an empty list must still read as
+    /// loaded so the empty states show.
+    func publishCatalogTransactions(_ rows: [WalletTransaction]) {
+        transactions = rows
+        hasLoadedTransactions = true
+    }
+    #endif
+
     // MARK: - Private Properties
 
     private let walletRepository: () -> WalletRepository?

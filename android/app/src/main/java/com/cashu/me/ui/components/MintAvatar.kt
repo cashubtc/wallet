@@ -17,10 +17,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +35,9 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.cashu.me.Core.MintLogoBitmapCache
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.ui.theme.atSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private const val MintAvatarFadeMs = 250
 
@@ -128,9 +129,52 @@ fun MintAvatar(
 
 private val HeroAvatarShape = RoundedCornerShape(16.dp)
 
+private const val MonogramScale = 0.42f
+
+/**
+ * The first character a reader sees in [name], upper-cased, or null for a
+ * blank name. A mint name can open with an emoji (some built from several
+ * code points joined together) or a letter with a combining accent, so this
+ * takes the whole first character rather than the first UTF-16 unit, which
+ * would be half an emoji. Written out rather than left to BreakIterator,
+ * whose grouping of emoji differs between Java versions.
+ */
+internal fun mintMonogram(name: String): String? {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return null
+    var end = Character.charCount(trimmed.codePointAt(0))
+    val first = trimmed.codePointAt(0)
+    // Two regional indicators make one flag.
+    if (first in 0x1F1E6..0x1F1FF && end < trimmed.length) {
+        val next = trimmed.codePointAt(end)
+        if (next in 0x1F1E6..0x1F1FF) return trimmed.substring(0, end + Character.charCount(next))
+    }
+    while (end < trimmed.length) {
+        val next = trimmed.codePointAt(end)
+        val extends = when {
+            next == 0x200D -> {
+                // A joiner carries the next code point into the same character.
+                val joined = end + Character.charCount(next)
+                end = if (joined < trimmed.length) joined + Character.charCount(trimmed.codePointAt(joined)) else joined
+                continue
+            }
+            next in 0xFE00..0xFE0F -> true // variation selectors
+            next in 0x1F3FB..0x1F3FF -> true // skin tones
+            next in 0xE0020..0xE007F -> true // tag characters
+            else -> when (Character.getType(next).toByte()) {
+                Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK -> true
+                else -> false
+            }
+        }
+        if (!extends) break
+        end += Character.charCount(next)
+    }
+    return trimmed.substring(0, end).uppercase()
+}
+
 @Composable
 private fun GeneratedFallback(mint: MintInfo, size: Dp, bankGlyph: Boolean) {
-    val initial = mint.name.trim().firstOrNull()?.uppercase()
+    val initial = mintMonogram(mint.name)
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = Modifier
@@ -146,10 +190,16 @@ private fun GeneratedFallback(mint: MintInfo, size: Dp, bankGlyph: Boolean) {
                 modifier = Modifier.size(size * 0.45f),
             )
         } else {
+            // The letter belongs to the circle, like the logo it stands in for:
+            // sized from the avatar (iOS `size * 0.42`) rather than the text
+            // setting, which pushed it out of the 22dp circle at large text.
+            val letterSize = with(LocalDensity.current) { (size * MonogramScale).toSp() }
             Text(
                 text = initial,
                 color = ink,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleMedium.atSize(letterSize, leading = 1.2f)
+                    .copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
             )
         }
     }

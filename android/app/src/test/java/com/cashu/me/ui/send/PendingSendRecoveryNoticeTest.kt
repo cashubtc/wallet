@@ -76,4 +76,13 @@ class PendingSendRecoveryNoticeTest {
         assertNull(notice(snapshot(SendRecoveryOutcome.Unverified)))
         assertNull(notice(snapshot(SendRecoveryOutcome.Unverified), checkedOnly = false, returned = ReclaimedEcash(16, 0)))
     }
+
+    @Test
+    fun tokenRowReadsItsLabelAndShortValueLikeVoiceOver() {
+        assertEquals(
+            "Token, cashuBo1…abcdef",
+            pendingTokenRowDescription("cashuBo1" + "x".repeat(40) + "abcdef"),
+        )
+        assertEquals("Token, cashuA", pendingTokenRowDescription("cashuA"))
+    }
 }

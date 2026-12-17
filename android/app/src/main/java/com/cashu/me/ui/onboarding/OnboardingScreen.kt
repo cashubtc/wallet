@@ -1,7 +1,5 @@
 package com.cashu.me.ui.onboarding
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -87,7 +85,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag as semanticsTestTag
 import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,10 +102,10 @@ import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.IconSwap
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.animatedBlur
 import com.cashu.me.ui.components.morphBlur
@@ -131,14 +128,20 @@ import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.scaledBy
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberAppeared
+import com.cashu.me.ui.components.inertWhileLeaving
+import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.theme.riseIn
 import com.cashu.me.ui.theme.withSlashedZero
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // ---------------------------------------------------------------------------
 // iOS OnboardingView parity. Source of truth: ios/CashuWallet/Views/Main/
@@ -198,7 +201,9 @@ private val FirstMintSpinnerSize = 18.dp
 
 /** Hoisted first-mint selection state — the chassis reads the Continue rule
  * and commits pending drafts while the stage renders the list. */
-internal class FirstMintSelectionState {
+internal class FirstMintSelectionState(
+    private val allowCleartextLocalTestMints: Boolean = false,
+) {
     var selected by mutableStateOf(setOf<String>())
         private set
     var customUrls by mutableStateOf(listOf<String>())
@@ -216,7 +221,7 @@ internal class FirstMintSelectionState {
 
     fun commitCustomUrl() {
         val existing = RecommendedMints.map { it.url } + customUrls
-        val result = customDraft.stage(existing)
+        val result = customDraft.stage(existing, allowCleartextLocalTestMints)
         customDraft = result.draft
         val normalized = result.stagedUrl ?: return
         customUrls = customUrls + normalized
@@ -242,6 +247,7 @@ internal fun OnboardingScreen(
     walletManager: WalletManager,
     nostrMintBackupService: NostrMintBackupService,
     handoff: OnboardingHandoffController,
+    allowCleartextLocalTestMints: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -260,7 +266,9 @@ internal fun OnboardingScreen(
     val seedClipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
     var seedAcknowledged by remember { mutableStateOf(false) }
-    val firstMint = remember { FirstMintSelectionState() }
+    val firstMint = remember(allowCleartextLocalTestMints) {
+        FirstMintSelectionState(allowCleartextLocalTestMints)
+    }
     // First-mint completion state (wallet installs once, then mints add sequentially).
     var walletInstalled by remember { mutableStateOf(false) }
     val walletInstallMutex = remember { Mutex() }
@@ -547,14 +555,11 @@ internal fun OnboardingScreen(
                 if (!finishing) step = OnboardingStep.ShowMnemonic(current.mnemonic)
             OnboardingStep.RestoreMethod -> step = OnboardingStep.Welcome
             OnboardingStep.RestoreInput -> if (!restoring) {
-                // Same sequenced exit as the on-screen back button.
+                // The on-screen back button's exit: the step changes on the
+                // press and the keyboard drops alongside it. A delay here made
+                // Back wait, and a second Back inside it was lost.
                 focusManager.clearFocus()
-                scope.launch {
-                    delay(250)
-                    if (step == OnboardingStep.RestoreInput) {
-                        step = OnboardingStep.RestoreMethod
-                    }
-                }
+                step = OnboardingStep.RestoreMethod
             }
             is OnboardingStep.RestoreMints -> {
                 restoreMintsStaging.reset()
@@ -684,7 +689,11 @@ internal fun OnboardingScreen(
                                 enterSpec = stageEnterSpec,
                                 exitSpec = stageExitSpec,
                             ),
-                        ),
+                        )
+                        // The stage being left keeps no live controls while it
+                        // fades: a press where the arriving stage has nothing
+                        // focused the old seed field or picked an old mint row.
+                        .then(inertWhileLeaving()),
                 ) {
                     when (current) {
                         OnboardingStep.Welcome -> WelcomeStageContent(
@@ -790,6 +799,10 @@ internal fun OnboardingScreen(
                                     }
                                 },
                                 errorText = restoreError,
+                                // Off once Back has left the step: the stage
+                                // fading out must not take focus and raise
+                                // the keyboard when its delayed autofocus lands.
+                                autoFocus = step == OnboardingStep.RestoreInput,
                                 modifier = Modifier
                                     .riseIn(restoreInputAppeared, index = 1)
                                     .weight(1f)
@@ -1082,7 +1095,9 @@ private fun OnboardingInfoSheet(title: String, paragraphs: List<String>, onDismi
                 }
             }
             Spacer(Modifier.height(CashuTheme.spacing.comfortable))
-            PrimaryButton(text = "Got it", onClick = onDismiss)
+            // Dismissal-only, so the quiet second-choice button, like the
+            // Locked Ecash explainer's Got it (iOS uses the same style).
+            SecondaryButton(text = "Got it", onClick = onDismiss)
         }
     }
 }
@@ -1175,8 +1190,7 @@ internal fun ShowMnemonicStageContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val clipboard = LocalClipboardManager.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val haptics = LocalHapticFeedback.current
     val words = remember(mnemonic) { mnemonic.trim().split(' ').filter { it.isNotBlank() } }
 
@@ -1242,8 +1256,12 @@ internal fun ShowMnemonicStageContent(
                 text = "Copy",
                 leadingIcon = Icons.Outlined.ContentCopy,
                 onClick = {
-                    clipboard.setText(AnnotatedString(words.joinToString(" ")))
-                    confirmationToastController?.show("Copied recovery phrase")
+                    copyAction.copy(
+                        words.joinToString(" "),
+                        "Copied recovery phrase",
+                        label = "Recovery phrase",
+                        sensitive = true,
+                    )
                 },
                 // The card edge already separates the link from the words, so
                 // the total gap is 16 (snug + snug), not the bare grid's 20.
@@ -1618,21 +1636,33 @@ private fun FirstMintList(
                 // below is a different thing: by then the mint is staged, so
                 // the message is about the staged row, not the text.
                 supportingText = state.customDraft.error,
+                // The enter key adds the mint, as the arrow does.
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { if (state.customDraft.input.isNotBlank()) state.commitCustomUrl() },
                 ),
                 trailingIcon = {
+                    // Paste and Add mint take each other's spot, so each one
+                    // settles first: a double tap on Paste must not add the
+                    // mint it pasted.
                     if (state.customDraft.input.isBlank()) {
-                        IconButton(onClick = {
-                            clipboard.getText()?.text?.let {
-                                state.customDraft = state.customDraft.updateInput(it.trim())
-                            }
-                        }) {
+                        IconButton(
+                            onClick = {
+                                clipboard.getText()?.text?.let {
+                                    state.customDraft = state.customDraft.updateInput(it.trim())
+                                }
+                            },
+                            modifier = Modifier.settlesBeforePresses(),
+                        ) {
                             Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste")
                         }
                     } else {
-                        IconButton(onClick = state::commitCustomUrl) {
+                        IconButton(onClick = state::commitCustomUrl, modifier = Modifier.settlesBeforePresses()) {
                             Icon(Icons.Outlined.ArrowCircleRight, contentDescription = "Add mint")
                         }
                     }

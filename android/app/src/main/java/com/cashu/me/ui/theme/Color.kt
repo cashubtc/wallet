@@ -133,6 +133,12 @@ data class CashuColors(
     // turns the white canvas a heavy grey. Light mode uses the 20% that iOS
     // dims its sheets by, so the two apps match. Dark keeps Material's 32%.
     val sheetScrim: Color,
+    // The floating tab bar, drawn as the iPhone's is (iOS 26 `TabView`) but
+    // flat: a filled capsule, a faint edge, and the chosen tab on a grey pill.
+    // Values measured from the iPhone's bar, as felt's Android bar uses them.
+    val tabBarFill: Color,
+    val tabBarEdge: Color,
+    val tabBarSelection: Color,
 )
 
 internal val LightCashuColors = CashuColors(
@@ -149,6 +155,9 @@ internal val LightCashuColors = CashuColors(
     canvasDivider = Color(0xFFEBEBEB),
     compactSheetContainer = Color(0xFFF7F7F7),
     sheetScrim = Color.Black.copy(alpha = 0.20f),
+    tabBarFill = Color(0xFFFCFCFC),
+    tabBarEdge = Color.Black.copy(alpha = 0.12f),
+    tabBarSelection = Color(0xFFE8E8E8),
 )
 
 internal val DarkCashuColors = CashuColors(
@@ -166,6 +175,9 @@ internal val DarkCashuColors = CashuColors(
     canvasDivider = Color(0xFF262626),
     compactSheetContainer = Color(0xFF141414),
     sheetScrim = Color.Black.copy(alpha = 0.32f),
+    tabBarFill = Color(0xFF1C1C1E),
+    tabBarEdge = Color.White.copy(alpha = 0.12f),
+    tabBarSelection = Color.White.copy(alpha = 0.14f),
 )
 
 val LocalCashuColors = compositionLocalOf { LightCashuColors }

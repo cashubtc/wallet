@@ -1,7 +1,6 @@
 package com.cashu.me.ui.settings
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.Core.Wallet.ActionErrorMessages
 
 import androidx.compose.foundation.layout.Column
@@ -40,9 +39,12 @@ import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.SettingsFooterText
-import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * One device-only key, with everything you can do to it laid out as plain rows —
@@ -79,7 +81,7 @@ fun DeviceKeyDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(displayName, style = MaterialTheme.typography.titleMedium) },
+                title = { Text(displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         ToolbarIcon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -95,6 +97,11 @@ fun DeviceKeyDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // Pads for the keyboard, so a focused field scrolls into view
+                // above it instead of the whole window panning up under the
+                // status bar.
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState()),
         ) {
             Spacer(Modifier.height(CashuTheme.spacing.snug))
@@ -185,7 +192,7 @@ fun DeviceKeyDetailScreen(
     }
 
     activeQr?.let { content ->
-        QrDetailSheet(title = "Key", content = content, onDismiss = { activeQr = null })
+        QrDetailSheet(title = "Key", content = content, copiedMessage = "Copied key", onDismiss = { activeQr = null })
     }
     if (showPrivateKeyBackup) {
         PrivateKeyRevealSheet(

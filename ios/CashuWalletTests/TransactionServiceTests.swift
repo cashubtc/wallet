@@ -63,6 +63,38 @@ final class TransactionServiceTests: XCTestCase {
         )
     }
 
+    func testPendingLightningPaymentIsNotTitledPaidUntilItSettles() {
+        var payment = WalletTransaction(id: "melt", amount: 21, type: .outgoing, kind: .lightning,
+                                        date: Date(), memo: nil, status: .pending)
+        XCTAssertTrue(payment.isPendingLightningPayment)
+        XCTAssertEqual(payment.displayTitle, "Lightning payment")
+        XCTAssertEqual(payment.displayStatusText, "Pending")
+        XCTAssertTrue(payment.isUnsettled, "The muted amount marks it pending")
+        payment.status = .completed
+        XCTAssertEqual(payment.displayTitle, "Lightning paid")
+        payment.status = .failed
+        XCTAssertEqual(payment.displayTitle, "Payment failed")
+        XCTAssertTrue(payment.showsFailure)
+        // A Lightning invoice waiting to be paid to the wallet keeps its own title.
+        let invoice = WalletTransaction(id: "mint", amount: 21, type: .incoming, kind: .lightning,
+                                        date: Date(), memo: nil, status: .pending)
+        XCTAssertFalse(invoice.isPendingLightningPayment)
+    }
+
+    func testReclaimedEcashReadsAsReclaimedNotFailed() {
+        let reclaimed = WalletTransaction(id: "send", amount: 21, type: .outgoing, kind: .ecash,
+                                          date: Date(), memo: nil, status: .failed)
+        XCTAssertTrue(reclaimed.isReclaimedEcash)
+        XCTAssertFalse(reclaimed.showsFailure)
+        XCTAssertEqual(reclaimed.displayTitle, "Ecash reclaimed")
+        XCTAssertEqual(reclaimed.displayStatusText, "Reclaimed")
+        XCTAssertTrue(HistorySearch.matches(query: "reclaimed", transaction: reclaimed))
+        let failedPayment = WalletTransaction(id: "melt", amount: 21, type: .outgoing, kind: .lightning,
+                                              date: Date(), memo: nil, status: .failed)
+        XCTAssertFalse(failedPayment.isReclaimedEcash)
+        XCTAssertEqual(failedPayment.displayStatusText, "Failed")
+    }
+
     func testRecentIncludesPendingOnchainInBothDirections() {
         let deposit = WalletTransaction(id: "deposit", amount: 42, type: .incoming, kind: .onchain,
                                         date: Date(), memo: nil, status: .pending)

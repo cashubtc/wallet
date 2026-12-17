@@ -11,7 +11,6 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import com.cashu.me.Core.AmountFormatter
@@ -422,7 +421,7 @@ internal fun TokenClaimTerminal(
         // Terminal outcomes (already redeemed) can't be retried — offer Done;
         // anything else returns to Review for another attempt.
         doneLabel = if (status is TokenClaimStatus.Failed && !status.message.isTerminal) {
-            "Try again"
+            "Try Again"
         } else {
             "Done"
         },

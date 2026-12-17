@@ -1,9 +1,6 @@
 package com.cashu.me.ui.settings
 
-import android.content.ClipData
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -46,8 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +53,6 @@ import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.WalletState
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.NoticeSeverity
@@ -72,6 +66,10 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withSlashedZero
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 internal enum class LightningAddressSetupStatus {
     Ready,
@@ -117,14 +115,14 @@ fun LightningScreen(
     val npcState by npcService.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboard.current
-    val toast = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     LaunchedEffect(npcService) { npcService.initializeIfEnabled() }
 
     var mintPickerOpen by remember { mutableStateOf(false) }
     var addressQrOpen by remember { mutableStateOf(false) }
     var retryingSetup by remember { mutableStateOf(false) }
     var setupRecoveryError by remember { mutableStateOf<String?>(null) }
+    var pullChecking by remember { mutableStateOf(false) }
 
     // The address (and everything downstream of it) only shows while the
     // feature is on — the key derivation runs at startup regardless, so the
@@ -147,105 +145,126 @@ fun LightningScreen(
             )
         },
     ) { padding ->
-        Column(
+        // Pull to check for payments, as on iOS; it runs the same check as
+        // the Check for payments row and ends when that check does.
+        PullToRefreshBox(
+            isRefreshing = pullChecking,
+            onRefresh = {
+                if (!pullChecking) {
+                    pullChecking = true
+                    scope.launch {
+                        try {
+                            npcService.refreshPayments()
+                        } finally {
+                            pullChecking = false
+                        }
+                    }
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState()),
+                .padding(padding),
         ) {
-            // Rows, headers and footers stack with no gap, as iOS's settings groups do.
-            SectionHeader("Lightning address")
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
             ) {
-                ToggleRow(
-                    title = LightningAddressSettingsCopy.EnableTitle,
-                    checked = npcState.isEnabled,
-                    onCheckedChange = { npcService.setEnabled(it) },
-                )
-                if (addressReady) {
-                    LightningAddressRow(
-                        address = npcState.lightningAddress,
-                        onCopy = {
-                            scope.launch {
-                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Lightning Address", npcState.lightningAddress)))
-                                toast?.show("Copied Lightning address")
-                            }
-                        },
-                        onShowQr = { addressQrOpen = true },
-                    )
-                }
-                // Status footer slot — mutually exclusive, mirroring iOS: help
-                // copy while off, the error when one is set, setup feedback
-                // while the address is still being derived.
-                when {
-                    !npcState.isEnabled ->
-                        SettingsFooterText(LightningAddressSettingsCopy.EnableSubtitle)
-                    npcState.errorMessage != null -> InlineNotice(
-                        text = npcState.errorMessage!!,
-                        modifier = Modifier.padding(
-                            horizontal = CashuTheme.spacing.comfortable,
-                            vertical = CashuTheme.spacing.snug,
-                        ),
-                        severity = NoticeSeverity.Error,
-                    )
-                    npcState.lightningAddress.isBlank() -> LightningAddressSetupFeedback(
-                        status = lightningAddressSetupStatus(walletState, npcState),
-                        retrying = retryingSetup,
-                        recoveryError = setupRecoveryError,
-                        onRetry = {
-                            scope.launch {
-                                retryingSetup = true
-                                setupRecoveryError = null
-                                try {
-                                    walletManager.retryLightningAddressSetup()
-                                } catch (cancellation: CancellationException) {
-                                    throw cancellation
-                                } catch (_: Throwable) {
-                                    setupRecoveryError =
-                                        "Lightning address setup couldn't finish. Try again or restart the app."
-                                } finally {
-                                    retryingSetup = false
-                                }
-                            }
-                        },
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
-            ) {
-                if (addressReady) {
-                    SectionHeader("Preferences")
+                // Rows, headers and footers stack with no gap, as iOS's settings groups do.
+                SectionHeader("Lightning address")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+                ) {
                     ToggleRow(
-                        title = LightningAddressSettingsCopy.AutomaticClaimTitle,
-                        checked = npcState.automaticClaim,
-                        onCheckedChange = { npcService.setAutomaticClaim(it) },
+                        title = LightningAddressSettingsCopy.EnableTitle,
+                        checked = npcState.isEnabled,
+                        onCheckedChange = { npcService.setEnabled(it) },
                     )
-                    if (walletState.mints.isNotEmpty()) {
-                        NavRow(
-                            title = LightningAddressSettingsCopy.ReceivingMintTitle,
-                            trailingValue = walletState.mints
-                                .firstOrNull { it.url == npcState.selectedMintUrl }?.name
-                                ?: LightningAddressSettingsCopy.SelectMintFallback,
-                            loading = npcState.isChangingMint,
-                            onClick = { mintPickerOpen = true },
+                    if (addressReady) {
+                        LightningAddressRow(
+                            address = npcState.lightningAddress,
+                            onCopy = {
+                                copyAction.copy(
+                                    npcState.lightningAddress,
+                                    "Copied Lightning address",
+                                    label = "Lightning Address",
+                                )
+                            },
+                            onShowQr = { addressQrOpen = true },
                         )
                     }
-                    SettingsFooterText(LightningAddressSettingsCopy.PreferencesFooter)
-                    CheckForPaymentsRow(
-                        checking = npcState.isCheckingPayments,
-                        lastCheckEpochMillis = npcState.lastCheckEpochMillis,
-                        allowed = settings.checkIncomingInvoices,
-                        onClick = { npcService.checkAndClaimPayments() },
-                    )
-                    if (!settings.checkIncomingInvoices) {
-                        SettingsFooterText(LightningAddressSettingsCopy.ChecksOffFooter)
+                    // Status footer slot — mutually exclusive, mirroring iOS: help
+                    // copy while off, the error when one is set, setup feedback
+                    // while the address is still being derived.
+                    when {
+                        !npcState.isEnabled ->
+                            SettingsFooterText(LightningAddressSettingsCopy.EnableSubtitle)
+                        npcState.errorMessage != null -> InlineNotice(
+                            text = npcState.errorMessage!!,
+                            modifier = Modifier.padding(
+                                horizontal = CashuTheme.spacing.comfortable,
+                                vertical = CashuTheme.spacing.snug,
+                            ),
+                            severity = NoticeSeverity.Error,
+                        )
+                        npcState.lightningAddress.isBlank() -> LightningAddressSetupFeedback(
+                            status = lightningAddressSetupStatus(walletState, npcState),
+                            retrying = retryingSetup,
+                            recoveryError = setupRecoveryError,
+                            onRetry = {
+                                scope.launch {
+                                    retryingSetup = true
+                                    setupRecoveryError = null
+                                    try {
+                                        walletManager.retryLightningAddressSetup()
+                                    } catch (cancellation: CancellationException) {
+                                        throw cancellation
+                                    } catch (_: Throwable) {
+                                        setupRecoveryError =
+                                            "Lightning address setup couldn't finish. Try again or restart the app."
+                                    } finally {
+                                        retryingSetup = false
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+                ) {
+                    if (addressReady) {
+                        SectionHeader("Preferences")
+                        ToggleRow(
+                            title = LightningAddressSettingsCopy.AutomaticClaimTitle,
+                            checked = npcState.automaticClaim,
+                            onCheckedChange = { npcService.setAutomaticClaim(it) },
+                        )
+                        if (walletState.mints.isNotEmpty()) {
+                            NavRow(
+                                title = LightningAddressSettingsCopy.ReceivingMintTitle,
+                                trailingValue = walletState.mints
+                                    .firstOrNull { it.url == npcState.selectedMintUrl }?.name
+                                    ?: LightningAddressSettingsCopy.SelectMintFallback,
+                                loading = npcState.isChangingMint,
+                                onClick = { mintPickerOpen = true },
+                            )
+                        }
+                        SettingsFooterText(LightningAddressSettingsCopy.PreferencesFooter)
+                        CheckForPaymentsRow(
+                            checking = npcState.isCheckingPayments,
+                            lastCheckEpochMillis = npcState.lastCheckEpochMillis,
+                            allowed = settings.checkIncomingInvoices,
+                            onClick = { npcService.checkAndClaimPayments() },
+                        )
+                        if (!settings.checkIncomingInvoices) {
+                            SettingsFooterText(LightningAddressSettingsCopy.ChecksOffFooter)
+                        }
                     }
                 }
             }
@@ -256,9 +275,9 @@ fun LightningScreen(
         MintPickerSheet(
             mints = walletState.mints,
             activeMintUrl = npcState.selectedMintUrl,
+            // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
                 mint?.let { npcService.changeMint(it.url) }
-                mintPickerOpen = false
             },
             onDismiss = { mintPickerOpen = false },
             // Titled after the row that opened it, so the sheet reads as a
@@ -315,8 +334,7 @@ internal fun LightningAddressSetupFeedback(
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
         ) {
             InlineNotice(
-                text = recoveryError
-                    ?: "Wallet not fully initialized. Try setup again to finish your Lightning address.",
+                text = "Wallet not fully initialized. Try setup again to finish your Lightning address.",
                 severity = NoticeSeverity.Error,
             )
             PrimaryButton(
@@ -326,6 +344,10 @@ internal fun LightningAddressSetupFeedback(
                 enabled = !retrying,
                 modifier = Modifier.fillMaxWidth(),
             )
+            // What a retry answers goes below its button, so the button holds still.
+            if (recoveryError != null) {
+                InlineNotice(text = recoveryError, severity = NoticeSeverity.Error)
+            }
         }
     }
 }

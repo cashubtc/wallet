@@ -37,6 +37,7 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
+import com.cashu.me.Models.MintUrlIdentity
 
 // Matches iOS CashuRequestMintPickerSheet / MintSelectorSheet: 40pt avatar.
 private val AvatarSize = 40.dp
@@ -53,6 +54,12 @@ private const val UnavailableRowAlpha = 0.38f
  * [unavailableReason] keeps a mint that can't be chosen in the list, dimmed
  * and inert, with the reason in place of its balance, so the user can see why
  * (iOS `MintTransferMintPicker`). Null for every mint by default.
+ *
+ * [onSelect] applies the choice on the tap, so the screen behind shows it
+ * while the sheet slides away (iOS); the sheet then calls [onDismiss]. A
+ * choice that starts something rather than setting a value (paying through
+ * the chosen mint) sets [actsAfterClose] and runs once the sheet has gone,
+ * followed by [onDismiss].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,9 +72,22 @@ fun MintPickerSheet(
     allowAnyMint: Boolean = false,
     mintSubtitle: ((MintInfo) -> String)? = null,
     unavailableReason: ((MintInfo) -> String?)? = null,
+    actsAfterClose: Boolean = false,
+    // [mintSubtitle] is an address: keep it to one line, cut in the middle.
+    truncatesSubtitle: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismissAction(sheetState)
+    fun choose(mint: MintInfo?) {
+        if (actsAfterClose) {
+            dismiss {
+                onSelect(mint)
+                onDismiss()
+            }
+        } else {
+            dismiss.choose({ onSelect(mint) }, onDismiss)
+        }
+    }
     val formatter = remember { AmountFormatter() }
     CashuModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -84,6 +104,11 @@ fun MintPickerSheet(
                     .navigationBarsPadding(),
             ) {
                 FlowSheetTitle(title = title)
+                // When the line under the name is already an address, a
+                // second one would only repeat it.
+                val sameNameAddresses = remember(mints, truncatesSubtitle) {
+                    if (truncatesSubtitle && mintSubtitle != null) emptyMap() else sameNameAddresses(mints)
+                }
                 // Keep mint identities crisp at rest. The header already supplies
                 // the breathing room above this list; an always-on fade only made
                 // the selected row look washed out.
@@ -92,7 +117,7 @@ fun MintPickerSheet(
                         item(key = "any-mint") {
                             MintPickerAnyRow(
                                 selected = activeMintUrl == null,
-                                onClick = { dismiss { onSelect(null) } },
+                                onClick = { choose(null) },
                             )
                         }
                     }
@@ -105,12 +130,14 @@ fun MintPickerSheet(
                         val reason = unavailableReason?.invoke(mint)
                         MintPickerMintRow(
                             mint = mint,
+                            address = sameNameAddresses[mint.url],
                             balanceText = reason
                                 ?: mintSubtitle?.invoke(mint)
                                 ?: formatter.formatSats(mint.balance),
                             selected = mint.url == activeMintUrl,
                             enabled = reason == null,
-                            onClick = { dismiss { onSelect(mint) } },
+                            onClick = { choose(mint) },
+                            truncatesSubtitle = truncatesSubtitle && reason == null && mintSubtitle != null,
                         )
                     }
                 }
@@ -170,12 +197,15 @@ private fun MintPickerAnyRow(
 }
 
 @Composable
-private fun MintPickerMintRow(
+internal fun MintPickerMintRow(
     mint: MintInfo,
     balanceText: String,
     selected: Boolean,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    truncatesSubtitle: Boolean = false,
+    // Set only when another mint in the list has the same name.
+    address: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -191,24 +221,63 @@ private fun MintPickerMintRow(
     ) {
         MintAvatar(mint = mint, size = AvatarSize, bankGlyphFallback = true)
         Column(modifier = Modifier.weight(1f)) {
+            // The name and the line under it wrap, as on iOS: the line can be
+            // a balance (never cut short) or the reason a mint can't be
+            // chosen, which must be read whole. Only an address keeps to one
+            // line, cut in the middle where two hosts differ least.
             Text(
                 text = mint.name,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
+            if (address != null) {
+                Text(
+                    text = address,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
             Text(
                 text = balanceText,
                 style = MaterialTheme.typography.bodySmall.withMonoDigits(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = if (truncatesSubtitle) 1 else Int.MAX_VALUE,
+                overflow = if (truncatesSubtitle) TextOverflow.MiddleEllipsis else TextOverflow.Clip,
             )
         }
         if (selected) {
             SelectedCheck()
         }
     }
+}
+
+/**
+ * The address to show under each mint whose name another mint in the list
+ * shares, keyed by URL, so two "Cashu Mint" rows can be told apart. It is the
+ * host, or the host and path when the hosts match too, so the part that
+ * differs is shown. The row cuts it in the middle. Mints with a name of their
+ * own get no entry. iOS twin: the same rule in `MintSelectorSheet`.
+ */
+internal fun sameNameAddresses(mints: List<MintInfo>): Map<String, String> {
+    val groups = mints.groupBy { it.name.trim().lowercase() }.values.filter { it.size > 1 }
+    if (groups.isEmpty()) return emptyMap()
+    val result = HashMap<String, String>()
+    for (group in groups) {
+        val hosts = group.map { mintHost(it.url) }
+        val hostsRepeat = hosts.size != hosts.map { it.lowercase() }.toSet().size
+        group.forEachIndexed { index, mint ->
+            result[mint.url] = if (hostsRepeat) MintUrlIdentity.display(mint.url) else hosts[index]
+        }
+    }
+    return result
+}
+
+private fun mintHost(url: String): String {
+    val withScheme = MintUrlIdentity.withDefaultScheme(url)
+    return runCatching { java.net.URI(withScheme).host }.getOrNull()?.takeIf { it.isNotBlank() }
+        ?: MintUrlIdentity.display(url)
 }
 
 @Composable

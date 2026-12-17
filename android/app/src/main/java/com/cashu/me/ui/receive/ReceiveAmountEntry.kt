@@ -12,11 +12,7 @@ internal data class ReceiveAmountEntryContext(
 ) {
     val isSatQuote: Boolean = quoteUnit.equals("sat", ignoreCase = true)
     val isFiatPrimary: Boolean = isSatQuote && bitcoin.primary == AmountDisplayPrimary.Fiat
-    val entryDecimals: Int = if (isFiatPrimary) FIAT_DECIMALS else mintUnitDecimals
-
-    private companion object {
-        const val FIAT_DECIMALS = 2
-    }
+    val entryDecimals: Int = if (isFiatPrimary) bitcoin.fiatDecimals else mintUnitDecimals
 }
 
 internal enum class ReceiveAmountValidation {
@@ -31,10 +27,11 @@ internal object ReceiveAmountEntry {
         mintUnitDecimals: Int,
         preferredPrimary: String,
         btcPrice: Double,
+        fiatCurrencyCode: String? = null,
     ): ReceiveAmountEntryContext = ReceiveAmountEntryContext(
         quoteUnit = quoteUnit,
         mintUnitDecimals = mintUnitDecimals,
-        bitcoin = BitcoinAmountEntry.context(preferredPrimary, btcPrice),
+        bitcoin = BitcoinAmountEntry.context(preferredPrimary, btcPrice, fiatCurrencyCode),
     )
 
     fun amountBaseUnits(raw: String, context: ReceiveAmountEntryContext): Long =

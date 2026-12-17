@@ -70,7 +70,7 @@ class ReceiveP2PKLockReviewComposeTest {
     private companion object {
         const val P2PK_TARGET =
             "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-        const val P2PK_TARGET_LABEL = "0279be667ef9…815b16f81798"
+        const val P2PK_TARGET_LABEL = "0279be66…f81798"
 
         // Cashu V3 fixture with one proof whose secret is locked to P2PK_TARGET.
         const val P2PK_TOKEN =

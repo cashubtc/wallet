@@ -17,6 +17,47 @@ class TransactionDisplayTest {
     val icu = IcuDatePatternsRule()
 
     @Test
+    fun failedOutgoingPaymentsSayTheyFailed() {
+        for (kind in listOf(TransactionKind.Lightning, TransactionKind.Onchain)) {
+            val failed = transaction(kind = kind, type = TransactionType.Outgoing)
+                .copy(status = TransactionStatus.Failed)
+            assertEquals("Payment failed", TransactionDisplay.title(failed))
+        }
+    }
+
+    @Test
+    fun reclaimedEcashReadsAsReclaimedNotFailed() {
+        // CDK closes a reclaimed send as failed; the ecash is back in the wallet.
+        val reclaimed = transaction(kind = TransactionKind.Ecash, type = TransactionType.Outgoing)
+            .copy(status = TransactionStatus.Failed)
+        assertTrue(reclaimed.isReclaimedEcash)
+        assertEquals(false, reclaimed.showsFailure)
+        assertEquals("Ecash reclaimed", TransactionDisplay.title(reclaimed))
+        assertEquals("Reclaimed", TransactionDisplay.statusText(reclaimed))
+        assertEquals("Reclaimed", reclaimed.displayStatusText)
+        val failedPayment = transaction(kind = TransactionKind.Lightning, type = TransactionType.Outgoing)
+            .copy(status = TransactionStatus.Failed)
+        assertEquals(false, failedPayment.isReclaimedEcash)
+        assertTrue(failedPayment.showsFailure)
+        assertEquals("Failed", TransactionDisplay.statusText(failedPayment))
+    }
+
+    @Test
+    fun pendingLightningPaymentIsNotTitledPaidUntilItSettles() {
+        val pending = transaction(kind = TransactionKind.Lightning, type = TransactionType.Outgoing, invoice = "lnbc1test")
+            .copy(status = TransactionStatus.Pending)
+        assertTrue(pending.isPendingLightningPayment)
+        assertEquals("Lightning payment", TransactionDisplay.title(pending))
+        assertEquals("Pending", TransactionDisplay.statusText(pending))
+        assertTrue("The muted amount marks it pending", pending.isUnsettled)
+        assertEquals("Lightning paid", TransactionDisplay.title(pending.copy(status = TransactionStatus.Completed)))
+        assertEquals("Payment failed", TransactionDisplay.title(pending.copy(status = TransactionStatus.Failed)))
+        val invoice = transaction(kind = TransactionKind.Lightning, type = TransactionType.Incoming)
+            .copy(status = TransactionStatus.Pending)
+        assertEquals(false, invoice.isPendingLightningPayment)
+    }
+
+    @Test
     fun outgoingLightningTransactionUsesPaymentLabels() {
         val paymentProof = "0123456789abcdef0123456789abcdef"
         val transaction = transaction(
@@ -124,6 +165,7 @@ class TransactionDisplayTest {
         assertTrue(TransactionDisplay.showsQr(pending))
         assertEquals("bc1qreceived", TransactionDisplay.copyableContent(pending))
         assertEquals("Bitcoin address", TransactionDisplay.qrLabel(pending))
+        assertEquals("Copied Bitcoin address", TransactionDisplay.qrCopiedMessage(pending))
 
         // Once money is seen the address is no longer handed out: no QR, but
         // the receipt keeps checking while it is open.
@@ -175,6 +217,7 @@ class TransactionDisplayTest {
 
         assertEquals("cashu-token", TransactionDisplay.qrContent(transaction))
         assertEquals("Ecash token", TransactionDisplay.qrLabel(transaction))
+        assertEquals("Copied ecash token", TransactionDisplay.qrCopiedMessage(transaction))
     }
 
     @Test

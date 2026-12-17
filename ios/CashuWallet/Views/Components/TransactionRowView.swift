@@ -70,7 +70,7 @@ struct TransactionRowView: View {
         TransactionIcon(
             direction: transaction.type,
             isTransfer: transaction.transfer != nil,
-            isFailed: transaction.status == .failed
+            isFailed: transaction.showsFailure
         )
         .frame(width: Self.iconSize, height: Self.iconSize)
     }

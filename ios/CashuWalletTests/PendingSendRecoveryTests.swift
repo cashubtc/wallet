@@ -73,6 +73,13 @@ final class ContactlessSpendPolicyTests: XCTestCase {
         catch Fault.storage { }
     }
 
+    func testCancellingTheLimitsPromptSaysNothing() {
+        XCTAssertNil(ContactlessPaymentError.limitsAuthenticationMessage(deviceAuthenticationAvailable: true))
+        let noPasscode = ContactlessPaymentError.limitsAuthenticationMessage(deviceAuthenticationAvailable: false)
+        XCTAssertEqual(noPasscode, ContactlessPaymentError.limitsNeedPasscode)
+        XCTAssertFalse(noPasscode?.contains("Payment") ?? true)
+    }
+
     func testInvalidAndOverflowSizedLimitsAreRejected() async throws {
         XCTAssertThrowsError(try policy().saveLimits(ContactlessLimits(perTap: 101, daily: 100)))
         XCTAssertThrowsError(try policy().saveLimits(ContactlessLimits(perTap: 0, daily: 0)))

@@ -30,7 +30,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -66,6 +65,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.MintTransferRoute.Slot
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.CanvasDivider
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.bitcoinAmountText
@@ -75,6 +75,8 @@ import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.theme.withMonoDigits
+import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.TextButtonContext
 
 private val IdentityMinHeight = 48.dp
 private val SupportMinHeight = 24.dp
@@ -91,8 +93,10 @@ private val MaxMorphBlur = 1.5.dp
 private const val MaxLabel = "Max"
 private const val UsingMaxLabel = "Using Max"
 
+// The font GhostButton gives a Compact text action, which Max is; read here
+// only to measure the pill before it is laid out.
 private val MaxLabelStyle: TextStyle
-    @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    @Composable get() = MaterialTheme.typography.labelLarge
 
 // A different mint taking a slot: its lines blur out as the new mint's come
 // into focus (iOS `.blurReplace` parity).
@@ -242,7 +246,9 @@ private fun <T> SlotMorph(
         modifier = modifier,
         label = "transfer-slot-morph",
     ) { current ->
-        Box(modifier = morphBlur(SlotMorphBlur, enterSpec = enter, exitSpec = exit)) {
+        // The leaving line answers nothing: after a swap its Max is still drawn
+        // for the mint that left this slot.
+        Box(modifier = morphBlur(SlotMorphBlur, enterSpec = enter, exitSpec = exit).then(inertWhileLeaving())) {
             content(current)
         }
     }
@@ -431,8 +437,9 @@ private fun MaxControl(
     // above stays the name row's: a 48dp box overhanging the line took the
     // bottom of those taps.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-        TextButton(
+        GhostButton(
             onClick = onUseMax,
+            context = TextButtonContext.Compact,
             enabled = !isFindingMax && !isUsingMax,
             modifier = Modifier
                 .defaultMinSize(minWidth = MinimumTouchTarget, minHeight = SupportMinHeight)
@@ -480,7 +487,6 @@ private fun MaxControl(
                 } else {
                     Text(
                         text = current,
-                        style = MaxLabelStyle,
                         color = if (current == UsingMaxLabel) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {

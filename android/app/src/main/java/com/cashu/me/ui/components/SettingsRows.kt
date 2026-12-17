@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import com.cashu.me.ui.theme.CashuTheme
 
@@ -112,12 +114,20 @@ fun ToggleRow(
     leadingIcon: ImageVector? = null,
 ) {
     val contentAlpha = if (enabled) 1f else 0.38f
+    val haptics = LocalHapticFeedback.current
     ListItem(
         modifier = modifier.toggleable(
             value = checked,
             enabled = enabled,
             role = Role.Switch,
-            onValueChange = onCheckedChange,
+            onValueChange = { on ->
+                // A switch ticks as it flips, as the system's own settings
+                // switches do (DESIGN-ANDROID.md, Haptics).
+                haptics.performHapticFeedback(
+                    if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
+                )
+                onCheckedChange(on)
+            },
         ),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = {

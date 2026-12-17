@@ -198,6 +198,10 @@ struct QRCodeView: View {
                 interval: speed.interval
             )
         }
+        // An animated QR is read over several seconds by a camera held
+        // still, so the screen must not dim or lock part way through.
+        // Brightness is left alone.
+        .keepsScreenAwake(totalParts > 1)
     }
     
     // MARK: - Controls Row
@@ -337,6 +341,51 @@ struct QRCodeView: View {
         }
 
         return UIImage(cgImage: cgImage)
+    }
+}
+
+// MARK: - Keep the screen awake
+
+/// Counts the views that need the screen kept on, so one leaving doesn't let
+/// the screen sleep while another still shows.
+@MainActor
+enum ScreenAwake {
+    private static var holders = 0
+
+    static func acquire() {
+        holders += 1
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    static func release() {
+        holders = max(0, holders - 1)
+        if holders == 0 { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+}
+
+private struct KeepsScreenAwake: ViewModifier {
+    let active: Bool
+    @State private var holding = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { sync(active) }
+            .onChange(of: active) { _, newValue in sync(newValue) }
+            .onDisappear { sync(false) }
+    }
+
+    private func sync(_ wanted: Bool) {
+        guard wanted != holding else { return }
+        holding = wanted
+        if wanted { ScreenAwake.acquire() } else { ScreenAwake.release() }
+    }
+}
+
+extension View {
+    /// Keeps the screen from dimming and locking while `active` is true and
+    /// this view is on screen.
+    func keepsScreenAwake(_ active: Bool) -> some View {
+        modifier(KeepsScreenAwake(active: active))
     }
 }
 

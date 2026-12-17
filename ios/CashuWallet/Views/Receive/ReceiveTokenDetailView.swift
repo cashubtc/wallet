@@ -85,6 +85,10 @@ struct ReceiveTokenDetailView: View {
     /// action that happened rather than an instant jump. Mirrors the send/pay
     /// side (`SendView.paymentPhase`).
     @State private var phase: PaymentStatusView.Phase?
+    /// Set when the page closes without claiming (the X, Receive Later,
+    /// Decline). A cheap one-shot guard: once the token is set aside, nothing
+    /// on this page redeems it or parks it again.
+    @State private var hasClosed = false
 
     init(
         tokenString: String,
@@ -173,10 +177,14 @@ struct ReceiveTokenDetailView: View {
     var body: some View {
         NavigationStack {
             Group {
+            // The confirm face stops taking touches as Claiming replaces it,
+            // so Receive Later or Decline cannot land on a token mid-redeem.
             if let phase {
                 statusView(phase)
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             } else {
                 confirmContent
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
             }
             .animation(CashuMotion.reflow, value: phase)
@@ -189,7 +197,9 @@ struct ReceiveTokenDetailView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     SheetCloseButton {
                         switch phase {
-                        case .none:              dismiss()
+                        case .none:
+                            hasClosed = true
+                            dismiss()
                         case .success, .failure: finish()
                         default:                 break   // .processing — button stays disabled
                         }
@@ -282,6 +292,7 @@ struct ReceiveTokenDetailView: View {
                                     Text("Retry")
                                         .frame(minHeight: PaymentDetailMetrics.minimumTouchHeight)
                                 }
+                                .textLinkButton()
                                 .disabled(!isValidToken)
                             }
                             .paymentDetailRow()
@@ -330,7 +341,12 @@ struct ReceiveTokenDetailView: View {
                     : !isValidToken || !tokenLockedToKnownKey || isLoadingFee || receiveFee == nil)
 
                 if let secondaryActionTitle, let onSecondaryAction {
-                    Button(action: onSecondaryAction) {
+                    Button {
+                        // Like Receive Later: no declining a payment being claimed.
+                        guard phase == nil, !hasClosed else { return }
+                        hasClosed = true
+                        onSecondaryAction()
+                    } label: {
                         Text(secondaryActionTitle)
                     }
                     .ctaStackTextLinkButton()
@@ -569,7 +585,7 @@ struct ReceiveTokenDetailView: View {
     }
 
     func receiveToken() {
-        guard phase != .processing, isValidToken, !isLoadingFee, receiveFee != nil else { return }
+        guard !hasClosed, phase != .processing, isValidToken, !isLoadingFee, receiveFee != nil else { return }
         guard tokenLockedToKnownKey else {
             errorMessage = "This token is locked to a key you don't have. Ask the sender to lock it to your key instead."
             return
@@ -632,7 +648,9 @@ struct ReceiveTokenDetailView: View {
     }
 
     func receiveLater() {
-        guard isValidToken, phase != .processing else { return }
+        // Once: a cheap guard against a second submit parking the token twice.
+        guard !hasClosed, isValidToken, phase != .processing else { return }
+        hasClosed = true
         let pendingReceive = PendingReceiveToken(
             tokenId: UUID().uuidString,
             token: tokenString,

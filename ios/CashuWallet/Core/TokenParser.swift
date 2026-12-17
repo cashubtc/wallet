@@ -8,6 +8,13 @@ enum TokenParser {
         return token
     }
 
+    /// Whether a token-shaped string actually decodes. The prefix alone says
+    /// it is meant to be a token; this says the wallet can read it.
+    static func isDecodableToken(_ token: String) -> Bool {
+        guard let normalized = normalizedToken(from: token) else { return false }
+        return (try? Token.decode(encodedToken: normalized)) != nil
+    }
+
     static func isCashuToken(_ token: String) -> Bool {
         normalizedToken(from: token) != nil
     }

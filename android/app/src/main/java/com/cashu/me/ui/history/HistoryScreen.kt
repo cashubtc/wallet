@@ -55,6 +55,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
@@ -78,8 +86,10 @@ import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuRequestRow
 import com.cashu.me.ui.components.requestRowDisplay
@@ -265,7 +275,10 @@ fun HistoryScreen(
                                 vertical = CashuTheme.spacing.snug,
                             )
                             .testTag(UiTestTags.HistorySearch)
-                            .focusRequester(searchFocusRequester),
+                            .focusRequester(searchFocusRequester)
+                            // A press on the field while it collapses would
+                            // focus it again and type into a hidden search.
+                            .then(inertWhileLeaving()),
                         placeholder = "Search history",
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
@@ -274,7 +287,12 @@ fun HistoryScreen(
                     )
                     // Focus + keyboard once the field is attached after the
                     // enter animation starts (iOS .searchFocused parity).
-                    LaunchedEffect(Unit) {
+                    // Keyed on the toggle, not the field: the field stays
+                    // composed while it collapses, so search reopened mid-
+                    // collapse focuses again, and one closed inside the wait
+                    // never raises the keyboard.
+                    LaunchedEffect(searching) {
+                        if (!searching) return@LaunchedEffect
                         delay(50)
                         searchFocusRequester.requestFocus()
                         keyboardController?.show()
@@ -401,18 +419,23 @@ fun HistoryScreen(
                                             currencyCode = settings.bitcoinPriceCurrency,
                                             useBitcoinSymbol = settings.useBitcoinSymbol,
                                         )
-                                        CashuRequestRow(
-                                            request = item.request,
-                                            timestamp = formatRelativeTimestamp(item.date, dates = dates),
-                                            primaryAmountText = amountDisplay?.primary,
-                                            secondaryAmountText = amountDisplay?.secondary,
-                                            onClick = {
-                                                keyboardController?.hide()
-                                                onOpenCashuRequest(item.request)
-                                            },
-                                            onLongClick = { requestPendingDelete = item.request },
-                                            amountHidden = settings.hideBalances,
-                                        )
+                                        SwipeToRemoveRow(
+                                            onRemove = { requestPendingDelete = item.request },
+                                        ) {
+                                            CashuRequestRow(
+                                                request = item.request,
+                                                timestamp = formatRelativeTimestamp(item.date, dates = dates),
+                                                primaryAmountText = amountDisplay?.primary,
+                                                secondaryAmountText = amountDisplay?.secondary,
+                                                onClick = {
+                                                    keyboardController?.hide()
+                                                    onOpenCashuRequest(item.request)
+                                                },
+                                                onLongClick = { requestPendingDelete = item.request },
+                                                amountHidden = settings.hideBalances,
+                                                modifier = Modifier.background(MaterialTheme.colorScheme.background),
+                                            )
+                                        }
                                     }
                                 }
                                 }
@@ -560,6 +583,9 @@ internal fun unifiedFiltered(
             is HistoryItem.Tx -> {
                 val tx = item.transaction
                 TransactionDisplay.title(tx, mints).contains(normalizedQuery, ignoreCase = true) ||
+                    // "Payment failed" doesn't name its rail, so the rail still finds it.
+                    (tx.status == TransactionStatus.Failed &&
+                        failedRailName(tx.kind).contains(normalizedQuery, ignoreCase = true)) ||
                     (!tx.isUnfundedAddress && tx.amount.toString().contains(normalizedQuery)) ||
                     tx.displayDescription?.contains(normalizedQuery, ignoreCase = true) == true
             }
@@ -629,4 +655,65 @@ private val FilterListCircleFilled: ImageVector by lazy {
         pathFillType = PathFillType.EvenOdd,
         fill = SolidColor(Color.Black),
     ).build()
+}
+
+/** The rail a failed payment went over, for History search. */
+private fun failedRailName(kind: TransactionKind): String = when (kind) {
+    TransactionKind.Lightning -> "lightning"
+    TransactionKind.Onchain -> "bitcoin"
+    TransactionKind.Ecash -> "ecash"
+}
+
+/**
+ * A full swipe toward the start asks to remove the row, as iOS's trailing
+ * full-swipe action does; the confirmation that follows is what removes, so
+ * the row springs back. The row keeps the page's ground over the red, which
+ * only shows while it is dragged.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToRemoveRow(
+    onRemove: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val remove by rememberUpdatedState(onRemove)
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) remove()
+            false
+        },
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.error)
+                        .padding(horizontal = CashuTheme.spacing.loose),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onError,
+                        )
+                        Text(
+                            text = "Remove",
+                            color = MaterialTheme.colorScheme.onError,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        },
+    ) {
+        content()
+    }
 }

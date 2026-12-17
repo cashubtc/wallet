@@ -328,10 +328,7 @@ object PaymentRequestDecoder {
         is PaymentRequestDecodeResult.LightningAddress -> result.address
         is PaymentRequestDecodeResult.CashuPaymentRequest ->
             result.summary.description ?: amountLabel(result.summary) ?: "Cashu payment request"
-        else -> {
-            val trimmed = raw.trim()
-            if (trimmed.length > 16) "${trimmed.take(8)}...${trimmed.takeLast(6)}" else trimmed
-        }
+        else -> middleTruncated(raw)
     }
 
     fun amountLabel(summary: CashuPaymentRequestSummary): String? =

@@ -117,15 +117,9 @@ struct RecoverDepositView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(working)
-                }
-
-                if let error {
-                    InlineNotice(message: error, severity: .error).padding(.top, 12)
-                }
-                if let result {
-                    InlineNotice(message: result.message, severity: result.status == .recovered ? .success : .info)
-                        .accessibilityIdentifier("depositRecoveryResult")
-                        .padding(.top, 12)
+                    // Recover deposit rises into this space as Options closes;
+                    // the closing menus stop taking touches so the tap reaches it.
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 }
 
                 Button(action: recovered ? { dismiss() } : requestRecovery) {
@@ -136,6 +130,17 @@ struct RecoverDepositView: View {
                 .accessibilityLabel(working ? "Recovering deposit" : recovered ? "Done" : "Recover deposit")
                 .accessibilityIdentifier("recoverDepositButton")
                 .padding(.top, 20)
+
+                // The answer to the tap sits under the button, so arriving it
+                // moves nothing the finger is on.
+                if let error {
+                    InlineNotice(message: error, severity: .error).padding(.top, 12)
+                }
+                if let result {
+                    InlineNotice(message: result.message, severity: result.status == .recovered ? .success : .info)
+                        .accessibilityIdentifier("depositRecoveryResult")
+                        .padding(.top, 12)
+                }
 
                 if !recovered {
                     Text("Uses this wallet's seed phrase.")

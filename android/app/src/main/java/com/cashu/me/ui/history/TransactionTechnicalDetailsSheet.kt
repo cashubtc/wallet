@@ -1,6 +1,5 @@
 package com.cashu.me.ui.history
 
-import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,23 +10,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.components.bleedHorizontally
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
@@ -43,7 +37,6 @@ import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.InspectorRowStyle
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SectionHeader
@@ -51,6 +44,9 @@ import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.openInBrowser
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * The identifiers behind a receipt, for support and debugging. Opened from the
@@ -101,9 +97,8 @@ private fun TechnicalDetailsContent(
     testTag: String = UiTestTags.TransactionDetailsSheet,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboard.current
+    val copyAction = rememberCopyAction()
     val scope = rememberCoroutineScope()
-    val confirmationToastController = LocalConfirmationToastController.current
     var selectedPayment by remember { mutableStateOf<WalletTransaction?>(null) }
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -111,10 +106,7 @@ private fun TechnicalDetailsContent(
     )
 
     fun copy(label: String, value: String, confirmation: String) {
-        scope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, value)))
-            confirmationToastController?.show(confirmation)
-        }
+        copyAction.copy(value, confirmation, label = label)
     }
 
     CashuModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState) {
@@ -194,7 +186,11 @@ private fun TechnicalDetailsContent(
                 PrimaryButton(
                     "Done",
                     onClick = {
-                        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismissRequest() }
+                        // A sheet caught by the finger on its way down stays
+                        // open: the interrupted hide is not a dismissal.
+                        scope.launch { sheetState.hide() }.invokeOnCompletion {
+                            if (!sheetState.isVisible) onDismissRequest()
+                        }
                     },
                 )
             }

@@ -29,6 +29,16 @@ object TransactionDisplay {
             "Transfer to ${heldMintName(url, mints) ?: mintHost(url.trim())}"
         }
         transaction.isPendingReceiveToken -> "Ecash to claim"
+        // A failed Lightning or on-chain payment never left the wallet, so its
+        // title says it failed rather than "paid" or "sent" (iOS matches).
+        transaction.status == TransactionStatus.Failed &&
+            transaction.type == TransactionType.Outgoing &&
+            transaction.kind != TransactionKind.Ecash -> "Payment failed"
+        transaction.isReclaimedEcash -> "Ecash reclaimed"
+        // Still with the mint: "paid" would claim a settlement that hasn't
+        // happened. It becomes "Lightning paid" or "Payment failed" once it
+        // settles; the muted amount marks it pending, as for sent ecash.
+        transaction.isPendingLightningPayment -> "Lightning payment"
         else -> when (transaction.kind) {
             TransactionKind.Lightning -> when {
                 transaction.type != TransactionType.Incoming -> "Lightning paid"
@@ -76,7 +86,7 @@ object TransactionDisplay {
                 transaction.statusNote?.takeIf {
                     transaction.kind == TransactionKind.Onchain && transaction.type == TransactionType.Incoming
                 } ?: "Pending"
-            TransactionStatus.Failed -> "Failed"
+            TransactionStatus.Failed -> if (transaction.isReclaimedEcash) "Reclaimed" else "Failed"
             TransactionStatus.Expired -> "Expired"
         }
     }
@@ -130,6 +140,12 @@ object TransactionDisplay {
         TransactionKind.Ecash -> "Ecash token"
         TransactionKind.Lightning -> "Payment request"
         TransactionKind.Onchain -> "Bitcoin address"
+    }
+
+    /** The toast after copying the receipt's QR. "Bitcoin" keeps its capital. */
+    fun qrCopiedMessage(transaction: WalletTransaction): String = when (transaction.kind) {
+        TransactionKind.Onchain -> "Copied Bitcoin address"
+        else -> "Copied ${qrLabel(transaction).replaceFirstChar { it.lowercase() }}"
     }
 
     // Detail rows follow the iOS canon: Status first (monochrome), Date, then

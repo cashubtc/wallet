@@ -31,10 +31,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -50,9 +48,11 @@ import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.CashuRequestNostrReadiness
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.createNostrCashuRequest
+import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.FlowSheetTitle
 import com.cashu.me.ui.components.GhostButton
@@ -68,8 +68,17 @@ import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.testing.UiTestTags
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import com.cashu.me.Core.WalletHaptic
+import com.cashu.me.Core.rememberWalletHaptics
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private const val TYPE_DEBOUNCE_MS = 400L
+
+/** Same words as iOS's Receive for a token that won't decode. */
+internal const val UNREADABLE_TOKEN_HINT = "This token can't be read. Check that you copied all of it."
 
 /**
  * The Receive surface — the mirror of [com.cashu.me.ui.send.UnifiedSendScreen]'s
@@ -99,9 +108,14 @@ fun ReceiveEcashScreen(
     prefilledPayload: String? = null,
     onPrefilledConsumed: () -> Unit = {},
     onCompactSheetChanged: (Boolean) -> Unit = {},
+    /** The sheet is on its way down. Typed input does not route meanwhile. */
+    sheetClosing: Boolean = false,
+    /** Counts closes caught and pulled back up; each one lets typed input route again. */
+    sheetReturns: Int = 0,
 ) {
     val walletState by walletManager.state.collectAsState()
     val clipboard = LocalClipboardManager.current
+    val pasteHaptics = rememberWalletHaptics()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -155,7 +169,11 @@ fun ReceiveEcashScreen(
             keyboardController?.hide()
         }
         when (val res = resolveSendDestination(trimmed, walletState.mints)) {
-            is SendDestinationResolution.EcashToken -> {
+            // A token cut short or mangled stays here with a plain hint,
+            // instead of opening the claim page on a decoder error (as iOS).
+            is SendDestinationResolution.EcashToken -> if (!TokenParser.decodes(res.token)) {
+                inputHint = UNREADABLE_TOKEN_HINT
+            } else {
                 routed = true
                 leaveWithKeyboardDown()
                 onOpenReceiveToken(res.token)
@@ -172,12 +190,21 @@ fun ReceiveEcashScreen(
     }
 
     // Typing settles for a beat before routing; paste/scan advance immediately.
-    LaunchedEffect(input) {
+    // A hand-off asked for while the sheet slides away is dropped, so the pause
+    // waits on the close instead: a close that finishes takes this screen with
+    // it, and a sheet caught and pulled back up starts the pause again (iOS
+    // routes a typed token the same way when a swipe is let go of).
+    // A close caught and pulled back up drops the page it was opening
+    // (WalletFlowHandoffCoordinator.sheetShown), so the token routes again.
+    LaunchedEffect(sheetReturns) { if (sheetReturns > 0) routed = false }
+
+    LaunchedEffect(input, sheetClosing, sheetReturns) {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) {
             inputHint = null
             return@LaunchedEffect
         }
+        if (sheetClosing) return@LaunchedEffect
         delay(TYPE_DEBOUNCE_MS)
         routeInput(input)
     }
@@ -255,7 +282,15 @@ fun ReceiveEcashScreen(
                 placeholder = "Paste a Cashu token",
                 singleLine = false,
                 maxLines = 4,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                // Everything this field takes is plain ASCII on one logical line:
+                // the keyboard opens on Latin letters and corrects nothing, and its
+                // enter key closes it instead of adding a stray line break.
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Done,
+                ),
                 // Paste ↔ Clear cross-fade, identical to the Send input face.
                 trailingIcon = {
                     AnimatedContent(
@@ -265,22 +300,36 @@ fun ReceiveEcashScreen(
                         },
                         label = "input-trailing",
                     ) { hasInput ->
+                        // Paste and Clear take each other's spot, so each one
+                        // settles first: a double tap on Paste must not clear.
                         if (hasInput) {
-                            IconButton(onClick = {
-                                input = ""
-                                inputHint = null
-                                routed = false
-                            }) {
+                            IconButton(
+                                onClick = {
+                                    input = ""
+                                    inputHint = null
+                                    routed = false
+                                },
+                                modifier = Modifier.settlesBeforePresses(),
+                            ) {
                                 Icon(Icons.Outlined.Cancel, contentDescription = "Clear")
                             }
                         } else {
-                            GhostButton(context = TextButtonContext.Compact, text = "Paste", onClick = {
-                                val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                if (clip.isNotEmpty()) {
-                                    input = clip
-                                    routeInput(clip)
-                                }
-                            })
+                            GhostButton(
+                                context = TextButtonContext.Compact,
+                                text = "Paste",
+                                onClick = {
+                                    val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                    if (clip.isNotEmpty()) {
+                                        input = clip
+                                        routeInput(clip)
+                                    } else {
+                                        // Nothing to paste: a light tick says the
+                                        // tap landed (iOS parity), and no notice.
+                                        pasteHaptics.perform(WalletHaptic.Selection)
+                                    }
+                                },
+                                modifier = Modifier.settlesBeforePresses(),
+                            )
                         }
                     }
                 },

@@ -12,19 +12,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import android.view.WindowManager
 import com.cashu.me.ui.components.CashuModalBottomSheet
+import com.cashu.me.ui.components.KeepSheetUpWhileLocked
+import com.cashu.me.ui.components.awaitSwapSettled
 import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.components.CompactSheetContent
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
@@ -84,19 +96,73 @@ internal sealed interface FlowHandoffDestination {
     data class ReceiveDetail(val token: String) : FlowHandoffDestination
     data class NavRoute(val route: String) : FlowHandoffDestination
     data class NavTab(val tab: TopTab) : FlowHandoffDestination
+
+    /** A flow opened from the screen behind while the last sheet slid away. */
+    data class Flow(val flow: WalletFlow) : FlowHandoffDestination
 }
 
 /**
  * Defers a [FlowHandoffDestination] until the modal sheet's hide animation has
- * completed. Consume-once; a second [request] before dismissal replaces the
- * first (last wins).
+ * completed. Consume-once; a second [request] before the sheet starts down
+ * replaces the first (last wins).
+ *
+ * Once the sheet is on its way down, whether for a hand-off or a plain close,
+ * further requests are dropped: a late result from the flow being closed (a
+ * pasted token routed after its typing pause) would otherwise turn the user's
+ * close into the claim page. A sheet caught and pulled back up takes them again.
+ *
+ * While a sheet slides down to open a waiting page, the screen behind takes
+ * presses once the first swap's length has passed (see [WalletFlowSheetHost]),
+ * and the user's press wins: [cancel] drops the waiting page, and what the
+ * press opens there is [park]ed to open once the sheet has gone instead.
  */
 internal class WalletFlowHandoffCoordinator {
-    private var pending: FlowHandoffDestination? = null
+    private var pending by mutableStateOf<FlowHandoffDestination?>(null)
+
+    /** Whether the flow sheet is on its way down. Kept by the sheet's host. */
+    var sheetClosing by mutableStateOf(false)
+
+    /**
+     * Counts closes caught and pulled back up. The flow sees this even when
+     * the sheet comes back within the frame it started down, which
+     * [sheetClosing] alone can miss.
+     */
+    var sheetReturns by mutableIntStateOf(0)
+        private set
+
+    /** Whether the sheet is on its way down to open a waiting page. */
+    val handingOff: Boolean get() = sheetClosing && pending != null
 
     fun request(destination: FlowHandoffDestination, close: () -> Unit) {
+        if (sheetClosing) return
         pending = destination
         close()
+    }
+
+    /**
+     * The sheet is showing, or showing again. A close caught on its way down
+     * and pulled back up never ends, so the page waiting on it is dropped
+     * instead of opening at the next close, whenever that comes; the flow
+     * asks again (Receive routes its token after the usual pause).
+     */
+    fun sheetShown() {
+        if (!sheetClosing) return
+        pending = null
+        sheetClosing = false
+        sheetReturns++
+    }
+
+    /** A press on the screen behind the closing sheet: the waiting page is dropped. */
+    fun cancel() {
+        if (sheetClosing) pending = null
+    }
+
+    /**
+     * Something the user opened from the screen behind while the sheet slides
+     * away. It opens once the sheet has gone, in place of anything waiting.
+     */
+    fun park(destination: FlowHandoffDestination) {
+        pending = destination
     }
 
     fun completeDismissal(dispatch: (FlowHandoffDestination) -> Unit) {
@@ -125,6 +191,8 @@ fun WalletFlowSheetHost(
     onDismissed: () -> Unit,
     snackbarHostState: SnackbarHostState,
     compactContent: Boolean = flow?.wrapsContent != false,
+    // The sheet is closing to open a waiting page (WalletFlowHandoffCoordinator).
+    handingOff: Boolean = false,
     content: @Composable (flow: WalletFlow, close: () -> Unit) -> Unit,
 ) {
     if (flow == null) return
@@ -149,7 +217,12 @@ fun WalletFlowSheetHost(
         confirmValueChange = confirmValueChange,
     )
     val dismiss = rememberSheetDismissAction(sheetState)
+    KeepSheetUpWhileLocked(sheetState, locked = dismissLocked)
     val close: () -> Unit = { dismiss(onDismissed) }
+    // Held from the moment a hand-off starts the sheet down until it has gone,
+    // so a press that cancels the waiting page doesn't lock the screen again.
+    var handOffHide by remember { mutableStateOf(false) }
+    if (!dismiss.isDismissing) handOffHide = false else if (handingOff) handOffHide = true
     // The compact and full-height sheets wear different grounds; a flow that
     // grows from one into the other (Send, once a destination resolves) used
     // to switch colour in the same frame it grew.
@@ -172,13 +245,18 @@ fun WalletFlowSheetHost(
     // had even started to slide; its content pads for the keyboard itself.
     val keyboardBlind = flow == WalletFlow.Send || flow == WalletFlow.ReceiveEcash
     CashuModalBottomSheet(
-        onDismissRequest = onDismissed,
+        onDismissRequest = { if (!dismissLocked) onDismissed() },
         sheetState = sheetState,
-        sheetGesturesEnabled = !dismiss.isDismissing,
+        sheetGesturesEnabled = !dismiss.isDismissing && !dismissLocked,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = !dismissLocked,
+            shouldDismissOnClickOutside = !dismissLocked,
+        ),
         containerColor = containerColor,
         onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         contentWindowInsets = { if (keyboardBlind) sheetInsets.exclude(imeInsets) else sheetInsets },
     ) {
+        PassesTouchesThroughWhile(handOffHide)
         CompactSheetContent {
             Box(modifier = Modifier.fillMaxWidth()) {
                 AnimatedContent(
@@ -188,7 +266,10 @@ fun WalletFlowSheetHost(
                     },
                     label = "wallet-flow",
                 ) { current ->
-                    content(current, close)
+                    // The flow being replaced keeps no live buttons while it fades.
+                    Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+                        content(current, close)
+                    }
                 }
                 // Errors remain local to the active flow; confirmation
                 // toasts use the app-level pass-through overlay window.
@@ -198,5 +279,37 @@ fun WalletFlowSheetHost(
                 )
             }
         }
+    }
+}
+
+/**
+ * A sheet sliding down to open a waiting page (the scanner, the claim page)
+ * lets presses through to the screen behind it, so a tap there reaches what
+ * it lands on and the waiting page is cancelled. Only its programmatic
+ * hand-off closes do this; those turn the sheet's gestures off first, so no
+ * drag is ever under way. The sheet's own hide, Back, and accessibility are
+ * untouched: the window stays focused, and its content already left the
+ * accessibility tree when it started down.
+ *
+ * For the first swap's length the window still takes presses, as a control
+ * arriving where the user just tapped does: the screen behind arrives under
+ * the finger, and the second tap of a double tap on Scan would otherwise
+ * land on whatever lies under the Scan row.
+ */
+@Composable
+private fun PassesTouchesThroughWhile(active: Boolean) {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    var passing by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        passing = false
+        if (active) {
+            awaitSwapSettled()
+            passing = true
+        }
+    }
+    DisposableEffect(window, passing) {
+        val passThrough = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        if (passing) window?.addFlags(passThrough) else window?.clearFlags(passThrough)
+        onDispose { }
     }
 }

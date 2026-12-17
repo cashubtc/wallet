@@ -48,4 +48,29 @@ class SeedWordRailComposeTest {
             assertEquals(phrase, state.phrase)
         }
     }
+
+    @Test fun scrubbingChangesTheOrdinalWithoutAFade() {
+        val phrase = List(11) { "abandon" }.plus("about").joinToString(" ")
+        val state = SeedPhraseEntryState(SeedPhraseEntry().fill(phrase).entry)
+        compose.setCashuContent {
+            SeedWordEntryField(state, onOutcome = {}, autoFocus = false,
+                modifier = Modifier.verticalScroll(rememberScrollState()))
+        }
+        val rail = compose.onNodeWithTag(UiTestTags.SeedWordRail)
+        compose.mainClock.autoAdvance = false
+        rail.performTouchInput {
+            down(Offset(centerX, height * .96f))
+            advanceEventTime(700)
+            moveTo(Offset(centerX, height * .04f), delayMillis = 400)
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        // Still held: one ordinal on the card, the word under the finger, and
+        // none of the words passed on the way still fading out under it.
+        compose.onAllNodesWithText("1").assertCountEquals(1)
+        (2..12).forEach { compose.onAllNodesWithText("$it").assertCountEquals(0) }
+        rail.performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { assertEquals(0, state.entry.index) }
+    }
 }

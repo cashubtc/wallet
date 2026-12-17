@@ -1,5 +1,11 @@
 package com.cashu.me.ui.components
 
+import androidx.compose.ui.platform.LocalDensity
+
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -31,9 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.unit.sp
 import com.cashu.me.Core.AmountDisplayText
-import com.cashu.me.Core.AmountParts
 import com.cashu.me.Core.HomeBalanceCycle
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
@@ -41,8 +45,14 @@ import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.theme.withMonoDigits
 
-/** Status-line height (bodyLarge, iOS `.body` / delta / empty reserve). */
-val BalanceHeroStatusHeight: Dp = 24.dp
+/**
+ * Status-line height (bodyLarge, iOS `.body` / delta / empty reserve): one
+ * bodyLarge line at the current text size. A fixed 24dp cut the bottom off the
+ * fiat line as soon as the text was set larger than the default.
+ */
+@Composable
+fun balanceHeroStatusHeight(): Dp =
+    with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
 
 /**
  * The hero column's reserved height: primary line box + micro gap + status.
@@ -54,7 +64,7 @@ val BalanceHeroStatusHeight: Dp = 24.dp
  * box that was sized for the default.
  */
 @Composable
-fun balanceHeroHeight(): Dp = amountHeroHeight(AmountScale.Hero) + 4.dp + BalanceHeroStatusHeight
+fun balanceHeroHeight(): Dp = amountHeroHeight(AmountScale.Hero) + 4.dp + balanceHeroStatusHeight()
 
 /** What occupies the status line under the hero number. */
 private sealed interface BalanceStatusLine {
@@ -146,7 +156,7 @@ fun BalanceDisplay(
             else -> BalanceStatusLine.None
         }
         Box(
-            modifier = Modifier.height(BalanceHeroStatusHeight),
+            modifier = Modifier.height(balanceHeroStatusHeight()),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
@@ -183,26 +193,47 @@ fun BalanceDisplay(
                     is BalanceStatusLine.Delta ->
                         // Quiet monochrome beat — no green, no checkmark, no bounce:
                         // the rolling balance above is the primary signal.
+                        // One line, shrunk to fit like the fiat value it
+                        // stands in for: the slot holds a single line, so a
+                        // wrap at a large text size was cut in half.
                         Text(
                             text = AnnotatedString(line.text).withLoweredHiddenDigits(CashuTheme.fonts),
                             style = MaterialTheme.typography.bodyLarge
                                 .withMonoDigits()
-                                .copy(fontWeight = FontWeight.SemiBold),
+                                .copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            autoSize = MaterialTheme.typography.bodyLarge.shrinkToFit(),
+                            modifier = Modifier.widthIn(max = primaryMaxWidth),
                         )
                     is BalanceStatusLine.Status ->
+                        // Same single-line slot: "Preparing wallet…" shrinks
+                        // rather than wrapping out of it at a large text size.
                         Text(
                             text = line.text,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            autoSize = MaterialTheme.typography.bodyLarge.shrinkToFit(),
+                            modifier = Modifier.widthIn(max = primaryMaxWidth),
                         )
-                    is BalanceStatusLine.Secondary ->
+                    is BalanceStatusLine.Secondary -> {
+                        // One line in a fixed slot: a long fiat value (won,
+                        // rupiah) shrinks to fit the hero's width instead of
+                        // wrapping into a second line the slot would cut.
+                        val fiatStyle = MaterialTheme.typography.bodyLarge
                         AmountText(
                             text = line.text,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = fiatStyle.copy(textAlign = TextAlign.Center),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             rollDigits = true,
+                            maxLines = 1,
+                            autoSize = fiatStyle.shrinkToFit(),
+                            modifier = Modifier.widthIn(max = primaryMaxWidth),
                         )
+                    }
                     BalanceStatusLine.None ->
                         // Keep the slot — invisible stand-in so height never collapses.
                         Text(

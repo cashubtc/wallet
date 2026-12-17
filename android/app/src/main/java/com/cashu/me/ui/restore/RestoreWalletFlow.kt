@@ -1,7 +1,5 @@
 package com.cashu.me.ui.restore
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
@@ -25,7 +22,6 @@ import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -56,7 +52,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.CommitOutcome
 import com.cashu.me.Core.NostrMintBackupService
@@ -81,6 +76,8 @@ import com.cashu.me.ui.theme.withMonoDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // iOS restore twin: OnboardingView seed branch + Settings RestoreWalletView.
 // Shared seed → mints → progress phases with quiet crossfades owned by callers.
@@ -607,10 +604,12 @@ fun RestoreMintsStageContent(
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
                 keyboardType = KeyboardType.Uri,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { onAdd() }),
+            // Done adds, as the Add chip does, and like it does nothing when empty.
+            keyboardActions = KeyboardActions(onDone = { if (input.isNotBlank()) onAdd() }),
         )
 
         Row(
@@ -1171,7 +1170,6 @@ fun RestoreProgressStep(
                 },
                 enabled = state.allSettled && !state.finishing,
                 loading = state.finishing,
-                colors = ButtonDefaults.filledTonalButtonColors(),
             )
             Text(
                 text = "If you restored a different seed, continuing replaces your previous wallet. Its backup is kept until you continue.",
