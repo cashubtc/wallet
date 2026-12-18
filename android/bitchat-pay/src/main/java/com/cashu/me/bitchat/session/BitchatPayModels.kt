@@ -61,6 +61,11 @@ data class BitchatReceiveState(
     val transactionId: String? = null,
     val senderPeerId: String? = null,
     val senderNoisePublicKeyHex: String? = null,
+    /**
+     * The name the connected sender's phone announced itself with, once its
+     * signed announcement for the same key has arrived; null until then.
+     */
+    val senderNickname: String? = null,
 )
 
 enum class BitchatSendPhase {

@@ -44,6 +44,7 @@ import org.cashudevkit.Token as CdkToken
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import com.cashu.me.ui.bitchat.BitchatCopy
 
 internal fun CashuRequest.shouldOfferBitchatReceive(): Boolean = shouldOfferNfcReceive()
 
@@ -171,7 +172,7 @@ class BitchatPaymentCoordinator(
         if (id == null) {
             mutableReceiveState.value = BitchatReceiveState(
                 phase = BitchatReceivePhase.Unavailable,
-                message = "Wallet identity is not ready yet.",
+                message = BitchatCopy.WalletStarting,
             )
             return
         }
@@ -201,7 +202,7 @@ class BitchatPaymentCoordinator(
                 stopReceiveSessionOnly()
                 mutableReceiveState.value = BitchatReceiveState(
                     phase = BitchatReceivePhase.PermissionRequired,
-                    message = "Allow Bluetooth to receive over Bitchat.",
+                    message = "Allow Bluetooth for Nearby.",
                     localNickname = nick,
                     safetyCode = id.safetyCode,
                     shortFingerprint = id.shortFingerprint,
@@ -212,7 +213,7 @@ class BitchatPaymentCoordinator(
                 stopReceiveSessionOnly()
                 mutableReceiveState.value = BitchatReceiveState(
                     phase = BitchatReceivePhase.BluetoothOff,
-                    message = "Turn on Bluetooth to receive over Bitchat.",
+                    message = "Turn on Bluetooth for Nearby.",
                     localNickname = nick,
                     safetyCode = id.safetyCode,
                     shortFingerprint = id.shortFingerprint,
@@ -239,7 +240,7 @@ class BitchatPaymentCoordinator(
             stopReceiveSessionOnly()
             mutableReceiveState.value = BitchatReceiveState(
                 phase = BitchatReceivePhase.Unavailable,
-                message = "Add a mint to receive over Bitchat.",
+                message = "Add a mint to receive from people nearby.",
                 localNickname = nick,
                 safetyCode = id.safetyCode,
                 shortFingerprint = id.shortFingerprint,
@@ -377,7 +378,7 @@ class BitchatPaymentCoordinator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            TokenSettlementResult.Rejected(e.userFacingWalletMessage.ifBlank { "Bitchat payment failed." })
+            TokenSettlementResult.Rejected(e.userFacingWalletMessage.ifBlank { "The payment could not be received." })
         }
     }
 
@@ -390,7 +391,7 @@ class BitchatPaymentCoordinator(
         if (id == null) {
             mutableSendState.value = BitchatSendState(
                 phase = BitchatSendPhase.Unavailable,
-                error = "Wallet identity is not ready yet.",
+                error = BitchatCopy.WalletStarting,
             )
             return
         }
@@ -414,7 +415,7 @@ class BitchatPaymentCoordinator(
                 mutableSendState.value = BitchatSendState(
                     phase = BitchatSendPhase.PermissionRequired,
                     localNickname = nick,
-                    error = "Allow Bluetooth to find nearby Bitchat receivers.",
+                    error = "Allow Bluetooth to find people nearby.",
                 )
                 return
             }
@@ -423,7 +424,7 @@ class BitchatPaymentCoordinator(
                 mutableSendState.value = BitchatSendState(
                     phase = BitchatSendPhase.BluetoothOff,
                     localNickname = nick,
-                    error = "Turn on Bluetooth to find nearby Bitchat receivers.",
+                    error = "Turn it on to find people nearby.",
                 )
                 return
             }
@@ -496,14 +497,14 @@ class BitchatPaymentCoordinator(
         rememberLabel: String?,
     ): Result<Unit> {
         val session = sendSession
-            ?: return Result.failure(IllegalStateException("Bitchat session is not active."))
+            ?: return Result.failure(IllegalStateException("The connection to the other phone closed."))
         val offer = session.state.value.confirmedOffer
             ?: return Result.failure(IllegalStateException("No authenticated receiver selected."))
         if (amountSats <= 0L) {
             return Result.failure(IllegalArgumentException("Enter an amount greater than 0."))
         }
         if (!offer.unit.equals("sat", ignoreCase = true)) {
-            return Result.failure(IllegalArgumentException("Only sat Bitchat requests are currently supported."))
+            return Result.failure(IllegalArgumentException("Cashu Wallet can only pay sat-denominated Cashu Requests."))
         }
 
         return try {
@@ -534,7 +535,7 @@ class BitchatPaymentCoordinator(
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 val msg = err.userFacingWalletMessage.ifBlank {
-                    err.message ?: "Could not complete Bitchat payment."
+                    err.message ?: "The payment could not be sent."
                 }
                 session.markSendFailed(msg)
                 mutableSendState.update { current ->
@@ -554,7 +555,7 @@ class BitchatPaymentCoordinator(
             if (finalSessionState.phase == BitchatSendPhase.Sending ||
                 finalSessionState.phase == BitchatSendPhase.WaitingReceipt
             ) {
-                session.markSendFailed("Could not complete Bitchat payment.")
+                session.markSendFailed("The payment could not be sent.")
             }
             if (sendSession === session) {
                 mutableSendState.value = session.state.value

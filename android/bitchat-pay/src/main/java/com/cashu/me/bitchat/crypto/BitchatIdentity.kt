@@ -27,7 +27,8 @@ class BitchatIdentity private constructor(
     val peerIdBytes: ByteArray = BitchatHex.peerIdToBytes(peerId)
     val safetyCode: String = computeSafetyCode(noisePublicKey)
     val shortFingerprint: String = formatShortFingerprint(noisePublicKeyHex)
-    val defaultNickname: String = defaultNicknameForPeerId(peerId)
+    /** Two words from this key ("Quiet Otter"); see [BitchatDefaultNames] for the derivation. */
+    val defaultNickname: String = BitchatDefaultNames.forNoiseKey(noisePublicKey)
 
     fun sign(data: ByteArray): ByteArray {
         val signer = Ed25519Signer()
@@ -123,8 +124,8 @@ class BitchatIdentity private constructor(
             return if (clean.length >= 12) "${clean.take(6)}…${clean.takeLast(6)}" else clean
         }
 
-        fun defaultNicknameForPeerId(peerId: String): String =
-            "Cashu #${peerId.lowercase().take(4)}"
+        /** The default name for a peer known only by its ID; equals the key's [defaultNickname]. */
+        fun defaultNicknameForPeerId(peerId: String): String = BitchatDefaultNames.forPeerId(peerId)
 
         fun verifyEd25519(signature: ByteArray, data: ByteArray, publicKey: ByteArray): Boolean {
             if (signature.size != 64 || publicKey.size != 32) return false

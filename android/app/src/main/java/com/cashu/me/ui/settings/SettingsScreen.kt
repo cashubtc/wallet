@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Contactless
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -80,6 +81,9 @@ fun SettingsScreen(
     onOpenLicenses: () -> Unit,
     contentPadding: PaddingValues,
     onOpenContactless: () -> Unit = {},
+    onOpenNearby: () -> Unit = {},
+    // Nearby needs Bluetooth LE; a phone without it has nothing to set.
+    showsNearby: Boolean = false,
 ) {
     val context = LocalContext.current
     val settings by settingsManager.state.collectAsState()
@@ -164,6 +168,11 @@ fun SettingsScreen(
             item("payments-header") { SectionHeader("Payments") }
             item("contactless") {
                 NavRow(title = "Contactless", leadingIcon = Icons.Outlined.Contactless, onClick = onOpenContactless)
+            }
+            if (showsNearby) {
+                item("nearby") {
+                    NavRow(title = "Nearby payments", leadingIcon = Icons.Outlined.Bluetooth, onClick = onOpenNearby)
+                }
             }
             item("lightning") {
                 NavRow(

@@ -95,6 +95,9 @@ like a port, make the Android-native choice instead.
   tokens), not hand-tuned tweens. Choreography constants that are literal iOS
   copies (70ms stagger step, 1100ms waiting-pulse, 900ms spinner period) live
   in `ui/theme/Motion.kt` (`CashuMotion`).
+  *(2026-12-18: the waiting pulse was named in this charter but missing from
+  `CashuMotion`; it is now `CashuMotion.WaitingPulseMs`, first used by the
+  Nearby radar.)*
   *(2026-11-26: the two recipes that used to be typed at every call site are
   named there too. `quietSpec()` and `quietFade()` are the spring behind a
   value or label changing in place; `statusSwap()` is a sheet body giving way
@@ -391,6 +394,46 @@ like a port, make the Android-native choice instead.
   has no line limit, with `scrollEndDivider` over the buttons when it runs on;
   a monogram is the name's first whole character, sized from the avatar; the
   confirmation toast is a capsule on one line and a rounded box when it wraps.
+- **Nearby payments** (2026-12-18): paying a phone close by over the
+  Bitchat Bluetooth mesh. On screen it is only ever "Nearby" (Send's method
+  row "Nearby" / "Pay a phone close by", the sheet title, Settings ›
+  "Nearby payments"); Bitchat, Noise and hops are never named. Every string
+  lives in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`), the contract in
+  `docs/product/copy-guidance.md`, Nearby.
+  - *Trust without colour.* A remembered receiver shows a small check in
+    secondary ink beside its saved name; a new one shows nothing; a phone
+    that uses a saved receiver's name with another key shows the caution
+    glyph (`onPendingContainer`) and says so in `cautionText`. No green or
+    orange dots, no tinted names. Monograms come from `NameMonogram`, the
+    mint avatar's grey disc.
+  - *The radar is decoration.* Two hairline rings (`Stroke.HairlineWidth`),
+    your centre dot, and a monogram dot per receiver, nearer the centre when
+    its signal is strong (RSSI only). One pulse leaves the centre every
+    `CashuMotion.WaitingPulseMs`; it rests under reduced motion. TalkBack
+    hears it once, as a count; the rows below carry names, memos and
+    amounts. Connecting is a `LoadingIndicator` in the tapped row's amount
+    slot, the other rows stepping back, never a face of its own.
+  - *Paying reuses Send's faces.* `ui/send/PayFaces.kt` holds Send's pinned
+    `ToRow`, `AmountFace` (keypad) and `PayReviewScaffold` (review skeleton);
+    Send and Nearby both draw from it, and `UnifiedSendScreen` knows nothing
+    of Bitchat. Nearby passes its own recipient slot (monogram, name, trust
+    glyph). A fixed-amount request opens on the review; an open one on the
+    keypad first. Pay is the `SecondaryButton`, as every Cashu Request Pay
+    is. Back steps review → keypad → list, with Transfer's predictive-back
+    lean.
+  - *The safety code only while the key is unverified.* Under the To row
+    ("Safety code 243 593", code in mono) for a new or impersonating
+    receiver, never for a remembered one; on the receiver, only in the
+    connected pill. "Remember {name}" is one checkbox row, on for a new
+    receiver and off for an impersonator, and saves the name the phone
+    advertised.
+  - *Default names.* A phone with no saved name is called by two words,
+    adjective and noun ("Quiet Otter"), from SHA-256 of its 32-byte Noise
+    static public key: `adjectives[digest[0] & 63] + " " + nouns[digest[1]
+    & 63]`, over the two fixed 64-word lists in `BitchatDefaultNames`
+    (`:bitchat-pay`). A peer id is the first 8 bytes of that digest, so the
+    name also follows from a peer id's first four hex digits. iOS must use
+    the same lists in the same order. A name the user saves always wins.
 - Text inputs go through `CashuTextField`. **One carve-out (2026-08-08):** the
   seed-entry card in `SeedWordEntry.kt` uses a bare `BasicTextField`, because
   `CashuTextField`'s job is to supply the container and here the *card is* the

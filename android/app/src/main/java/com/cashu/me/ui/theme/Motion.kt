@@ -45,6 +45,9 @@ object CashuMotion {
     /** One full rotation of the processing spinner ring (iOS SpinnerRing). */
     const val SpinnerPeriodMs = 900
 
+    /** One beat of a waiting pulse: a loop that says "still looking" (iOS waiting pulse). */
+    const val WaitingPulseMs = 1100
+
     /**
      * Soft fade-through between sibling tabs (Wallet / History / Mints).
      * Outgoing empties in [TabFadeOutMs]; incoming settles over [TabFadeInMs]

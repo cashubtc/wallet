@@ -5,6 +5,7 @@ import com.cashu.me.bitchat.ble.MeshPacketRouter
 import com.cashu.me.bitchat.ble.MeshRouterCallbacks
 import com.cashu.me.bitchat.ble.MeshTransport
 import com.cashu.me.bitchat.ble.RetryingPacketSender
+import com.cashu.me.bitchat.ble.VerifiedPeerInfo
 import com.cashu.me.bitchat.crypto.BitchatIdentity
 import com.cashu.me.bitchat.protocol.BitchatHex
 import com.cashu.me.bitchat.protocol.CashuPaymentCancelBroadcast
@@ -97,6 +98,7 @@ class BitchatReceiveSession(
                 sendAuthenticatedOffer(peerId, req)
                 if (!processing) {
                     val senderHex = BitchatHex.encode(remoteStaticPublicKey)
+                    val senderNickname = announcedNickname(peerId, remoteStaticPublicKey)
                     mutableState.update { current ->
                         if (current.phase == BitchatReceivePhase.Broadcasting ||
                             current.phase == BitchatReceivePhase.Connected
@@ -106,10 +108,26 @@ class BitchatReceiveSession(
                                 message = "Sender connected",
                                 senderPeerId = peerId,
                                 senderNoisePublicKeyHex = senderHex,
+                                senderNickname = senderNickname,
                             )
                         } else {
                             current
                         }
+                    }
+                }
+            }
+
+            override fun onPeerAnnounced(peer: VerifiedPeerInfo) {
+                // The sender's announcement can land after the handshake: name
+                // the connected sender then, but only for the key it proved.
+                mutableState.update { current ->
+                    if (current.phase == BitchatReceivePhase.Connected &&
+                        current.senderPeerId == peer.peerId &&
+                        current.senderNoisePublicKeyHex.equals(peer.noisePublicKeyHex, ignoreCase = true)
+                    ) {
+                        current.copy(senderNickname = peer.nickname)
+                    } else {
+                        current
                     }
                 }
             }
@@ -128,6 +146,13 @@ class BitchatReceiveSession(
         },
         clockMs = clockMs,
     )
+
+    /** The nickname [peerId] announced, if that announcement carried [noiseStaticPublicKey]. */
+    private fun announcedNickname(peerId: String, noiseStaticPublicKey: ByteArray): String? =
+        router.peerInfo(peerId)
+            ?.takeIf { it.noisePublicKey.contentEquals(noiseStaticPublicKey) }
+            ?.nickname
+            ?.takeIf { it.isNotBlank() }
 
     fun start(
         requestId: String,
@@ -148,7 +173,7 @@ class BitchatReceiveSession(
                 activeRequest = null
                 mutableState.value = BitchatReceiveState(
                     phase = BitchatReceivePhase.BluetoothOff,
-                    message = "Turn on Bluetooth to receive over Bitchat.",
+                    message = "Turn on Bluetooth to be paid nearby.",
                     localNickname = cleanNick,
                     safetyCode = identity.safetyCode,
                     shortFingerprint = identity.shortFingerprint,
@@ -190,7 +215,7 @@ class BitchatReceiveSession(
         if (!processing) {
             mutableState.value = BitchatReceiveState(
                 phase = BitchatReceivePhase.Broadcasting,
-                message = "Visible on Bitchat mesh",
+                message = "Visible nearby",
                 localNickname = cleanNick,
                 safetyCode = identity.safetyCode,
                 shortFingerprint = identity.shortFingerprint,
@@ -218,7 +243,7 @@ class BitchatReceiveSession(
         armed = true
         mutableState.value = BitchatReceiveState(
             phase = BitchatReceivePhase.Broadcasting,
-            message = "Visible on Bitchat mesh",
+            message = "Visible nearby",
             localNickname = router.currentNickname(),
             safetyCode = identity.safetyCode,
             shortFingerprint = identity.shortFingerprint,
@@ -270,7 +295,7 @@ class BitchatReceiveSession(
             ) {
                 BitchatReceiveState(
                     phase = BitchatReceivePhase.BluetoothOff,
-                    message = "Turn on Bluetooth to receive over Bitchat.",
+                    message = "Turn on Bluetooth to be paid nearby.",
                     localNickname = current.localNickname,
                     safetyCode = identity.safetyCode,
                     shortFingerprint = identity.shortFingerprint,
@@ -442,7 +467,7 @@ class BitchatReceiveSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                val msg = e.message ?: "Bitchat payment failed."
+                val msg = e.message ?: "The payment could not be received."
                 val receipt = CashuPaymentReceiptPayload(
                     requestId = req.requestId,
                     status = PaymentReceiptStatus.REJECTED,

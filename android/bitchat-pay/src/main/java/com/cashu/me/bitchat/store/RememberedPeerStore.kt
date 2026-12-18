@@ -121,11 +121,14 @@ class RememberedPeerStore(
         peersByKey[normalizedKey]?.let { return PeerTrustState.Remembered(it) }
 
         val candidate = advertisedNickname.trim()
-        if (candidate.isNotEmpty() && !isDefaultGeneratedNickname(candidate)) {
+        // Any other key using a saved receiver's name is flagged, including a
+        // stranger whose own key happens to generate the same two words: there
+        // are only 4096 default names, so finding a key that generates a given
+        // one is cheap. The safety code settles an honest collision.
+        if (candidate.isNotEmpty()) {
             val collision = peersByKey.values.firstOrNull { saved ->
                 saved.savedLabel.trim().equals(candidate, ignoreCase = true) ||
-                    (!isDefaultGeneratedNickname(saved.lastSeenNickname) &&
-                        saved.lastSeenNickname.trim().equals(candidate, ignoreCase = true))
+                    saved.lastSeenNickname.trim().equals(candidate, ignoreCase = true)
             }
             if (collision != null) {
                 return PeerTrustState.PossibleImpersonation(collision.savedLabel)
@@ -221,10 +224,5 @@ class RememberedPeerStore(
 
     private fun publishLocked() {
         mutablePeers.value = peersByKey.values.sortedByDescending { it.lastPaidAtEpochMs ?: it.createdAtEpochMs }
-    }
-
-    companion object {
-        private val DEFAULT_NICK_REGEX = Regex("^Cashu #[0-9a-fA-F]{4}$")
-        private fun isDefaultGeneratedNickname(name: String): Boolean = DEFAULT_NICK_REGEX.matches(name.trim())
     }
 }

@@ -234,6 +234,9 @@ class BitchatEndToEndSessionTest {
         val confirmed = sendSession.state.value.confirmedOffer!!
         assertEquals(requestId, confirmed.requestId)
         assertEquals(receiverId.safetyCode, confirmed.safetyCode)
+        // The receiver can name who connected, from the sender's signed announcement.
+        waitUntil(3_000) { receiveSession.state.value.senderNickname == "Bob" }
+        assertEquals(BitchatReceivePhase.Connected, receiveSession.state.value.phase)
 
         // Deliver a large token (>1200 bytes) to exercise BLE fragmentation across relay hop!
         val largeToken = "cashuBo2F0" + "x".repeat(1400)

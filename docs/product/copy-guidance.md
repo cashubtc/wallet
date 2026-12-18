@@ -234,3 +234,50 @@ Rules this generalizes to:
 
 Both platforms hold these strings in one place (`SeedEntryCopy` in
 `SeedWordEntry.kt` and `SeedWordEntry.swift`).
+
+## Nearby (pay a phone close by)
+
+Nearby pays a Cashu Request on a phone a few metres away, over Bluetooth. The
+feature is "Nearby" everywhere a person reads it; the mesh underneath
+(Bitchat) and its cryptography (Noise, keys, hops) are never named. Each line
+must say something the layout cannot: the receiver's name, amount and trust
+are already on their row, so no caption repeats them.
+
+| Where | String |
+| --- | --- |
+| Send method row | "Nearby" / "Pay a phone close by" (TalkBack: "Nearby. Pay a phone close by") |
+| Sheet title | "Nearby" |
+| List, nobody there | "Ask them to open a Cashu Request." |
+| Radar (TalkBack only) | "Looking for people nearby" / "1 person nearby" / "N people nearby" |
+| Row trust, remembered | check glyph (TalkBack: "Remembered") |
+| Row trust, impersonation | caution glyph + "Not the {saved name} you saved" |
+| Row being connected | spinner in the amount slot (TalkBack: "Connecting", tap to cancel) |
+| Permission | "Allow Bluetooth" / "Find people nearby who are asking to be paid." |
+| Bluetooth off | "Bluetooth is off" / "Turn it on to find people nearby." |
+| Location off (Android 11 and older) | "Location is off" / "This phone needs it on to find people nearby." |
+| No Bluetooth LE | "Nearby isn't available" / "This phone can't use Bluetooth LE." |
+| Review, unverified key | "Safety code 243 593" |
+| Review, remember | "Remember {name}" |
+| Review, impersonation | "Not the {saved name} you saved. Pay only if the codes match." |
+| Review, can't pay | "Can't pay this request" / the sat-only line; "No accepted mint" / "They only accept mints you haven't added."; "Not enough balance." / "This mint holds {balance}." |
+| Pay button | "Pay {amount}" |
+| Status | "Processing…"; "Payment sent"; "Payment sent" + "Not confirmed yet." (pending clock); "Couldn't connect" (caution); "Payment failed" + Try Again / Done |
+| Receiver pill, idle | "{your name}" (TalkBack: "Visible nearby as {name}. Edit name") |
+| Receiver pill, connected | "{sender name} connected · 243 593", or "Sender connected · 243 593" |
+| Receiver pill, setup | "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby" |
+| Receiver overlay | the NFC overlay's titles ("Payment Received!" …), no transport line |
+| Settings | "Nearby payments"; "Your name"; "Remembered receivers" / "People you remember when paying appear here."; "Details" › "Your safety code", "Key"; receiver page "Name", "Their name", "Safety code", "Forget Receiver" |
+
+Rules this generalizes to:
+
+- **Name the feature by what it does for the person,** not by the protocol
+  that carries it.
+- **Show the safety code only when there is something to check.** A
+  remembered key was compared once; showing its code again teaches people to
+  ignore it.
+- **Trust is a glyph and, when it warns, words** — never a colour alone.
+- **Reuse the payment words.** Nearby's review and status say exactly what
+  Send's do; a person paying should not learn a second vocabulary.
+
+Android holds these strings in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`).
+

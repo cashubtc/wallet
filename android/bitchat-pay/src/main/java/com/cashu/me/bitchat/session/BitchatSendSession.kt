@@ -159,7 +159,7 @@ class BitchatSendSession(
             mutableState.value = BitchatSendState(
                 phase = BitchatSendPhase.BluetoothOff,
                 localNickname = cleanNick,
-                error = "Turn on Bluetooth to scan for nearby Bitchat receivers.",
+                error = "Turn on Bluetooth to find people nearby.",
             )
             return false
         }
@@ -213,6 +213,9 @@ class BitchatSendSession(
 
         handshakeJob = sessionScope.launch {
             try {
+                // Announce first, so the receiver can name who is connecting
+                // without waiting for the next periodic announcement.
+                router.broadcastAnnounce()
                 var initialMsg1: ByteArray? = null
                 if (router.hasEstablishedNoise(selected.peerId)) {
                     sendSelectRequest(selected.peerId, selected.requestId)
@@ -332,7 +335,7 @@ class BitchatSendSession(
         }
 
         val tokenBody = CashuPaymentTokenPayload(offer.requestId, token).encode()
-            ?: throw IllegalArgumentException("Cashu token exceeds Bitchat payload limits.")
+            ?: throw IllegalArgumentException("This payment is too large to send nearby.")
 
         val receiptGate = CompletableDeferred<CashuPaymentReceiptPayload>()
         pendingReceiptGate?.cancel()
@@ -356,7 +359,7 @@ class BitchatSendSession(
                 mutableState.update { current ->
                     current.copy(
                         phase = BitchatSendPhase.Failure,
-                        error = "Could not send payment over Bitchat.",
+                        error = "The payment could not be sent.",
                     )
                 }
                 return false
@@ -473,7 +476,7 @@ class BitchatSendSession(
                     } else {
                         current.copy(
                             phase = BitchatSendPhase.Failure,
-                            error = current.error ?: "Could not complete payment over Bitchat.",
+                            error = current.error ?: "The payment could not be completed.",
                         )
                     }
                 } else {
@@ -557,7 +560,7 @@ class BitchatSendSession(
                 BitchatSendState(
                     phase = BitchatSendPhase.BluetoothOff,
                     localNickname = current.localNickname,
-                    error = "Turn on Bluetooth to find nearby Bitchat receivers.",
+                    error = "Turn on Bluetooth to find people nearby.",
                 )
             }
         }

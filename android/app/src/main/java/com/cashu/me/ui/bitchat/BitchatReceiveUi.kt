@@ -5,38 +5,27 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.BluetoothConnected
 import androidx.compose.material.icons.outlined.BluetoothDisabled
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,22 +36,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -74,13 +56,17 @@ import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
+import com.cashu.me.ui.components.CashuModalBottomSheet
+import com.cashu.me.ui.components.CompactSheetContent
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
+import com.cashu.me.ui.components.ReceiveTransportLine
+import com.cashu.me.ui.components.ReceiveTransportPill
+import com.cashu.me.ui.components.SheetHeader
+import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.receive.CashuRequestReceiptRows
 import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.quietSpec
-import com.cashu.me.ui.theme.rememberReducedMotion
 
 /** A payment is arriving: the request must hold still and the screen must not be left. */
 fun BitchatReceivePhase.isBitchatTransferActive(): Boolean = this in setOf(
@@ -159,10 +145,10 @@ fun BitchatReceiveLifecycle(
 }
 
 /**
- * The calm Bitchat line under a request's NFC line: the name this phone
- * advertises and the safety code a payer will compare against. Tapping it
- * edits the name. Asks for Bluetooth when it is missing, and draws nothing
- * on a phone that can't do BLE.
+ * The Nearby pill under a request's NFC pill: the name this phone shows to
+ * payers close by, and, once a payer connects, who it is and the safety code
+ * to read out. Tapping it edits the name. Asks for Bluetooth when it is
+ * missing, and draws nothing on a phone that can't do BLE.
  */
 @Composable
 fun BitchatReceiveIndicator(
@@ -172,34 +158,35 @@ fun BitchatReceiveIndicator(
 ) {
     val state by coordinator.receiveState.collectAsState()
     val context = LocalContext.current
-    var nicknameOpen by remember { mutableStateOf(false) }
+    var nameOpen by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { onPermissionGranted() }
     BitchatReceiveIndicatorContent(
         state = state,
         modifier = modifier,
-        onEditNickname = {
+        onEditName = {
             coordinator.refreshIdentityMetadata()
-            nicknameOpen = true
+            nameOpen = true
         },
         onEnableBluetooth = { launcher.launch(BitchatPermissions.requiredPermissions()) },
         onOpenBluetoothSettings = {
             runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
         },
     )
-    if (nicknameOpen) {
-        BitchatIdentitySheet(
-            coordinator = coordinator,
-            onDismiss = { nicknameOpen = false },
-            includeRememberedReceivers = false,
+    if (nameOpen) {
+        val name by coordinator.localNickname.collectAsState()
+        BitchatNameSheet(
+            name = name,
+            onSave = coordinator::updateLocalNickname,
+            onDismiss = { nameOpen = false },
         )
     }
 }
 
-private enum class IndicatorKind { Advertising, SenderConnected, NeedsPermission, BluetoothOff, Hidden }
+internal enum class IndicatorKind { Advertising, SenderConnected, NeedsPermission, BluetoothOff, Hidden }
 
-private fun BitchatReceiveState.indicatorKind(): IndicatorKind = when (phase) {
+internal fun BitchatReceiveState.indicatorKind(): IndicatorKind = when (phase) {
     BitchatReceivePhase.Broadcasting -> IndicatorKind.Advertising
     BitchatReceivePhase.Connected -> IndicatorKind.SenderConnected
     // Under the overlay; keep the last calm face rather than collapsing.
@@ -215,11 +202,23 @@ private fun BitchatReceiveState.indicatorKind(): IndicatorKind = when (phase) {
     BitchatReceivePhase.Unavailable -> IndicatorKind.Hidden
 }
 
+/** What TalkBack hears for the pill; the line itself is only read through this. */
+internal fun BitchatReceiveState.indicatorDescription(kind: IndicatorKind = indicatorKind()): String = when (kind) {
+    IndicatorKind.Advertising -> BitchatCopy.visibleAs(localNickname)
+    IndicatorKind.SenderConnected -> buildString {
+        append(BitchatCopy.connected(senderNickname))
+        safetyCode.takeIf { it.isNotBlank() }?.let { append(". ${BitchatCopy.SafetyCode} ${BitchatCopy.spokenCode(it)}") }
+    }
+    IndicatorKind.NeedsPermission -> BitchatCopy.AllowBluetooth
+    IndicatorKind.BluetoothOff -> BitchatCopy.TurnOnBluetooth
+    IndicatorKind.Hidden -> ""
+}
+
 @Composable
 internal fun BitchatReceiveIndicatorContent(
     state: BitchatReceiveState,
     modifier: Modifier = Modifier,
-    onEditNickname: () -> Unit = {},
+    onEditName: () -> Unit = {},
     onEnableBluetooth: () -> Unit = {},
     onOpenBluetoothSettings: () -> Unit = {},
 ) {
@@ -228,136 +227,106 @@ internal fun BitchatReceiveIndicatorContent(
     LaunchedEffect(kind) {
         if (kind == IndicatorKind.SenderConnected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
-    val reducedMotion = rememberReducedMotion()
     AnimatedVisibility(
         visible = kind != IndicatorKind.Hidden,
         modifier = modifier.fillMaxWidth(),
         enter = fadeIn(quietSpec()) + expandVertically(expandFrom = Alignment.Top),
         exit = fadeOut(quietSpec()) + shrinkVertically(shrinkTowards = Alignment.Top),
     ) {
-        val connected = kind == IndicatorKind.SenderConnected
-        // A sender on the line is payment state, tinted like NFC's active pill.
-        val container by animateColorAsState(
-            targetValue = if (connected) CashuTheme.colors.pendingContainer else MaterialTheme.colorScheme.surfaceContainer,
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-            label = "bitchat-indicator-color",
-        )
-        val action: (() -> Unit)? = when (kind) {
-            IndicatorKind.Advertising, IndicatorKind.SenderConnected -> onEditNickname
-            IndicatorKind.NeedsPermission -> onEnableBluetooth
-            IndicatorKind.BluetoothOff -> onOpenBluetoothSettings
-            IndicatorKind.Hidden -> null
+        val codeStyle = CashuTheme.type.monoCaption.let {
+            SpanStyle(fontFamily = it.fontFamily, fontFeatureSettings = it.fontFeatureSettings)
         }
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val surfaceModifier = Modifier
-                .heightIn(min = 40.dp)
-                .testTag("bitchatReceiveIndicator")
-                .then(
-                    if (reducedMotion) {
-                        Modifier
-                    } else {
-                        Modifier.animateContentSize(
-                            animationSpec = tween(durationMillis = IndicatorResizeMillis, easing = FastOutSlowInEasing),
-                            alignment = Alignment.Center,
-                        )
-                    },
-                )
-            val content: @Composable () -> Unit = {
-                Row(
-                    modifier = Modifier.padding(
-                        horizontal = CashuTheme.spacing.default,
-                        vertical = CashuTheme.spacing.snug,
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-                ) {
-                    Icon(
-                        imageVector = when (kind) {
-                            IndicatorKind.SenderConnected -> Icons.Outlined.BluetoothConnected
-                            IndicatorKind.NeedsPermission, IndicatorKind.BluetoothOff -> Icons.Outlined.BluetoothDisabled
-                            else -> Icons.Outlined.Bluetooth
-                        },
-                        contentDescription = null,
-                        tint = if (connected) CashuTheme.colors.onPendingContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    AnimatedContent(
-                        targetState = kind,
-                        transitionSpec = { quietFade().using(null) },
-                        contentAlignment = Alignment.Center,
-                        label = "bitchat-indicator-line",
-                    ) { shown ->
-                        IndicatorLine(kind = shown, state = state)
-                    }
-                }
-            }
-            if (action != null) {
-                Surface(
-                    onClick = action,
-                    modifier = surfaceModifier.clearAndSetSemantics {
-                        role = Role.Button
-                        contentDescription = indicatorDescription(kind, state)
-                    },
-                    shape = MaterialTheme.shapes.small,
-                    color = container,
-                    content = content,
-                )
-            } else {
-                Surface(modifier = surfaceModifier, shape = MaterialTheme.shapes.small, color = container, content = content)
-            }
-        }
+        val line = indicatorLine(kind, state, codeStyle)
+        ReceiveTransportPill(
+            line = line,
+            icon = when (kind) {
+                IndicatorKind.SenderConnected -> Icons.Outlined.BluetoothConnected
+                IndicatorKind.NeedsPermission, IndicatorKind.BluetoothOff -> Icons.Outlined.BluetoothDisabled
+                else -> Icons.Outlined.Bluetooth
+            },
+            // A payer on the line is payment state, tinted like NFC's active pill.
+            active = kind == IndicatorKind.SenderConnected,
+            surfaceTestTag = "bitchatReceiveIndicator",
+            // While a payer is connected the pill is for reading the code
+            // aloud, not for editing the name under them.
+            onClick = when (kind) {
+                IndicatorKind.Advertising -> onEditName
+                IndicatorKind.NeedsPermission -> onEnableBluetooth
+                IndicatorKind.BluetoothOff -> onOpenBluetoothSettings
+                IndicatorKind.SenderConnected, IndicatorKind.Hidden -> null
+            },
+            accessibilityLabel = state.indicatorDescription(kind),
+            label = "bitchat-indicator",
+        ) { shown -> ReceiveTransportLine(shown) }
     }
 }
 
-/** The NFC pill's resize timing, so the two lines change size together. */
-private const val IndicatorResizeMillis = 220
+private fun indicatorLine(kind: IndicatorKind, state: BitchatReceiveState, codeStyle: SpanStyle): AnnotatedString =
+    buildAnnotatedString {
+        when (kind) {
+            IndicatorKind.Advertising -> append(state.localNickname)
+            IndicatorKind.SenderConnected -> {
+                append(BitchatCopy.connected(state.senderNickname))
+                state.safetyCode.takeIf { it.isNotBlank() }?.let { code ->
+                    append(" · ")
+                    withStyle(codeStyle) { append(code) }
+                }
+            }
+            IndicatorKind.NeedsPermission -> append(BitchatCopy.AllowBluetooth)
+            IndicatorKind.BluetoothOff -> append(BitchatCopy.TurnOnBluetooth)
+            IndicatorKind.Hidden -> Unit
+        }
+    }
+
+/**
+ * The compact sheet the pill opens: just your name, the same field as in
+ * Settings › Nearby payments. Saving closes it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BitchatNameSheet(
+    name: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dismiss = rememberSheetDismissAction(sheetState)
+    CashuModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        sheetGesturesEnabled = !dismiss.isDismissing,
+        containerColor = CashuTheme.colors.compactSheetContainer,
+    ) {
+        CompactSheetContent {
+            BitchatNameSheetContent(
+                name = name,
+                onSave = { saved ->
+                    onSave(saved)
+                    dismiss(onDismiss)
+                },
+            )
+        }
+    }
+}
 
 @Composable
-private fun IndicatorLine(kind: IndicatorKind, state: BitchatReceiveState) {
-    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val mono = CashuTheme.type.monoCaption
-    val codeStyle = SpanStyle(fontFamily = mono.fontFamily, fontFeatureSettings = mono.fontFeatureSettings)
-    val code = state.safetyCode.takeIf { it.isNotBlank() }
-    val text = when (kind) {
-        IndicatorKind.Advertising -> buildAnnotatedString {
-            append("Bitchat · ${state.localNickname}")
-            if (code != null) {
-                append("  ")
-                withStyle(codeStyle) {
-                    append(code)
-                }
-            }
-        }
-        IndicatorKind.SenderConnected -> buildAnnotatedString {
-            append("Sender connected")
-            if (code != null) {
-                append(" · Code ")
-                withStyle(codeStyle) {
-                    append(code)
-                }
-            }
-        }
-        IndicatorKind.NeedsPermission -> buildAnnotatedString { append("Enable Bluetooth for Bitchat") }
-        IndicatorKind.BluetoothOff -> buildAnnotatedString { append("Turn on Bluetooth for Bitchat") }
-        IndicatorKind.Hidden -> buildAnnotatedString { }
-    }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = secondary,
-        textAlign = TextAlign.Center,
-    )
-}
-
-private fun indicatorDescription(kind: IndicatorKind, state: BitchatReceiveState): String {
-    val spokenCode = state.safetyCode.filter(Char::isDigit).toList().joinToString(" ")
-    return when (kind) {
-        IndicatorKind.Advertising ->
-            "Bitchat, visible as ${state.localNickname}. Safety code $spokenCode. Edit name"
-        IndicatorKind.SenderConnected -> "Sender connected over Bitchat. Safety code $spokenCode"
-        IndicatorKind.NeedsPermission -> "Enable Bluetooth for Bitchat"
-        IndicatorKind.BluetoothOff -> "Turn on Bluetooth for Bitchat. Opens Bluetooth settings"
-        IndicatorKind.Hidden -> ""
+internal fun BitchatNameSheetContent(name: String, onSave: (String) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .testTag("bitchatNameSheet"),
+    ) {
+        SheetHeader(title = BitchatCopy.SheetTitle)
+        NearbyNameField(
+            name = name,
+            onSave = onSave,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = CashuTheme.spacing.comfortable)
+                .padding(bottom = CashuTheme.spacing.section),
+        )
     }
 }
 
@@ -433,7 +402,6 @@ internal fun BitchatReceiveOverlayContent(
 ) {
     val phase = state.phase
     Box(modifier = Modifier.fillMaxSize().testTag("bitchatReceiveOverlay")) {
-        if (phase == BitchatReceivePhase.Success) SuccessRingPulse()
         // One status screen stays mounted through every stage, so the spinner
         // resolves into the check or the X in place.
         PaymentStatusScreen(
@@ -442,23 +410,19 @@ internal fun BitchatReceiveOverlayContent(
                 BitchatReceivePhase.Failure -> PaymentStatusPhase.Failure
                 else -> PaymentStatusPhase.Processing
             },
+            // The NFC overlay's titles, stage for stage.
             title = when (phase) {
-                BitchatReceivePhase.Receiving -> "Receiving ecash"
-                BitchatReceivePhase.Validating -> "Checking payment"
-                BitchatReceivePhase.Redeeming -> "Securing ecash"
-                BitchatReceivePhase.Converting -> "Moving to your default mint"
-                BitchatReceivePhase.Success -> "Payment Received!"
-                BitchatReceivePhase.Failure -> "Payment failed"
-                else -> "Processing…"
+                BitchatReceivePhase.Receiving -> BitchatCopy.Receiving
+                BitchatReceivePhase.Validating -> BitchatCopy.Checking
+                BitchatReceivePhase.Redeeming -> BitchatCopy.Securing
+                BitchatReceivePhase.Converting -> BitchatCopy.Moving
+                BitchatReceivePhase.Success -> BitchatCopy.Received
+                BitchatReceivePhase.Failure -> BitchatCopy.PaymentFailed
+                else -> BitchatCopy.Processing
             },
-            detail = when (phase) {
-                BitchatReceivePhase.Failure -> state.message ?: "The payment could not be received."
-                BitchatReceivePhase.Success -> null
-                else -> "Received over Bitchat"
-            },
-            fadesProcessingDetail = true,
+            detail = (state.message ?: BitchatCopy.ReceiveFailedFallback).takeIf { phase == BitchatReceivePhase.Failure },
             successAmount = successAmountLabel,
-            doneLabel = if (phase == BitchatReceivePhase.Failure) "Try Again" else "Done",
+            doneLabel = if (phase == BitchatReceivePhase.Failure) BitchatCopy.TryAgain else BitchatCopy.Done,
             onDone = when (phase) {
                 BitchatReceivePhase.Success -> onSuccessDone
                 BitchatReceivePhase.Failure -> onRetry
@@ -470,45 +434,5 @@ internal fun BitchatReceiveOverlayContent(
                 null
             },
         )
-    }
-}
-
-/** Where the status glyph's centre sits: PaymentStatusScreen's top fraction plus half its 72dp slot. */
-private const val StatusGlyphTopFraction = 0.16f
-private val StatusGlyphHalfSlot = 36.dp
-
-/**
- * Two hairline rings that leave the success check once and fade, in the
- * plain ink: the arrival beat, never a glow. Reduced motion draws nothing.
- */
-@Composable
-private fun SuccessRingPulse() {
-    val reducedMotion = rememberReducedMotion()
-    if (reducedMotion) return
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        // Starts with the check's materialize beat.
-        kotlinx.coroutines.delay(100)
-        progress.animateTo(1f, tween(durationMillis = 1400, easing = FastOutSlowInEasing))
-    }
-    val ink = MaterialTheme.colorScheme.onSurface
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val centerY = maxHeight * StatusGlyphTopFraction + StatusGlyphHalfSlot
-        Canvas(Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, centerY.toPx())
-            val start = StatusGlyphHalfSlot.toPx()
-            val reach = 72.dp.toPx()
-            listOf(0f, 0.25f).forEach { lag ->
-                val t = ((progress.value - lag) / (1f - lag)).coerceIn(0f, 1f)
-                if (t <= 0f || t >= 1f) return@forEach
-                drawCircle(
-                    color = ink,
-                    radius = start + reach * t,
-                    center = center,
-                    style = Stroke(width = 1.dp.toPx()),
-                    alpha = 0.22f * (1f - t),
-                )
-            }
-        }
     }
 }

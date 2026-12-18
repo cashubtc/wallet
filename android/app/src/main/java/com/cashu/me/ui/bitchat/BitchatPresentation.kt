@@ -5,12 +5,23 @@ import com.cashu.me.Core.CashuPaymentRequestSummary
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.bitchat.session.BitchatSendPhase
+import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
 
+/** The Nearby sheet's faces, in the order a payment moves through them. */
+internal enum class BitchatFace { Setup, Nearby, Pay, Status }
+
+/** How a receiver's trust is drawn: a check, nothing, or the caution glyph. */
+internal enum class BitchatTrustMark { Remembered, New, Caution }
+
+/** Why a connected receiver can't be paid from this wallet, shown in place of the amount. */
+internal enum class NearbyPayBlock { UnsupportedUnit, NoAcceptedMint }
+
 /**
- * Plain presentation rules for the Bitchat surfaces, kept free of Compose so
- * they can be unit-tested and shared by the sheet, the radar and the previews.
+ * Plain presentation rules for Nearby, kept free of Compose so they can be
+ * unit-tested and shared by the sheet, the radar, the receiver's pill and
+ * the previews.
  */
 internal object BitchatPresentation {
 
@@ -29,38 +40,57 @@ internal object BitchatPresentation {
         unit: String,
         formatter: AmountFormatter,
         useBitcoinSymbol: Boolean,
-    ): String = if (unit.equals("sat", ignoreCase = true)) {
+    ): String = if (isSat(unit)) {
         formatter.formatWalletSats(amount, useBitcoinSymbol)
     } else {
         CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
     }
 
-    /** "Nearby" for a direct link, then how many relays the mesh crossed. */
-    fun proximityCaption(hops: Int): String = when {
-        hops <= 0 -> "Nearby"
-        hops == 1 -> "1 hop away"
-        else -> "$hops hops away"
+    fun isSat(unit: String): Boolean = unit.equals("sat", ignoreCase = true)
+
+    /** Which face a send state shows. Submitting holds the status face until the session catches up. */
+    fun face(phase: BitchatSendPhase, submitting: Boolean = false): BitchatFace = when (phase) {
+        BitchatSendPhase.PermissionRequired,
+        BitchatSendPhase.BluetoothOff,
+        BitchatSendPhase.Unavailable -> BitchatFace.Setup
+        BitchatSendPhase.Idle,
+        BitchatSendPhase.Scanning,
+        // Connecting is a spinner on the tapped row, not a face of its own.
+        BitchatSendPhase.Handshaking -> BitchatFace.Nearby
+        BitchatSendPhase.ReadyToConfirm -> if (submitting) BitchatFace.Status else BitchatFace.Pay
+        BitchatSendPhase.Sending,
+        BitchatSendPhase.WaitingReceipt,
+        BitchatSendPhase.Success,
+        BitchatSendPhase.Failure -> BitchatFace.Status
     }
 
-    /** The first whole character of a name, as every monogram in the app is drawn. */
-    fun monogram(name: String): String {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return "?"
-        val end = trimmed.offsetByCodePoints(0, 1)
-        return trimmed.substring(0, end).uppercase()
+    fun trustMark(trust: PeerTrustState): BitchatTrustMark = when (trust) {
+        is PeerTrustState.Remembered -> BitchatTrustMark.Remembered
+        PeerTrustState.New -> BitchatTrustMark.New
+        is PeerTrustState.PossibleImpersonation -> BitchatTrustMark.Caution
     }
 
-    fun trustTag(trust: PeerTrustState): BitchatTrustTag = when (trust) {
-        is PeerTrustState.Remembered -> BitchatTrustTag(BitchatTrustTone.Remembered, "Remembered")
-        PeerTrustState.New -> BitchatTrustTag(BitchatTrustTone.New, "New")
-        is PeerTrustState.PossibleImpersonation -> BitchatTrustTag(
-            BitchatTrustTone.Caution,
-            "Caution · Different key than ${trust.conflictingLabel}",
-        )
+    /** The saved receiver this phone borrows a name from, when it does. */
+    fun impersonatedName(trust: PeerTrustState): String? =
+        (trust as? PeerTrustState.PossibleImpersonation)?.conflictingLabel
+
+    /** What TalkBack adds after a receiver's name; a new receiver adds nothing. */
+    fun trustWords(trust: PeerTrustState): String? = when (trust) {
+        is PeerTrustState.Remembered -> BitchatCopy.Remembered
+        PeerTrustState.New -> null
+        is PeerTrustState.PossibleImpersonation ->
+            "${BitchatCopy.Caution}. ${BitchatCopy.notTheSaved(trust.conflictingLabel)}"
     }
 
-    /** Whether the review should ask the payer to compare safety codes and offer to remember. */
-    fun needsVerification(trust: PeerTrustState): Boolean = trust !is PeerTrustState.Remembered
+    /**
+     * The safety code is shown only while the key is unverified: a new
+     * receiver, or one that borrows a saved receiver's name. A remembered key
+     * was already compared once.
+     */
+    fun showsSafetyCode(trust: PeerTrustState): Boolean = trust !is PeerTrustState.Remembered
+
+    /** "Remember {name}" is offered for any key not saved yet. */
+    fun offersRemember(trust: PeerTrustState): Boolean = trust !is PeerTrustState.Remembered
 
     /** Remembering defaults on for a new receiver and off for a suspected impersonator. */
     fun rememberByDefault(trust: PeerTrustState): Boolean = trust == PeerTrustState.New
@@ -74,29 +104,53 @@ internal object BitchatPresentation {
         mints = offer.mints,
     )
 
+    /** A receiver this wallet can't pay at all, before any amount is chosen. */
+    fun payBlock(offer: NearbyPaymentRequest, compatibleMintCount: Int): NearbyPayBlock? = when {
+        !isSat(offer.unit) -> NearbyPayBlock.UnsupportedUnit
+        compatibleMintCount == 0 -> NearbyPayBlock.NoAcceptedMint
+        else -> null
+    }
+
     /** Money is moving: the sheet must not be swiped or backed away. */
     fun locksDismissal(phase: BitchatSendPhase): Boolean =
         phase == BitchatSendPhase.Sending || phase == BitchatSendPhase.WaitingReceipt
 
     /** Only the short permission and Bluetooth faces hug their content. */
-    fun usesCompactSheet(phase: BitchatSendPhase): Boolean = phase in setOf(
-        BitchatSendPhase.PermissionRequired,
-        BitchatSendPhase.BluetoothOff,
-        BitchatSendPhase.Unavailable,
-    )
+    fun usesCompactSheet(phase: BitchatSendPhase): Boolean = face(phase) == BitchatFace.Setup
 
     /** Phases whose BLE session may be released when the app leaves the foreground. */
     fun releasesInBackground(phase: BitchatSendPhase): Boolean = !locksDismissal(phase)
 
-    /**
-     * The radar ring a receiver sits on: 0 for a strong direct link, 1 for a
-     * weaker direct link, 2 for anything relayed through the mesh.
-     */
-    fun ringFor(request: NearbyPaymentRequest): Int = when {
-        request.hops > 0 -> 2
-        (request.rssi ?: Int.MIN_VALUE) >= StrongRssiDbm -> 0
-        else -> 1
+    /** A failure before any offer was confirmed spent nothing: it is a caution, not a red X. */
+    fun failedBeforeOffer(state: BitchatSendState): Boolean =
+        state.phase == BitchatSendPhase.Failure && state.confirmedOffer == null
+
+    /** The status title: Send's words for each stage. */
+    fun statusTitle(state: BitchatSendState): String = when (state.phase) {
+        BitchatSendPhase.Success -> BitchatCopy.PaymentSent
+        BitchatSendPhase.Failure ->
+            if (failedBeforeOffer(state)) BitchatCopy.CouldNotConnect else BitchatCopy.PaymentFailed
+        else -> BitchatCopy.Processing
     }
+
+    /** One line under the title, only when it says something the glyph can't. */
+    fun statusDetail(state: BitchatSendState): String? = when (state.phase) {
+        BitchatSendPhase.Success -> if (state.receiptAcknowledged) null else BitchatCopy.NotConfirmed
+        BitchatSendPhase.Failure -> state.error ?: BitchatCopy.PaymentFailedFallback
+        else -> null
+    }
+
+    /** Delivered without a receipt: the ecash left, but nobody confirmed the claim yet. */
+    fun settlementPending(state: BitchatSendState): Boolean =
+        state.phase == BitchatSendPhase.Success && !state.receiptAcknowledged
+
+    /**
+     * The radar ring a receiver sits on, from signal strength alone: 0 for a
+     * strong link, 1 for anything weaker or unknown. Hop count is a mesh
+     * detail and plays no part.
+     */
+    fun ringFor(request: NearbyPaymentRequest): Int =
+        if ((request.rssi ?: Int.MIN_VALUE) >= StrongRssiDbm) 0 else 1
 
     /**
      * Places every receiver on its ring at an angle derived from its peer, so a
@@ -123,8 +177,7 @@ internal object BitchatPresentation {
                 if (angles.size > 1) {
                     val wrapGap = (angles[0] + 360f) - angles[angles.lastIndex]
                     if (wrapGap < minGap) {
-                        val deficit = minGap - wrapGap
-                        val shift = deficit / 2f
+                        val shift = (minGap - wrapGap) / 2f
                         angles[0] = angles[0] + shift
                         angles[angles.lastIndex] = angles[angles.lastIndex] - shift
                         for (i in 1 until angles.size - 1) {
@@ -154,12 +207,13 @@ internal object BitchatPresentation {
         return ((peerAngle + requestNudge) % 360L).toFloat()
     }
 
-    private const val StrongRssiDbm = -65
-    private val MinAngularGapDegrees = floatArrayOf(70f, 42f, 30f)
+    /** At or above this a receiver sits on the inner ring. */
+    const val StrongRssiDbm = -65
+
+    /** Number of rings the radar draws. */
+    const val RingCount = 2
+
+    private val MinAngularGapDegrees = floatArrayOf(70f, 42f)
 }
-
-internal enum class BitchatTrustTone { Remembered, New, Caution }
-
-internal data class BitchatTrustTag(val tone: BitchatTrustTone, val label: String)
 
 internal data class RadarPlacement(val requestId: String, val ring: Int, val angleDegrees: Float)
