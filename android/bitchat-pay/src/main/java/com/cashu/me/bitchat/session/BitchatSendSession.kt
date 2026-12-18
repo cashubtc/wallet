@@ -423,7 +423,9 @@ class BitchatSendSession(
                     mutableState.update { current ->
                         current.copy(
                             phase = BitchatSendPhase.Success,
-                            paidAmount = receipt.amountReceived ?: amount,
+                            // What left this wallet, matching History. The receiver's
+                            // reported net (after its mint fee) is peer-supplied.
+                            paidAmount = amount,
                             paidUnit = unit,
                             paidMintUrl = mintUrl,
                             receiptAcknowledged = true,
