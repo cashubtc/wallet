@@ -55,8 +55,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -130,9 +131,20 @@ fun BitchatReceiveLifecycle(
         settlementMintUrl,
     ) {
         val observer = LifecycleEventObserver { _, event ->
+            val phase = coordinator.receiveState.value.phase
             when (event) {
-                Lifecycle.Event.ON_RESUME -> coordinator.activateReceive(request, settlementMintUrl)
-                Lifecycle.Event.ON_PAUSE -> coordinator.deactivateReceive()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (!phase.raisesBitchatOverlay()) {
+                        coordinator.activateReceive(request, settlementMintUrl)
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    // Never tear down the radio or cancel settlement while ecash is landing
+                    // or the payment receipt is still on screen.
+                    if (!phase.raisesBitchatOverlay()) {
+                        coordinator.deactivateReceive()
+                    }
+                }
                 else -> Unit
             }
         }
@@ -282,7 +294,8 @@ internal fun BitchatReceiveIndicatorContent(
             if (action != null) {
                 Surface(
                     onClick = action,
-                    modifier = surfaceModifier.semantics {
+                    modifier = surfaceModifier.clearAndSetSemantics {
+                        role = Role.Button
                         contentDescription = indicatorDescription(kind, state)
                     },
                     shape = MaterialTheme.shapes.small,

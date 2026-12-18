@@ -92,6 +92,62 @@ class NoiseXXSession(
      * (msg2 for responder, msg3 for initiator), or `null` when handshake completes on msg3.
      */
     fun processHandshakeMessage(message: ByteArray): ByteArray? = synchronized(lock) {
+        // Never destroy an already-established session on duplicate/stale/spoofed handshake frames.
+        if (state == State.ESTABLISHED) {
+            return null
+        }
+
+        if (isInitiator && state == State.HANDSHAKING && step == 1) {
+            // Snapshot initiator symmetric state so a spoofed or corrupted msg2 can never
+            // poison or tear down an in-flight handshake waiting for the real responder.
+            val savedCk = ck.copyOf()
+            val savedH = h.copyOf()
+            val savedKey = handshakeKey?.copyOf()
+            val savedNonce = handshakeNonce
+            return try {
+                // Initiator receives msg 2: <- e, ee, s, es (32 + 48 + 16 = 96 bytes)
+                if (message.size != 96) throw IllegalArgumentException("Invalid XX msg2 length: ${message.size}")
+                val re = message.copyOfRange(0, 32)
+                validateCurveKey(re)
+                remoteEphemeralPub = re
+                mixHash(re)
+                val ePriv = localEphemeralPriv ?: error("Missing local ephemeral key")
+                mixKey(dh(ePriv, re))
+
+                val rs = decryptAndHash(message.copyOfRange(32, 80))
+                validateCurveKey(rs)
+                remoteStaticPub = rs
+                mixKey(dh(ePriv, rs))
+                decryptAndHash(message.copyOfRange(80, 96))
+
+                // Bind remote static key to claimed peerId BEFORE producing msg3 or splitting
+                verifyPeerIdBinding(rs)
+
+                // Initiator writes msg 3: -> s, se (48 + 16 = 64 bytes)
+                val encS = encryptAndHash(localStaticPublicKey)
+                mixKey(dh(localStaticPrivateKey, re))
+                val encPayload = encryptAndHash(ByteArray(0))
+
+                splitLocked()
+                step = 3
+                encS + encPayload
+            } catch (e: Exception) {
+                ck.fill(0)
+                handshakeKey?.fill(0)
+                ck = savedCk.copyOf()
+                h = savedH.copyOf()
+                handshakeKey = savedKey?.copyOf()
+                handshakeNonce = savedNonce
+                remoteEphemeralPub = null
+                remoteStaticPub = null
+                throw e
+            } finally {
+                savedCk.fill(0)
+                savedH.fill(0)
+                savedKey?.fill(0)
+            }
+        }
+
         try {
             if (!isInitiator && state == State.UNINITIALIZED) {
                 // Responder receives msg 1: -> e
@@ -118,35 +174,6 @@ class NoiseXXSession(
             }
 
             check(state == State.HANDSHAKING) { "Unexpected handshake state: $state" }
-
-            if (isInitiator && step == 1) {
-                // Initiator receives msg 2: <- e, ee, s, es (32 + 48 + 16 = 96 bytes)
-                if (message.size != 96) throw IllegalArgumentException("Invalid XX msg2 length: ${message.size}")
-                val re = message.copyOfRange(0, 32)
-                validateCurveKey(re)
-                remoteEphemeralPub = re
-                mixHash(re)
-                val ePriv = localEphemeralPriv ?: error("Missing local ephemeral key")
-                mixKey(dh(ePriv, re))
-
-                val rs = decryptAndHash(message.copyOfRange(32, 80))
-                validateCurveKey(rs)
-                remoteStaticPub = rs
-                mixKey(dh(ePriv, rs))
-                decryptAndHash(message.copyOfRange(80, 96))
-
-                // Bind remote static key to claimed peerId BEFORE producing msg3 or splitting
-                verifyPeerIdBinding(rs)
-
-                // Initiator writes msg 3: -> s, se (48 + 16 = 64 bytes)
-                val encS = encryptAndHash(localStaticPublicKey)
-                mixKey(dh(localStaticPrivateKey, re))
-                val encPayload = encryptAndHash(ByteArray(0))
-
-                splitLocked()
-                step = 3
-                return encS + encPayload
-            }
 
             if (!isInitiator && step == 2) {
                 // Responder receives msg 3: -> s, se (48 + 16 = 64 bytes)
@@ -249,6 +276,9 @@ class NoiseXXSession(
 
     private fun mixKey(ikm: ByteArray) {
         val (newCk, tempK) = hkdf2(ck, ikm)
+        ikm.fill(0)
+        ck.fill(0)
+        handshakeKey?.fill(0)
         ck = newCk
         handshakeKey = tempK
         handshakeNonce = 0L

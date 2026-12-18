@@ -72,6 +72,7 @@ class BitchatSendSession(
     private var handshakeJob: Job? = null
 
     @Volatile private var activeHandshakePeerId: String? = null
+    @Volatile private var activeExpectedNoiseKeyHex: String? = null
     @Volatile private var activeRequestId: String? = null
     @Volatile private var pendingOfferGate: CompletableDeferred<NearbyPaymentRequest>? = null
     @Volatile private var pendingReceiptGate: CompletableDeferred<CashuPaymentReceiptPayload>? = null
@@ -129,6 +130,7 @@ class BitchatSendSession(
                 }
             }
         },
+        acceptInboundHandshakes = false,
         clockMs = clockMs,
     )
 
@@ -189,6 +191,7 @@ class BitchatSendSession(
 
         handshakeJob?.cancel()
         activeHandshakePeerId = selected.peerId
+        activeExpectedNoiseKeyHex = selected.noisePublicKeyHex
         activeRequestId = selected.requestId
         val offerGate = CompletableDeferred<NearbyPaymentRequest>()
         pendingOfferGate?.cancel()
@@ -289,6 +292,7 @@ class BitchatSendSession(
         pendingReceiptGate = null
         activeRequestId = null
         activeHandshakePeerId = null
+        activeExpectedNoiseKeyHex = null
         mutableState.update { current ->
             current.copy(
                 phase = BitchatSendPhase.Scanning,
@@ -319,8 +323,8 @@ class BitchatSendSession(
         val offer = mutableState.value.confirmedOffer
             ?: throw IllegalStateException("No authenticated receiver offer to pay.")
         val peerId = offer.peerId
-        if (!router.hasEstablishedNoise(peerId)) {
-            throw IllegalStateException("Noise session is no longer active.")
+        if (!router.hasEstablishedNoise(peerId) || transport.connectedLinkCount() <= 0) {
+            throw IllegalStateException("Receiver is no longer connected over Bluetooth.")
         }
 
         val tokenBody = CashuPaymentTokenPayload(offer.requestId, token).encode()
@@ -475,6 +479,15 @@ class BitchatSendSession(
         }
     }
 
+    fun updateNickname(nickname: String) {
+        val cleanNick = nickname.trim().ifEmpty { identity.defaultNickname }
+        router.setNickname(cleanNick)
+        mutableState.update { it.copy(localNickname = cleanNick) }
+        scope?.launch {
+            router.broadcastAnnounce()
+        }
+    }
+
     /**
      * Records a local wallet/mint failure (e.g. token preparation failed before BLE delivery)
      * directly in session state so it stays the single source of truth and never overwrites
@@ -502,6 +515,7 @@ class BitchatSendSession(
         pendingReceiptGate = null
         activeRequestId = null
         activeHandshakePeerId = null
+        activeExpectedNoiseKeyHex = null
         housekeepingJob?.cancel()
         housekeepingJob = null
         trustObserverJob?.cancel()
@@ -540,8 +554,35 @@ class BitchatSendSession(
         }
 
         val existing = discoveredByRequestId[broadcast.requestId]
-        val bestHops = if (existing != null) minOf(existing.hops, hops) else hops
-        val bestRssi = rssi ?: existing?.rssi
+        // Anti-hijacking: never let a different peer overwrite or evict an active requestId.
+        if (existing != null && !existing.peerId.equals(peer.peerId, ignoreCase = true)) {
+            val existingStale = now - existing.lastSeenMs > BitchatBleConstants.NEARBY_STALE_TIMEOUT_MS
+            if (!existingStale) return
+        }
+        if (existing == null) {
+            val samePeerCount = discoveredByRequestId.values.count {
+                it.peerId.equals(peer.peerId, ignoreCase = true)
+            }
+            if (samePeerCount >= MAX_REQUESTS_PER_PEER) {
+                discoveredByRequestId.entries
+                    .filter { it.value.peerId.equals(peer.peerId, ignoreCase = true) }
+                    .minByOrNull { it.value.lastSeenMs }
+                    ?.key
+                    ?.let(discoveredByRequestId::remove)
+            }
+            if (discoveredByRequestId.size >= MAX_DISCOVERED_REQUESTS) {
+                discoveredByRequestId.entries
+                    .minByOrNull { it.value.lastSeenMs }
+                    ?.key
+                    ?.let(discoveredByRequestId::remove)
+            }
+        }
+        val bestHops = if (existing != null && existing.peerId.equals(peer.peerId, ignoreCase = true)) {
+            minOf(existing.hops, hops)
+        } else {
+            hops
+        }
+        val bestRssi = rssi ?: existing?.takeIf { it.peerId.equals(peer.peerId, ignoreCase = true) }?.rssi
         val trust = rememberedPeers.evaluateTrust(peer.noisePublicKeyHex, peer.nickname)
         val item = NearbyPaymentRequest(
             requestId = broadcast.requestId,
@@ -570,7 +611,16 @@ class BitchatSendSession(
         remoteStaticPublicKey: ByteArray,
         payload: NoisePayload,
     ) {
+        val expectedPeerId = activeHandshakePeerId ?: return
+        val expectedNoiseHex = activeExpectedNoiseKeyHex ?: return
         val remoteNoiseHex = BitchatHex.encode(remoteStaticPublicKey)
+        // Strict sender binding: ONLY accept offers/receipts from the exact Noise-authenticated
+        // peer and static key the user selected. Prevents offer hijacking and forged receipts.
+        if (!peerId.equals(expectedPeerId, ignoreCase = true) ||
+            !remoteNoiseHex.equals(expectedNoiseHex, ignoreCase = true)
+        ) {
+            return
+        }
         when (payload.type) {
             NoisePayloadType.CASHU_PAYMENT_OFFER -> {
                 val offer = CashuPaymentOfferPayload.decode(payload.body) ?: return
@@ -585,9 +635,18 @@ class BitchatSendSession(
                     )
                     return
                 }
+                val peer = router.peerInfo(peerId)
+                if (bt.signingPublicKeyHex != null &&
+                    peer != null &&
+                    !bt.signingPublicKeyHex.equals(peer.signingPublicKeyHex, ignoreCase = true)
+                ) {
+                    pendingOfferGate?.completeExceptionally(
+                        SecurityException("Receiver's signing key did not match announced identity."),
+                    )
+                    return
+                }
                 if (decoded.id != offer.requestId) return
 
-                val peer = router.peerInfo(peerId)
                 val advertisedNickname = peer?.nickname ?: BitchatIdentity.defaultNicknameForPeerId(peerId)
                 val signingHex = peer?.signingPublicKeyHex ?: bt.signingPublicKeyHex.orEmpty()
                 val trust = rememberedPeers.evaluateTrust(remoteNoiseHex, advertisedNickname)
@@ -682,4 +741,9 @@ class BitchatSendSession(
                 .thenByDescending { it.rssi ?: Int.MIN_VALUE }
                 .thenByDescending { it.lastSeenMs },
         )
+
+    companion object {
+        private const val MAX_DISCOVERED_REQUESTS = 64
+        private const val MAX_REQUESTS_PER_PEER = 4
+    }
 }

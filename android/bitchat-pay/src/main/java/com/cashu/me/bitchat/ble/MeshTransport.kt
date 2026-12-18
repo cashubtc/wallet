@@ -29,26 +29,29 @@ interface MeshTransport {
     fun setListener(listener: MeshTransportListener?)
     fun start(localPeerId: String): Boolean
     fun stop()
-    fun sendToAll(data: ByteArray, excludeLinkId: String? = null)
+    fun sendToAll(data: ByteArray, excludeLinkId: String? = null): Boolean
     fun sendToLink(linkId: String, data: ByteArray): Boolean
     fun connectedLinkCount(): Int
 }
 
 /**
  * Convenience helper for transmitting a [BitchatPacket] (splitting into fragments when needed).
+ * Returns `true` iff every frame was accepted into at least one active link's transmit queue.
  */
 internal fun MeshTransport.broadcastRawFrames(
     frames: List<ByteArray>,
     targetLinkId: String? = null,
     excludeLinkId: String? = null,
-) {
+): Boolean {
+    if (frames.isEmpty()) return false
+    var allQueued = true
     for (frame in frames) {
-        if (targetLinkId != null) {
-            if (!sendToLink(targetLinkId, frame)) {
-                sendToAll(frame, excludeLinkId = excludeLinkId)
-            }
+        val queued = if (targetLinkId != null) {
+            sendToLink(targetLinkId, frame) || sendToAll(frame, excludeLinkId = excludeLinkId)
         } else {
             sendToAll(frame, excludeLinkId = excludeLinkId)
         }
+        if (!queued) allQueued = false
     }
+    return allQueued
 }

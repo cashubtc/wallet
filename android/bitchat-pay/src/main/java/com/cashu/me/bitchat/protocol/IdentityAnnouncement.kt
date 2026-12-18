@@ -81,7 +81,7 @@ data class IdentityAnnouncement(
                 offset += length
 
                 when (TlvType.fromValue(typeRaw)) {
-                    TlvType.NICKNAME -> nickname = value.decodeToString()
+                    TlvType.NICKNAME -> nickname = sanitizeNickname(value.decodeToString())
                     TlvType.NOISE_PUBLIC_KEY -> noiseKey = value
                     TlvType.SIGNING_PUBLIC_KEY -> signingKey = value
                     null -> unknowns += UnknownAnnouncementTlv(typeRaw.toInt(), value)
@@ -92,5 +92,13 @@ data class IdentityAnnouncement(
             if (noiseKey.size != 32 || signingKey.size != 32) return null
             return IdentityAnnouncement(nickname, noiseKey, signingKey, unknowns)
         }
+
+        private fun sanitizeNickname(raw: String): String =
+            raw.filter { ch ->
+                !ch.isISOControl() &&
+                    ch != '\u202A' && ch != '\u202B' && ch != '\u202C' &&
+                    ch != '\u202D' && ch != '\u202E' &&
+                    ch != '\u2066' && ch != '\u2067' && ch != '\u2068' && ch != '\u2069'
+            }.trim().take(32)
     }
 }

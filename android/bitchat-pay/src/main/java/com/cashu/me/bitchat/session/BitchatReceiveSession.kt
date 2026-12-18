@@ -17,6 +17,7 @@ import com.cashu.me.bitchat.protocol.MessageType
 import com.cashu.me.bitchat.protocol.NoisePayload
 import com.cashu.me.bitchat.protocol.NoisePayloadType
 import com.cashu.me.bitchat.protocol.PaymentReceiptStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Receiver-side bitchat payment session state machine.
@@ -73,7 +75,8 @@ class BitchatReceiveSession(
 
     @Volatile private var activeRequest: ActiveRequest? = null
     @Volatile private var armed: Boolean = false
-    @Volatile private var processing: Boolean = false
+    private val processingSlot = AtomicBoolean(false)
+    private val processing: Boolean get() = processingSlot.get()
 
     private val router = MeshPacketRouter(
         identity = identity,
@@ -311,7 +314,20 @@ class BitchatReceiveSession(
             )
             return
         }
-        if (!armed || processing) {
+        // Reject obviously malformed/junk tokens BEFORE disarming or taking over the screen
+        // so an unauthenticated peer cannot DoS a broadcasting receiver.
+        if (!settlementHandler.isPlausibleToken(tokenPayload.token)) {
+            sendReceiptRedundantly(
+                peerId = peerId,
+                receipt = CashuPaymentReceiptPayload(
+                    requestId = req.requestId,
+                    status = PaymentReceiptStatus.REJECTED,
+                    message = "Invalid Cashu token.",
+                ),
+            )
+            return
+        }
+        if (!armed || !processingSlot.compareAndSet(false, true)) {
             sendReceiptRedundantly(
                 peerId = peerId,
                 receipt = CashuPaymentReceiptPayload(
@@ -323,10 +339,12 @@ class BitchatReceiveSession(
             return
         }
 
-        if (!inFlightTokens.add(idempotencyKey)) return
+        if (!inFlightTokens.add(idempotencyKey)) {
+            processingSlot.set(false)
+            return
+        }
 
         armed = false
-        processing = true
         val senderNoiseHex = BitchatHex.encode(remoteStaticPublicKey)
 
         mutableState.update {
@@ -390,6 +408,8 @@ class BitchatReceiveSession(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 val msg = e.message ?: "Bitchat payment failed."
                 val receipt = CashuPaymentReceiptPayload(
@@ -406,7 +426,7 @@ class BitchatReceiveSession(
                     )
                 }
             } finally {
-                processing = false
+                processingSlot.set(false)
                 inFlightTokens.remove(idempotencyKey)
             }
         }

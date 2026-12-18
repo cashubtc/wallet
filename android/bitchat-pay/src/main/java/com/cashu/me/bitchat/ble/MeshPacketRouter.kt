@@ -55,6 +55,7 @@ class MeshPacketRouter(
     private val transport: MeshTransport,
     private val callbacks: MeshRouterCallbacks,
     private val enableRelay: Boolean = true,
+    private val acceptInboundHandshakes: Boolean = true,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) : MeshTransportListener {
 
@@ -157,7 +158,7 @@ class MeshPacketRouter(
                 ttl = BitchatBleConstants.DEFAULT_TTL_HOPS,
             ),
         ) ?: return false
-        return transmitPacket(packet, targetLinkId = targetLinkId).isNotEmpty()
+        return transmitPacket(packet, targetLinkId = targetLinkId)
     }
 
     fun initiateNoiseHandshake(peerId: String): ByteArray {
@@ -191,7 +192,7 @@ class MeshPacketRouter(
         // Flood across all connected mesh links rather than pinning to one cached linkId:
         // Android BLE links can silently stall before disconnect fires, and recipientID +
         // Noise AEAD ensures only the intended peer decrypts while intermediate nodes relay.
-        return transmitPacket(packet, targetLinkId = null).isNotEmpty()
+        return transmitPacket(packet, targetLinkId = null)
     }
 
     fun resetNoiseSession(peerId: String) {
@@ -217,77 +218,96 @@ class MeshPacketRouter(
         handlePacket(packet, frame.linkId, frame.rssi)
     }
 
-    private fun handlePacket(packet: BitchatPacket, linkId: String, rssi: Int?) {
+    private fun handlePacket(
+        packet: BitchatPacket,
+        linkId: String,
+        rssi: Int?,
+        fromReassembly: Boolean = false,
+    ) {
         val senderPeerId = packet.senderPeerId.lowercase()
         if (senderPeerId == identity.peerId) return
 
-        // Handle fragmentation first so reassembled packets undergo full dedup + signature checks.
-        if (packet.type == MessageType.FRAGMENT.value) {
-            // Relay fragments addressed elsewhere or broadcast before reassembly if needed.
-            val addressedToMe = isAddressedToMe(packet)
-            if (addressedToMe || packet.isBroadcast()) {
-                val reassembled = fragmenter.onFragment(packet)
+        // Clamp inbound TTL so crafted packets cannot bypass hop limits or bounce indefinitely.
+        val clampedTtl = minOf(packet.ttl.toInt(), BitchatBleConstants.DEFAULT_TTL_HOPS.toInt()).toUByte()
+        val normalizedPacket = if (clampedTtl != packet.ttl) packet.copy(ttl = clampedTtl) else packet
+
+        // Handle fragmentation first, deduplicating each fragment before relaying to prevent mesh loops.
+        if (normalizedPacket.type == MessageType.FRAGMENT.value) {
+            if (fromReassembly) return // forbid nested FRAGMENT packets
+            val fragDedupKey = dedupId(normalizedPacket, senderPeerId)
+            val isNewFragment = recordSeen(fragDedupKey, allowDuplicate = false)
+            if (!isNewFragment) return
+
+            val addressedToMe = isAddressedToMe(normalizedPacket)
+            if (!addressedToMe) {
+                relayIfEligible(normalizedPacket, linkId)
+            }
+            if (addressedToMe || normalizedPacket.isBroadcast()) {
+                val reassembled = fragmenter.onFragment(normalizedPacket)
                 if (reassembled != null) {
-                    handlePacket(reassembled, linkId, rssi)
-                    return
+                    handlePacket(reassembled, linkId, rssi, fromReassembly = true)
                 }
             }
-            if (!addressedToMe) {
-                relayIfEligible(packet, linkId)
-            }
             return
         }
 
-        val messageType = MessageType.fromValue(packet.type)
+        val messageType = MessageType.fromValue(normalizedPacket.type)
 
         // Enforce timestamp freshness on signed/state-mutating broadcasts (5-minute window).
-        if (messageType in TIMESTAMP_CHECKED_TYPES && !isTimestampFresh(packet.timestamp)) {
+        if (messageType in TIMESTAMP_CHECKED_TYPES && !isTimestampFresh(normalizedPacket.timestamp)) {
             return
         }
 
-        // Deduplicate packets (allow fresh direct ANNOUNCE or direct Cashu request broadcasts to refresh hops/RSSI).
-        val dedupKey = dedupId(packet, senderPeerId)
+        // Deduplicate packets (allow fresh direct ANNOUNCE or direct Cashu request broadcasts
+        // to refresh hops/RSSI locally, but never re-relay a duplicate).
+        val dedupKey = dedupId(normalizedPacket, senderPeerId)
         val allowFreshDirect =
             (messageType == MessageType.ANNOUNCE || messageType == MessageType.CASHU_PAYMENT_REQUEST) &&
-                packet.ttl >= BitchatBleConstants.DEFAULT_TTL_HOPS
-        if (!recordSeen(dedupKey, allowFreshDirect)) {
+                normalizedPacket.ttl >= BitchatBleConstants.DEFAULT_TTL_HOPS
+        val seenState = recordSeenStatus(dedupKey, allowFreshDirect)
+        if (seenState == SeenStatus.DUPLICATE_DROP) {
             return
         }
 
         // Remember freshest link toward this sender (prefer lower-hop / direct links).
-        val hops = (BitchatBleConstants.DEFAULT_TTL_HOPS.toInt() - packet.ttl.toInt()).coerceAtLeast(0)
+        val hops = (BitchatBleConstants.DEFAULT_TTL_HOPS.toInt() - normalizedPacket.ttl.toInt()).coerceAtLeast(0)
         val existingPeer = peers[senderPeerId]
         if (existingPeer == null || hops <= existingPeer.hops) {
             peerLinkMap[senderPeerId] = linkId
         }
 
         val valid = when (messageType) {
-            MessageType.ANNOUNCE -> handleAnnounce(packet, senderPeerId, linkId, rssi, hops)
-            MessageType.LEAVE -> handleLeave(packet, senderPeerId)
-            MessageType.CASHU_PAYMENT_REQUEST -> handleCashuBroadcast(packet, senderPeerId, hops, rssi, isCancel = false)
-            MessageType.CASHU_PAYMENT_CANCEL -> handleCashuBroadcast(packet, senderPeerId, hops, rssi, isCancel = true)
+            MessageType.ANNOUNCE -> handleAnnounce(normalizedPacket, senderPeerId, linkId, rssi, hops)
+            MessageType.LEAVE -> handleLeave(normalizedPacket, senderPeerId)
+            MessageType.CASHU_PAYMENT_REQUEST -> handleCashuBroadcast(normalizedPacket, senderPeerId, hops, rssi, isCancel = false)
+            MessageType.CASHU_PAYMENT_CANCEL -> handleCashuBroadcast(normalizedPacket, senderPeerId, hops, rssi, isCancel = true)
             MessageType.NOISE_HANDSHAKE -> {
-                if (isAddressedToMe(packet)) {
-                    handleNoiseHandshake(packet, senderPeerId)
+                if (isAddressedToMe(normalizedPacket)) {
+                    handleNoiseHandshake(normalizedPacket, senderPeerId)
                     return // addressed to us; never relay
                 }
                 true
             }
             MessageType.NOISE_ENCRYPTED -> {
-                if (isAddressedToMe(packet)) {
-                    handleNoiseEncrypted(packet, senderPeerId)
+                if (isAddressedToMe(normalizedPacket)) {
+                    handleNoiseEncrypted(normalizedPacket, senderPeerId)
                     return // addressed to us; never relay
                 }
                 true
             }
             else -> {
                 // Unknown or chat-only packet types: never process locally, but relay if not addressed to us.
-                !isAddressedToMe(packet)
+                !isAddressedToMe(normalizedPacket)
             }
         }
 
-        if (valid && !isAddressedToMe(packet)) {
-            relayIfEligible(packet, linkId)
+        // Never re-relay duplicates (allowFreshDirect) or already-relayed reassembled broadcast fragments.
+        if (valid &&
+            seenState == SeenStatus.NEW &&
+            !fromReassembly &&
+            !isAddressedToMe(normalizedPacket)
+        ) {
+            relayIfEligible(normalizedPacket, linkId)
         }
     }
 
@@ -319,7 +339,7 @@ class MeshPacketRouter(
 
         val info = VerifiedPeerInfo(
             peerId = senderPeerId,
-            nickname = announcement.nickname,
+            nickname = announcement.nickname.ifBlank { BitchatIdentity.defaultNicknameForPeerId(senderPeerId) },
             noisePublicKey = announcement.noisePublicKey,
             signingPublicKey = announcement.signingPublicKey,
             lastLinkId = linkId,
@@ -327,6 +347,12 @@ class MeshPacketRouter(
             hops = hops,
             lastSeenMs = clockMs(),
         )
+        if (peers.size >= MAX_TRACKED_PEERS && !peers.containsKey(senderPeerId)) {
+            peers.entries.minByOrNull { it.value.lastSeenMs }?.key?.let { oldest ->
+                peers.remove(oldest)
+                peerLinkMap.remove(oldest)
+            }
+        }
         peers[senderPeerId] = info
         peerLinkMap[senderPeerId] = linkId
         callbacks.onPeerAnnounced(info)
@@ -369,15 +395,19 @@ class MeshPacketRouter(
 
     private fun handleNoiseHandshake(packet: BitchatPacket, senderPeerId: String) {
         try {
-            val result = noiseSessions.processHandshakeMessage(senderPeerId, packet.payload)
+            val result = noiseSessions.processHandshakeMessage(
+                peerId = senderPeerId,
+                payload = packet.payload,
+                acceptInboundResponder = acceptInboundHandshakes,
+            )
             result.outboundMessage?.let { reply ->
                 sendNoiseHandshake(senderPeerId, reply)
             }
             if (result.establishedNow && result.remoteStaticPublicKey != null) {
                 callbacks.onNoiseEstablished(senderPeerId, result.remoteStaticPublicKey)
             }
-        } catch (e: Exception) {
-            callbacks.onNoiseFailed(senderPeerId, e.message ?: "Noise handshake failed.")
+        } catch (_: Exception) {
+            // Drop malformed/spoofed handshake frames without tearing down active sessions.
         }
     }
 
@@ -388,8 +418,9 @@ class MeshPacketRouter(
             val decrypted = noiseSessions.decrypt(senderPeerId, packet.payload)
             val noisePayload = NoisePayload.decode(decrypted) ?: return
             callbacks.onNoisePayloadReceived(senderPeerId, remoteStatic, noisePayload)
-        } catch (e: Exception) {
-            callbacks.onNoiseFailed(senderPeerId, e.message ?: "Failed to decrypt payment message.")
+        } catch (_: Exception) {
+            // Silently drop spoofed/corrupted/replayed encrypted packets on the open BLE mesh
+            // so a single forged frame can never abort an active payment session.
         }
     }
 
@@ -422,29 +453,26 @@ class MeshPacketRouter(
         packet: BitchatPacket,
         targetLinkId: String? = null,
         excludeLinkId: String? = null,
-    ): List<ByteArray> {
+    ): Boolean {
         val parts = fragmenter.fragmentIfNeeded(packet)
         val encodedFrames = parts.mapNotNull { part ->
             // Apply PKCS#7 padding on unfragmented Noise packets; fragments stay compact for MTU.
             val usePadding = parts.size == 1 && part.type == MessageType.NOISE_ENCRYPTED.value
             BinaryProtocol.encode(part, padding = usePadding)
         }
-        if (encodedFrames.isNotEmpty()) {
-            transport.broadcastRawFrames(
-                frames = encodedFrames,
-                targetLinkId = targetLinkId,
-                excludeLinkId = excludeLinkId,
-            )
-        }
-        return encodedFrames
+        if (encodedFrames.isEmpty()) return false
+        return transport.broadcastRawFrames(
+            frames = encodedFrames,
+            targetLinkId = targetLinkId,
+            excludeLinkId = excludeLinkId,
+        )
     }
 
     private fun relayIfEligible(packet: BitchatPacket, ingressLinkId: String) {
         if (!enableRelay) return
         if (packet.ttl == 0u.toUByte()) return
         val relayed = packet.copy(ttl = (packet.ttl - 1u).toUByte())
-        val raw = BinaryProtocol.encode(relayed, padding = false) ?: return
-        transport.sendToAll(raw, excludeLinkId = ingressLinkId)
+        transmitPacket(relayed, targetLinkId = null, excludeLinkId = ingressLinkId)
     }
 
     private fun isAddressedToMe(packet: BitchatPacket): Boolean {
@@ -464,12 +492,17 @@ class MeshPacketRouter(
         return "$senderPeerId:${packet.type}:${packet.timestamp}:${BitchatHex.encode(payloadHash)}"
     }
 
-    private fun recordSeen(key: String, allowDuplicate: Boolean): Boolean = synchronized(seenLock) {
+    private enum class SeenStatus { NEW, REFRESH_LOCAL_ONLY, DUPLICATE_DROP }
+
+    private fun recordSeen(key: String, allowDuplicate: Boolean): Boolean =
+        recordSeenStatus(key, allowDuplicate) != SeenStatus.DUPLICATE_DROP
+
+    private fun recordSeenStatus(key: String, allowDuplicate: Boolean): SeenStatus = synchronized(seenLock) {
         val now = clockMs()
-        if (!allowDuplicate && seenPackets.containsKey(key)) {
+        if (seenPackets.containsKey(key)) {
             val seenAt = seenPackets[key] ?: 0L
             if (now - seenAt <= BitchatBleConstants.MESSAGE_REPLAY_WINDOW_MS) {
-                return false
+                return if (allowDuplicate) SeenStatus.REFRESH_LOCAL_ONLY else SeenStatus.DUPLICATE_DROP
             }
         }
         seenPackets[key] = now
@@ -482,10 +515,11 @@ class MeshPacketRouter(
                 removed++
             }
         }
-        true
+        SeenStatus.NEW
     }
 
     companion object {
+        private const val MAX_TRACKED_PEERS = 128
         private val TIMESTAMP_CHECKED_TYPES = setOf(
             MessageType.ANNOUNCE,
             MessageType.LEAVE,

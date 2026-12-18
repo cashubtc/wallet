@@ -85,7 +85,7 @@ class FragmentReassembler(
         var totalBytes: Int = 0,
     )
 
-    private val sets = ConcurrentHashMap<String, PendingSet>()
+    private val sets = LinkedHashMap<String, PendingSet>()
 
     /**
      * Fragments [packet] if its encoded unpadded wire representation exceeds [mtuThresholdBytes].
@@ -135,15 +135,23 @@ class FragmentReassembler(
         if (packet.type != MessageType.FRAGMENT.value) return null
         val frag = FragmentPayload.decode(packet.payload) ?: return null
         if (frag.total > maxFragmentsPerSet || frag.total <= 1) return null
+        if (frag.originalType == MessageType.FRAGMENT.value) return null
 
         val now = clockMs()
-        pruneExpired(now)
-
-        val key = "${packet.senderPeerId}:${BitchatHex.encode(frag.fragmentID)}"
+        val senderPrefix = "${packet.senderPeerId.lowercase()}:"
+        val key = "$senderPrefix${BitchatHex.encode(frag.fragmentID)}"
         synchronized(sets) {
+            pruneExpiredLocked(now)
             var set = sets[key]
             if (set == null) {
-                if (sets.size >= maxActiveSets) return null
+                val senderKeys = sets.keys.filter { it.startsWith(senderPrefix) }
+                if (senderKeys.size >= MAX_ACTIVE_SETS_PER_SENDER) {
+                    sets.remove(senderKeys.first())
+                }
+                while (sets.size >= maxActiveSets) {
+                    val oldestKey = sets.keys.firstOrNull() ?: break
+                    sets.remove(oldestKey)
+                }
                 set = PendingSet(frag.total, frag.originalType, now)
                 sets[key] = set
             }
@@ -168,20 +176,29 @@ class FragmentReassembler(
                 chunk.copyInto(assembled, offset)
                 offset += chunk.size
             }
-            return BinaryProtocol.decode(assembled)
+            val decoded = BinaryProtocol.decode(assembled) ?: return null
+            if (decoded.type != set.originalType || decoded.type == MessageType.FRAGMENT.value) return null
+            if (!decoded.senderPeerId.equals(packet.senderPeerId, ignoreCase = true)) return null
+            return decoded
         }
     }
 
     fun clear() {
-        sets.clear()
+        synchronized(sets) { sets.clear() }
     }
 
-    private fun pruneExpired(nowMs: Long) {
-        sets.entries.removeIf { (_, set) -> nowMs - set.createdAtMs > timeoutMs }
+    private fun pruneExpiredLocked(nowMs: Long) {
+        val iter = sets.entries.iterator()
+        while (iter.hasNext()) {
+            if (nowMs - iter.next().value.createdAtMs > timeoutMs) {
+                iter.remove()
+            }
+        }
     }
 
     companion object {
         const val DEFAULT_FRAGMENT_THRESHOLD_BYTES = 450
         const val DEFAULT_MAX_FRAGMENT_DATA_BYTES = 380
+        private const val MAX_ACTIVE_SETS_PER_SENDER = 8
     }
 }

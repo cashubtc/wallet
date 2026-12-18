@@ -92,14 +92,20 @@ object Nut18BitchatCodec {
         if (!body.startsWith(CREQ_A_PREFIX, ignoreCase = true)) return null
         val payloadB64 = body.drop(CREQ_A_PREFIX.length)
         val cborBytes = runCatching { Base64.getUrlDecoder().decode(payloadB64) }.getOrNull() ?: return null
-        val root = runCatching { CborReader(cborBytes).read() }.getOrNull() as? CborVal.Map ?: return null
+        val root = runCatching {
+            val reader = CborReader(cborBytes)
+            val parsed = reader.read()
+            if (!reader.isFullyConsumed()) return null
+            parsed
+        }.getOrNull() as? CborVal.Map ?: return null
 
         val map = root.entries.mapNotNull { (k, v) ->
             (k as? CborVal.Text)?.value?.let { it to v }
         }.toMap()
 
         val id = (map["i"] as? CborVal.Text)?.value
-        val amount = (map["a"] as? CborVal.UInt)?.value
+        val amount = (map["a"] as? CborVal.UInt)?.value?.takeIf { it >= 0L }
+        if (map.containsKey("a") && amount == null) return null
         val unit = (map["u"] as? CborVal.Text)?.value
         val singleUse = (map["s"] as? CborVal.Bool)?.value
         val description = (map["d"] as? CborVal.Text)?.value
@@ -213,16 +219,25 @@ object Nut18BitchatCodec {
     private class CborReader(private val bytes: ByteArray) {
         private var pos = 0
 
-        fun read(): CborVal {
+        fun isFullyConsumed(): Boolean = pos == bytes.size
+
+        fun read(depth: Int = 0): CborVal {
+            require(depth <= MAX_CBOR_DEPTH) { "CBOR nesting depth exceeded" }
             val initial = readByte()
             val major = initial ushr 5
             val additional = initial and 0x1F
             return when (major) {
-                0 -> CborVal.UInt(readLength(additional))
-                2 -> CborVal.Bytes(readBytes(readLength(additional).toInt()))
-                3 -> CborVal.Text(readBytes(readLength(additional).toInt()).decodeToString())
-                4 -> CborVal.Array(List(readLength(additional).toInt()) { read() })
-                5 -> CborVal.Map(List(readLength(additional).toInt()) { read() to read() })
+                0 -> CborVal.UInt(readNonNegativeLong(additional))
+                2 -> CborVal.Bytes(readBytes(readBoundedLength(additional)))
+                3 -> CborVal.Text(readBytes(readBoundedLength(additional)).decodeToString())
+                4 -> {
+                    val count = readBoundedCollectionLength(additional, minBytesPerItem = 1)
+                    CborVal.Array(List(count) { read(depth + 1) })
+                }
+                5 -> {
+                    val count = readBoundedCollectionLength(additional, minBytesPerItem = 2)
+                    CborVal.Map(List(count) { read(depth + 1) to read(depth + 1) })
+                }
                 7 -> when (additional) {
                     20 -> CborVal.Bool(false)
                     21 -> CborVal.Bool(true)
@@ -233,7 +248,30 @@ object Nut18BitchatCodec {
             }
         }
 
-        private fun readLength(additional: Int): Long = when {
+        private fun readNonNegativeLong(additional: Int): Long {
+            val value = readRawLength(additional)
+            require(value >= 0L) { "CBOR integer exceeds Long.MAX_VALUE" }
+            return value
+        }
+
+        private fun readBoundedLength(additional: Int): Int {
+            val length = readNonNegativeLong(additional)
+            val remaining = (bytes.size - pos).toLong()
+            require(length <= remaining && length <= Int.MAX_VALUE) { "CBOR length exceeds remaining bytes" }
+            return length.toInt()
+        }
+
+        private fun readBoundedCollectionLength(additional: Int, minBytesPerItem: Int): Int {
+            val count = readNonNegativeLong(additional)
+            val remaining = (bytes.size - pos).toLong()
+            require(
+                count <= MAX_CBOR_COLLECTION_ITEMS &&
+                    count * minBytesPerItem <= remaining,
+            ) { "CBOR collection length exceeds limits" }
+            return count.toInt()
+        }
+
+        private fun readRawLength(additional: Int): Long = when {
             additional < 24 -> additional.toLong()
             additional == 24 -> readByte().toLong()
             additional == 25 -> ((readByte() shl 8) or readByte()).toLong()
@@ -250,6 +288,11 @@ object Nut18BitchatCodec {
         private fun readByte(): Int {
             require(pos < bytes.size)
             return bytes[pos++].toInt() and 0xFF
+        }
+
+        companion object {
+            private const val MAX_CBOR_DEPTH = 16
+            private const val MAX_CBOR_COLLECTION_ITEMS = 256L
         }
     }
 }

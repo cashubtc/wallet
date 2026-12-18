@@ -7,6 +7,7 @@ import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Locale
 
 /**
  * Local bitchat mesh cryptographic identity:
@@ -35,6 +36,11 @@ class BitchatIdentity private constructor(
         return signer.generateSignature()
     }
 
+    fun destroy() {
+        noisePrivateKey.fill(0)
+        signingPrivateKey.fill(0)
+    }
+
     companion object {
         private const val NOISE_DOMAIN = "cashu-bitchat-noise-v1:"
         private const val ED25519_DOMAIN = "cashu-bitchat-ed25519-v1:"
@@ -44,15 +50,30 @@ class BitchatIdentity private constructor(
             val normalized = mnemonic.trim()
             require(normalized.isNotEmpty()) { "Mnemonic cannot be empty." }
             val mnemonicBytes = normalized.toByteArray(Charsets.UTF_8)
-            val noiseSeed = sha256(NOISE_DOMAIN.toByteArray(Charsets.UTF_8) + mnemonicBytes)
-            val signingSeed = sha256(ED25519_DOMAIN.toByteArray(Charsets.UTF_8) + mnemonicBytes)
-            return fromSeeds(noiseSeed, signingSeed)
+            val noiseInput = NOISE_DOMAIN.toByteArray(Charsets.UTF_8) + mnemonicBytes
+            val signingInput = ED25519_DOMAIN.toByteArray(Charsets.UTF_8) + mnemonicBytes
+            val noiseSeed = sha256(noiseInput)
+            val signingSeed = sha256(signingInput)
+            return try {
+                fromSeeds(noiseSeed, signingSeed)
+            } finally {
+                mnemonicBytes.fill(0)
+                noiseInput.fill(0)
+                signingInput.fill(0)
+                noiseSeed.fill(0)
+                signingSeed.fill(0)
+            }
         }
 
         fun generateRandom(random: SecureRandom = SecureRandom()): BitchatIdentity {
             val noiseSeed = ByteArray(32).also(random::nextBytes)
             val signingSeed = ByteArray(32).also(random::nextBytes)
-            return fromSeeds(noiseSeed, signingSeed)
+            return try {
+                fromSeeds(noiseSeed, signingSeed)
+            } finally {
+                noiseSeed.fill(0)
+                signingSeed.fill(0)
+            }
         }
 
         fun fromSeeds(noisePrivateSeed: ByteArray, signingPrivateSeed: ByteArray): BitchatIdentity {
@@ -93,7 +114,7 @@ class BitchatIdentity private constructor(
                 ((digest[2].toLong() and 0xFF) shl 8) or
                 (digest[3].toLong() and 0xFF)
             val six = ((raw and 0x7FFF_FFFFL) % 1_000_000L).toInt()
-            val formatted = "%06d".format(six)
+            val formatted = String.format(Locale.US, "%06d", six)
             return "${formatted.substring(0, 3)} ${formatted.substring(3, 6)}"
         }
 

@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 
 @Serializable
 data class RememberedBitchatPeer(
@@ -60,9 +61,17 @@ class FileRememberedPeerPersistence(private val file: File) : RememberedPeerPers
         runCatching {
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(json, Charsets.UTF_8)
+            FileOutputStream(tmp).use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
             if (!tmp.renameTo(file)) {
-                file.writeText(json, Charsets.UTF_8)
+                FileOutputStream(file).use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                    runCatching { out.fd.sync() }
+                }
                 tmp.delete()
             }
         }

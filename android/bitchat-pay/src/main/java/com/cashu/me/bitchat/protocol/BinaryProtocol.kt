@@ -104,9 +104,15 @@ object CompressionCodec {
             while (!inflater.finished() && total < expectedSize) {
                 val count = inflater.inflate(result, total, expectedSize - total)
                 if (count == 0) {
-                    if (inflater.needsInput() || inflater.needsDictionary()) break
+                    if (inflater.needsInput() || inflater.needsDictionary() || inflater.finished()) break
+                    return null
                 }
                 total += count
+            }
+            if (!inflater.finished() && total == expectedSize) {
+                val probe = ByteArray(1)
+                val extra = inflater.inflate(probe)
+                if (extra != 0 || !inflater.finished()) return null
             }
             if (total != expectedSize || !inflater.finished()) null else result
         } catch (_: Exception) {
@@ -299,7 +305,9 @@ object BinaryProtocol {
             } else null
 
             val payloadLenInt = payloadLength.toInt()
-            if (buffer.remaining() < payloadLenInt) return null
+            val expectedTrailingBytes = payloadLenInt + if (hasSignature) SIGNATURE_SIZE else 0
+            // Strict exact consumption BEFORE allocating or decompressing payload bytes.
+            if (buffer.remaining() != expectedTrailingBytes) return null
 
             val payload: ByteArray
             val wirePayload: WirePayload

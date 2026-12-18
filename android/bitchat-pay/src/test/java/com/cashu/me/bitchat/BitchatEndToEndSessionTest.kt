@@ -82,14 +82,17 @@ class BitchatEndToEndSessionTest {
             started = false
         }
 
-        override fun sendToAll(data: ByteArray, excludeLinkId: String?) {
-            if (!started) return
-            if (dropOutbound?.invoke(data) == true) return
+        override fun sendToAll(data: ByteArray, excludeLinkId: String?): Boolean {
+            if (!started) return false
+            if (dropOutbound?.invoke(data) == true) return true
+            var sent = false
             links.forEach { link ->
                 if (link.id != excludeLinkId) {
                     link.peerTransport?.deliver(link.peerLinkId, data, link.rssi)
+                    sent = true
                 }
             }
+            return sent
         }
 
         override fun sendToLink(linkId: String, data: ByteArray): Boolean {

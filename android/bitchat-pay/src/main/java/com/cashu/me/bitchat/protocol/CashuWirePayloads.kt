@@ -328,7 +328,9 @@ data class CashuPaymentReceiptPayload(
                     TLV_AMOUNT -> {
                         val v = TlvCodec.readTlv1(data, pos) ?: return null
                         if (v.first.size != 8) return null
-                        amount = TlvCodec.bytesToLong(v.first)
+                        val parsed = TlvCodec.bytesToLong(v.first)
+                        if (parsed <= 0L) return null
+                        amount = parsed
                         pos = v.second
                     }
                     TLV_MESSAGE -> {

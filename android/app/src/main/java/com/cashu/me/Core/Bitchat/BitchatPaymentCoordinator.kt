@@ -28,15 +28,18 @@ import com.cashu.me.bitchat.session.TokenSettlementResult
 import com.cashu.me.bitchat.store.FileRememberedPeerPersistence
 import com.cashu.me.bitchat.store.RememberedBitchatPeer
 import com.cashu.me.bitchat.store.RememberedPeerStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.cashudevkit.Token as CdkToken
 import java.io.File
 import java.security.MessageDigest
@@ -85,7 +88,7 @@ class BitchatPaymentCoordinator(
     val localShortFingerprint: StateFlow<String> = mutableLocalShortFingerprint.asStateFlow()
 
     private val identityLock = Any()
-    @Volatile private var cachedMnemonic: String? = null
+    @Volatile private var cachedMnemonicDigest: ByteArray? = null
     @Volatile private var cachedIdentity: BitchatIdentity? = null
 
     @Volatile private var activeReceiveContext: ReceiveRequestContext? = null
@@ -116,10 +119,12 @@ class BitchatPaymentCoordinator(
             val fallback = id?.defaultNickname ?: ""
             mutableLocalNickname.value = fallback
             receiveSession?.updateNickname(fallback)
+            sendSession?.updateNickname(fallback)
         } else {
             prefs.edit().putString(KEY_NICKNAME, trimmed).apply()
             mutableLocalNickname.value = trimmed
             receiveSession?.updateNickname(trimmed)
+            sendSession?.updateNickname(trimmed)
         }
     }
 
@@ -129,20 +134,26 @@ class BitchatPaymentCoordinator(
         label: String,
         lastSeenNickname: String,
     ) {
-        rememberedPeerStore.remember(
-            noisePublicKeyHex = noisePublicKeyHex,
-            signingPublicKeyHex = signingPublicKeyHex,
-            label = label,
-            lastSeenNickname = lastSeenNickname,
-        )
+        scope.launch {
+            rememberedPeerStore.remember(
+                noisePublicKeyHex = noisePublicKeyHex,
+                signingPublicKeyHex = signingPublicKeyHex,
+                label = label,
+                lastSeenNickname = lastSeenNickname,
+            )
+        }
     }
 
     fun renameRememberedPeer(noisePublicKeyHex: String, newLabel: String) {
-        rememberedPeerStore.rename(noisePublicKeyHex, newLabel)
+        scope.launch {
+            rememberedPeerStore.rename(noisePublicKeyHex, newLabel)
+        }
     }
 
     fun forgetRememberedPeer(noisePublicKeyHex: String) {
-        rememberedPeerStore.forget(noisePublicKeyHex)
+        scope.launch {
+            rememberedPeerStore.forget(noisePublicKeyHex)
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -196,6 +207,17 @@ class BitchatPaymentCoordinator(
                 mutableReceiveState.value = BitchatReceiveState(
                     phase = BitchatReceivePhase.BluetoothOff,
                     message = "Turn on Bluetooth to receive over Bitchat.",
+                    localNickname = nick,
+                    safetyCode = id.safetyCode,
+                    shortFingerprint = id.shortFingerprint,
+                )
+                return
+            }
+            BitchatBleAvailability.LocationOff -> {
+                stopReceiveSessionOnly()
+                mutableReceiveState.value = BitchatReceiveState(
+                    phase = BitchatReceivePhase.BluetoothOff,
+                    message = "Turn on Location Services so Bluetooth can scan nearby devices.",
                     localNickname = nick,
                     safetyCode = id.safetyCode,
                     shortFingerprint = id.shortFingerprint,
@@ -266,6 +288,11 @@ class BitchatPaymentCoordinator(
             identity = identity,
             transport = AndroidBleMeshTransport(appContext),
             settlementHandler = object : BitchatTokenSettlementHandler {
+                override fun isPlausibleToken(token: String): Boolean {
+                    val extracted = TokenParser.extractToken(token) ?: token.trim()
+                    return runCatching { CdkToken.decode(extracted) }.isSuccess
+                }
+
                 override suspend fun settleToken(
                     requestId: String,
                     token: String,
@@ -314,29 +341,35 @@ class BitchatPaymentCoordinator(
                 settlementMint = ctx.settlementMint,
             )
             val fingerprint = "bitchat:" + sha256Prefix16(tokenString)
-            val (amountReceived, transactionId) = if (route == NfcSettlementRoute.Direct) {
-                onStage(BitchatReceivePhase.Redeeming, "Securing ecash")
-                walletManager.receiveNfcCashuRequestPayment(
-                    tokenString = tokenString,
-                    processedId = fingerprint,
-                ).let { it.amountReceived to it.transactionId }
-            } else {
-                onStage(BitchatReceivePhase.Converting, "Moving payment to your default mint")
-                walletManager.settleForeignNfcToken(
-                    tokenString = tokenString,
-                    settlementMintUrl = ctx.settlementMint,
-                    processedId = fingerprint,
-                ).let { it.amountReceived to it.transactionId }
+            // Complete mint redemption + request attachment non-cancellably so a transient
+            // lifecycle pause/dialog never strands redeemed proofs without a receipt.
+            withContext(NonCancellable) {
+                val (amountReceived, transactionId) = if (route == NfcSettlementRoute.Direct) {
+                    onStage(BitchatReceivePhase.Redeeming, "Securing ecash")
+                    walletManager.receiveNfcCashuRequestPayment(
+                        tokenString = tokenString,
+                        processedId = fingerprint,
+                    ).let { it.amountReceived to it.transactionId }
+                } else {
+                    onStage(BitchatReceivePhase.Converting, "Moving payment to your default mint")
+                    walletManager.settleForeignNfcToken(
+                        tokenString = tokenString,
+                        settlementMintUrl = ctx.settlementMint,
+                        processedId = fingerprint,
+                    ).let { it.amountReceived to it.transactionId }
+                }
+                require(amountReceived > 0L) { "The payment was not credited." }
+                requestStore.attachPayment(ctx.request.id, transactionId, amountReceived)
+                TokenSettlementResult.Accepted(
+                    amountReceived = amountReceived,
+                    unit = unit,
+                    sourceMint = sourceMint,
+                    settlementMint = ctx.settlementMint,
+                    transactionId = transactionId,
+                )
             }
-            require(amountReceived > 0L) { "The payment was not credited." }
-            requestStore.attachPayment(ctx.request.id, transactionId, amountReceived)
-            TokenSettlementResult.Accepted(
-                amountReceived = amountReceived,
-                unit = unit,
-                sourceMint = sourceMint,
-                settlementMint = ctx.settlementMint,
-                transactionId = transactionId,
-            )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             TokenSettlementResult.Rejected(e.userFacingWalletMessage.ifBlank { "Bitchat payment failed." })
         }
@@ -385,6 +418,15 @@ class BitchatPaymentCoordinator(
                     phase = BitchatSendPhase.BluetoothOff,
                     localNickname = nick,
                     error = "Turn on Bluetooth to find nearby Bitchat receivers.",
+                )
+                return
+            }
+            BitchatBleAvailability.LocationOff -> {
+                stopSendSessionOnly()
+                mutableSendState.value = BitchatSendState(
+                    phase = BitchatSendPhase.BluetoothOff,
+                    localNickname = nick,
+                    error = "Turn on Location Services so Bluetooth can scan nearby devices.",
                 )
                 return
             }
@@ -459,6 +501,7 @@ class BitchatPaymentCoordinator(
                 )
                 Unit
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 val msg = err.userFacingWalletMessage.ifBlank {
                     err.message ?: "Could not complete Bitchat payment."
                 }
@@ -517,12 +560,28 @@ class BitchatPaymentCoordinator(
 
     private fun resolveIdentity(): BitchatIdentity? = synchronized(identityLock) {
         val mnemonic = secureStorage.loadString(StorageKeys.secureWalletMnemonic)?.trim()
-            ?.takeIf { it.isNotEmpty() } ?: return null
-        if (mnemonic == cachedMnemonic && cachedIdentity != null) {
+            ?.takeIf { it.isNotEmpty() }
+        if (mnemonic == null) {
+            cachedMnemonicDigest?.fill(0)
+            cachedMnemonicDigest = null
+            cachedIdentity?.destroy()
+            cachedIdentity = null
+            return null
+        }
+        val mnemonicBytes = mnemonic.toByteArray(Charsets.UTF_8)
+        val digest = try {
+            MessageDigest.getInstance("SHA-256").digest(mnemonicBytes)
+        } finally {
+            mnemonicBytes.fill(0)
+        }
+        if (cachedMnemonicDigest != null && cachedMnemonicDigest.contentEquals(digest) && cachedIdentity != null) {
+            digest.fill(0)
             return cachedIdentity
         }
         val derived = BitchatIdentity.fromMnemonic(mnemonic)
-        cachedMnemonic = mnemonic
+        cachedMnemonicDigest?.fill(0)
+        cachedMnemonicDigest = digest
+        cachedIdentity?.destroy()
         cachedIdentity = derived
         derived
     }

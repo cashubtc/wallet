@@ -170,8 +170,8 @@ fun BitchatNearbySheet(
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { results ->
-        permissionDenied = results.values.any { granted -> !granted }
+    ) {
+        permissionDenied = !BitchatPermissions.hasAllPermissions(context)
         coordinator.startScanning()
     }
 

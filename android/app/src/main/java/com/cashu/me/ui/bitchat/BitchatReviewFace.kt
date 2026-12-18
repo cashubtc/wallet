@@ -189,7 +189,7 @@ internal fun BitchatReviewFace(
                         scale = AmountScale.Confirm,
                         accessibilityPrefix = "Amount",
                     )
-                } else {
+                } else if (isSat) {
                     CashuTextField(
                         value = amountText,
                         onValueChange = { typed -> amountText = typed.filter(Char::isDigit).take(MaxAmountDigits) },

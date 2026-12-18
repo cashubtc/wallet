@@ -261,4 +261,46 @@ class BitchatProtocolAndCryptoTest {
             assertFalse(initiator.isEstablished)
         }
     }
+
+    @Test
+    fun `noise XX ignores spoofed msg2 during handshake and duplicate msg2 after establishment`() {
+        val initiatorId = BitchatIdentity.generateRandom()
+        val responderId = BitchatIdentity.generateRandom()
+        val initiatorMgr = com.cashu.me.bitchat.crypto.NoiseSessionManager(initiatorId)
+        val responderMgr = com.cashu.me.bitchat.crypto.NoiseSessionManager(responderId)
+
+        val msg1 = initiatorMgr.initiateHandshake(responderId.peerId)
+
+        // Inject a forged 96-byte msg2 before the real responder replies; must not poison initiator state.
+        val forgedMsg2 = ByteArray(96) { (it + 1).toByte() }
+        runCatching { initiatorMgr.processHandshakeMessage(responderId.peerId, forgedMsg2) }
+
+        // Real responder replies to msg1 -> initiator must still complete cleanly!
+        val realMsg2 = responderMgr.processHandshakeMessage(initiatorId.peerId, msg1).outboundMessage!!
+        val msg3 = initiatorMgr.processHandshakeMessage(responderId.peerId, realMsg2).outboundMessage!!
+        assertTrue(initiatorMgr.hasEstablishedSession(responderId.peerId))
+        val res = responderMgr.processHandshakeMessage(initiatorId.peerId, msg3)
+        assertTrue(res.establishedNow)
+
+        // Duplicate/stale msg2 arriving after ESTABLISHED must NOT destroy the established session.
+        val dupResult = initiatorMgr.processHandshakeMessage(responderId.peerId, realMsg2)
+        assertNull(dupResult.outboundMessage)
+        assertTrue(initiatorMgr.hasEstablishedSession(responderId.peerId))
+
+        val ct = initiatorMgr.encrypt(responderId.peerId, "still alive".toByteArray())
+        assertEquals("still alive", responderMgr.decrypt(initiatorId.peerId, ct).decodeToString())
+    }
+
+    @Test
+    fun `malformed CBOR huge length and deep nesting return null without OOM or StackOverflow`() {
+        // 5-byte CBOR declaring a 2,147,483,647-element array
+        val hugeArray = byteArrayOf(0x9A.toByte(), 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
+        val hugeCreq = "creqA" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(hugeArray)
+        assertNull(Nut18BitchatCodec.decodeRequest(hugeCreq))
+
+        // Deeply nested 64-level arrays
+        val deepNested = ByteArray(64) { 0x81.toByte() } + byteArrayOf(0x00)
+        val deepCreq = "creqA" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(deepNested)
+        assertNull(Nut18BitchatCodec.decodeRequest(deepCreq))
+    }
 }

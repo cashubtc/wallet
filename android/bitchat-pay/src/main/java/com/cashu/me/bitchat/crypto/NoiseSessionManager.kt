@@ -19,8 +19,8 @@ class NoiseSessionManager(
     private val localIdentity: BitchatIdentity,
 ) {
     private val lock = Any()
-    private val activeSessions = mutableMapOf<String, NoiseXXSession>()
-    private val responderCandidates = mutableMapOf<String, NoiseXXSession>()
+    private val activeSessions = LinkedHashMap<String, NoiseXXSession>()
+    private val responderCandidates = LinkedHashMap<String, NoiseXXSession>()
 
     fun initiateHandshake(peerId: String): ByteArray = synchronized(lock) {
         val normalized = peerId.trim().lowercase()
@@ -36,11 +36,18 @@ class NoiseSessionManager(
         session.startHandshake()
     }
 
-    fun processHandshakeMessage(peerId: String, payload: ByteArray): HandshakeStepResult = synchronized(lock) {
+    fun processHandshakeMessage(
+        peerId: String,
+        payload: ByteArray,
+        acceptInboundResponder: Boolean = true,
+    ): HandshakeStepResult = synchronized(lock) {
         val normalized = peerId.trim().lowercase()
 
         // 32-byte XX msg1 is always a fresh initiator request from the remote peer.
         if (payload.size == 32) {
+            if (!acceptInboundResponder) {
+                return HandshakeStepResult(null, false, null)
+            }
             val candidate = NoiseXXSession(
                 peerId = normalized,
                 isInitiator = false,
@@ -48,6 +55,10 @@ class NoiseSessionManager(
                 localStaticPublicKey = localIdentity.noisePublicKey,
             )
             responderCandidates.remove(normalized)?.destroy()
+            while (responderCandidates.size >= MAX_RESPONDER_CANDIDATES) {
+                val oldestKey = responderCandidates.keys.firstOrNull() ?: break
+                responderCandidates.remove(oldestKey)?.destroy()
+            }
             val response = candidate.processHandshakeMessage(payload)
             responderCandidates[normalized] = candidate
             return HandshakeStepResult(
@@ -59,12 +70,19 @@ class NoiseSessionManager(
 
         // 64-byte XX msg3 completes a pending responder candidate.
         if (payload.size == 64) {
+            if (!acceptInboundResponder) {
+                return HandshakeStepResult(null, false, null)
+            }
             val candidate = responderCandidates[normalized]
-                ?: throw IllegalStateException("No pending responder handshake for $normalized")
+                ?: return HandshakeStepResult(null, false, null)
             try {
                 val response = candidate.processHandshakeMessage(payload)
                 if (candidate.isEstablished) {
                     responderCandidates.remove(normalized)
+                    while (activeSessions.size >= MAX_ACTIVE_SESSIONS && !activeSessions.containsKey(normalized)) {
+                        val oldestKey = activeSessions.keys.firstOrNull() ?: break
+                        activeSessions.remove(oldestKey)?.destroy()
+                    }
                     activeSessions.put(normalized, candidate)?.destroy()
                     return HandshakeStepResult(
                         outboundMessage = response,
@@ -80,8 +98,15 @@ class NoiseSessionManager(
         }
 
         // 96-byte XX msg2 advances our active initiator session and completes it.
+        // Ignore duplicate/stale msg2 on an already-established session and ignore unknown lengths.
+        if (payload.size != 96) {
+            return HandshakeStepResult(null, false, null)
+        }
         val session = activeSessions[normalized]
-            ?: throw IllegalStateException("No active initiator handshake for $normalized")
+            ?: return HandshakeStepResult(null, false, null)
+        if (session.isEstablished) {
+            return HandshakeStepResult(null, false, null)
+        }
         val response = session.processHandshakeMessage(payload)
         return HandshakeStepResult(
             outboundMessage = response,
@@ -121,5 +146,10 @@ class NoiseSessionManager(
         responderCandidates.values.forEach(NoiseXXSession::destroy)
         activeSessions.clear()
         responderCandidates.clear()
+    }
+
+    companion object {
+        private const val MAX_ACTIVE_SESSIONS = 64
+        private const val MAX_RESPONDER_CANDIDATES = 32
     }
 }

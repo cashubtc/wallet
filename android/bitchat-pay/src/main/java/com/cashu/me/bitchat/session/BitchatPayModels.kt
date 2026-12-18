@@ -111,6 +111,12 @@ sealed interface TokenSettlementResult {
  * Callback interface bridging `:bitchat-pay` receive sessions to wallet redemption logic.
  */
 interface BitchatTokenSettlementHandler {
+    /**
+     * Fast pre-check before disarming the receiver or raising the full-screen overlay.
+     * Prevents unauthenticated peers from DoS'ing a broadcasting receiver with junk text.
+     */
+    fun isPlausibleToken(token: String): Boolean = token.trim().startsWith("cashu", ignoreCase = true)
+
     suspend fun settleToken(
         requestId: String,
         token: String,

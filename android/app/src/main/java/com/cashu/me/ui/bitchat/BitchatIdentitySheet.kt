@@ -300,6 +300,13 @@ private fun RememberedPeerFace(
                     capitalization = KeyboardCapitalization.Words,
                     imeAction = ImeAction.Done,
                 ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (label.isNotBlank() && label.trim() != peer.savedLabel) {
+                            onRename(label)
+                        }
+                    },
+                ),
             )
             Column {
                 InspectorRow(label = "Safety code", value = peer.safetyCode, valueMonospaced = true)
