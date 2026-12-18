@@ -79,3 +79,21 @@ final class ReceiveMintSelectionTests: XCTestCase {
         XCTAssertEqual(mint?.balance, 42)
     }
 }
+
+final class RequestSheetSizeTests: XCTestCase {
+    func testWaitsForBothMeasurementsInEitherOrder() {
+        var size = RequestSheetSize()
+        XCTAssertNil(size.height)
+        size.action = 73
+        XCTAssertNil(size.height)
+        size.body = 490
+        XCTAssertEqual(size.height, 563)
+
+        size = RequestSheetSize(body: 490)
+        XCTAssertNil(size.height)
+        size.action = 73
+        XCTAssertEqual(size.height, 563)
+        size.body = 534
+        XCTAssertEqual(size.height, 607)
+    }
+}
