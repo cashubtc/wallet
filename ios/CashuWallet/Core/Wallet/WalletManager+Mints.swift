@@ -53,7 +53,10 @@ extension WalletManager {
                         mintUrl: MintUrl(url: url),
                         unit: .sat
                     )
-                    _ = try await wallet.restore()
+                    guard let db = self.db else { throw WalletError.notInitialized }
+                    // Re-adding a mint whose unclaimed ecash is still on this
+                    // device must not reset that token's proofs.
+                    try await MintRestoreSafety.restore(database: db, wallet: wallet, mintURL: url)
                     ICloudRestoreState.removePendingMint(url)
                 }
 
@@ -65,6 +68,11 @@ extension WalletManager {
                 await NostrMintBackupService.shared.backupCurrentMintsIfEnabled()
                 SentryService.breadcrumb("Mint restore completed", category: "wallet.mint")
             } catch {
+                // Restore waits for the mint's unclaimed ecash; show the
+                // balance this device already holds there meanwhile.
+                if error is MintRestoreBlocked, self.mintService.isMintTracked(url: url) {
+                    await self.refreshBalance()
+                }
                 AppLogger.wallet.error(
                     "background restore failed resource=\(WalletOperationCoordinator.privacySafeIdentifier(url), privacy: .public) error_type=\(String(reflecting: type(of: error)), privacy: .public)"
                 )

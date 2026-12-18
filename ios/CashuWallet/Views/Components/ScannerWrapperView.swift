@@ -673,7 +673,19 @@ struct CashuPaymentRequestPayView: View {
         NavigationStack {
             Group {
               if let sendRecovery {
-                PendingSendRecoveryView(recovery: sendRecovery, onDone: { dismiss() }, onWorkingChanged: { isPaying = $0 })
+                PendingSendRecoveryView(recovery: sendRecovery, onDone: {
+                    // Blocked before paying: back to the request with its
+                    // amount kept, rather than closing the scanner flow.
+                    if sendRecovery.preventedNewSend {
+                        withAnimation(CashuMotion.reflow) {
+                            self.sendRecovery = nil
+                            errorMessage = nil
+                            paymentPhase = nil
+                        }
+                    } else {
+                        dismiss()
+                    }
+                }, onWorkingChanged: { isPaying = $0 })
               } else if let paymentPhase {
                 statusView(paymentPhase)
                     .transition(AnyTransition.opacity.combined(with: .leavesInert))

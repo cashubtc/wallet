@@ -53,6 +53,12 @@ class PendingSendRecovery(
     val operationIds: List<String> = emptyList(),
     val sends: List<PendingSend> = emptyList(),
     val outcome: SendRecoveryOutcome = SendRecoveryOutcome.Unverified,
+    /**
+     * Set only when the preflight check stopped a send before anything was
+     * prepared, so leaving this screen can return to the entered payment. After
+     * a real attempt it stays false: that attempt may have left its own token.
+     */
+    val preventedNewSend: Boolean = false,
 ) : Exception(when (outcome) {
     SendRecoveryOutcome.Pending -> "Ecash is still pending. Check its status or reclaim it back to your wallet."
     SendRecoveryOutcome.Unverified -> "The send outcome couldn't be verified. Check its status before sending again."
@@ -66,10 +72,19 @@ internal suspend fun <T> performRecoverableSend(
     recover: suspend () -> Unit,
     send: suspend (remember: (String) -> Unit) -> T,
 ): T {
-    val before = try { inspect(emptyList()) } catch (cancelled: CancellationException) {
+    // A send interrupted before its token existed (proofs_reserved, rolling_back)
+    // is compensated once here instead of blocking every later send.
+    val before = try {
+        inspect(emptyList()).let { first ->
+            if (first.outcome != SendRecoveryOutcome.Unverified) first else {
+                recover()
+                inspect(emptyList())
+            }
+        }
+    } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) { throw context }
-    if (before.outcome != SendRecoveryOutcome.Returned) throw before
+    } catch (_: Exception) { throw context.preventingNewSend() }
+    if (before.outcome != SendRecoveryOutcome.Returned) throw before.preventingNewSend()
     val operationIds = mutableListOf<String>()
     try {
         return send { operationIds += it }
@@ -92,6 +107,9 @@ internal suspend fun <T> performRecoverableSend(
 }
 
 
+private fun PendingSendRecovery.preventingNewSend() =
+    PendingSendRecovery(mintUrl, unit, operationIds, sends, outcome, preventedNewSend = true)
+
 internal fun resolvePendingSendRecovery(
     context: PendingSendRecovery,
     mintUrl: String,
@@ -113,10 +131,18 @@ internal fun resolvePendingSendRecovery(
             it.getValue("id").jsonPrimitive.content in pending
     }
     val explicitIds = operationIds.toSet()
-    // Healthy unclaimed tokens (`token_created` in `pending`) do not block new
-    // sends; only unfinished/inconsistent sagas or explicitly inspected
-    // operation IDs (from a failed attempt or History) enter recovery.
-    val trackedRecords = records.filter { record ->
+    // Explicit IDs (a failed attempt, or History's chosen token) are judged on
+    // their own sagas: an unrelated stuck send at this mint must not mark the
+    // chosen token unverified. Without them, healthy unclaimed tokens
+    // (`token_created` in `pending`) do not block new sends; only unfinished
+    // or inconsistent sagas enter recovery.
+    val scopedRecords = if (explicitIds.isEmpty()) records else records.filter {
+        it.getValue("id").jsonPrimitive.content in explicitIds
+    }
+    val scopedTokenCreated = if (explicitIds.isEmpty()) tokenCreatedRecords else tokenCreatedRecords.filter {
+        it.getValue("id").jsonPrimitive.content in explicitIds
+    }
+    val trackedRecords = scopedRecords.filter { record ->
         val id = record.getValue("id").jsonPrimitive.content
         id in explicitIds ||
             record.getValue("state").jsonObject.getValue("type").jsonPrimitive.content != "send" ||
@@ -136,7 +162,7 @@ internal fun resolvePendingSendRecovery(
     val statuses = ids.mapNotNull(SagaTransactionId::transactionIdHex).mapNotNull(transactions::get)
     val outcome = when {
         !allRecords.map { it.getValue("id").jsonPrimitive.content }.containsAll(pending) -> SendRecoveryOutcome.Unverified
-        records.size != tokenCreatedRecords.size -> SendRecoveryOutcome.Unverified
+        scopedRecords.size != scopedTokenCreated.size -> SendRecoveryOutcome.Unverified
         sends.isNotEmpty() -> SendRecoveryOutcome.Pending
         TransactionStatus.Pending in statuses -> SendRecoveryOutcome.Unverified
         TransactionStatus.Completed in statuses -> SendRecoveryOutcome.Completed
