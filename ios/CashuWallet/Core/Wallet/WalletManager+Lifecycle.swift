@@ -409,7 +409,12 @@ extension WalletManager {
                 }.value
 
                 await lightningService.captureAbandonedReservations(database: runtime.db)
-                installLaunchRuntime(runtime, mnemonic: storedMnemonic)
+                installLaunchRuntime(runtime, mnemonic: storedMnemonic, markRuntimeReady: false)
+                // Publish local SQLite balance and transaction history before
+                // opening the operation lane to background network maintenance
+                // (saga recovery, keyset refreshes, quote polling, pending-send checks).
+                await refreshLocalWalletStateForLaunch()
+                isRuntimeReady = true
                 // The app's initial listener start may have already returned
                 // without Nostr keys after a failed launch. Recover it here too.
                 resumeCashuRequestListener()
@@ -461,7 +466,11 @@ extension WalletManager {
         transactionService.loadCachedState()
     }
 
-    private func installLaunchRuntime(_ runtime: WalletLaunchRuntime, mnemonic: String) {
+    private func installLaunchRuntime(
+        _ runtime: WalletLaunchRuntime,
+        mnemonic: String,
+        markRuntimeReady: Bool = true
+    ) {
         db = runtime.db
         walletRepository = runtime.repository
         NostrMintBackupService.shared.walletRepository = runtime.repository
@@ -469,7 +478,23 @@ extension WalletManager {
         processedQuotes = Set(walletStore.loadProcessedNPCQuotes())
         initializeNostrKeypairLocally(mnemonic: mnemonic)
         setupNPCQuoteListener()
-        isRuntimeReady = true
+        if markRuntimeReady {
+            isRuntimeReady = true
+        }
+    }
+
+    private func refreshLocalWalletStateForLaunch() async {
+        do {
+            try await operationCoordinator.perform(kind: .history) {
+                await self.refreshBalanceAssumingWalletOperationLease()
+                await self.loadTransactionsAssumingWalletOperationLease(
+                    includeRemoteObservations: false
+                )
+            }
+        } catch {
+            // Best effort: deferred startup maintenance retries if cancelled
+            // before publishing local history.
+        }
     }
 
     // MARK: - Wallet Setup
@@ -1202,15 +1227,12 @@ extension WalletManager {
             await Task.yield()
             guard let self, !Task.isCancelled else { return }
 
-            // `totalBalance()` is local CDK state and can correct an app-cache
-            // mismatch without requiring mint connectivity.
-            await self.refreshBalance()
-            guard !Task.isCancelled else { return }
-
-            // Ensure returning wallets (including zero-balance wallets with no
-            // unspent proofs or pending quotes) always load local history even
-            // when Home wasn't mounted yet (e.g., under App Lock).
+            // Ensure wallets that entered without performWalletStateLoad (e.g.,
+            // onboarding/restore completion) or after a cancelled launch load
+            // local balance and history before any network maintenance starts.
             if !self.hasLoadedTransactions {
+                await self.refreshBalance()
+                guard !Task.isCancelled else { return }
                 await self.loadTransactions(includeRemoteObservations: false)
                 guard !Task.isCancelled else { return }
             }
@@ -1220,6 +1242,7 @@ extension WalletManager {
 
             if recoveredWalletState {
                 await self.refreshBalance()
+                await self.loadTransactions(includeRemoteObservations: false)
             }
             guard !Task.isCancelled else { return }
 

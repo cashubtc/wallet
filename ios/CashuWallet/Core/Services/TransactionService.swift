@@ -557,6 +557,129 @@ class TransactionService: ObservableObject {
         return transactions
     }
 
+    /// Candidate unissued on-chain deposit quote awaiting block-explorer observation.
+    struct OnchainObservationCandidate: Equatable, Sendable {
+        let id: String
+        let address: String
+        let mintURL: String
+        let createdAt: Date
+    }
+
+    /// Snapshot unissued on-chain quotes from local SQLite so explorer HTTP
+    /// calls can run without holding the wallet operation coordinator.
+    func unissuedOnchainQuoteCandidates(
+        observingQuoteID: String? = nil
+    ) async -> [OnchainObservationCandidate] {
+        guard let database = walletDatabase() else { return [] }
+        let trackedMintUrls = Set(
+            getTrackedMintUrls()
+                .filter { !$0.isEmpty }
+                .map(MintURLIdentity.normalized)
+        )
+        guard !trackedMintUrls.isEmpty else { return [] }
+
+        let transferQuoteIDs = walletStore.loadMintTransfers().ownedMintQuoteIDs
+        let quoteIdsWithTransactions = Set(
+            transactions
+                .filter { !$0.isPendingReceiveToken && $0.id != $0.quoteId }
+                .compactMap(\.quoteId)
+        )
+        let pendingQuotes: [MintQuote]
+        do {
+            pendingQuotes = try await database.getUnissuedMintQuotes()
+        } catch {
+            return []
+        }
+
+        let timestamps = loadMintQuoteTimestamps()
+        let now = Date().timeIntervalSince1970
+        var candidates: [OnchainObservationCandidate] = []
+
+        for quote in pendingQuotes {
+            guard !transferQuoteIDs.contains(quote.id),
+                  !quoteIdsWithTransactions.contains(quote.id),
+                  PaymentMethodKind.from(quote.paymentMethod) == .onchain,
+                  trackedMintUrls.contains(MintURLIdentity.normalized(quote.mintUrl.url)),
+                  observingQuoteID == nil || observingQuoteID == quote.id else {
+                continue
+            }
+            let timestamp: TimeInterval = quote.updatedAt > 0
+                ? TimeInterval(quote.updatedAt)
+                : (timestamps[quote.id] ?? now)
+            candidates.append(
+                OnchainObservationCandidate(
+                    id: quote.id,
+                    address: quote.request,
+                    mintURL: quote.mintUrl.url,
+                    createdAt: Date(timeIntervalSince1970: timestamp)
+                )
+            )
+        }
+        return candidates
+    }
+
+    /// Observe unissued on-chain deposit addresses concurrently without holding
+    /// the CDK operation lane. Persists any newly observed deposit details and
+    /// returns `true` only when stored observations or preimages changed.
+    func observeOnchainCandidates(
+        _ candidates: [OnchainObservationCandidate]
+    ) async -> Bool {
+        guard !candidates.isEmpty else { return false }
+
+        var scheduledTasks: [(String, Task<OnchainPaymentObservation?, Never>)] = []
+        scheduledTasks.reserveCapacity(candidates.count)
+        for candidate in candidates {
+            let task = Task { @MainActor in
+                await self.observeOnchainPayment(
+                    candidate.address,
+                    candidate.mintURL,
+                    1,
+                    candidate.createdAt
+                )
+            }
+            scheduledTasks.append((candidate.id, task))
+        }
+        let tasks = scheduledTasks
+
+        return await withTaskCancellationHandler {
+            var fetched: [(String, OnchainPaymentObservation)] = []
+            for (quoteID, task) in tasks {
+                guard let observation = await task.value else { continue }
+                fetched.append((quoteID, observation))
+            }
+
+            guard !Task.isCancelled, walletDatabase() != nil, !fetched.isEmpty else { return false }
+
+            var observations = walletStore.loadOnchainPaymentObservations()
+            var preimages = walletStore.loadPaymentPreimages()
+            var observationsDirty = false
+            var preimagesDirty = false
+
+            for (quoteID, observation) in fetched {
+                if observations[quoteID] != observation {
+                    observations[quoteID] = observation
+                    observationsDirty = true
+                }
+                if preimages[quoteID] != observation.txid {
+                    preimages[quoteID] = observation.txid
+                    preimagesDirty = true
+                }
+            }
+
+            if observationsDirty {
+                walletStore.saveOnchainPaymentObservations(observations)
+            }
+            if preimagesDirty {
+                walletStore.savePaymentPreimages(preimages)
+            }
+            return observationsDirty || preimagesDirty
+        } onCancel: {
+            for (_, task) in tasks {
+                task.cancel()
+            }
+        }
+    }
+
     /// The last sighting stored for a deposit address, so a reopened sheet
     /// starts where History already is instead of at "Waiting for deposit".
     func storedOnchainObservation(quoteId: String) -> OnchainPaymentObservation? {

@@ -63,7 +63,7 @@ extension WalletManager {
                 guard self.mintService.isMintTracked(url: url) else { return }
 
                 await self.refreshBalance()
-                await self.loadTransactions()
+                await self.loadTransactions(includeRemoteObservations: false)
                 self.performICloudBackup()
                 await NostrMintBackupService.shared.backupCurrentMintsIfEnabled()
                 SentryService.breadcrumb("Mint restore completed", category: "wallet.mint")

@@ -292,7 +292,7 @@ class CashuRequestListener(
         )
         return runCatching {
             walletManager.savePendingReceiveToken(pending)
-            walletManager.loadTransactions()
+            walletManager.loadTransactions(includeRemoteObservations = false)
             if (isCurrentGeneration(generation)) {
                 mutableState.value = mutableState.value.copy(
                     lastError = null,
@@ -323,7 +323,7 @@ class CashuRequestListener(
         if (mutableState.value.heldForApproval?.tokenId == pending.tokenId) {
             mutableState.value = mutableState.value.copy(heldForApproval = null)
         }
-        scope.launch { walletManager.loadTransactions() }
+        scope.launch { walletManager.loadTransactions(includeRemoteObservations = false) }
     }
 
     suspend fun claimEligibleHeldPayments() {

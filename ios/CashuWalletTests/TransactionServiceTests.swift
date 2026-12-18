@@ -951,6 +951,117 @@ final class OnchainDepositStatusTests: XCTestCase {
         )
     }
 
+    func testHistoryEmptyStateWaitsForInitialLoadOrWalletHistoryRead() {
+        XCTAssertFalse(
+            HistoryView.showsEmptyState(didInitialLoad: false, hasLoadedTransactions: false)
+        )
+        XCTAssertTrue(
+            HistoryView.showsEmptyState(didInitialLoad: true, hasLoadedTransactions: false)
+        )
+        XCTAssertTrue(
+            HistoryView.showsEmptyState(didInitialLoad: false, hasLoadedTransactions: true)
+        )
+        XCTAssertTrue(
+            HistoryView.showsEmptyState(didInitialLoad: true, hasLoadedTransactions: true)
+        )
+    }
+
+    @MainActor
+    func testLocalHistoryPublishesImmediatelyAndRemoteOnchainObservationsRunSeparately() async throws {
+        let mintURL = "https://mint.example.com"
+        let database = try WalletSqliteDatabase.newInMemory()
+        let repository = try WalletRepository(
+            mnemonic: try generateMnemonic(),
+            store: customWalletStore(db: database)
+        )
+        let onchainQuote = MintQuote(
+            id: "onchain-1",
+            amount: nil,
+            unit: .sat,
+            request: "bc1qlocalfirst",
+            state: .unpaid,
+            expiry: 0,
+            mintUrl: MintUrl(url: mintURL),
+            amountIssued: Amount(value: 0),
+            amountPaid: Amount(value: 0),
+            updatedAt: 100,
+            estimatedBlocks: nil,
+            paymentMethod: .onchain,
+            secretKey: nil,
+            usedByOperation: nil,
+            version: 0
+        )
+        let bolt11Quote = MintQuote(
+            id: "bolt11-1",
+            amount: Amount(value: 50),
+            unit: .sat,
+            request: "lnbc1localfirst",
+            state: .unpaid,
+            expiry: 0,
+            mintUrl: MintUrl(url: mintURL),
+            amountIssued: Amount(value: 0),
+            amountPaid: Amount(value: 0),
+            updatedAt: 200,
+            estimatedBlocks: nil,
+            paymentMethod: .bolt11,
+            secretKey: nil,
+            usedByOperation: nil,
+            version: 0
+        )
+        try await database.addMintQuote(quote: onchainQuote)
+        try await database.addMintQuote(quote: bolt11Quote)
+
+        var explorerCalls = 0
+        let sighting = OnchainPaymentObservation(
+            txid: "tx-observed",
+            amount: 42,
+            confirmed: false,
+            confirmations: nil
+        )
+        let service = TransactionService(
+            walletRepository: { repository },
+            walletDatabase: { database },
+            getTrackedMintUrls: { [mintURL] },
+            walletStore: WalletStore(storage: InMemoryStorage()),
+            observeOnchainPayment: { address, _, _, _ in
+                explorerCalls += 1
+                XCTAssertEqual(address, onchainQuote.request)
+                return sighting
+            }
+        )
+
+        // Local history publishes immediately without invoking the block explorer.
+        await service.loadTransactions(includeRemoteObservations: false)
+        XCTAssertTrue(service.hasLoadedTransactions)
+        XCTAssertEqual(explorerCalls, 0)
+        XCTAssertEqual(Set(service.transactions.map(\.id)), ["onchain-1", "bolt11-1"])
+        XCTAssertEqual(
+            service.transactions.first(where: { $0.id == "onchain-1" })?.isUnfundedAddress,
+            true
+        )
+
+        // Candidate discovery selects only tracked unissued on-chain quotes.
+        let candidates = await service.unissuedOnchainQuoteCandidates()
+        XCTAssertEqual(candidates.map(\.id), ["onchain-1"])
+
+        // Remote observation runs separately, persists once, and is idempotent.
+        let firstChanged = await service.observeOnchainCandidates(candidates)
+        XCTAssertTrue(firstChanged)
+        XCTAssertEqual(explorerCalls, 1)
+
+        let repeatChanged = await service.observeOnchainCandidates(candidates)
+        XCTAssertFalse(repeatChanged)
+        XCTAssertEqual(explorerCalls, 2)
+
+        // A local reload reflects the persisted sighting with zero explorer calls.
+        await service.loadTransactions(includeRemoteObservations: false)
+        XCTAssertEqual(explorerCalls, 2)
+        let updated = try XCTUnwrap(service.transactions.first(where: { $0.id == "onchain-1" }))
+        XCTAssertFalse(updated.isUnfundedAddress)
+        XCTAssertEqual(updated.amount, 42)
+        XCTAssertEqual(updated.preimage, "tx-observed")
+    }
+
     func testOnchainExplorerSkipsTipHeightWhenAddressHasNoTransactions() async {
         OnchainExplorer.clearTipHeightCacheForTesting()
         var requestedURLs: [String] = []
