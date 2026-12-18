@@ -415,10 +415,11 @@ final class LiveMintTransferUITests: LivePaymentUITestBase {
     }
 }
 
-/// Ecash that was sent and never claimed holds back the next send from its
-/// mint. The screen that says so has to settle it in place.
+/// Normal sent ecash tokens remain spend-independent so users can send again
+/// while earlier tokens wait to be claimed, and manage or reclaim any pending
+/// token from History.
 final class LivePendingEcashUITests: LivePaymentUITestBase {
-    func testUnclaimedEcashHoldsTheNextSendUntilItIsReclaimed() throws {
+    func testConcurrentEcashSendsAndHistoryReclaim() throws {
         createWalletWithMint()
         receiveThroughUI()
 
@@ -427,10 +428,30 @@ final class LivePendingEcashUITests: LivePaymentUITestBase {
         tapWhenReady(app.buttons["Close"])
         waitForMainTab()
 
-        // The second send finds the first token still out.
+        // The second send must succeed without redirecting to the earlier unclaimed token.
         createEcash(digits: ["2", "1"])
+        XCTAssertTrue(app.staticTexts["Pending Ecash"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["cashu.send.reclaim"].exists, "A completed send must not block the next send")
+        tapWhenReady(app.buttons["Close"])
+        waitForMainTab()
+
+        let afterTwoSends = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", "Balance", "63"
+        )).firstMatch
+        XCTAssertTrue(afterTwoSends.waitForExistence(timeout: 10), "Both sends must debit spendable balance")
+
+        // Manage the latest pending token (21 sats) from History: check status, then reclaim.
+        tapTab("History")
+        let pendingRow = app.staticTexts["Ecash sent"].firstMatch
+        XCTAssertTrue(pendingRow.waitForExistence(timeout: 10))
+        pendingRow.tap()
+
+        let manage = app.buttons["cashu.history.manage-pending-send"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 10))
+        tapWhenReady(manage)
+
         let reclaim = app.buttons["cashu.send.reclaim"]
-        XCTAssertTrue(reclaim.waitForExistence(timeout: 30), "The unclaimed token must hold this send back")
+        XCTAssertTrue(reclaim.waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["Pending Ecash"].exists)
         capture("pending-ecash")
 
@@ -449,11 +470,20 @@ final class LivePendingEcashUITests: LivePaymentUITestBase {
         capture("ecash-reclaimed")
 
         tapWhenReady(app.buttons["Done"])
+        let receiptBar = app.navigationBars.firstMatch
+        if receiptBar.waitForExistence(timeout: 5) {
+            receiptBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05,
+                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)),
+                       withVelocity: XCUIGestureVelocity(rawValue: 1_500), thenHoldForDuration: 0)
+            _ = receiptBar.waitForNonExistence(timeout: 5)
+        }
+        tapTab("Wallet")
         waitForMainTab()
         let balance = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label BEGINSWITH %@ AND label CONTAINS %@", "Balance", "100"
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", "Balance", "84"
         )).firstMatch
-        XCTAssertTrue(balance.waitForExistence(timeout: 10), "Reclaiming must return the whole amount")
+        XCTAssertTrue(balance.waitForExistence(timeout: 10), "Reclaiming the 21-sat token must leave 84 sats available")
     }
 
     private func createEcash(digits: [String]) {

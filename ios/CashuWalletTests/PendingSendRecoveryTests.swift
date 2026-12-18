@@ -296,19 +296,20 @@ final class CashuRequestDeliveryRecoveryTests: PaymentFixtureTestCase {
         XCTAssertEqual(receiverBalance, 21)
     }
 
-    func testFailedReclaimRemainsPendingAndBlocksRetry() async throws {
+    func testFailedReclaimRemainsPendingForRecovery() async throws {
         let payer = try await makeWallet("controlled")
         try await fund(payer, controlled: "controlled")
         do {
             try await pay(payer) { try await self.arm("/v1/swap", action: "reject", count: 20) }
             XCTFail("Expected pending recovery")
-        } catch let recovery as PendingSendRecovery { XCTAssertEqual(recovery.outcome, .pending) }
+        } catch let recovery as PendingSendRecovery {
+            XCTAssertEqual(recovery.outcome, .pending)
+            XCTAssertEqual(recovery.sends.count, 1)
+            XCTAssertEqual(recovery.sends.first?.amount, 21)
+        }
         let pending = try await payer.getPendingSends()
-        do { try await pay(payer); XCTFail("Expected retry blocked") }
-        catch let recovery as PendingSendRecovery { XCTAssertEqual(recovery.outcome, .pending) }
-        let after = try await payer.getPendingSends()
         let available = try await balance(payer)
-        XCTAssertEqual(after, pending)
+        XCTAssertEqual(pending.count, 1)
         XCTAssertEqual(available, 79)
     }
 
@@ -317,8 +318,10 @@ final class CashuRequestDeliveryRecoveryTests: PaymentFixtureTestCase {
         let recipient = try await makeWallet("controlled")
         try await fund(payer, controlled: "controlled")
         let token = try await send(payer, amount: 21).confirm(memo: nil)
-        do { try await pay(payer); XCTFail("Expected existing pending send") }
-        catch let recovery as PendingSendRecovery { XCTAssertEqual(recovery.outcome, .pending) }
+        do { try await pay(payer); XCTFail("Expected returned payment") }
+        catch is CashuRequestDeliveryReturned { }
+        let available = try await balance(payer)
+        XCTAssertEqual(available, 79)
         let credited = try await receive(recipient, token: token)
         XCTAssertEqual(credited, 21)
     }
@@ -481,16 +484,20 @@ final class PendingSendRecoveryTests: XCTestCase {
         XCTAssertEqual(value, 21)
     }
     private let operationID = "11111111-1111-4111-8111-111111111111"
+    private let secondOperationID = "22222222-2222-4222-8222-222222222222"
 
-    private func saga(unit: String = "sat", state: String = "token_created", token: String = "\"test-token\"") -> String {
-        """
-        {"id":"\(operationID)","kind":"send","mint_url":"https://mint.example","unit":"\(unit)",
+    private func saga(id: String? = nil, unit: String = "sat", state: String = "token_created", token: String = "\"test-token\"") -> String {
+        let sagaID = id ?? operationID
+        return """
+        {"id":"\(sagaID)","kind":"send","mint_url":"https://mint.example","unit":"\(unit)",
          "amount":21,"state":{"type":"send","state":"\(state)"},"data":{"kind":"send","data":{"token":\(token)}}}
         """
     }
 
     func testPersistedPendingTokenIsRecoveredAfterReopening() throws {
-        let result = try resolvePendingSendRecovery(context: account, mintURL: account.mintURL,
+        var targeted = account
+        targeted.operationIDs = [operationID]
+        let result = try resolvePendingSendRecovery(context: targeted, mintURL: account.mintURL,
             sagaJSON: [saga()], pendingIDs: [operationID], transactions: [:])
         XCTAssertEqual(result.outcome, .pending)
         XCTAssertEqual(result.sends, [PendingSend(id: operationID, amount: 21, token: "test-token")])
@@ -513,7 +520,9 @@ final class PendingSendRecoveryTests: XCTestCase {
     }
 
     func testMissingTokenPreviewStillOffersReclaim() throws {
-        let result = try resolvePendingSendRecovery(context: account, mintURL: account.mintURL,
+        var targeted = account
+        targeted.operationIDs = [operationID]
+        let result = try resolvePendingSendRecovery(context: targeted, mintURL: account.mintURL,
             sagaJSON: [saga(token: "null")], pendingIDs: [operationID], transactions: [:])
         XCTAssertEqual(result.outcome, .pending)
         XCTAssertEqual(result.sends.first?.id, operationID)
@@ -539,6 +548,44 @@ final class PendingSendRecoveryTests: XCTestCase {
             sagaJSON: ["invalid"], pendingIDs: [], transactions: [:]))
     }
 
+    func testUnclaimedPendingSendAllowsNewSendOnPreflight() throws {
+        let txID = try XCTUnwrap(SagaTransactionId.transactionIdHex(operationId: operationID))
+        let result = try resolvePendingSendRecovery(
+            context: account, mintURL: account.mintURL,
+            sagaJSON: [saga()], pendingIDs: [operationID],
+            transactions: [txID: .pending]
+        )
+        XCTAssertEqual(result.outcome, .returned)
+        XCTAssertTrue(result.sends.isEmpty)
+        XCTAssertTrue(result.operationIDs.isEmpty)
+    }
+
+    func testUnclaimedPendingSendDoesNotMaskUnverifiedSaga() throws {
+        let result = try resolvePendingSendRecovery(
+            context: account, mintURL: account.mintURL,
+            sagaJSON: [saga(id: operationID), saga(id: secondOperationID, state: "proofs_reserved")],
+            pendingIDs: [operationID],
+            transactions: [:]
+        )
+        XCTAssertEqual(result.outcome, .unverified)
+        XCTAssertEqual(result.operationIDs, [secondOperationID])
+        XCTAssertTrue(result.sends.isEmpty)
+    }
+
+    func testExplicitlyTargetedPendingSendIsolatesFromOtherPendingSends() throws {
+        var targeted = account
+        targeted.operationIDs = [operationID]
+        let result = try resolvePendingSendRecovery(
+            context: targeted, mintURL: account.mintURL,
+            sagaJSON: [saga(id: operationID, token: "\"token-1\""), saga(id: secondOperationID, token: "\"token-2\"")],
+            pendingIDs: [operationID, secondOperationID],
+            transactions: [:]
+        )
+        XCTAssertEqual(result.outcome, .pending)
+        XCTAssertEqual(result.sends, [PendingSend(id: operationID, amount: 21, token: "token-1")])
+        XCTAssertEqual(result.operationIDs, [operationID])
+    }
+
     func testCDKDatabaseRoundTripKeepsRecoveryTokenAndAccount() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -554,7 +601,14 @@ final class PendingSendRecoveryTests: XCTestCase {
         let reopened = try WalletSqliteDatabase(filePath: path)
         let persisted = try await reopened.getIncompleteSagas()
         let context = PendingSendRecovery(mintURL: account.mintURL, unit: "usd")
-        let recovered = try resolvePendingSendRecovery(context: context, mintURL: context.mintURL,
+        let preflight = try resolvePendingSendRecovery(context: context, mintURL: context.mintURL,
+            sagaJSON: persisted, pendingIDs: [operationID], transactions: [:])
+        XCTAssertEqual(preflight.outcome, .returned)
+        XCTAssertTrue(preflight.sends.isEmpty)
+
+        var targeted = context
+        targeted.operationIDs = [operationID]
+        let recovered = try resolvePendingSendRecovery(context: targeted, mintURL: targeted.mintURL,
             sagaJSON: persisted, pendingIDs: [operationID], transactions: [:])
         XCTAssertEqual(recovered.outcome, .pending)
         XCTAssertEqual(recovered.sends, [PendingSend(id: operationID, amount: 21, token: "test-token")])

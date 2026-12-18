@@ -116,12 +116,14 @@ class PendingSendRecoveryTest {
         assertTrue(failure is CancellationException)
     }
     private val operationId = "11111111-1111-4111-8111-111111111111"
-    private fun saga(unit: String = "sat", state: String = "token_created", token: String = "\"test-token\"") =
-        """{"id":"$operationId","kind":"send","mint_url":"https://mint.example","unit":"$unit",
+    private val secondOperationId = "22222222-2222-4222-8222-222222222222"
+    private fun saga(id: String = operationId, unit: String = "sat", state: String = "token_created", token: String = "\"test-token\"") =
+        """{"id":"$id","kind":"send","mint_url":"https://mint.example","unit":"$unit",
            "amount":21,"state":{"type":"send","state":"$state"},"data":{"kind":"send","data":{"token":$token}}}"""
 
     @Test fun persistedPendingTokenIsRecoveredAfterReopening() {
-        val result = resolvePendingSendRecovery(context, context.mintUrl, listOf(saga()), listOf(operationId), transactions = emptyMap())
+        val targeted = PendingSendRecovery(context.mintUrl, context.unit, listOf(operationId))
+        val result = resolvePendingSendRecovery(targeted, context.mintUrl, listOf(saga()), listOf(operationId), transactions = emptyMap())
         assertEquals(SendRecoveryOutcome.Pending, result.outcome)
         assertEquals(listOf(PendingSend(operationId, 21, "test-token")), result.sends)
     }
@@ -141,7 +143,8 @@ class PendingSendRecoveryTest {
     }
 
     @Test fun missingTokenPreviewStillOffersReclaim() {
-        val result = resolvePendingSendRecovery(context, context.mintUrl, listOf(saga(token = "null")), listOf(operationId), transactions = emptyMap())
+        val targeted = PendingSendRecovery(context.mintUrl, context.unit, listOf(operationId))
+        val result = resolvePendingSendRecovery(targeted, context.mintUrl, listOf(saga(token = "null")), listOf(operationId), transactions = emptyMap())
         assertEquals(SendRecoveryOutcome.Pending, result.outcome)
         assertEquals(operationId, result.sends.single().id)
         assertNull(result.sends.single().token)
@@ -155,6 +158,43 @@ class PendingSendRecoveryTest {
             val result = resolvePendingSendRecovery(known, context.mintUrl, emptyList(), emptyList(), transactions = mapOf(txId to status))
             assertEquals(expected, result.outcome)
         }
+    }
+
+    @Test fun unclaimedPendingSendAllowsNewSendOnPreflight() {
+        val txId = requireNotNull(SagaTransactionId.transactionIdHex(operationId))
+        val result = resolvePendingSendRecovery(
+            context, context.mintUrl,
+            listOf(saga()), listOf(operationId),
+            transactions = mapOf(txId to TransactionStatus.Pending),
+        )
+        assertEquals(SendRecoveryOutcome.Returned, result.outcome)
+        assertTrue(result.sends.isEmpty())
+        assertTrue(result.operationIds.isEmpty())
+    }
+
+    @Test fun unclaimedPendingSendDoesNotMaskUnverifiedSaga() {
+        val result = resolvePendingSendRecovery(
+            context, context.mintUrl,
+            listOf(saga(id = operationId), saga(id = secondOperationId, state = "proofs_reserved")),
+            listOf(operationId),
+            transactions = emptyMap(),
+        )
+        assertEquals(SendRecoveryOutcome.Unverified, result.outcome)
+        assertEquals(listOf(secondOperationId), result.operationIds)
+        assertTrue(result.sends.isEmpty())
+    }
+
+    @Test fun explicitlyTargetedPendingSendIsolatesFromOtherPendingSends() {
+        val targeted = PendingSendRecovery(context.mintUrl, context.unit, listOf(operationId))
+        val result = resolvePendingSendRecovery(
+            targeted, context.mintUrl,
+            listOf(saga(id = operationId, token = "\"token-1\""), saga(id = secondOperationId, token = "\"token-2\"")),
+            listOf(operationId, secondOperationId),
+            transactions = emptyMap(),
+        )
+        assertEquals(SendRecoveryOutcome.Pending, result.outcome)
+        assertEquals(listOf(PendingSend(operationId, 21, "token-1")), result.sends)
+        assertEquals(listOf(operationId), result.operationIds)
     }
 
     @Test fun missingOrCorruptSagaCannotAuthorizeRetry() {
