@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.bitchat.session.BitchatReceivePhase
-import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.ui.settings.NearbyPaymentsContent
 import com.cashu.me.ui.settings.NearbyReceiverContent
@@ -22,8 +21,6 @@ private fun Sheet(
     step: NearbyPayStep? = null,
     amount: String = "",
     submitting: Boolean = false,
-    permissionDenied: Boolean = false,
-    locationOff: Boolean = false,
     context: BitchatPayContext = BitchatSamples.Context,
 ) = BitchatPreviewSurface(dark) {
     BitchatNearbyContent(
@@ -31,8 +28,6 @@ private fun Sheet(
         context = context,
         actions = BitchatNearbyActions(),
         submitting = submitting,
-        permissionDenied = permissionDenied,
-        locationOff = locationOff,
         initialPayStep = step,
         initialAmount = amount,
     )
@@ -71,36 +66,6 @@ fun nearbyListDarkScreenshot() = Sheet(
 fun nearbyConnectingScreenshot() = Sheet(
     BitchatSamples.connecting(BitchatSamples.New, BitchatSamples.Remembered, BitchatSamples.Amountless),
 )
-
-// Setup
-
-@PreviewTest
-@Preview(name = "setup-permission", widthDp = 412, heightDp = 420)
-@Composable
-fun setupPermissionScreenshot() = Sheet(BitchatSendState(phase = BitchatSendPhase.PermissionRequired))
-
-@PreviewTest
-@Preview(name = "setup-permission-denied", widthDp = 412, heightDp = 421)
-@Composable
-fun setupPermissionDeniedScreenshot() = Sheet(
-    BitchatSendState(phase = BitchatSendPhase.PermissionRequired),
-    permissionDenied = true,
-)
-
-@PreviewTest
-@Preview(name = "setup-bluetooth-off", widthDp = 412, heightDp = 422)
-@Composable
-fun setupBluetoothOffScreenshot() = Sheet(BitchatSendState(phase = BitchatSendPhase.BluetoothOff))
-
-@PreviewTest
-@Preview(name = "setup-location-off", widthDp = 412, heightDp = 423)
-@Composable
-fun setupLocationOffScreenshot() = Sheet(BitchatSendState(phase = BitchatSendPhase.BluetoothOff), locationOff = true)
-
-@PreviewTest
-@Preview(name = "setup-unavailable", widthDp = 412, heightDp = 424)
-@Composable
-fun setupUnavailableScreenshot() = Sheet(BitchatSendState(phase = BitchatSendPhase.Unavailable))
 
 // Paying
 
