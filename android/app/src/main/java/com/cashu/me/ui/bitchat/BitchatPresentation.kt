@@ -186,6 +186,11 @@ internal object BitchatPresentation {
                                 angles[i] = angles[i - 1] + minGap
                             }
                         }
+                        for (i in angles.size - 2 downTo 1) {
+                            if (angles[i + 1] - angles[i] < minGap) {
+                                angles[i] = angles[i + 1] - minGap
+                            }
+                        }
                     }
                 }
                 sorted.mapIndexed { idx, (request, _) ->

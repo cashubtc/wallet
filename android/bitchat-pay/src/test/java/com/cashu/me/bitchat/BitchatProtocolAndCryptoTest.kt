@@ -43,6 +43,12 @@ class BitchatProtocolAndCryptoTest {
         assertEquals(16, id1.peerId.length)
         assertTrue(BitchatIdentity.matchesPeerId(id1.peerId, id1.noisePublicKey))
         assertTrue(id1.safetyCode.matches(Regex("^\\d{3} \\d{3}$")))
+
+        // Cross-platform vector pinned identically in iOS BitchatProtocolAndCryptoTests.swift
+        assertEquals("7eb1d7fd488f801d8e9a5fbd86c51928f65073a37db50c5d22170183a682d678", id1.noisePublicKeyHex)
+        assertEquals("e30451f3652a39ea250a484be68649ce1e1d2ac869d68db6fedf538796490571", id1.signingPublicKeyHex)
+        assertEquals("c0ad52b6bb88958a", id1.peerId)
+        assertEquals("857 423", id1.safetyCode)
     }
 
     @Test

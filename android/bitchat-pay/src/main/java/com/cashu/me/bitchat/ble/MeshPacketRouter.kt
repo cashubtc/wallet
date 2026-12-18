@@ -255,7 +255,13 @@ class MeshPacketRouter(
             if (addressedToMe || normalizedPacket.isBroadcast()) {
                 val reassembled = fragmenter.onFragment(normalizedPacket)
                 if (reassembled != null) {
-                    handlePacket(reassembled, linkId, rssi, fromReassembly = true)
+                    val effectiveTtl = minOf(reassembled.ttl.toInt(), normalizedPacket.ttl.toInt()).toUByte()
+                    handlePacket(
+                        if (effectiveTtl != reassembled.ttl) reassembled.copy(ttl = effectiveTtl) else reassembled,
+                        linkId,
+                        rssi,
+                        fromReassembly = true,
+                    )
                 }
             }
             return
