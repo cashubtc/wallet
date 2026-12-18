@@ -35,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.cashudevkit.Token as CdkToken
 import java.io.File
@@ -432,36 +433,57 @@ class BitchatPaymentCoordinator(
             return Result.failure(IllegalArgumentException("Only sat Bitchat requests are currently supported."))
         }
 
-        return runCatching {
-            walletManager.sendContactlessToken(
-                amount = amountSats,
-                mintUrl = mintUrl,
-                callbacks = ContactlessSendCallbacks(
-                    // User already verified the receiver, safety code, amount and mint on screen.
-                    approve = { true },
-                    deliver = { token ->
-                        val acceptedOrInFlight = session.deliverToken(
-                            token = token,
-                            amount = amountSats,
-                            unit = offer.unit,
-                            mintUrl = mintUrl,
-                            rememberLabel = rememberLabel,
-                        )
-                        if (!acceptedOrInFlight) {
-                            throw IllegalStateException(
-                                session.state.value.error ?: "Receiver rejected the payment.",
+        return try {
+            runCatching {
+                walletManager.sendContactlessToken(
+                    amount = amountSats,
+                    mintUrl = mintUrl,
+                    callbacks = ContactlessSendCallbacks(
+                        // User already verified the receiver, safety code, amount and mint on screen.
+                        approve = { true },
+                        deliver = { token ->
+                            val acceptedOrInFlight = session.deliverToken(
+                                token = token,
+                                amount = amountSats,
+                                unit = offer.unit,
+                                mintUrl = mintUrl,
+                                rememberLabel = rememberLabel,
                             )
-                        }
-                    },
-                ),
-            )
-            Unit
-        }.onFailure { err ->
-            if (mutableSendState.value.phase != BitchatSendPhase.Failure) {
-                mutableSendState.value = mutableSendState.value.copy(
-                    phase = BitchatSendPhase.Failure,
-                    error = err.message ?: "Could not complete Bitchat payment.",
+                            if (!acceptedOrInFlight) {
+                                throw IllegalStateException(
+                                    session.state.value.error ?: "Receiver rejected the payment.",
+                                )
+                            }
+                        },
+                    ),
                 )
+                Unit
+            }.onFailure { err ->
+                val msg = err.userFacingWalletMessage.ifBlank {
+                    err.message ?: "Could not complete Bitchat payment."
+                }
+                session.markSendFailed(msg)
+                mutableSendState.update { current ->
+                    if (current.phase == BitchatSendPhase.Success || current.phase == BitchatSendPhase.Failure) {
+                        current
+                    } else {
+                        current.copy(
+                            phase = BitchatSendPhase.Failure,
+                            error = msg,
+                        )
+                    }
+                }
+            }
+        } finally {
+            // Invariant: confirmAndSend must never return with the UI locked in Sending/WaitingReceipt.
+            val finalSessionState = session.state.value
+            if (finalSessionState.phase == BitchatSendPhase.Sending ||
+                finalSessionState.phase == BitchatSendPhase.WaitingReceipt
+            ) {
+                session.markSendFailed("Could not complete Bitchat payment.")
+            }
+            if (sendSession === session) {
+                mutableSendState.value = session.state.value
             }
         }
     }

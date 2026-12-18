@@ -28,6 +28,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * End-to-end 3-node simulated bitchat mesh test:
@@ -53,6 +54,7 @@ class BitchatEndToEndSessionTest {
     private class FakeMeshTransport : MeshTransport {
         @Volatile private var listener: MeshTransportListener? = null
         @Volatile private var started = false
+        @Volatile var dropOutbound: ((ByteArray) -> Boolean)? = null
         private val links = CopyOnWriteArrayList<FakeBleLink>()
 
         fun connectTo(other: FakeMeshTransport, rssi: Int = -55) {
@@ -82,6 +84,7 @@ class BitchatEndToEndSessionTest {
 
         override fun sendToAll(data: ByteArray, excludeLinkId: String?) {
             if (!started) return
+            if (dropOutbound?.invoke(data) == true) return
             links.forEach { link ->
                 if (link.id != excludeLinkId) {
                     link.peerTransport?.deliver(link.peerLinkId, data, link.rssi)
@@ -91,6 +94,7 @@ class BitchatEndToEndSessionTest {
 
         override fun sendToLink(linkId: String, data: ByteArray): Boolean {
             if (!started) return false
+            if (dropOutbound?.invoke(data) == true) return true
             val link = links.firstOrNull { it.id == linkId } ?: return false
             link.peerTransport?.deliver(link.peerLinkId, data, link.rssi)
             return true
@@ -253,6 +257,345 @@ class BitchatEndToEndSessionTest {
         receiveSession.stop()
         sendSession.stop()
         relayRouter.stop()
+    }
+
+    @Test
+    fun `deliverToken to remembered receiver never regresses from Success to WaitingReceipt`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val senderTransport = FakeMeshTransport()
+        receiverTransport.connectTo(senderTransport, rssi = -48)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult = TokenSettlementResult.Accepted(
+                    amountReceived = 250L,
+                    unit = "sat",
+                    sourceMint = "https://testnut.cashu.space",
+                    settlementMint = "https://testnut.cashu.space",
+                    transactionId = "tx-$requestId",
+                )
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 40L,
+        )
+
+        val rememberedStore = RememberedPeerStore(InMemoryRememberedPeerPersistence())
+        // Pre-remember receiver so every deliverToken triggers markPaid() -> trustObserverJob -> refreshTrustStates().
+        rememberedStore.remember(
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+            label = "Pixel 9",
+            lastSeenNickname = receiverId.defaultNickname,
+        )
+
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = rememberedStore,
+            dispatcher = Dispatchers.Default,
+            handshakeRetryIntervalMs = 150L,
+            tokenRetryIntervalMs = 250L,
+        )
+
+        sendSession.startScanning(nickname = "Pixel 6")
+
+        // Stress-test 25 consecutive sends to an already-remembered peer on multi-threaded Dispatchers.Default.
+        repeat(25) { idx ->
+            val reqId = "req-race-$idx"
+            val creq = Nut18BitchatCodec.buildRequest(
+                id = reqId,
+                amount = 250L,
+                unit = "sat",
+                noisePublicKeyHex = receiverId.noisePublicKeyHex,
+                signingPublicKeyHex = receiverId.signingPublicKeyHex,
+            )
+            receiveSession.start(reqId, creq, unit = "sat", nickname = receiverId.defaultNickname)
+            waitUntil(2_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+
+            sendSession.selectReceiver(reqId)
+            waitUntil(2_000) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+
+            val ok = sendSession.deliverToken(
+                token = "cashuBo2F0_race_$idx",
+                amount = 250L,
+                unit = "sat",
+                mintUrl = "https://testnut.cashu.space",
+                rememberLabel = null,
+            )
+            assertTrue("Iteration $idx failed", ok)
+            assertEquals("Iteration $idx phase mismatch immediately after return", BitchatSendPhase.Success, sendSession.state.value.phase)
+            assertTrue("Iteration $idx receipt not acknowledged", sendSession.state.value.receiptAcknowledged)
+
+            // Let background trustObserverJob / refreshTrustStates() finish and confirm Success was never clobbered.
+            delay(15)
+            assertEquals("Iteration $idx regressed after refreshTrustStates()", BitchatSendPhase.Success, sendSession.state.value.phase)
+
+            sendSession.returnToNearbyList()
+        }
+
+        receiveSession.stop()
+        sendSession.stop()
+    }
+
+    @Test
+    fun `dropped BLE fragment of fragmented token self-heals via sender retry`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val relayId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+
+        val receiverTransport = FakeMeshTransport()
+        val relayTransport = FakeMeshTransport()
+        val senderTransport = FakeMeshTransport()
+        receiverTransport.connectTo(relayTransport, rssi = -50)
+        relayTransport.connectTo(senderTransport, rssi = -55)
+
+        val relayRouter = MeshPacketRouter(
+            identity = relayId,
+            transport = relayTransport,
+            callbacks = object : MeshRouterCallbacks {},
+            enableRelay = true,
+        )
+        relayRouter.start()
+
+        val settledCount = AtomicInteger(0)
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult {
+                    settledCount.incrementAndGet()
+                    return TokenSettlementResult.Accepted(
+                        amountReceived = 77L,
+                        unit = "sat",
+                        sourceMint = "https://testnut.cashu.space",
+                        settlementMint = "https://testnut.cashu.space",
+                        transactionId = "tx-frag-1",
+                    )
+                }
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 80L,
+        )
+
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+            tokenRetryIntervalMs = 200L,
+            receiptTimeoutMs = 4_000L,
+        )
+
+        val reqId = "req-frag-drop"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 77L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+
+        sendSession.startScanning("Bob")
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Alice")
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+
+        sendSession.selectReceiver(reqId)
+        waitUntil(3_000) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+
+        // Drop the 2nd fragment of the first TOKEN attempt to simulate a lost BLE write/notification.
+        val fragmentsSeen = AtomicInteger(0)
+        senderTransport.dropOutbound = { raw ->
+            val decoded = BinaryProtocol.decode(raw)
+            if (decoded?.type == MessageType.FRAGMENT.value) {
+                fragmentsSeen.incrementAndGet() == 2
+            } else {
+                false
+            }
+        }
+
+        val largeToken = "cashuBo2F0" + "z".repeat(1500)
+        val ok = sendSession.deliverToken(
+            token = largeToken,
+            amount = 77L,
+            unit = "sat",
+            mintUrl = "https://testnut.cashu.space",
+            rememberLabel = null,
+        )
+        assertTrue(ok)
+        assertEquals(BitchatSendPhase.Success, sendSession.state.value.phase)
+        assertTrue(sendSession.state.value.receiptAcknowledged)
+        assertEquals(1, settledCount.get())
+        assertTrue("Expected retry fragments to be sent after drop", fragmentsSeen.get() > 3)
+
+        receiveSession.stop()
+        sendSession.stop()
+        relayRouter.stop()
+    }
+
+    @Test
+    fun `dropped receipts self-heal via cached receipt replay without double settlement`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val senderTransport = FakeMeshTransport()
+        receiverTransport.connectTo(senderTransport, rssi = -50)
+
+        val settledCount = AtomicInteger(0)
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult {
+                    settledCount.incrementAndGet()
+                    return TokenSettlementResult.Accepted(
+                        amountReceived = 55L,
+                        unit = "sat",
+                        sourceMint = "https://testnut.cashu.space",
+                        settlementMint = "https://testnut.cashu.space",
+                        transactionId = "tx-receipt-drop",
+                    )
+                }
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 60L,
+        )
+
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+            tokenRetryIntervalMs = 250L,
+            receiptTimeoutMs = 4_000L,
+        )
+
+        val reqId = "req-receipt-drop"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 55L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+
+        sendSession.startScanning("Bob")
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Alice")
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+
+        sendSession.selectReceiver(reqId)
+        waitUntil(3_000) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+
+        // Drop the first 3 encrypted packets from receiver (initial receipt + both RetryingPacketSender retries),
+        // forcing the sender's TOKEN retry to hit the receiver's settledReceipts cache.
+        val droppedReceipts = AtomicInteger(0)
+        receiverTransport.dropOutbound = { raw ->
+            val decoded = BinaryProtocol.decode(raw)
+            if (decoded?.type == MessageType.NOISE_ENCRYPTED.value) {
+                droppedReceipts.incrementAndGet() <= 3
+            } else {
+                false
+            }
+        }
+
+        val ok = sendSession.deliverToken(
+            token = "cashuBo2F0_receipt_drop_test",
+            amount = 55L,
+            unit = "sat",
+            mintUrl = "https://testnut.cashu.space",
+            rememberLabel = "Alice",
+        )
+        assertTrue(ok)
+        assertEquals(BitchatSendPhase.Success, sendSession.state.value.phase)
+        assertTrue(sendSession.state.value.receiptAcknowledged)
+        assertEquals("Receiver must never double-settle a retried token", 1, settledCount.get())
+        assertTrue("Expected all 3 initial receipt sends to be dropped before cached replay", droppedReceipts.get() >= 4)
+
+        receiveSession.stop()
+        sendSession.stop()
+    }
+
+    @Test
+    fun `dropped handshake msg1 and msg3 recover automatically`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val senderTransport = FakeMeshTransport()
+        receiverTransport.connectTo(senderTransport, rssi = -50)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult = TokenSettlementResult.Rejected("unused")
+            },
+            dispatcher = Dispatchers.Default,
+        )
+
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+            handshakeRetryIntervalMs = 150L,
+            handshakeTimeoutMs = 4_000L,
+        )
+
+        val reqId = "req-hs-drop"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 21L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+
+        sendSession.startScanning("Bob")
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Alice")
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+
+        val msg1Count = AtomicInteger(0)
+        val msg3Count = AtomicInteger(0)
+        senderTransport.dropOutbound = { raw ->
+            val decoded = BinaryProtocol.decode(raw)
+            if (decoded?.type == MessageType.NOISE_HANDSHAKE.value) {
+                when (decoded.payload.size) {
+                    32 -> msg1Count.incrementAndGet() == 1 // drop first msg1
+                    64 -> msg3Count.incrementAndGet() == 1 // drop first msg3
+                    else -> false
+                }
+            } else {
+                false
+            }
+        }
+
+        sendSession.selectReceiver(reqId)
+        waitUntil(3_500) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+        assertEquals(reqId, sendSession.state.value.confirmedOffer?.requestId)
+        assertTrue("Expected msg1 retry", msg1Count.get() >= 2)
+        assertTrue("Expected msg3 recovery after re-initiation", msg3Count.get() >= 2)
+
+        receiveSession.stop()
+        sendSession.stop()
     }
 
     private suspend fun waitUntil(timeoutMs: Long, predicate: () -> Boolean) {

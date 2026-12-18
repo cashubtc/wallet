@@ -144,7 +144,7 @@ class MeshPacketRouter(
         transmitPacket(packet)
     }
 
-    fun broadcastSignedCashuPacket(type: MessageType, payload: ByteArray, targetLinkId: String? = null) {
+    fun broadcastSignedCashuPacket(type: MessageType, payload: ByteArray, targetLinkId: String? = null): Boolean {
         require(type == MessageType.CASHU_PAYMENT_REQUEST || type == MessageType.CASHU_PAYMENT_CANCEL)
         val packet = signPacket(
             BitchatPacket(
@@ -156,14 +156,23 @@ class MeshPacketRouter(
                 payload = payload,
                 ttl = BitchatBleConstants.DEFAULT_TTL_HOPS,
             ),
-        ) ?: return
-        transmitPacket(packet, targetLinkId = targetLinkId)
+        ) ?: return false
+        return transmitPacket(packet, targetLinkId = targetLinkId).isNotEmpty()
     }
 
-    fun initiateNoiseHandshake(peerId: String) {
+    fun initiateNoiseHandshake(peerId: String): ByteArray {
         val normalized = peerId.trim().lowercase()
         val msg1 = noiseSessions.initiateHandshake(normalized)
         sendNoiseHandshake(normalized, msg1)
+        return msg1
+    }
+
+    /**
+     * Re-sends a previously generated Noise handshake message with a fresh timestamp so
+     * mesh deduplication forwards it if the original message or its reply was lost on BLE.
+     */
+    fun resendNoiseHandshake(peerId: String, handshakeBytes: ByteArray) {
+        sendNoiseHandshake(peerId.trim().lowercase(), handshakeBytes)
     }
 
     fun sendNoisePayload(peerId: String, payload: NoisePayload): Boolean {
@@ -179,8 +188,10 @@ class MeshPacketRouter(
             payload = encrypted,
             ttl = BitchatBleConstants.DEFAULT_TTL_HOPS,
         )
-        transmitPacket(packet, targetLinkId = peerLinkMap[normalized])
-        return true
+        // Flood across all connected mesh links rather than pinning to one cached linkId:
+        // Android BLE links can silently stall before disconnect fires, and recipientID +
+        // Noise AEAD ensures only the intended peer decrypts while intermediate nodes relay.
+        return transmitPacket(packet, targetLinkId = null).isNotEmpty()
     }
 
     fun resetNoiseSession(peerId: String) {
@@ -392,7 +403,7 @@ class MeshPacketRouter(
             payload = handshakeBytes,
             ttl = BitchatBleConstants.DEFAULT_TTL_HOPS,
         )
-        transmitPacket(packet, targetLinkId = peerLinkMap[peerId])
+        transmitPacket(packet, targetLinkId = null)
     }
 
     private fun signPacket(packet: BitchatPacket): BitchatPacket? {
@@ -411,7 +422,7 @@ class MeshPacketRouter(
         packet: BitchatPacket,
         targetLinkId: String? = null,
         excludeLinkId: String? = null,
-    ) {
+    ): List<ByteArray> {
         val parts = fragmenter.fragmentIfNeeded(packet)
         val encodedFrames = parts.mapNotNull { part ->
             // Apply PKCS#7 padding on unfragmented Noise packets; fragments stay compact for MTU.
@@ -425,6 +436,7 @@ class MeshPacketRouter(
                 excludeLinkId = excludeLinkId,
             )
         }
+        return encodedFrames
     }
 
     private fun relayIfEligible(packet: BitchatPacket, ingressLinkId: String) {

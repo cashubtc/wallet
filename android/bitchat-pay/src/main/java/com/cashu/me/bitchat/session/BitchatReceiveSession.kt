@@ -4,6 +4,7 @@ import com.cashu.me.bitchat.ble.BitchatBleConstants
 import com.cashu.me.bitchat.ble.MeshPacketRouter
 import com.cashu.me.bitchat.ble.MeshRouterCallbacks
 import com.cashu.me.bitchat.ble.MeshTransport
+import com.cashu.me.bitchat.ble.RetryingPacketSender
 import com.cashu.me.bitchat.crypto.BitchatIdentity
 import com.cashu.me.bitchat.protocol.BitchatHex
 import com.cashu.me.bitchat.protocol.CashuPaymentCancelBroadcast
@@ -26,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -35,14 +37,16 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Broadcasts a signed `CASHU_PAYMENT_REQUEST (0x30)` over the live bitchat BLE mesh,
  * completes Noise XX handshakes with interested senders, re-confirms the active request
- * via `CASHU_PAYMENT_OFFER (0x30)`, receives `CASHU_PAYMENT_TOKEN (0x31)`, delegates
- * redemption to [settlementHandler], and replies with `CASHU_PAYMENT_RECEIPT (0x32)`.
+ * via `CASHU_PAYMENT_OFFER (0x30)`, handles `CASHU_PAYMENT_TOKEN (0x31)` idempotently
+ * (caching receipts so sender retries self-heal dropped BLE receipts), and sends
+ * `CASHU_PAYMENT_RECEIPT (0x32)` redundantly across active links.
  */
 class BitchatReceiveSession(
     val identity: BitchatIdentity,
     private val transport: MeshTransport,
     private val settlementHandler: BitchatTokenSettlementHandler,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val controlRetryDelayMs: Long = 350L,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private data class ActiveRequest(
@@ -62,8 +66,10 @@ class BitchatReceiveSession(
     val state: StateFlow<BitchatReceiveState> = mutableState.asStateFlow()
 
     private val inFlightTokens = ConcurrentHashMap.newKeySet<String>()
+    private val settledReceipts = ConcurrentHashMap<String, CashuPaymentReceiptPayload>()
     private var scope: CoroutineScope? = null
     private var broadcastJob: Job? = null
+    private var controlSender: RetryingPacketSender? = null
 
     @Volatile private var activeRequest: ActiveRequest? = null
     @Volatile private var armed: Boolean = false
@@ -87,12 +93,21 @@ class BitchatReceiveSession(
                 // Proactively send authenticated offer as soon as Noise XX establishes.
                 sendAuthenticatedOffer(peerId, req)
                 if (!processing) {
-                    mutableState.value = mutableState.value.copy(
-                        phase = BitchatReceivePhase.Connected,
-                        message = "Sender connected",
-                        senderPeerId = peerId,
-                        senderNoisePublicKeyHex = BitchatHex.encode(remoteStaticPublicKey),
-                    )
+                    val senderHex = BitchatHex.encode(remoteStaticPublicKey)
+                    mutableState.update { current ->
+                        if (current.phase == BitchatReceivePhase.Broadcasting ||
+                            current.phase == BitchatReceivePhase.Connected
+                        ) {
+                            current.copy(
+                                phase = BitchatReceivePhase.Connected,
+                                message = "Sender connected",
+                                senderPeerId = peerId,
+                                senderNoisePublicKeyHex = senderHex,
+                            )
+                        } else {
+                            current
+                        }
+                    }
                 }
             }
 
@@ -135,8 +150,12 @@ class BitchatReceiveSession(
             }
             val newScope = CoroutineScope(SupervisorJob() + dispatcher)
             scope = newScope
+            controlSender = RetryingPacketSender(
+                scope = newScope,
+                retryCount = 2,
+                retryDelayMs = controlRetryDelayMs,
+            )
             broadcastJob = newScope.launch {
-                // Initial burst so direct peers see us right away
                 router.broadcastAnnounce()
                 delay(60)
                 broadcastActiveRequest()
@@ -151,7 +170,6 @@ class BitchatReceiveSession(
                 }
             }
         } else {
-            // Request updated (e.g., amount or mint edited while sheet is open).
             if (previous != null && previous.requestId != requestId) {
                 broadcastCancel(previous.requestId)
             }
@@ -179,7 +197,7 @@ class BitchatReceiveSession(
     fun updateNickname(nickname: String) {
         val cleanNick = nickname.trim().ifEmpty { identity.defaultNickname }
         router.setNickname(cleanNick)
-        mutableState.value = mutableState.value.copy(localNickname = cleanNick)
+        mutableState.update { it.copy(localNickname = cleanNick) }
         scope?.launch {
             router.broadcastAnnounce()
             delay(50)
@@ -206,16 +224,19 @@ class BitchatReceiveSession(
     fun stop() {
         val req = activeRequest
         if (req != null && armed) {
-            runCatching { broadcastCancel(req.requestId) }
+            runCatching { broadcastCancelOnce(req.requestId) }
         }
         armed = false
         activeRequest = null
+        controlSender?.cancelAll()
+        controlSender = null
         broadcastJob?.cancel()
         broadcastJob = null
         scope?.cancel()
         scope = null
         router.stop(sendLeave = true)
         inFlightTokens.clear()
+        settledReceipts.clear()
         if (!processing) {
             mutableState.value = BitchatReceiveState(
                 phase = BitchatReceivePhase.Inactive,
@@ -238,11 +259,13 @@ class BitchatReceiveSession(
                 if (select.requestId == req.requestId && armed) {
                     sendAuthenticatedOffer(peerId, req)
                 } else {
-                    sendReceipt(
+                    sendReceiptRedundantly(
                         peerId = peerId,
-                        requestId = select.requestId,
-                        status = PaymentReceiptStatus.REJECTED,
-                        message = "This payment request is no longer active.",
+                        receipt = CashuPaymentReceiptPayload(
+                            requestId = select.requestId,
+                            status = PaymentReceiptStatus.REJECTED,
+                            message = "This payment request is no longer active.",
+                        ),
                     )
                 }
             }
@@ -260,38 +283,60 @@ class BitchatReceiveSession(
         req: ActiveRequest,
         tokenPayload: CashuPaymentTokenPayload,
     ) {
+        val tokenHash = BitchatHex.encode(BitchatIdentity.sha256(tokenPayload.token.toByteArray(Charsets.UTF_8)))
+        val idempotencyKey = "${tokenPayload.requestId}:$tokenHash"
+
+        // 1. Idempotent cached-receipt replay: if this exact token was already settled
+        //    (e.g., our initial receipt dropped over BLE and the sender retried TOKEN),
+        //    immediately re-send the cached receipt without touching wallet state.
+        settledReceipts[idempotencyKey]?.let { cached ->
+            sendReceiptRedundantly(peerId, cached)
+            return
+        }
+
+        // 2. Duplicate while mint settlement is still in flight: silently ignore so we
+        //    never reply with a spurious REJECTED receipt while redeeming.
+        if (idempotencyKey in inFlightTokens) {
+            return
+        }
+
         if (tokenPayload.requestId != req.requestId) {
-            sendReceipt(
+            sendReceiptRedundantly(
                 peerId = peerId,
-                requestId = tokenPayload.requestId,
-                status = PaymentReceiptStatus.REJECTED,
-                message = "Payment request mismatch.",
+                receipt = CashuPaymentReceiptPayload(
+                    requestId = tokenPayload.requestId,
+                    status = PaymentReceiptStatus.REJECTED,
+                    message = "Payment request mismatch.",
+                ),
             )
             return
         }
         if (!armed || processing) {
-            sendReceipt(
+            sendReceiptRedundantly(
                 peerId = peerId,
-                requestId = req.requestId,
-                status = PaymentReceiptStatus.REJECTED,
-                message = "Receiver is already processing a payment.",
+                receipt = CashuPaymentReceiptPayload(
+                    requestId = req.requestId,
+                    status = PaymentReceiptStatus.REJECTED,
+                    message = "Receiver is already processing a payment.",
+                ),
             )
             return
         }
 
-        val tokenHash = BitchatHex.encode(BitchatIdentity.sha256(tokenPayload.token.toByteArray(Charsets.UTF_8)))
-        if (!inFlightTokens.add(tokenHash)) return
+        if (!inFlightTokens.add(idempotencyKey)) return
 
         armed = false
         processing = true
         val senderNoiseHex = BitchatHex.encode(remoteStaticPublicKey)
 
-        mutableState.value = mutableState.value.copy(
-            phase = BitchatReceivePhase.Receiving,
-            message = "Receiving payment",
-            senderPeerId = peerId,
-            senderNoisePublicKeyHex = senderNoiseHex,
-        )
+        mutableState.update {
+            it.copy(
+                phase = BitchatReceivePhase.Receiving,
+                message = "Receiving payment",
+                senderPeerId = peerId,
+                senderNoisePublicKeyHex = senderNoiseHex,
+            )
+        }
 
         scope?.launch {
             try {
@@ -299,64 +344,70 @@ class BitchatReceiveSession(
                     requestId = req.requestId,
                     token = tokenPayload.token,
                     onStage = { stage, stageMsg ->
-                        mutableState.value = mutableState.value.copy(
-                            phase = stage,
-                            message = stageMsg,
-                        )
+                        mutableState.update { current ->
+                            current.copy(phase = stage, message = stageMsg)
+                        }
                     },
                 )
                 when (outcome) {
                     is TokenSettlementResult.Accepted -> {
-                        sendReceipt(
-                            peerId = peerId,
+                        val receipt = CashuPaymentReceiptPayload(
                             requestId = req.requestId,
                             status = PaymentReceiptStatus.ACCEPTED,
                             amountReceived = outcome.amountReceived,
                             message = "Payment received",
                         )
+                        settledReceipts[idempotencyKey] = receipt
+                        sendReceiptRedundantly(peerId, receipt)
                         broadcastCancel(req.requestId)
-                        mutableState.value = mutableState.value.copy(
-                            phase = BitchatReceivePhase.Success,
-                            message = "Payment received",
-                            amountReceived = outcome.amountReceived,
-                            unit = outcome.unit,
-                            sourceMint = outcome.sourceMint,
-                            settlementMint = outcome.settlementMint,
-                            transactionId = outcome.transactionId,
-                            senderPeerId = peerId,
-                            senderNoisePublicKeyHex = senderNoiseHex,
-                        )
+                        mutableState.update { current ->
+                            current.copy(
+                                phase = BitchatReceivePhase.Success,
+                                message = "Payment received",
+                                amountReceived = outcome.amountReceived,
+                                unit = outcome.unit,
+                                sourceMint = outcome.sourceMint,
+                                settlementMint = outcome.settlementMint,
+                                transactionId = outcome.transactionId,
+                                senderPeerId = peerId,
+                                senderNoisePublicKeyHex = senderNoiseHex,
+                            )
+                        }
                     }
                     is TokenSettlementResult.Rejected -> {
-                        sendReceipt(
-                            peerId = peerId,
+                        val receipt = CashuPaymentReceiptPayload(
                             requestId = req.requestId,
                             status = PaymentReceiptStatus.REJECTED,
                             message = outcome.reason,
                         )
-                        mutableState.value = mutableState.value.copy(
-                            phase = BitchatReceivePhase.Failure,
-                            message = outcome.reason,
-                        )
+                        settledReceipts[idempotencyKey] = receipt
+                        sendReceiptRedundantly(peerId, receipt)
+                        mutableState.update { current ->
+                            current.copy(
+                                phase = BitchatReceivePhase.Failure,
+                                message = outcome.reason,
+                            )
+                        }
                     }
                 }
             } catch (e: Throwable) {
                 val msg = e.message ?: "Bitchat payment failed."
-                runCatching {
-                    sendReceipt(
-                        peerId = peerId,
-                        requestId = req.requestId,
-                        status = PaymentReceiptStatus.REJECTED,
+                val receipt = CashuPaymentReceiptPayload(
+                    requestId = req.requestId,
+                    status = PaymentReceiptStatus.REJECTED,
+                    message = msg,
+                )
+                settledReceipts[idempotencyKey] = receipt
+                runCatching { sendReceiptRedundantly(peerId, receipt) }
+                mutableState.update { current ->
+                    current.copy(
+                        phase = BitchatReceivePhase.Failure,
                         message = msg,
                     )
                 }
-                mutableState.value = mutableState.value.copy(
-                    phase = BitchatReceivePhase.Failure,
-                    message = msg,
-                )
             } finally {
                 processing = false
-                inFlightTokens.remove(tokenHash)
+                inFlightTokens.remove(idempotencyKey)
             }
         }
     }
@@ -369,23 +420,21 @@ class BitchatReceiveSession(
         )
     }
 
-    private fun sendReceipt(
+    private fun sendReceiptRedundantly(
         peerId: String,
-        requestId: String,
-        status: PaymentReceiptStatus,
-        amountReceived: Long? = null,
-        message: String? = null,
+        receipt: CashuPaymentReceiptPayload,
     ) {
-        val body = CashuPaymentReceiptPayload(
-            requestId = requestId,
-            status = status,
-            amountReceived = amountReceived,
-            message = message,
-        ).encode() ?: return
-        router.sendNoisePayload(
-            peerId = peerId,
-            payload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_RECEIPT, body),
-        )
+        val body = receipt.encode() ?: return
+        val noisePayload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_RECEIPT, body)
+        if (!router.sendNoisePayload(peerId = peerId, payload = noisePayload)) return
+        // Schedule fresh encrypted retries spaced by controlRetryDelayMs so single BLE
+        // notification drops (on direct links or intermediate relay hops) don't stall the sender.
+        // The sender completes its receipt gate once and safely ignores duplicate receipts.
+        val sender = controlSender ?: return
+        val key = "receipt:$peerId:${receipt.requestId}"
+        sender.scheduleRetries(key) {
+            router.sendNoisePayload(peerId = peerId, payload = noisePayload)
+        }
     }
 
     private fun broadcastActiveRequest(targetLinkId: String? = null) {
@@ -402,18 +451,25 @@ class BitchatReceiveSession(
         )
     }
 
-    private fun broadcastCancel(requestId: String) {
-        val payload = CashuPaymentCancelBroadcast(requestId).encode() ?: return
-        router.broadcastSignedCashuPacket(
+    private fun broadcastCancelOnce(requestId: String): Boolean {
+        val payload = CashuPaymentCancelBroadcast(requestId).encode() ?: return false
+        return router.broadcastSignedCashuPacket(
             type = MessageType.CASHU_PAYMENT_CANCEL,
             payload = payload,
         )
     }
 
+    private fun broadcastCancel(requestId: String) {
+        if (!broadcastCancelOnce(requestId)) return
+        controlSender?.scheduleRetries("cancel:$requestId") {
+            broadcastCancelOnce(requestId)
+        }
+    }
+
     private fun updateConnectedCount() {
         val count = transport.connectedLinkCount()
-        if (mutableState.value.connectedPeers != count) {
-            mutableState.value = mutableState.value.copy(connectedPeers = count)
+        mutableState.update { current ->
+            if (current.connectedPeers != count) current.copy(connectedPeers = count) else current
         }
     }
 }
