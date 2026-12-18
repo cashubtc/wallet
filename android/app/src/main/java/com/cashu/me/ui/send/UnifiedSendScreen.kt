@@ -914,7 +914,13 @@ fun UnifiedSendScreen(
             if (current != null) {
                 Column(modifier = Modifier.fillMaxSize().then(inertWhileLeaving())) {
                     if (current is SendStatus.Failed && current.recovery != null) {
-                        PendingSendRecoveryContent(current.recovery, walletManager, settingsManager, priceService, onClose, Modifier.weight(1f), { recoveringSend = it })
+                        PendingSendRecoveryContent(
+                            current.recovery, walletManager, settingsManager, priceService,
+                            // Stopped before sending: back to the entered payment.
+                            // After a real attempt, closing keeps it from being paid twice.
+                            onDone = { if (current.recovery.preventedNewSend) status = null else onClose() },
+                            modifier = Modifier.weight(1f), onWorkingChanged = { recoveringSend = it },
+                        )
                     } else SendStatusTerminal(
                         status = current,
                         formatter = formatter,

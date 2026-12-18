@@ -219,7 +219,12 @@ fun CashuNavHost(
             )
         }
         page(Routes.SETTINGS_RECOVER_DEPOSIT) {
-            RecoverDepositScreen(walletManager = container.walletManager, onClose = { navController.popBackStack() })
+            RecoverDepositScreen(
+                walletManager = container.walletManager,
+                settingsManager = container.settingsManager,
+                priceService = container.priceService,
+                onClose = { navController.popBackStack() },
+            )
         }
         page(Routes.SETTINGS_RESTORE) { entry ->
             RestoreWalletScreen(

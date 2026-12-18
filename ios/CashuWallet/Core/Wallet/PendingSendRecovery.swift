@@ -53,6 +53,10 @@ struct PendingSendRecovery: Error, LocalizedError, CustomStringConvertible, Cust
     var operationIDs: [String] = []
     var sends: [PendingSend] = []
     var outcome: Outcome = .unverified
+    /// Raised before this attempt sent anything: the user may go back to
+    /// their input. After an attempt, its own pending ecash makes a second
+    /// try a possible double payment, so the flow closes instead.
+    var preventedNewSend = false
 
     var description: String { errorDescription ?? "Send recovery required." }
     var debugDescription: String { description }
@@ -74,10 +78,25 @@ func performRecoverableSend<T>(
     recover: () async throws -> Void,
     send: (_ remember: (String) -> Void) async throws -> T
 ) async throws -> T {
-    let before: PendingSendRecovery
-    do { before = try await inspect([]) }
-    catch { throw context }
-    guard before.outcome == .returned else { throw before }
+    var before: PendingSendRecovery
+    do {
+        before = try await inspect([])
+        // An interrupted earlier send (for example after the app was killed
+        // mid-send) is unverified until CDK resolves it. Resolve it once here
+        // instead of taking over the user's new send with a recovery screen.
+        if before.outcome == .unverified {
+            try await recover()
+            before = try await inspect([])
+        }
+    } catch {
+        var unresolved = context
+        unresolved.preventedNewSend = true
+        throw unresolved
+    }
+    guard before.outcome == .returned else {
+        before.preventedNewSend = true
+        throw before
+    }
     var operationIDs: [String] = []
     do {
         return try await send { operationIDs.append($0) }
@@ -124,11 +143,17 @@ func resolvePendingSendRecovery(
     let allRecords = try sagaJSON.map {
         try JSONDecoder().decode(SendRecoverySaga.self, from: Data($0.utf8))
     }
-    let records = allRecords.filter { $0.kind == "send" && $0.mint_url == mintURL && $0.unit == context.unit }
+    let explicitIDs = Set(context.operationIDs)
+    // With explicit operation IDs (a failed attempt, or History's "Manage
+    // pending ecash"), only those operations decide the outcome; another send
+    // stuck at the same mint must not hide the one the user asked about.
+    let records = allRecords.filter {
+        $0.kind == "send" && $0.mint_url == mintURL && $0.unit == context.unit
+            && (explicitIDs.isEmpty || explicitIDs.contains($0.id))
+    }
     let tokenCreatedRecords = records.filter {
         $0.state.type == "send" && $0.state.state == "token_created" && pending.contains($0.id)
     }
-    let explicitIDs = Set(context.operationIDs)
     // Healthy unclaimed tokens (`token_created` in `pending`) do not block new
     // sends; only unfinished/inconsistent sagas or explicitly inspected
     // operation IDs (from a failed attempt or History) enter recovery.

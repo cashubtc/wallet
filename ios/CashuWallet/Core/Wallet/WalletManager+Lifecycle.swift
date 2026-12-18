@@ -532,8 +532,7 @@ extension WalletManager {
             // Perform NUT-09 restore - this derives proofs from the seed and checks their state with the mint
             _ = try await wallet.recoverIncompleteSagas()
             guard let db = self.db else { throw WalletError.notInitialized }
-            try await MintRestoreSafety.requireSafe(database: db, mintURL: normalizedUrl)
-            let restored = try await wallet.restore()
+            let restored = try await MintRestoreSafety.restore(database: db, wallet: wallet, mintURL: normalizedUrl)
 
             // Ensure mint is in our saved list
             await self.mintService.ensureMintTracked(url: normalizedUrl, name: mintName)
