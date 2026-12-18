@@ -279,4 +279,40 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         let decoded = try XCTUnwrap(BitchatBinaryProtocol.decode(collected[0]))
         XCTAssertEqual(decoded.payload, packet.payload)
     }
+
+    func testCoreBluetoothTransportListenerAndBleQueueAreReentrantSafe() {
+        let transport = CoreBluetoothMeshTransport()
+        let exp = expectation(description: "listener called off bleQueue and can safely call sendToLink")
+
+        final class ReentrantListener: MeshTransportListener {
+            let transport: CoreBluetoothMeshTransport
+            let exp: XCTestExpectation
+            init(transport: CoreBluetoothMeshTransport, exp: XCTestExpectation) {
+                self.transport = transport
+                self.exp = exp
+            }
+            func onFrameReceived(_ frame: InboundMeshFrame) {}
+            func onLinkReady(linkId: String, rssi: Int?) {
+                _ = transport.sendToLink(linkId, data: Data([0x01, 0x02]))
+                _ = transport.sendToAll(Data([0x03, 0x04]), excludeLinkId: nil)
+                exp.fulfill()
+            }
+            func onLinkClosed(linkId: String) {}
+            func onTransportError(reason: String) {}
+            func onBluetoothDisabled() {}
+        }
+
+        let listener = ReentrantListener(transport: transport, exp: exp)
+        transport.setListener(listener)
+
+        // Direct re-entrant call from inside bleQueue must never trap
+        transport.onBleQueue {
+            _ = transport.sendToLink("p:none", data: Data([0x01]))
+            _ = transport.sendToAll(Data([0x02]), excludeLinkId: nil)
+            transport.notifyListener { $0.onLinkReady(linkId: "p:test", rssi: -55) }
+        }
+
+        wait(for: [exp], timeout: 2.0)
+        withExtendedLifetime(listener) {}
+    }
 }

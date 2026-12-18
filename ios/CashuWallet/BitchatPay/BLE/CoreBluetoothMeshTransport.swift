@@ -160,8 +160,32 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
         let central: CBCentral
     }
 
-    private let bleQueue = DispatchQueue(label: "com.cashu.me.bitchat.ble", qos: .userInitiated)
+    private static let bleQueueKey = DispatchSpecificKey<Bool>()
+
+    private let bleQueue: DispatchQueue
+    private let callbackQueue = DispatchQueue(label: "com.cashu.me.bitchat.ble.callback", qos: .userInitiated)
     private let stateLock = NSLock()
+
+    override init() {
+        let queue = DispatchQueue(label: "com.cashu.me.bitchat.ble", qos: .userInitiated)
+        queue.setSpecific(key: Self.bleQueueKey, value: true)
+        self.bleQueue = queue
+        super.init()
+    }
+
+    func onBleQueue<T>(_ body: () -> T) -> T {
+        if DispatchQueue.getSpecific(key: Self.bleQueueKey) == true {
+            return body()
+        }
+        return bleQueue.sync(execute: body)
+    }
+
+    func notifyListener(_ block: @escaping (MeshTransportListener) -> Void) {
+        callbackQueue.async { [weak self] in
+            guard let self, let cb = self.currentListener() else { return }
+            block(cb)
+        }
+    }
 
     private weak var listener: MeshTransportListener?
     private var isActive = false
@@ -196,7 +220,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
             return false
         }
 
-        bleQueue.sync {
+        onBleQueue {
             if isActive { return }
             self.localPeerId = localPeerId
             self.isActive = true
@@ -218,7 +242,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
     }
 
     func stop() {
-        bleQueue.sync {
+        onBleQueue {
             guard isActive else { return }
             isActive = false
 
@@ -256,7 +280,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
 
     @discardableResult
     func sendToAll(_ data: Data, excludeLinkId: String? = nil) -> Bool {
-        bleQueue.sync {
+        onBleQueue {
             guard isActive else { return false }
             var anySent = false
 
@@ -282,7 +306,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
 
     @discardableResult
     func sendToLink(_ linkId: String, data: Data) -> Bool {
-        bleQueue.sync {
+        onBleQueue {
             guard isActive else { return false }
             if linkId.hasPrefix("p:") {
                 let uuid = String(linkId.dropFirst(2))
@@ -470,10 +494,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
         serviceAdded = false
         updateCachedMetricsLocked()
 
-        let cb = currentListener()
-        DispatchQueue.global(qos: .userInitiated).async {
-            cb?.onBluetoothDisabled()
-        }
+        notifyListener { $0.onBluetoothDisabled() }
     }
 
     private func recordConnectFailureLocked(uuid: String) {
@@ -486,7 +507,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
     private func deliverFrame(_ raw: Data, linkId: String, rssi: Int?) {
         guard isActive else { return }
         let frame = InboundMeshFrame(rawBytes: raw, linkId: linkId, rssi: rssi)
-        currentListener()?.onFrameReceived(frame)
+        notifyListener { $0.onFrameReceived(frame) }
     }
 }
 
@@ -501,10 +522,7 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
         case .poweredOff:
             handleBluetoothPoweredOffLocked()
         case .unauthorized, .unsupported:
-            let cb = currentListener()
-            DispatchQueue.global(qos: .userInitiated).async {
-                cb?.onTransportError(reason: "Bluetooth unavailable")
-            }
+            notifyListener { $0.onTransportError(reason: "Bluetooth unavailable") }
         case .resetting, .unknown:
             break
         @unknown default:
@@ -584,7 +602,7 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
         updateCachedMetricsLocked()
 
         if wasReady {
-            currentListener()?.onLinkClosed(linkId: "p:\(uuid)")
+            notifyListener { $0.onLinkClosed(linkId: "p:\(uuid)") }
         }
 
         if isActive && central.state == .poweredOn {
@@ -626,7 +644,8 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
         } else {
             link.isReady = true
             updateCachedMetricsLocked()
-            currentListener()?.onLinkReady(linkId: "p:\(uuid)", rssi: link.rssi)
+            let rssi = link.rssi
+            notifyListener { $0.onLinkReady(linkId: "p:\(uuid)", rssi: rssi) }
         }
     }
 
@@ -637,7 +656,8 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
         if characteristic.isNotifying && !link.isReady {
             link.isReady = true
             updateCachedMetricsLocked()
-            currentListener()?.onLinkReady(linkId: "p:\(uuid)", rssi: link.rssi)
+            let rssi = link.rssi
+            notifyListener { $0.onLinkReady(linkId: "p:\(uuid)", rssi: rssi) }
         }
     }
 
@@ -709,7 +729,7 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
         let uuid = central.identifier.uuidString
         subscribedCentrals[uuid] = central
         updateCachedMetricsLocked()
-        currentListener()?.onLinkReady(linkId: "c:\(uuid)", rssi: nil)
+        notifyListener { $0.onLinkReady(linkId: "c:\(uuid)", rssi: nil) }
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
@@ -718,7 +738,7 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
         inboundWriteBuffers.removeValue(forKey: uuid)
         pendingNotifications.removeAll { $0.central.identifier.uuidString == uuid }
         updateCachedMetricsLocked()
-        currentListener()?.onLinkClosed(linkId: "c:\(uuid)")
+        notifyListener { $0.onLinkClosed(linkId: "c:\(uuid)") }
 
         if isActive && peripheral.state == .poweredOn && !peripheral.isAdvertising {
             startAdvertisingLocked()
