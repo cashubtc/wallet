@@ -1,0 +1,385 @@
+package com.cashu.me.bitchat.protocol
+
+import java.io.ByteArrayOutputStream
+
+/**
+ * Payload type prefixes carried inside `NOISE_ENCRYPTED (0x11)`.
+ *
+ * Values `0x01..0x21` are reserved by bitchat chat/media/verification.
+ * Values `0x30..0x33` are dedicated Cashu payment payloads.
+ */
+enum class NoisePayloadType(val value: UByte) {
+    CASHU_PAYMENT_OFFER(0x30u),
+    CASHU_PAYMENT_TOKEN(0x31u),
+    CASHU_PAYMENT_RECEIPT(0x32u),
+    CASHU_PAYMENT_SELECT(0x33u);
+
+    companion object {
+        fun fromValue(v: UByte): NoisePayloadType? = entries.firstOrNull { it.value == v }
+    }
+}
+
+/**
+ * Wire envelope inside `NOISE_ENCRYPTED`: `[type_byte][body]`.
+ */
+data class NoisePayload(
+    val type: NoisePayloadType,
+    val body: ByteArray,
+) {
+    fun encode(): ByteArray = ByteArray(1 + body.size).also {
+        it[0] = type.value.toByte()
+        body.copyInto(it, 1)
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is NoisePayload && type == other.type && body.contentEquals(other.body)
+
+    override fun hashCode(): Int = 31 * type.hashCode() + body.contentHashCode()
+
+    companion object {
+        fun decode(raw: ByteArray): NoisePayload? {
+            if (raw.isEmpty()) return null
+            val type = NoisePayloadType.fromValue(raw[0].toUByte()) ?: return null
+            return NoisePayload(type, raw.copyOfRange(1, raw.size))
+        }
+    }
+}
+
+/**
+ * Broadcast payload for `MessageType.CASHU_PAYMENT_REQUEST (0x30)`.
+ */
+data class CashuPaymentRequestBroadcast(
+    val requestId: String,
+    val encodedRequest: String,
+    val expiresAtEpochSec: Long? = null,
+) {
+    fun encode(): ByteArray? {
+        val idBytes = requestId.toByteArray(Charsets.UTF_8)
+        val reqBytes = encodedRequest.toByteArray(Charsets.UTF_8)
+        if (idBytes.isEmpty() || idBytes.size > 255) return null
+        if (reqBytes.isEmpty() || reqBytes.size > 65_535) return null
+
+        val out = ByteArrayOutputStream()
+        TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
+        TlvCodec.writeTlv2(out, TLV_CREQ, reqBytes)
+        expiresAtEpochSec?.let { exp ->
+            TlvCodec.writeTlv1(out, TLV_EXPIRES_AT, TlvCodec.longToBytes(exp))
+        }
+        return out.toByteArray()
+    }
+
+    companion object {
+        private const val TLV_REQUEST_ID: Byte = 0x01
+        private const val TLV_CREQ: Byte = 0x02
+        private const val TLV_EXPIRES_AT: Byte = 0x03
+
+        fun decode(data: ByteArray): CashuPaymentRequestBroadcast? {
+            var requestId: String? = null
+            var creq: String? = null
+            var expiresAt: Long? = null
+            var pos = 0
+            while (pos < data.size) {
+                val type = data[pos++]
+                when (type) {
+                    TLV_REQUEST_ID -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        requestId = v.first.decodeToString()
+                        pos = v.second
+                    }
+                    TLV_CREQ -> {
+                        val v = TlvCodec.readTlv2(data, pos) ?: return null
+                        creq = v.first.decodeToString()
+                        pos = v.second
+                    }
+                    TLV_EXPIRES_AT -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        if (v.first.size != 8) return null
+                        expiresAt = TlvCodec.bytesToLong(v.first)
+                        pos = v.second
+                    }
+                    else -> return null
+                }
+            }
+            if (requestId.isNullOrBlank() || creq.isNullOrBlank()) return null
+            return CashuPaymentRequestBroadcast(requestId, creq, expiresAt)
+        }
+    }
+}
+
+/**
+ * Broadcast payload for `MessageType.CASHU_PAYMENT_CANCEL (0x31)`.
+ */
+data class CashuPaymentCancelBroadcast(
+    val requestId: String,
+) {
+    fun encode(): ByteArray? {
+        val idBytes = requestId.toByteArray(Charsets.UTF_8)
+        if (idBytes.isEmpty() || idBytes.size > 255) return null
+        val out = ByteArrayOutputStream()
+        TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
+        return out.toByteArray()
+    }
+
+    companion object {
+        private const val TLV_REQUEST_ID: Byte = 0x01
+
+        fun decode(data: ByteArray): CashuPaymentCancelBroadcast? {
+            var requestId: String? = null
+            var pos = 0
+            while (pos < data.size) {
+                val type = data[pos++]
+                if (type != TLV_REQUEST_ID) return null
+                val v = TlvCodec.readTlv1(data, pos) ?: return null
+                requestId = v.first.decodeToString()
+                pos = v.second
+            }
+            return requestId?.takeIf { it.isNotBlank() }?.let(::CashuPaymentCancelBroadcast)
+        }
+    }
+}
+
+/**
+ * Noise payload `CASHU_PAYMENT_SELECT (0x33)` — sent by sender right after Noise XX completes
+ * to ask the receiver to confirm the selected payment request over the authenticated channel.
+ */
+data class CashuPaymentSelectPayload(
+    val requestId: String,
+) {
+    fun encode(): ByteArray? {
+        val idBytes = requestId.toByteArray(Charsets.UTF_8)
+        if (idBytes.isEmpty() || idBytes.size > 255) return null
+        val out = ByteArrayOutputStream()
+        TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
+        return out.toByteArray()
+    }
+
+    companion object {
+        private const val TLV_REQUEST_ID: Byte = 0x01
+
+        fun decode(data: ByteArray): CashuPaymentSelectPayload? {
+            var requestId: String? = null
+            var pos = 0
+            while (pos < data.size) {
+                if (data[pos++] != TLV_REQUEST_ID) return null
+                val v = TlvCodec.readTlv1(data, pos) ?: return null
+                requestId = v.first.decodeToString()
+                pos = v.second
+            }
+            return requestId?.takeIf { it.isNotBlank() }?.let(::CashuPaymentSelectPayload)
+        }
+    }
+}
+
+/**
+ * Noise payload `CASHU_PAYMENT_OFFER (0x30)` — receiver's Noise-authenticated confirmation
+ * of the active `creqA...`, preventing TOFU broadcast-spoofing of amount/mint.
+ */
+data class CashuPaymentOfferPayload(
+    val requestId: String,
+    val encodedRequest: String,
+) {
+    fun encode(): ByteArray? {
+        val idBytes = requestId.toByteArray(Charsets.UTF_8)
+        val reqBytes = encodedRequest.toByteArray(Charsets.UTF_8)
+        if (idBytes.isEmpty() || idBytes.size > 255) return null
+        if (reqBytes.isEmpty() || reqBytes.size > 65_535) return null
+        val out = ByteArrayOutputStream()
+        TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
+        TlvCodec.writeTlv2(out, TLV_CREQ, reqBytes)
+        return out.toByteArray()
+    }
+
+    companion object {
+        private const val TLV_REQUEST_ID: Byte = 0x01
+        private const val TLV_CREQ: Byte = 0x02
+
+        fun decode(data: ByteArray): CashuPaymentOfferPayload? {
+            var requestId: String? = null
+            var creq: String? = null
+            var pos = 0
+            while (pos < data.size) {
+                when (data[pos++]) {
+                    TLV_REQUEST_ID -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        requestId = v.first.decodeToString()
+                        pos = v.second
+                    }
+                    TLV_CREQ -> {
+                        val v = TlvCodec.readTlv2(data, pos) ?: return null
+                        creq = v.first.decodeToString()
+                        pos = v.second
+                    }
+                    else -> return null
+                }
+            }
+            if (requestId.isNullOrBlank() || creq.isNullOrBlank()) return null
+            return CashuPaymentOfferPayload(requestId, creq)
+        }
+    }
+}
+
+/**
+ * Noise payload `CASHU_PAYMENT_TOKEN (0x31)` — sender's ecash token bound to `requestId`.
+ */
+data class CashuPaymentTokenPayload(
+    val requestId: String,
+    val token: String,
+) {
+    fun encode(): ByteArray? {
+        val idBytes = requestId.toByteArray(Charsets.UTF_8)
+        val tokBytes = token.toByteArray(Charsets.UTF_8)
+        if (idBytes.isEmpty() || idBytes.size > 255) return null
+        if (tokBytes.isEmpty() || tokBytes.size > 65_535) return null
+        val out = ByteArrayOutputStream()
+        TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
+        TlvCodec.writeTlv2(out, TLV_TOKEN, tokBytes)
+        return out.toByteArray()
+    }
+
+    companion object {
+        private const val TLV_REQUEST_ID: Byte = 0x01
+        private const val TLV_TOKEN: Byte = 0x02
+
+        fun decode(data: ByteArray): CashuPaymentTokenPayload? {
+            var requestId: String? = null
+            var token: String? = null
+            var pos = 0
+            while (pos < data.size) {
+                when (data[pos++]) {
+                    TLV_REQUEST_ID -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        requestId = v.first.decodeToString()
+                        pos = v.second
+                    }
+                    TLV_TOKEN -> {
+                        val v = TlvCodec.readTlv2(data, pos) ?: return null
+                        token = v.first.decodeToString()
+                        pos = v.second
+                    }
+                    else -> return null
+                }
+            }
+            if (requestId.isNullOrBlank() || token.isNullOrBlank()) return null
+            return CashuPaymentTokenPayload(requestId, token)
+        }
+    }
+}
+
+enum class PaymentReceiptStatus(val code: Byte) {
+    ACCEPTED(0x01),
+    REJECTED(0x02);
+
+    companion object {
+        fun fromCode(code: Byte): PaymentReceiptStatus? = entries.firstOrNull { it.code == code }
+    }
+}
+
+/**
+ * Noise payload `CASHU_PAYMENT_RECEIPT (0x32)` — receiver's encrypted settlement result.
+ */
+data class CashuPaymentReceiptPayload(
+    val requestId: String,
+    val status: PaymentReceiptStatus,
+    val amountReceived: Long? = null,
+    val message: String? = null,
+) {
+    fun encode(): ByteArray? {
+        val idBytes = requestId.toByteArray(Charsets.UTF_8)
+        if (idBytes.isEmpty() || idBytes.size > 255) return null
+        val msgBytes = message?.toByteArray(Charsets.UTF_8)
+        if (msgBytes != null && msgBytes.size > 65_535) return null
+        val out = ByteArrayOutputStream()
+        TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
+        TlvCodec.writeTlv1(out, TLV_STATUS, byteArrayOf(status.code))
+        amountReceived?.let { amt ->
+            TlvCodec.writeTlv1(out, TLV_AMOUNT, TlvCodec.longToBytes(amt))
+        }
+        msgBytes?.let { msg ->
+            TlvCodec.writeTlv2(out, TLV_MESSAGE, msg)
+        }
+        return out.toByteArray()
+    }
+
+    companion object {
+        private const val TLV_REQUEST_ID: Byte = 0x01
+        private const val TLV_STATUS: Byte = 0x02
+        private const val TLV_AMOUNT: Byte = 0x03
+        private const val TLV_MESSAGE: Byte = 0x04
+
+        fun decode(data: ByteArray): CashuPaymentReceiptPayload? {
+            var requestId: String? = null
+            var status: PaymentReceiptStatus? = null
+            var amount: Long? = null
+            var message: String? = null
+            var pos = 0
+            while (pos < data.size) {
+                when (data[pos++]) {
+                    TLV_REQUEST_ID -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        requestId = v.first.decodeToString()
+                        pos = v.second
+                    }
+                    TLV_STATUS -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        if (v.first.size != 1) return null
+                        status = PaymentReceiptStatus.fromCode(v.first[0]) ?: return null
+                        pos = v.second
+                    }
+                    TLV_AMOUNT -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        if (v.first.size != 8) return null
+                        amount = TlvCodec.bytesToLong(v.first)
+                        pos = v.second
+                    }
+                    TLV_MESSAGE -> {
+                        val v = TlvCodec.readTlv2(data, pos) ?: return null
+                        message = v.first.decodeToString()
+                        pos = v.second
+                    }
+                    else -> return null
+                }
+            }
+            if (requestId.isNullOrBlank() || status == null) return null
+            return CashuPaymentReceiptPayload(requestId, status, amount, message)
+        }
+    }
+}
+
+private object TlvCodec {
+    fun writeTlv1(out: ByteArrayOutputStream, type: Byte, value: ByteArray) {
+        out.write(type.toInt())
+        out.write(value.size and 0xFF)
+        out.write(value)
+    }
+
+    fun writeTlv2(out: ByteArrayOutputStream, type: Byte, value: ByteArray) {
+        out.write(type.toInt())
+        out.write((value.size ushr 8) and 0xFF)
+        out.write(value.size and 0xFF)
+        out.write(value)
+    }
+
+    fun readTlv1(data: ByteArray, offset: Int): Pair<ByteArray, Int>? {
+        if (offset >= data.size) return null
+        val len = data[offset].toInt() and 0xFF
+        val start = offset + 1
+        if (start + len > data.size) return null
+        return data.copyOfRange(start, start + len) to (start + len)
+    }
+
+    fun readTlv2(data: ByteArray, offset: Int): Pair<ByteArray, Int>? {
+        if (offset + 2 > data.size) return null
+        val len = ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
+        val start = offset + 2
+        if (start + len > data.size) return null
+        return data.copyOfRange(start, start + len) to (start + len)
+    }
+
+    fun longToBytes(v: Long): ByteArray = ByteArray(8) { i -> (v ushr (56 - i * 8)).toByte() }
+
+    fun bytesToLong(bytes: ByteArray): Long {
+        var r = 0L
+        for (i in 0 until 8) r = (r shl 8) or (bytes[i].toLong() and 0xFF)
+        return r
+    }
+}

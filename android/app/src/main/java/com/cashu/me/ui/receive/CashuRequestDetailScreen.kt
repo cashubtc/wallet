@@ -103,6 +103,14 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.receive.nfc.NfcReceiveIndicator
 import com.cashu.me.ui.receive.nfc.NfcReceiveLifecycle
 import com.cashu.me.ui.receive.nfc.NfcReceiveOverlay
+import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
+import com.cashu.me.Core.Bitchat.shouldOfferBitchatReceive
+import com.cashu.me.bitchat.session.BitchatReceivePhase
+import com.cashu.me.ui.bitchat.BitchatReceiveIndicator
+import com.cashu.me.ui.bitchat.BitchatReceiveLifecycle
+import com.cashu.me.ui.bitchat.BitchatReceiveOverlay
+import com.cashu.me.ui.bitchat.isBitchatTransferActive
+import com.cashu.me.ui.bitchat.shouldKeepBitchatSessionMounted
 import com.cashu.me.ui.components.rememberCopyAction
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -115,6 +123,7 @@ fun CashuRequestDetailScreen(
     nostrService: NostrService,
     cashuRequestStore: CashuRequestStore,
     nfcReceiveCoordinator: NfcReceiveCoordinator,
+    bitchatPaymentCoordinator: BitchatPaymentCoordinator,
     requestId: String,
     onClose: () -> Unit,
     onNfcSuccessDone: () -> Unit,
@@ -126,6 +135,7 @@ fun CashuRequestDetailScreen(
     val settings by settingsManager.state.collectAsState()
     val nostrState by nostrService.state.collectAsState()
     val nfcState by nfcReceiveCoordinator.state.collectAsState()
+    val bitchatState by bitchatPaymentCoordinator.receiveState.collectAsState()
     val formatter = remember { AmountFormatter() }
     val context = LocalContext.current
     val copyAction = rememberCopyAction()
@@ -152,9 +162,13 @@ fun CashuRequestDetailScreen(
     val offerNfcReceive = request?.shouldOfferNfcReceive() == true
     val keepNfcSessionMounted = shouldKeepNfcSessionMounted(offerNfcReceive, nfcState.phase)
     val nfcTransferActive = keepNfcSessionMounted && nfcState.phase.isNfcTransferActive()
+    val offerBitchatReceive = request?.shouldOfferBitchatReceive() == true
+    val keepBitchatSessionMounted = shouldKeepBitchatSessionMounted(offerBitchatReceive, bitchatState.phase)
+    val bitchatTransferActive = keepBitchatSessionMounted && bitchatState.phase.isBitchatTransferActive()
+    val transferActive = nfcTransferActive || bitchatTransferActive
 
-    // Block back dismissal in the full-screen host while an NFC exchange is in flight.
-    BackHandler(enabled = nfcTransferActive) {}
+    // Block back dismissal in the full-screen host while an NFC or Bitchat exchange is in flight.
+    BackHandler(enabled = transferActive) {}
 
     // Edits share an identity within one currency. A unit change preserves the
     // old intent and displays the new one, including after a mint changes unit.
@@ -164,6 +178,7 @@ fun CashuRequestDetailScreen(
         nextUnit: String? = null,
     ) {
         if (nfcReceiveCoordinator.state.value.phase.isNfcTransferActive()) return
+        if (bitchatPaymentCoordinator.receiveState.value.phase.isBitchatTransferActive()) return
         val req = request ?: return
         val readiness = CashuRequestNostrReadiness.current(nostrService, settingsManager)
         val configuration = readiness.requestConfigurationOrNull()
@@ -203,8 +218,8 @@ fun CashuRequestDetailScreen(
     // A tap may begin while an editor sheet is open. Once the peer connects,
     // settle the sheet away so the full-screen keep-together state is visible
     // and the signed request cannot change during the exchange.
-    LaunchedEffect(nfcTransferActive) {
-        if (nfcTransferActive) {
+    LaunchedEffect(transferActive) {
+        if (transferActive) {
             mintPickerOpen = false
             amountPickerOpen = false
             unitPickerOpen = false
@@ -255,7 +270,8 @@ fun CashuRequestDetailScreen(
     val successPayment = request?.receivedPayments
         ?.firstOrNull { it.transactionId == successPaymentId }
     val showSuccessTerminal = request != null && successPayment != null &&
-        nfcState.phase != NfcReceivePhase.Success
+        nfcState.phase != NfcReceivePhase.Success &&
+        bitchatState.phase != BitchatReceivePhase.Success
 
     val monitoredQuoteId = request?.quoteId.takeUnless { successPayment != null }
     LaunchedEffect(monitoredQuoteId, lifecycleOwner, walletState.isRuntimeReady) {
@@ -270,7 +286,7 @@ fun CashuRequestDetailScreen(
         }
     }
 
-    val dismissLocked = !showSuccessTerminal && nfcTransferActive
+    val dismissLocked = !showSuccessTerminal && transferActive
     // A payer's phone can connect while the sheet slides away; the close is
     // then refused at its end, which left the sheet hidden over History,
     // taking every tap. It comes back up to show the payment arriving instead.
@@ -353,6 +369,13 @@ fun CashuRequestDetailScreen(
                                 settlementMintUrl = walletState.activeMint?.url,
                             )
                         }
+                        if (keepBitchatSessionMounted) {
+                            BitchatReceiveLifecycle(
+                                coordinator = bitchatPaymentCoordinator,
+                                request = request,
+                                settlementMintUrl = walletState.activeMint?.url,
+                            )
+                        }
 
                         Column(
                             modifier = Modifier
@@ -393,6 +416,14 @@ fun CashuRequestDetailScreen(
                                 if (offerNfcReceive) {
                                     NfcReceiveIndicator(coordinator = nfcReceiveCoordinator)
                                 }
+                                if (offerBitchatReceive) {
+                                    BitchatReceiveIndicator(
+                                        coordinator = bitchatPaymentCoordinator,
+                                        onPermissionGranted = {
+                                            bitchatPaymentCoordinator.activateReceive(request, walletState.activeMint?.url)
+                                        },
+                                    )
+                                }
 
                                 val deliveryNotice = requestReadiness.deliveryNoticeOrNull()
                                 if (request.isEcashRequest && request.receivedPayments.isEmpty() && deliveryNotice != null) {
@@ -411,7 +442,7 @@ fun CashuRequestDetailScreen(
                                     val mintLabel = activeMintUrl?.let { url ->
                                         requestMint?.name ?: runCatching { URI(url).host }.getOrNull() ?: url
                                     } ?: "Any mint"
-                                    val requestEditable = request.isEcashRequest && !nfcTransferActive
+                                    val requestEditable = request.isEcashRequest && !transferActive
                                     InspectorRow(
                                         label = "Mint",
                                         value = mintLabel,
@@ -492,7 +523,7 @@ fun CashuRequestDetailScreen(
                                             text = "New Request",
                                             onClick = { regenerate() },
                                             modifier = Modifier.weight(1f).settlesBeforePresses(),
-                                            enabled = !nfcTransferActive,
+                                            enabled = !transferActive,
                                             compact = true,
                                         )
                                     }
@@ -575,6 +606,30 @@ fun CashuRequestDetailScreen(
                             // Leaving disposes the NFC lifecycle and clears its session.
                             // Preserve the receipt during dismissal instead of reopening
                             // the reusable request underneath the outgoing screen.
+                            onSuccessDone = onNfcSuccessDone,
+                        )
+                    }
+
+                    if (keepBitchatSessionMounted) {
+                        val bitchatSuccessAmountLabel = request?.let { currentRequest ->
+                            bitchatState.amountReceived?.takeIf { it > 0L }?.let { amount ->
+                                if (currentRequest.unit.equals("sat", ignoreCase = true)) {
+                                    formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
+                                } else {
+                                    CurrencyAmount(
+                                        amount,
+                                        CurrencyRegistry.currencyForMintUnit(currentRequest.unit),
+                                    ).formatted()
+                                }
+                            }
+                        }
+                        BitchatReceiveOverlay(
+                            coordinator = bitchatPaymentCoordinator,
+                            successAmountLabel = bitchatSuccessAmountLabel,
+                            successMintName = bitchatState.settlementMint?.let { url ->
+                                mintDisplayName(url, walletState.mints)
+                            },
+                            // Same exit as an NFC receipt: leaving disposes the session.
                             onSuccessDone = onNfcSuccessDone,
                         )
                     }

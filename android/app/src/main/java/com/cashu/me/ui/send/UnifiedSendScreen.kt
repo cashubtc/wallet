@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.BluetoothSearching
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Contactless
 import androidx.compose.material.icons.outlined.Payments
@@ -82,6 +83,7 @@ import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.WalletManager
+import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.Core.amountlessMeltBlock
 import com.cashu.me.Core.compatibleMintsForCashuPaymentRequest
 import com.cashu.me.Core.isAmountlessBolt11
@@ -221,6 +223,8 @@ fun UnifiedSendScreen(
     onContactless: () -> Unit,
     onSendEcash: () -> Unit,
     onOpenReceiveToken: (String) -> Unit,
+    // Pay a nearby Cashu Request over Bitchat BLE.
+    onBitchat: () -> Unit = {},
     onReceive: () -> Unit,
     allowCleartextLocalTestMints: Boolean = false,
     prefilledPayload: String? = null,
@@ -248,6 +252,7 @@ fun UnifiedSendScreen(
         context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC) &&
             android.nfc.NfcAdapter.getDefaultAdapter(context) != null
     }
+    val hasBle = remember(context) { BitchatPermissions.hasBleHardware(context) }
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -989,9 +994,11 @@ fun UnifiedSendScreen(
                                 clipboardHasText = clipboard.hasText(),
                                 inputHint = inputHint,
                                 hasNfc = hasNfc,
+                                hasBle = hasBle,
                                 onScan = onScan,
                                 onSendEcash = onSendEcash,
                                 onContactless = onContactless,
+                                onBitchat = onBitchat,
                                 onReceive = onReceive,
                             )
 
@@ -1360,9 +1367,11 @@ private fun InputFace(
     clipboardHasText: Boolean,
     inputHint: String?,
     hasNfc: Boolean,
+    hasBle: Boolean,
     onScan: () -> Unit,
     onSendEcash: () -> Unit,
     onContactless: () -> Unit,
+    onBitchat: () -> Unit,
     onReceive: () -> Unit,
 ) {
     // The no-mints case never reaches here — UnifiedSendScreen swaps the whole
@@ -1488,6 +1497,16 @@ private fun InputFace(
                 subtitle = "Create ecash to share",
                 accessibilityLabel = "Ecash. Create ecash",
                 onClick = onSendEcash,
+            )
+            MethodActionRow(
+                icon = Icons.AutoMirrored.Outlined.BluetoothSearching,
+                title = "Bitchat",
+                subtitle = "Pay nearby over Bluetooth",
+                accessibilityLabel = "Bitchat. Pay a nearby request over Bluetooth",
+                onClick = onBitchat,
+                enabled = hasBle,
+                status = if (hasBle) null else "Unavailable",
+                modifier = Modifier.testTag("sendMethodBitchat"),
             )
             MethodActionRow(
                 icon = Icons.Outlined.Contactless,

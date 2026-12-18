@@ -65,6 +65,27 @@ class PaymentRequestBuilderTest {
     }
 
     @Test
+    fun bitchatBuilderEncodesTransportKeysAndDecodesInSummary() {
+        val encoded = PaymentRequestBuilder.buildBitchat(
+            id = "ble-1",
+            amount = 500,
+            unit = "sat",
+            mints = listOf("https://testnut.cashu.space"),
+            description = "lunch",
+            noisePublicKeyHex = PUBLIC_KEY_HEX,
+            signingPublicKeyHex = PRIVATE_KEY_HEX,
+        )
+
+        val summary = PaymentRequestDecoder.cashuPaymentRequestSummary(encoded)!!
+        assertEquals(500L, summary.amount)
+        assertEquals("sat", summary.unit)
+        assertEquals("lunch", summary.description)
+        assertEquals(listOf("https://testnut.cashu.space"), summary.mints)
+        assertEquals(PUBLIC_KEY_HEX, summary.bitchatTransport?.noisePublicKeyHex)
+        assertEquals(PRIVATE_KEY_HEX, summary.bitchatTransport?.signingPublicKeyHex)
+    }
+
+    @Test
     fun cashuRequestLegacyPaymentIdsArePreservedAsZeroAmountPayments() {
         val request = CashuRequest(
             id = "abc",

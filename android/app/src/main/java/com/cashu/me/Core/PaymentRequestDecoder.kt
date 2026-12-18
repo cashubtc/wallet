@@ -1,6 +1,8 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
+import com.cashu.me.bitchat.protocol.Nut18BitchatTransport
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.PaymentType as CdkPaymentType
 import org.cashudevkit.decodeInvoice
@@ -15,6 +17,7 @@ data class CashuPaymentRequestSummary(
     val unit: String? = null,
     val description: String? = null,
     val mints: List<String> = emptyList(),
+    val bitchatTransport: Nut18BitchatTransport? = null,
 ) {
     val isSatUnit: Boolean get() = unit?.lowercase() == null || unit.lowercase() == "sat"
 }
@@ -254,6 +257,7 @@ object PaymentRequestDecoder {
     fun cashuPaymentRequestSummary(raw: String): CashuPaymentRequestSummary? {
         val encoded = encodedCashuPaymentRequest(raw) ?: return null
         val cdkEncoded = cdkCompatibleCashuPaymentRequest(encoded) ?: encoded
+        val bitchatTransport = Nut18BitchatCodec.decodeRequest(encoded)?.bitchatTransport
         runCatching { decodePaymentRequest(cdkEncoded) }.getOrNull()?.let { request ->
             return CashuPaymentRequestSummary(
                 encoded = cdkEncoded,
@@ -261,9 +265,10 @@ object PaymentRequestDecoder {
                 unit = request.unit()?.toDomainUnit(),
                 description = request.description(),
                 mints = request.mints(),
+                bitchatTransport = bitchatTransport,
             )
         }
-        return legacyCreqASummary(cdkEncoded)
+        return legacyCreqASummary(cdkEncoded)?.copy(bitchatTransport = bitchatTransport)
     }
 
     private fun decodedLightningRequest(raw: String): PaymentRequestDecodeResult? {
