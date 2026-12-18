@@ -10,6 +10,44 @@ struct RestoreFlowState {
     var restorePhases: [String: MintRestorePhase] = [:]
     var stagedMintIconUrls: [String: String] = [:]
     var stagedMintNames: [String: String] = [:]
+    var includeBitcoin = false
+    var bitcoinServer = BitcoinWallet.Chain.app.defaultServer
+    var scanningBitcoin = false
+
+    var canRestore: Bool {
+        includeBitcoin ? BitcoinWallet.Preferences.serverURL(bitcoinServer) != nil : !mintsToRestore.isEmpty
+    }
+
+    var restoreButtonTitle: String {
+        if includeBitcoin { return mintsToRestore.isEmpty ? "Restore Bitcoin" : "Restore Bitcoin and ecash" }
+        if mintsToRestore.isEmpty { return "Restore" }
+        return "Restore from \(mintsToRestore.count) mint\(mintsToRestore.count == 1 ? "" : "s")"
+    }
+
+    var allSettled: Bool {
+        !scanningBitcoin && restorePhases.values.allSatisfy { phase in
+            switch phase {
+            case .recovered, .failed: true
+            case .pending, .restoring: false
+            }
+        }
+    }
+
+    func recoveredTotal(confirmedBitcoin: UInt64?) -> UInt64 {
+        let bitcoin = includeBitcoin ? confirmedBitcoin ?? 0 : 0
+        return restorePhases.values.reduce(bitcoin) { total, phase in
+            if case .recovered(let result) = phase { return total + result.unspent }
+            return total
+        }
+    }
+
+    func bitcoinStatus(error: BitcoinWallet.SyncError?) -> String? {
+        guard includeBitcoin else { return nil }
+        if scanningBitcoin { return "Checking Bitcoin addresses…" }
+        if error != nil { return "Bitcoin recovery needs another attempt." }
+        return restoringMints.isEmpty ? "Bitcoin scan complete." : nil
+    }
+
     /// Returns whether checksum review took focus away from the field.
     @MainActor
     mutating func reviewChecksum(validate: (String) -> Bool) -> Bool {
@@ -75,5 +113,61 @@ struct RestoreFlowState {
             return nil
         }
         return String(text[match].dropLast(3)).lowercased()
+    }
+}
+
+struct BitcoinRestoreOption: View {
+    @EnvironmentObject private var walletManager: WalletManager
+    @Binding var restore: RestoreFlowState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Restore Bitcoin · \(walletManager.bitcoinChain.label)", isOn: $restore.includeBitcoin)
+            if restore.includeBitcoin {
+                BitcoinServerField(server: $restore.bitcoinServer)
+                    .textFieldStyle(.roundedBorder)
+                Text("The selected Esplora server can link your IP address, wallet addresses and transactions during recovery.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct BitcoinServerField: View {
+    @Binding var server: String
+
+    var body: some View {
+        TextField("HTTPS server URL", text: $server)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.URL)
+            .accessibilityLabel("Esplora server URL")
+        if BitcoinWallet.Preferences.serverURL(server) == nil {
+            Text("Enter an HTTPS URL without credentials, query, or fragment.").foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct BitcoinSyncStatus: View {
+    @EnvironmentObject private var walletManager: WalletManager
+    @ObservedObject private var settings = SettingsManager.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if walletManager.isSyncingBitcoin {
+                ProgressView(walletManager.bitcoinPreferences.scanGap == nil ? "Syncing Bitcoin…" : "Scanning receive and change addresses…")
+            } else if let error = walletManager.bitcoinSyncError {
+                InlineNotice(message: error.localizedDescription + " Check Bitcoin wallet settings to retry.", severity: .caution)
+            }
+            if let snapshot = walletManager.bitcoinSnapshot, !settings.hideBalances {
+                LabeledContent(walletManager.bitcoinSyncError == nil ? "Available Bitcoin" : "Last known Bitcoin",
+                               value: "\(snapshot.confirmed.formatted()) sats")
+                if snapshot.pending > 0 {
+                    LabeledContent("Pending Bitcoin", value: "\(snapshot.pending.formatted()) sats")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
     }
 }

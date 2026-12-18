@@ -43,7 +43,10 @@ extension WalletManager {
                     if await self.operationCoordinator.hasWaitingUserOperation() { break }
                 }
 
-                if settledAny {
+                let hasUnresolvedPayout = self.rawBitcoinSnapshot?.payouts.contains {
+                    self.bitcoinPayoutSettlements[$0.quoteID] == nil
+                } ?? false
+                if settledAny || hasUnresolvedPayout {
                     await self.refreshBalanceAssumingWalletOperationLease()
                     await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
                 }

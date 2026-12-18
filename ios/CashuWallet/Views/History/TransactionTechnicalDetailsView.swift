@@ -14,12 +14,13 @@ struct TransactionTechnicalDetailsView: View {
     }
 
     var body: some View {
-        TechnicalDetailsContent(details: (loadedQuoteID == current.quoteId ? quote : .init()).details(for: current))
+        let current = self.current
+        TechnicalDetailsContent(details: (loadedQuoteID == current.detailQuoteID ? quote : .init()).details(for: current))
             .task(id: TransactionTechnicalDetails(transaction: current)) {
                 let snapshot = await walletManager.transactionQuoteSnapshot(for: current)
                 guard !Task.isCancelled else { return }
                 quote = snapshot
-                loadedQuoteID = current.quoteId
+                loadedQuoteID = current.detailQuoteID
             }
     }
 }

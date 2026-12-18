@@ -65,6 +65,14 @@ final class ScanRouterTests: XCTestCase {
         XCTAssertFalse(send.destination.carriesAmount)
     }
 
+    func testOnchainURIReachesSendWithItsAmount() throws {
+        let uri = "bitcoin:bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu?amount=0.00001001"
+        let send = try XCTUnwrap(sendRoute(route(uri)))
+        XCTAssertEqual(send.mode, .onchain)
+        XCTAssertEqual(send.request, uri)
+        XCTAssertEqual(try BitcoinWallet.PaymentRequest(send.request).amount, 1_001)
+    }
+
     func testMintLikeURLIsCopiedNotRouted() {
         guard case .mintURL(let url) = route("https://mint.example.com") else {
             return XCTFail("expected .mintURL")

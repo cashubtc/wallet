@@ -19,6 +19,8 @@ struct TransactionDetailView: View {
     @State private var isCheckingClaim = false
     @State private var manualClaimCheckResult: PendingTokenClaimCheckResult?
     @State private var manualClaimCheckTask: Task<Void, Never>?
+    @State private var isRetryingBitcoin = false
+    @State private var bitcoinRetryFailed = false
 
     init(transaction: WalletTransaction) {
         self.seed = transaction
@@ -308,8 +310,36 @@ struct TransactionDetailView: View {
     @ViewBuilder
     private var receiptActions: some View {
         if offersManualClaimCheck || copyableContent != nil || pendingReceive != nil
-            || pendingDeposit?.needsAttention == true {
+            || pendingDeposit?.needsAttention == true || transaction.bitcoinSendAction != nil {
             VStack(spacing: 12) {
+                if let action = transaction.bitcoinSendAction, let txid = transaction.preimage {
+                    if action == .releaseDeposit {
+                        InlineNotice(message: bitcoinRetryFailed
+                            ? "Couldn’t verify that the Bitcoin is unspent. Try again after syncing."
+                            : "The quote expired. Check that the Bitcoin is unspent before releasing it. A payment already sent can still confirm.",
+                            severity: .caution)
+                    } else if bitcoinRetryFailed {
+                        InlineNotice(message: "Broadcast is still pending.", severity: .caution)
+                    }
+                    Button {
+                        isRetryingBitcoin = true
+                        Task {
+                            switch action {
+                            case .retryBroadcast:
+                                bitcoinRetryFailed = await !walletManager.retryBitcoinSend(txid: txid)
+                            case .releaseDeposit:
+                                bitcoinRetryFailed = await !walletManager.releaseExpiredBitcoinDeposit(txid: txid)
+                                if !bitcoinRetryFailed { dismiss() }
+                            }
+                            isRetryingBitcoin = false
+                        }
+                    } label: {
+                        LoadingButtonLabel(title: action == .releaseDeposit ? "Check and release Bitcoin" : "Retry broadcast",
+                                           isLoading: isRetryingBitcoin)
+                    }
+                    .flatSheetSecondaryButton()
+                    .disabled(isRetryingBitcoin)
+                }
                 if pendingDeposit?.needsAttention == true {
                     Button("Retry Now", action: retryDeposit)
                         .flatSheetSecondaryButton()
@@ -415,6 +445,7 @@ struct TransactionDetailView: View {
             case .onchain:   return "Confirmed"
             }
         case .pending:
+            if transaction.bitcoinPayoutQuoteID != nil { return transaction.displayStatusText }
             // An incoming deposit names its stage — the same words its History
             // row and the receive sheet use (DESIGN.md → On-chain receive status).
             if transaction.kind == .onchain, transaction.type == .incoming,
@@ -437,8 +468,12 @@ struct TransactionDetailView: View {
         if pendingDeposit == nil {
             rows.append(("Status", statusFieldValue, nil))
         }
+        if let quoteID = transaction.bitcoinDepositQuoteID, transaction.bitcoinSendAction != .releaseDeposit {
+            let issued = walletManager.hasIssuedBitcoinDeposit(quoteID: quoteID)
+            rows.append(("Ecash", issued ? "Added" : "Waiting for the mint", nil))
+        }
         rows.append(("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil))
-        if transaction.fee > 0 {
+        if transaction.fee > 0 || (transaction.bitcoinPayoutQuoteID != nil && transaction.status == .completed) {
             rows.append(("Fee", formattedNativeFee, nil))
         }
         if let transfer = transaction.transfer {
@@ -489,16 +524,7 @@ struct TransactionDetailView: View {
     // MARK: - Helpers
 
     private var onchainExplorerURL: URL? {
-        guard transaction.kind == .onchain else { return nil }
-        if let txid = transaction.preimage {
-            return OnchainExplorer.transactionWebURL(
-                for: txid,
-                address: transaction.invoice,
-                mintURL: transaction.mintUrl
-            )
-        }
-        guard let address = transaction.invoice else { return nil }
-        return OnchainExplorer.addressWebURL(for: address, mintURL: transaction.mintUrl)
+        transaction.blockExplorerURL(proof: transaction.preimage)
     }
 
     // MARK: - Actions

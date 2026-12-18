@@ -462,6 +462,7 @@ extension WalletManager {
     }
 
     private func installLaunchRuntime(_ runtime: WalletLaunchRuntime, mnemonic: String) {
+        bitcoinPreferences = walletStore.bitcoinPreferences
         db = runtime.db
         walletRepository = runtime.repository
         NostrMintBackupService.shared.walletRepository = runtime.repository
@@ -607,7 +608,7 @@ extension WalletManager {
             try await operationCoordinator.perform(kind: .recovery, priority: .recovery) {
                 try lightningService.requireNoActiveMeltSettlement()
                 await self.operationCoordinator.cancelPendingOperations()
-                resetRuntimeState()
+                await resetRuntimeState()
                 try await recoverWalletReplacement()
                 try DurableWalletReplacement(storage: keychainService, urls: walletDatabaseBoundaryURLs()).finishRestore()
                 try await recoverWalletReplacement()
@@ -736,12 +737,13 @@ extension WalletManager {
             secrets: secrets
         )
         let replacementURLs = try walletDatabaseBoundaryURLs()
+        let bitcoinDirectory = try walletDirectoryURL(create: false).appendingPathComponent("bitcoin", isDirectory: true)
         let snapshotData = try PropertyListEncoder().encode(snapshot)
-        // Release CDK and its SQLite connection before copying any database files.
-        resetRuntimeState()
+        // Release the wallet database connections before copying their files.
+        await resetRuntimeState()
         do {
             try await Task.detached(priority: .userInitiated) {
-                try await WalletReplacementCheckpoint.flushDatabases(in: replacementURLs)
+                try await WalletReplacementCheckpoint.flushDatabases(in: replacementURLs + [bitcoinDirectory])
                 try DurableWalletReplacement(storage: KeychainService(), urls: replacementURLs).begin(state: snapshotData)
             }.value
             removeWalletBoundaryDefaults(defaultsSnapshot)
@@ -766,7 +768,7 @@ extension WalletManager {
                 else { try replacement.commit() }
             }.value
         } catch {
-            resetRuntimeState()
+            await resetRuntimeState()
             do {
                 try await recoverWalletReplacement()
                 let recoveredMnemonic = try keychainService.loadMnemonic()
@@ -861,6 +863,7 @@ extension WalletManager {
     }
 
     private func initializeWalletRepository(mnemonic: String) throws {
+        bitcoinPreferences = walletStore.bitcoinPreferences
         let databaseURL = try walletDatabaseURL()
         let repository = try initializeRepositoryWithRecovery(mnemonic: mnemonic, databaseURL: databaseURL)
         
@@ -885,7 +888,7 @@ extension WalletManager {
         _ = try createRepository(mnemonic: mnemonic, databaseURL: temporaryDatabaseURL)
     }
 
-    private func resetRuntimeState() {
+    private func resetRuntimeState() async {
         stopPendingQuoteForegroundPolling()
         lastMintQuoteSyncAt = nil
         startupMaintenanceTask?.cancel()
@@ -904,6 +907,13 @@ extension WalletManager {
         balance = 0
         balancesByUnit = [:]
         pendingBalance = 0
+        let previousBitcoinWallet = bitcoinWallet
+        bitcoinWallet = nil
+        rawBitcoinSnapshot = nil
+        bitcoinPreferences = BitcoinWallet.Preferences()
+        bitcoinSyncError = nil
+        bitcoinPayoutSettlements = [:]
+        isSyncingBitcoin = false
         activeUnit = "sat"
         errorMessage = nil
         npcQuotesInFlight.removeAll()
@@ -912,6 +922,7 @@ extension WalletManager {
         transactionService.clearState()
         tokenService.clearState()
         lightningService.clearState()
+        await previousBitcoinWallet?.close()
     }
 
     private func generateMnemonic() throws -> String {
@@ -934,7 +945,7 @@ extension WalletManager {
         )
     }
 
-    private func walletDirectoryURL(create: Bool) throws -> URL {
+    func walletDirectoryURL(create: Bool) throws -> URL {
         let applicationSupportURL = try FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,

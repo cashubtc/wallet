@@ -110,6 +110,9 @@
 		BB00000000000002 /* TransactionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000012 /* TransactionService.swift */; };
 		BB00000000000003 /* TokenService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000013 /* TokenService.swift */; };
 		BB00000000000004 /* LightningService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000014 /* LightningService.swift */; };
+		BD8400000000000000000001 /* BitcoinDevKit in Frameworks */ = {isa = PBXBuildFile; productRef = BD8400000000000000000002 /* BitcoinDevKit */; };
+		BD8400000000000000000004 /* BitcoinWallet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD8400000000000000000005 /* BitcoinWallet.swift */; };
+		BD8400000000000000000006 /* BitcoinWalletTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD8400000000000000000007 /* BitcoinWalletTests.swift */; };
 		BE86C0C8B9BAF95539080EF9 /* Cdk in Frameworks */ = {isa = PBXBuildFile; productRef = E118F77A2062DDD58C0A6DA3 /* Cdk */; };
 		BF36C01CE0AB810E1B462448 /* IntegrationTestBase.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CF8C0C2E1379BCD23CF8C6 /* IntegrationTestBase.swift */; };
 		C0A100000000000000000002 /* CashuRequestPaymentObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A100000000000000000001 /* CashuRequestPaymentObservationTests.swift */; };
@@ -279,6 +282,8 @@
 		AA0100000000000000000001 /* HomeArrival.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeArrival.swift; sourceTree = "<group>"; };
 		AA0100000000000000000003 /* HomeArrivalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HomeArrivalTests.swift; path = CashuWalletTests/HomeArrivalTests.swift; sourceTree = "<group>"; };
 		BD0100000000000000000003 /* ReceivedBalanceFeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReceivedBalanceFeedbackTests.swift; path = CashuWalletTests/ReceivedBalanceFeedbackTests.swift; sourceTree = "<group>"; };
+		BD8400000000000000000005 /* BitcoinWallet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitcoinWallet.swift; sourceTree = "<group>"; };
+		BD8400000000000000000007 /* BitcoinWalletTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BitcoinWalletTests.swift; path = CashuWalletTests/BitcoinWalletTests.swift; sourceTree = "<group>"; };
 		F06000000000000000000003 /* FocusedMintQuoteMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FocusedMintQuoteMonitorTests.swift; path = CashuWalletTests/FocusedMintQuoteMonitorTests.swift; sourceTree = "<group>"; };
 		EA1850000000000000000002 /* PaymentDetailContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentDetailContent.swift; sourceTree = "<group>"; };
 		A09100000000000000000006 /* WalletAuditRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/WalletAuditRegressionTests.swift; sourceTree = "<group>"; };
@@ -504,6 +509,7 @@
 			files = (
 				72AF0EF32FEF2165001AD6AC /* Sentry in Frameworks */,
 				720E47A62FEC721E00E02CD0 /* Cdk in Frameworks */,
+				BD8400000000000000000001 /* BitcoinDevKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -559,6 +565,7 @@
 				T1B000000000000C /* HomeActionAccessibilityTests.swift */,
 				BD0100000000000000000003 /* ReceivedBalanceFeedbackTests.swift */,
 				AA0100000000000000000003 /* HomeArrivalTests.swift */,
+				BD8400000000000000000007 /* BitcoinWalletTests.swift */,
 				F06000000000000000000003 /* FocusedMintQuoteMonitorTests.swift */,
 				T1B0000000000100 /* ConnectMintContextTests.swift */,
 				T1B000000000000D /* CashuRequestRouteExplanationTests.swift */,
@@ -913,6 +920,7 @@
 			isa = PBXGroup;
 			children = (
 				2100000000000004 /* WalletManager.swift */,
+				BD8400000000000000000005 /* BitcoinWallet.swift */,
 				5DDA5FB4E01D8EAEC9BB97FA /* StoredWalletAccount.swift */,
 				65B376BD104CC679F24FFE37 /* AppLockWindow.swift */,
 				199A5C29E6AB4761101E511B /* ReceiveRecovery.swift */,
@@ -1051,6 +1059,7 @@
 			name = CashuWallet;
 			packageProductDependencies = (
 				720E47A52FEC721E00E02CD0 /* Cdk */,
+				BD8400000000000000000002 /* BitcoinDevKit */,
 				AACC000000000002 /* Sentry */,
 			);
 			productName = CashuWallet;
@@ -1127,6 +1136,7 @@
 			mainGroup = 4000000000000000;
 			packageReferences = (
 				720E47A42FEC721E00E02CD0 /* XCRemoteSwiftPackageReference "cdk-swift" */,
+				BD8400000000000000000003 /* XCRemoteSwiftPackageReference "bdk-swift" */,
 				AACC000000000001 /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
 			);
 			productRefGroup = 4100000000000002 /* Products */;
@@ -1218,6 +1228,7 @@
 				T2B000000000000C /* HomeActionAccessibilityTests.swift in Sources */,
 				BD0100000000000000000004 /* ReceivedBalanceFeedbackTests.swift in Sources */,
 				AA0100000000000000000004 /* HomeArrivalTests.swift in Sources */,
+				BD8400000000000000000006 /* BitcoinWalletTests.swift in Sources */,
 				F06000000000000000000004 /* FocusedMintQuoteMonitorTests.swift in Sources */,
 				T2B0000000000100 /* ConnectMintContextTests.swift in Sources */,
 				T2B000000000000D /* CashuRequestRouteExplanationTests.swift in Sources */,
@@ -1262,6 +1273,7 @@
 				1100000000000002 /* ContentView.swift in Sources */,
 				6A8EC9362F244C8C0058C21B /* TransactionDetailView.swift in Sources */,
 				1100000000000004 /* WalletManager.swift in Sources */,
+				BD8400000000000000000004 /* BitcoinWallet.swift in Sources */,
 				F9B9C2789923138C562B8CBF /* StoredWalletAccount.swift in Sources */,
 				36245814414F1DB5CF522A7E /* AppLockWindow.swift in Sources */,
 				94EA670D6C07D36761841BF6 /* ReceiveRecovery.swift in Sources */,
@@ -1770,6 +1782,14 @@
 				minimumVersion = 8.0.0;
 			};
 		};
+		BD8400000000000000000003 /* XCRemoteSwiftPackageReference "bdk-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/bitcoindevkit/bdk-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 3.1.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1782,6 +1802,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AACC000000000001 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
 			productName = Sentry;
+		};
+		BD8400000000000000000002 /* BitcoinDevKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BD8400000000000000000003 /* XCRemoteSwiftPackageReference "bdk-swift" */;
+			productName = BitcoinDevKit;
 		};
 		E118F77A2062DDD58C0A6DA3 /* Cdk */ = {
 			isa = XCSwiftPackageProductDependency;

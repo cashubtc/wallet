@@ -50,6 +50,7 @@ struct UnifiedReceiveView: View {
     let onOpenReceiveToken: (String) -> Void
     /// Swap the sheet content to the Lightning / on-chain receive flow.
     let onReceiveLightning: () -> Void
+    var onReceiveBitcoin: () -> Void = {}
 
     @EnvironmentObject var walletManager: WalletManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -220,6 +221,17 @@ struct UnifiedReceiveView: View {
                 HapticFeedback.selection()
                 onReceiveLightning()
             }
+
+            if walletManager.canReceiveBitcoin {
+                MethodActionRow(
+                    icon: "bitcoinsign",
+                    title: "Bitcoin wallet",
+                    subtitle: "Receive to your own address",
+                    accessibilityLabel: "Bitcoin wallet. Receive to your own address",
+                    accessibilityIdentifier: "wallet-flow-receiveBitcoin",
+                    action: onReceiveBitcoin
+                )
+            }
         }
     }
 
@@ -347,6 +359,81 @@ struct UnifiedReceiveView: View {
         } catch {
             AppLogger.ui.error("createNewRequest failed: \(String(describing: error), privacy: .public)")
             route = .requestFailure(error.userFacingWalletMessage)
+        }
+    }
+}
+
+struct BitcoinReceiveView: View {
+    @EnvironmentObject private var walletManager: WalletManager
+    @ObservedObject private var settings = SettingsManager.shared
+    @State private var address: String?
+    @State private var isLoading = true
+    @State private var loadFailed = false
+
+    var body: some View {
+        ActivityDetailSheet(title: "Bitcoin wallet") {
+            PaymentDetailContent { size in
+                if let address {
+                    QRCodeView(content: "bitcoin:\(address)", showControls: false, staticOnly: true)
+                        .frame(width: size, height: size)
+                        .padding(16)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 20))
+                        .accessibilityLabel("Bitcoin address QR code")
+                } else if isLoading {
+                    ProgressView()
+                        .accessibilityLabel("Preparing Bitcoin address")
+                }
+            } details: {
+                VStack(spacing: 12) {
+                    Text(walletManager.bitcoinChain.description)
+                        .cashuText(.metadata)
+                        .foregroundStyle(.secondary)
+                    if let error = walletManager.bitcoinSyncError {
+                        InlineNotice(message: error.localizedDescription + " Balance may be out of date.", severity: .caution)
+                    }
+                    if let address {
+                        Text(address)
+                            .cashuText(.monoCaption)
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("bitcoin-receive-address")
+                        if !settings.hideBalances, let snapshot = walletManager.bitcoinSnapshot {
+                            LabeledContent("Available", value: "\(snapshot.confirmed.formatted()) sats")
+                            if snapshot.pending > 0 {
+                                LabeledContent("Pending", value: "\(snapshot.pending.formatted()) sats")
+                            }
+                        }
+                        Button("Copy address") {
+                            UIPasteboard.general.string = address
+                            HapticFeedback.notification(.success)
+                            ConfirmationToast.show("Copied Bitcoin address")
+                        }
+                        .flatSheetSecondaryButton()
+                    }
+                    if loadFailed {
+                        InlineNotice(message: "Couldn’t prepare a Bitcoin address. Try again.", severity: .caution)
+                    }
+                    if address != nil || loadFailed {
+                        Button(address == nil ? "Try again" : "New address") {
+                            Task { await loadAddress(new: address != nil) }
+                        }
+                        .flatSheetSecondaryButton()
+                        .disabled(isLoading)
+                    }
+                }
+            }
+            .task { await loadAddress(new: false) }
+        }
+    }
+
+    private func loadAddress(new: Bool) async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            address = try await walletManager.bitcoinReceiveAddress(new: new)
+            loadFailed = false
+        } catch is CancellationError {
+        } catch {
+            loadFailed = true
         }
     }
 }
