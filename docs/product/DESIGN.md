@@ -311,11 +311,13 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   full-width facts, 12pt/dp vertical padding, and native minimum row heights.
   Live incoming requests share the payment fact column from Receive and History,
   inside the same compact elevated sheet.
-- *Pending ecash (2026-11-26).* Ecash that left the wallet and has not been
-  claimed holds back the next send or Cashu Request payment from the same mint,
-  and History reaches the same screen from "Manage pending ecash". It is Send's
-  Pending Ecash screen under a heading: "Pending Ecash" and one secondary line
-  saying when sending resumes, then the code on its white card, the compact
+- *Pending ecash (2026-11-26, updated 2026-12-18).* Healthy unclaimed ecash
+  tokens do not block new sends or Cashu Request payments from the same mint.
+  This screen is shown when a send attempt fails after creating a token that
+  could not be reclaimed, when an unfinished or inconsistent send saga needs
+  verification before sending again, or from History's "Manage pending ecash".
+  It is Send's Pending Ecash screen under a heading: "Pending Ecash" and one
+  secondary line explaining how to check or reclaim it, then the code on its white card, the compact
   amount, Date, Mint and a copyable Token row, with two quiet actions pinned
   underneath: Check Status and Reclaim side by side (stacked at
   accessibility sizes and on narrow windows). There is no Done: the sheet's

@@ -59,7 +59,7 @@ struct PendingSendRecovery: Error, LocalizedError, CustomStringConvertible, Cust
 
     var errorDescription: String? {
         switch outcome {
-        case .pending: return "Ecash is still pending. Check its status or reclaim it before sending again."
+        case .pending: return "Ecash is still pending. Check its status or reclaim it back to your wallet."
         case .unverified: return "The send outcome couldn't be verified. Check its status before sending again."
         case .completed: return "The ecash was claimed. This payment is complete."
         case .returned: return "No ecash remains pending. Your available balance has been refreshed."
@@ -125,12 +125,25 @@ func resolvePendingSendRecovery(
         try JSONDecoder().decode(SendRecoverySaga.self, from: Data($0.utf8))
     }
     let records = allRecords.filter { $0.kind == "send" && $0.mint_url == mintURL && $0.unit == context.unit }
-    var result = context
-    result.operationIDs = Array(Set(context.operationIDs + records.map(\.id))).sorted()
-    result.sends = records.filter {
+    let tokenCreatedRecords = records.filter {
         $0.state.type == "send" && $0.state.state == "token_created" && pending.contains($0.id)
-    }.map { PendingSend(id: $0.id, amount: $0.amount, token: $0.data.data.token) }
-    if !pending.isSubset(of: Set(allRecords.map(\.id))) || records.count != result.sends.count {
+    }
+    let explicitIDs = Set(context.operationIDs)
+    // Healthy unclaimed tokens (`token_created` in `pending`) do not block new
+    // sends; only unfinished/inconsistent sagas or explicitly inspected
+    // operation IDs (from a failed attempt or History) enter recovery.
+    let trackedRecords = records.filter { record in
+        explicitIDs.contains(record.id)
+            || record.state.type != "send"
+            || record.state.state != "token_created"
+            || !pending.contains(record.id)
+    }
+    var result = context
+    result.operationIDs = Array(Set(context.operationIDs + trackedRecords.map(\.id))).sorted()
+    result.sends = tokenCreatedRecords
+        .filter { explicitIDs.contains($0.id) }
+        .map { PendingSend(id: $0.id, amount: $0.amount, token: $0.data.data.token) }
+    if !pending.isSubset(of: Set(allRecords.map(\.id))) || records.count != tokenCreatedRecords.count {
         result.outcome = .unverified
     } else if !result.sends.isEmpty {
         result.outcome = .pending

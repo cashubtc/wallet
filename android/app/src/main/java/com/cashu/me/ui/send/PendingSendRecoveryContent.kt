@@ -494,8 +494,8 @@ private fun TokensFace(
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        text = if (several) "You can send from this mint again once these are claimed or reclaimed."
-                        else "You can send from this mint again once this ecash is claimed or reclaimed.",
+                        text = if (several) "Check whether these have been claimed, or reclaim them back to your wallet."
+                        else "Check whether this ecash has been claimed, or reclaim it back to your wallet.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

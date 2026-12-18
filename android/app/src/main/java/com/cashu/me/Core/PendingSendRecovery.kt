@@ -54,7 +54,7 @@ class PendingSendRecovery(
     val sends: List<PendingSend> = emptyList(),
     val outcome: SendRecoveryOutcome = SendRecoveryOutcome.Unverified,
 ) : Exception(when (outcome) {
-    SendRecoveryOutcome.Pending -> "Ecash is still pending. Check its status or reclaim it before sending again."
+    SendRecoveryOutcome.Pending -> "Ecash is still pending. Check its status or reclaim it back to your wallet."
     SendRecoveryOutcome.Unverified -> "The send outcome couldn't be verified. Check its status before sending again."
     SendRecoveryOutcome.Completed -> "The ecash was claimed. This payment is complete."
     SendRecoveryOutcome.Returned -> "No ecash remains pending. Your available balance has been refreshed."
@@ -107,22 +107,36 @@ internal fun resolvePendingSendRecovery(
             it.getValue("mint_url").jsonPrimitive.content == mintUrl &&
             it.getValue("unit").jsonPrimitive.content == context.unit
     }
-    val ids = (operationIds + records.map { it.getValue("id").jsonPrimitive.content }).distinct()
-    val sends = records.filter {
+    val tokenCreatedRecords = records.filter {
         it.getValue("state").jsonObject.getValue("type").jsonPrimitive.content == "send" &&
             it.getValue("state").jsonObject.getValue("state").jsonPrimitive.content == "token_created" &&
             it.getValue("id").jsonPrimitive.content in pending
-    }.map {
-        PendingSend(
-            id = it.getValue("id").jsonPrimitive.content,
-            amount = it.getValue("amount").jsonPrimitive.long,
-            token = it.getValue("data").jsonObject.getValue("data").jsonObject["token"]?.jsonPrimitive?.contentOrNull,
-        )
     }
+    val explicitIds = operationIds.toSet()
+    // Healthy unclaimed tokens (`token_created` in `pending`) do not block new
+    // sends; only unfinished/inconsistent sagas or explicitly inspected
+    // operation IDs (from a failed attempt or History) enter recovery.
+    val trackedRecords = records.filter { record ->
+        val id = record.getValue("id").jsonPrimitive.content
+        id in explicitIds ||
+            record.getValue("state").jsonObject.getValue("type").jsonPrimitive.content != "send" ||
+            record.getValue("state").jsonObject.getValue("state").jsonPrimitive.content != "token_created" ||
+            id !in pending
+    }
+    val ids = (operationIds + trackedRecords.map { it.getValue("id").jsonPrimitive.content }).distinct()
+    val sends = tokenCreatedRecords
+        .filter { it.getValue("id").jsonPrimitive.content in explicitIds }
+        .map {
+            PendingSend(
+                id = it.getValue("id").jsonPrimitive.content,
+                amount = it.getValue("amount").jsonPrimitive.long,
+                token = it.getValue("data").jsonObject.getValue("data").jsonObject["token"]?.jsonPrimitive?.contentOrNull,
+            )
+        }
     val statuses = ids.mapNotNull(SagaTransactionId::transactionIdHex).mapNotNull(transactions::get)
     val outcome = when {
         !allRecords.map { it.getValue("id").jsonPrimitive.content }.containsAll(pending) -> SendRecoveryOutcome.Unverified
-        records.size != sends.size -> SendRecoveryOutcome.Unverified
+        records.size != tokenCreatedRecords.size -> SendRecoveryOutcome.Unverified
         sends.isNotEmpty() -> SendRecoveryOutcome.Pending
         TransactionStatus.Pending in statuses -> SendRecoveryOutcome.Unverified
         TransactionStatus.Completed in statuses -> SendRecoveryOutcome.Completed

@@ -35,7 +35,7 @@
       "CashuRequestDeliveryRecoveryTests/testFailedDeliveryReturnsSpendableFundsAcrossReopen",
       "CashuRequestDeliveryRecoveryTests/testFailedAcknowledgementInvalidatesUnclaimedDeliveredToken",
       "CashuRequestDeliveryRecoveryTests/testRecipientClaimBeforeReclaimIsCompletedNotRefunded",
-      "CashuRequestDeliveryRecoveryTests/testFailedReclaimRemainsPendingAndBlocksRetry",
+      "CashuRequestDeliveryRecoveryTests/testFailedReclaimRemainsPendingForRecovery",
       "CashuRequestDeliveryRecoveryTests/testExistingSharedTokenIsNotReclaimed",
       "CashuRequestDeliveryRecoveryTests/testSuccessfulDeliveryIsNotReclaimed",
       "CashuRequestDeliveryRecoveryTests/testContactlessApprovalCancellationReleasesNativePreparation",
@@ -97,7 +97,7 @@
       "PaymentExtendedLocalMintTest/nwcPaymentLimitReplayAndBalance",
       "PaymentExtendedLocalMintTest/failedAcknowledgementRevokesUnclaimedDeliveredToken",
       "PaymentExtendedLocalMintTest/failedAcknowledgementAfterClaimDoesNotRefund",
-      "PaymentExtendedLocalMintTest/failedReclaimStaysPendingWithoutCreatingAnotherSend",
+      "PaymentExtendedLocalMintTest/failedReclaimStaysPendingForRecovery",
       "PaymentExtendedLocalMintTest/existingSharedTokenIsNeverAutomaticallyReclaimed"
     ]
   }
