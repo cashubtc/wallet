@@ -51,10 +51,13 @@ class BitchatEndToEndSessionTest {
         var peerLinkId: String = ""
     }
 
-    private class FakeMeshTransport : MeshTransport {
+    private class FakeMeshTransport(
+        private val maxFrameLimitBytes: Int = MeshTransport.DEFAULT_MAX_FRAME_BYTES,
+    ) : MeshTransport {
         @Volatile private var listener: MeshTransportListener? = null
         @Volatile private var started = false
         @Volatile var dropOutbound: ((ByteArray) -> Boolean)? = null
+        @Volatile var maxObservedFrameBytes: Int = 0
         private val links = CopyOnWriteArrayList<FakeBleLink>()
 
         fun connectTo(other: FakeMeshTransport, rssi: Int = -55) {
@@ -84,6 +87,7 @@ class BitchatEndToEndSessionTest {
 
         override fun sendToAll(data: ByteArray, excludeLinkId: String?): Boolean {
             if (!started) return false
+            if (data.size > maxObservedFrameBytes) maxObservedFrameBytes = data.size
             if (dropOutbound?.invoke(data) == true) return true
             var sent = false
             links.forEach { link ->
@@ -97,6 +101,7 @@ class BitchatEndToEndSessionTest {
 
         override fun sendToLink(linkId: String, data: ByteArray): Boolean {
             if (!started) return false
+            if (data.size > maxObservedFrameBytes) maxObservedFrameBytes = data.size
             if (dropOutbound?.invoke(data) == true) return true
             val link = links.firstOrNull { it.id == linkId } ?: return false
             link.peerTransport?.deliver(link.peerLinkId, data, link.rssi)
@@ -104,6 +109,13 @@ class BitchatEndToEndSessionTest {
         }
 
         override fun connectedLinkCount(): Int = links.size
+
+        override fun maxFrameBytes(): Int = maxFrameLimitBytes
+
+        fun simulateBluetoothOff() {
+            started = false
+            listener?.onBluetoothDisabled()
+        }
 
         fun deliver(linkId: String, raw: ByteArray, rssi: Int) {
             if (!started) return
@@ -596,6 +608,131 @@ class BitchatEndToEndSessionTest {
         assertEquals(reqId, sendSession.state.value.confirmedOffer?.requestId)
         assertTrue("Expected msg1 retry", msg1Count.get() >= 2)
         assertTrue("Expected msg3 recovery after re-initiation", msg3Count.get() >= 2)
+
+        receiveSession.stop()
+        sendSession.stop()
+    }
+
+    @Test
+    fun `low MTU 182B link fragments all packets within ATT payload limit and completes payment`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport(maxFrameLimitBytes = 182)
+        val senderTransport = FakeMeshTransport(maxFrameLimitBytes = 182)
+        receiverTransport.connectTo(senderTransport, rssi = -54)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult = TokenSettlementResult.Accepted(
+                    amountReceived = 42L,
+                    unit = "sat",
+                    sourceMint = "https://testnut.cashu.space",
+                    settlementMint = "https://testnut.cashu.space",
+                    transactionId = "tx-low-mtu",
+                )
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 60L,
+        )
+
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+        )
+
+        val reqId = "req-ios-mtu"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 42L,
+            unit = "sat",
+            mints = listOf("https://testnut.cashu.space"),
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+
+        sendSession.startScanning("Bob")
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Alice iOS")
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+
+        sendSession.selectReceiver(reqId)
+        waitUntil(3_000) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+
+        val largeToken = "cashuBo2F0" + "q".repeat(1400)
+        val ok = sendSession.deliverToken(
+            token = largeToken,
+            amount = 42L,
+            unit = "sat",
+            mintUrl = "https://testnut.cashu.space",
+            rememberLabel = null,
+        )
+        assertTrue(ok)
+        assertEquals(BitchatSendPhase.Success, sendSession.state.value.phase)
+        assertTrue(sendSession.state.value.receiptAcknowledged)
+        assertTrue(
+            "Sender frame ${senderTransport.maxObservedFrameBytes} exceeded 182B MTU",
+            senderTransport.maxObservedFrameBytes in 1..182,
+        )
+        assertTrue(
+            "Receiver frame ${receiverTransport.maxObservedFrameBytes} exceeded 182B MTU",
+            receiverTransport.maxObservedFrameBytes in 1..182,
+        )
+
+        receiveSession.stop()
+        sendSession.stop()
+    }
+
+    @Test
+    fun `mid-session bluetooth toggle transitions active send and receive sessions to BluetoothOff`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val senderTransport = FakeMeshTransport()
+        receiverTransport.connectTo(senderTransport)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult = TokenSettlementResult.Rejected("unused")
+            },
+            dispatcher = Dispatchers.Default,
+        )
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+        )
+
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = "req-bt-off",
+            amount = 10L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        sendSession.startScanning("Bob")
+        receiveSession.start("req-bt-off", creq, unit = "sat", nickname = "Alice")
+        assertEquals(BitchatSendPhase.Scanning, sendSession.state.value.phase)
+        assertEquals(BitchatReceivePhase.Broadcasting, receiveSession.state.value.phase)
+
+        senderTransport.simulateBluetoothOff()
+        receiverTransport.simulateBluetoothOff()
+
+        assertEquals(BitchatSendPhase.BluetoothOff, sendSession.state.value.phase)
+        assertEquals(BitchatReceivePhase.BluetoothOff, receiveSession.state.value.phase)
 
         receiveSession.stop()
         sendSession.stop()

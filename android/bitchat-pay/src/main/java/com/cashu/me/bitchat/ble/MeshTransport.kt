@@ -19,6 +19,7 @@ interface MeshTransportListener {
     fun onLinkReady(linkId: String, rssi: Int?)
     fun onLinkClosed(linkId: String)
     fun onTransportError(reason: String)
+    fun onBluetoothDisabled() {}
 }
 
 /**
@@ -32,6 +33,16 @@ interface MeshTransport {
     fun sendToAll(data: ByteArray, excludeLinkId: String? = null): Boolean
     fun sendToLink(linkId: String, data: ByteArray): Boolean
     fun connectedLinkCount(): Int
+
+    /**
+     * Maximum safe single-write/notification wire frame size across currently connected links
+     * (derived from negotiated ATT MTU minus 3 bytes ATT overhead).
+     */
+    fun maxFrameBytes(): Int = DEFAULT_MAX_FRAME_BYTES
+
+    companion object {
+        const val DEFAULT_MAX_FRAME_BYTES = 509
+    }
 }
 
 /**

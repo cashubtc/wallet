@@ -22,10 +22,14 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.ParcelUuid
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.cashu.me.bitchat.protocol.BitchatHex
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +70,7 @@ class AndroidBleMeshTransport(
     private var serverCharacteristic: BluetoothGattCharacteristic? = null
     private var advertiseCallback: AdvertiseCallback? = null
     private var scanCallback: ScanCallback? = null
+    private var bluetoothStateReceiver: BroadcastReceiver? = null
 
     private data class ClientLink(
         val linkId: String,
@@ -74,6 +79,7 @@ class AndroidBleMeshTransport(
         val characteristic: BluetoothGattCharacteristic,
         val rssi: Int?,
         val sendQueue: Channel<ByteArray>,
+        @Volatile var negotiatedMtu: Int? = null,
         @Volatile var pendingWrite: CompletableDeferred<Int>? = null,
         @Volatile var workerJob: Job? = null,
     )
@@ -83,6 +89,7 @@ class AndroidBleMeshTransport(
         val device: BluetoothDevice,
         val rssi: Int?,
         val sendQueue: Channel<ByteArray>,
+        @Volatile var negotiatedMtu: Int? = null,
         @Volatile var subscribed: Boolean = false,
         @Volatile var pendingNotify: CompletableDeferred<Int>? = null,
         @Volatile var workerJob: Job? = null,
@@ -95,6 +102,7 @@ class AndroidBleMeshTransport(
     private val serverLinksByAddress = ConcurrentHashMap<String, ServerLink>()
     private val linksById = ConcurrentHashMap<String, Any>()
     private val scanRssiByAddress = ConcurrentHashMap<String, Int>()
+    private val mtuByAddress = ConcurrentHashMap<String, Int>()
     private val lastConnectAttemptMs = ConcurrentHashMap<String, Long>()
 
     override fun setListener(listener: MeshTransportListener?) {
@@ -140,6 +148,7 @@ class AndroidBleMeshTransport(
                 }
             }
         }
+        registerBluetoothStateReceiverLocked()
         Log.i(TAG, "Started bitchat BLE mesh transport for peer ${this.localPeerId}")
         true
     }
@@ -155,6 +164,7 @@ class AndroidBleMeshTransport(
 
         stopScanning(adapter)
         stopAdvertising(adapter)
+        unregisterBluetoothStateReceiverLocked()
 
         clientLinksByAddress.values.forEach { link ->
             link.sendQueue.close()
@@ -189,6 +199,7 @@ class AndroidBleMeshTransport(
         serverLinksByAddress.clear()
         linksById.clear()
         scanRssiByAddress.clear()
+        mtuByAddress.clear()
         lastConnectAttemptMs.clear()
 
         runCatching { gattServer?.close() }
@@ -251,6 +262,56 @@ class AndroidBleMeshTransport(
         return addresses.size
     }
 
+    override fun maxFrameBytes(): Int {
+        var minPayload = MeshTransport.DEFAULT_MAX_FRAME_BYTES
+        clientLinksByAddress.values.forEach { link ->
+            val mtu = link.negotiatedMtu ?: mtuByAddress[link.deviceAddress]
+            if (mtu != null && mtu > ATT_HEADER_OVERHEAD_BYTES) {
+                minPayload = minOf(minPayload, mtu - ATT_HEADER_OVERHEAD_BYTES)
+            }
+        }
+        serverLinksByAddress.values.forEach { link ->
+            if (!link.subscribed) return@forEach
+            val mtu = link.negotiatedMtu ?: mtuByAddress[link.device.address]
+            if (mtu != null && mtu > ATT_HEADER_OVERHEAD_BYTES) {
+                minPayload = minOf(minPayload, mtu - ATT_HEADER_OVERHEAD_BYTES)
+            }
+        }
+        return minPayload
+    }
+
+    private fun registerBluetoothStateReceiverLocked() {
+        if (bluetoothStateReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+                val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
+                    val currentListener = listener
+                    scope?.launch {
+                        stop()
+                        currentListener?.onBluetoothDisabled()
+                    }
+                }
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            bluetoothStateReceiver = receiver
+        }
+    }
+
+    private fun unregisterBluetoothStateReceiverLocked() {
+        val receiver = bluetoothStateReceiver ?: return
+        bluetoothStateReceiver = null
+        runCatching { appContext.unregisterReceiver(receiver) }
+    }
+
     // -------------------------------------------------------------------------
     // Peripheral: GATT Server + BLE Advertising
     // -------------------------------------------------------------------------
@@ -271,6 +332,7 @@ class AndroidBleMeshTransport(
                                 device = device,
                                 rssi = scanRssiByAddress[address],
                                 sendQueue = queue,
+                                negotiatedMtu = mtuByAddress[address],
                             )
                             serverLinksByAddress.put(address, link)?.let { old ->
                                 old.sendQueue.close()
@@ -394,6 +456,17 @@ class AndroidBleMeshTransport(
                             gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
                         }
                     }
+                }
+
+                override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
+                    if (!active) return
+                    val address = device.address
+                    if (mtuByAddress.size >= MAX_TRACKED_ADDRESSES && !mtuByAddress.containsKey(address)) {
+                        mtuByAddress.clear()
+                    }
+                    mtuByAddress[address] = mtu
+                    serverLinksByAddress[address]?.negotiatedMtu = mtu
+                    Log.d(TAG, "GATT server MTU changed for $address: mtu=$mtu")
                 }
 
                 override fun onNotificationSent(device: BluetoothDevice, status: Int) {
@@ -660,6 +733,14 @@ class AndroidBleMeshTransport(
 
             override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
                 if (!active) return
+                if (status == BluetoothGatt.GATT_SUCCESS && mtu > ATT_HEADER_OVERHEAD_BYTES) {
+                    if (mtuByAddress.size >= MAX_TRACKED_ADDRESSES && !mtuByAddress.containsKey(address)) {
+                        mtuByAddress.clear()
+                    }
+                    mtuByAddress[address] = mtu
+                    clientLinksByAddress[address]?.negotiatedMtu = mtu
+                    pendingClientLinks[address]?.negotiatedMtu = mtu
+                }
                 Log.d(TAG, "GATT MTU changed for $address: mtu=$mtu status=$status")
                 runCatching { gatt.discoverServices() }
             }
@@ -689,6 +770,7 @@ class AndroidBleMeshTransport(
                     characteristic = char,
                     rssi = scanRssiByAddress[address] ?: initialRssi,
                     sendQueue = Channel(CHANNEL_CAPACITY),
+                    negotiatedMtu = mtuByAddress[address],
                 )
 
                 if (cccd != null) {
@@ -829,6 +911,7 @@ class AndroidBleMeshTransport(
 
     companion object {
         private const val TAG = "BitchatBleTransport"
+        private const val ATT_HEADER_OVERHEAD_BYTES = 3
         private const val MAX_CLIENT_CONNECTIONS = 6
         private const val MAX_TRACKED_ADDRESSES = 256
         private const val CHANNEL_CAPACITY = 128

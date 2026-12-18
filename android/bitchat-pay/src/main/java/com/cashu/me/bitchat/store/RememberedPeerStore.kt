@@ -2,9 +2,11 @@ package com.cashu.me.bitchat.store
 
 import com.cashu.me.bitchat.crypto.BitchatIdentity
 import com.cashu.me.bitchat.protocol.BitchatHex
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -91,6 +93,7 @@ class InMemoryRememberedPeerPersistence : RememberedPeerPersistence {
 class RememberedPeerStore(
     private val persistence: RememberedPeerPersistence,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    asyncLoadScope: CoroutineScope? = null,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -103,7 +106,11 @@ class RememberedPeerStore(
     val peers: StateFlow<List<RememberedBitchatPeer>> = mutablePeers.asStateFlow()
 
     init {
-        loadFromDisk()
+        if (asyncLoadScope != null) {
+            asyncLoadScope.launch { loadFromDisk() }
+        } else {
+            loadFromDisk()
+        }
     }
 
     fun evaluateTrust(
@@ -192,12 +199,18 @@ class RememberedPeerStore(
         }
     }
 
-    private fun loadFromDisk() = synchronized(lock) {
+    private fun loadFromDisk() {
         val raw = persistence.loadJson() ?: return
         val list = runCatching { json.decodeFromString<List<RememberedBitchatPeer>>(raw) }.getOrNull() ?: return
-        peersByKey.clear()
-        list.forEach { peersByKey[it.noisePublicKeyHex.lowercase()] = it }
-        publishLocked()
+        synchronized(lock) {
+            list.forEach { loaded ->
+                val key = loaded.noisePublicKeyHex.lowercase()
+                if (!peersByKey.containsKey(key)) {
+                    peersByKey[key] = loaded
+                }
+            }
+            publishLocked()
+        }
     }
 
     private fun persistLocked() {

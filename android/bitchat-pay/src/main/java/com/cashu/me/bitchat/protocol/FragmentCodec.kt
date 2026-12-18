@@ -89,20 +89,26 @@ class FragmentReassembler(
 
     /**
      * Fragments [packet] if its encoded unpadded wire representation exceeds [mtuThresholdBytes].
-     * Otherwise returns a single-element list containing [packet].
+     * Automatically scales fragment payload size to fit within [mtuThresholdBytes] (e.g. 182B
+     * ATT payload on iOS peers) so no fragment exceeds the link's negotiated MTU.
      */
     fun fragmentIfNeeded(
         packet: BitchatPacket,
         mtuThresholdBytes: Int = DEFAULT_FRAGMENT_THRESHOLD_BYTES,
     ): List<BitchatPacket> {
+        val effectiveThreshold = mtuThresholdBytes.coerceAtLeast(MIN_FRAGMENT_WIRE_BYTES)
         val fullEncoded = BinaryProtocol.encode(packet, padding = false) ?: return listOf(packet)
-        if (fullEncoded.size <= mtuThresholdBytes) return listOf(packet)
+        if (fullEncoded.size <= effectiveThreshold) return listOf(packet)
 
+        val chunkDataLimit = minOf(
+            maxFragmentDataBytes,
+            (effectiveThreshold - FRAGMENT_WIRE_OVERHEAD_BYTES).coerceAtLeast(MIN_FRAGMENT_DATA_BYTES),
+        )
         val fragId = FragmentPayload.generateFragmentId()
         val chunks = mutableListOf<ByteArray>()
         var offset = 0
         while (offset < fullEncoded.size) {
-            val end = minOf(offset + maxFragmentDataBytes, fullEncoded.size)
+            val end = minOf(offset + chunkDataLimit, fullEncoded.size)
             chunks += fullEncoded.copyOfRange(offset, end)
             offset = end
         }
@@ -199,6 +205,9 @@ class FragmentReassembler(
     companion object {
         const val DEFAULT_FRAGMENT_THRESHOLD_BYTES = 450
         const val DEFAULT_MAX_FRAGMENT_DATA_BYTES = 380
+        const val MIN_FRAGMENT_WIRE_BYTES = 96
+        private const val FRAGMENT_WIRE_OVERHEAD_BYTES = 45
+        private const val MIN_FRAGMENT_DATA_BYTES = 48
         private const val MAX_ACTIVE_SETS_PER_SENDER = 8
     }
 }

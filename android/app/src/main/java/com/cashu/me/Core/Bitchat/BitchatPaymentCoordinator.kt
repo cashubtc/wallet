@@ -43,6 +43,7 @@ import kotlinx.coroutines.withContext
 import org.cashudevkit.Token as CdkToken
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun CashuRequest.shouldOfferBitchatReceive(): Boolean = shouldOfferNfcReceive()
 
@@ -69,6 +70,7 @@ class BitchatPaymentCoordinator(
 
     val rememberedPeerStore = RememberedPeerStore(
         persistence = FileRememberedPeerPersistence(File(appContext.filesDir, REMEMBERED_PEERS_FILE)),
+        asyncLoadScope = scope,
     )
     val rememberedPeers: StateFlow<List<RememberedBitchatPeer>> = rememberedPeerStore.peers
 
@@ -77,6 +79,10 @@ class BitchatPaymentCoordinator(
 
     private val mutableSendState = MutableStateFlow(BitchatSendState())
     val sendState: StateFlow<BitchatSendState> = mutableSendState.asStateFlow()
+
+    private val sendInFlight = AtomicBoolean(false)
+    private val mutableIsSending = MutableStateFlow(false)
+    val isSending: StateFlow<Boolean> = mutableIsSending.asStateFlow()
 
     private val mutableLocalNickname = MutableStateFlow("")
     val localNickname: StateFlow<String> = mutableLocalNickname.asStateFlow()
@@ -452,6 +458,31 @@ class BitchatPaymentCoordinator(
             phase = BitchatSendPhase.Idle,
             localNickname = id?.let(::resolveNickname).orEmpty(),
         )
+    }
+
+    /**
+     * Starts [confirmAndSend] on the application-scoped coordinator coroutine so an
+     * Activity recreation (e.g. theme or locale change) cannot cancel an in-flight payment.
+     */
+    fun submitSend(
+        amountSats: Long,
+        mintUrl: String,
+        rememberLabel: String?,
+    ) {
+        if (!sendInFlight.compareAndSet(false, true)) return
+        mutableIsSending.value = true
+        scope.launch {
+            try {
+                confirmAndSend(
+                    amountSats = amountSats,
+                    mintUrl = mintUrl,
+                    rememberLabel = rememberLabel,
+                )
+            } finally {
+                mutableIsSending.value = false
+                sendInFlight.set(false)
+            }
+        }
     }
 
     /**

@@ -121,6 +121,10 @@ class BitchatReceiveSession(
             ) {
                 handleNoisePayload(peerId, remoteStaticPublicKey, payload)
             }
+
+            override fun onBluetoothDisabled() {
+                handleBluetoothDisabled()
+            }
         },
         clockMs = clockMs,
     )
@@ -247,6 +251,33 @@ class BitchatReceiveSession(
                 safetyCode = identity.safetyCode,
                 shortFingerprint = identity.shortFingerprint,
             )
+        }
+    }
+
+    private fun handleBluetoothDisabled() {
+        armed = false
+        controlSender?.cancelAll()
+        controlSender = null
+        broadcastJob?.cancel()
+        broadcastJob = null
+        if (!processing) {
+            scope?.cancel()
+            scope = null
+        }
+        mutableState.update { current ->
+            if (current.phase == BitchatReceivePhase.Broadcasting ||
+                current.phase == BitchatReceivePhase.Connected
+            ) {
+                BitchatReceiveState(
+                    phase = BitchatReceivePhase.BluetoothOff,
+                    message = "Turn on Bluetooth to receive over Bitchat.",
+                    localNickname = current.localNickname,
+                    safetyCode = identity.safetyCode,
+                    shortFingerprint = identity.shortFingerprint,
+                )
+            } else {
+                current
+            }
         }
     }
 

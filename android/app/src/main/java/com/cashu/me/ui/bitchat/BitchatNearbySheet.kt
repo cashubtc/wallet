@@ -43,7 +43,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,7 +82,6 @@ import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.fadeThrough
 import com.cashu.me.ui.theme.statusSwap
-import kotlinx.coroutines.launch
 
 /** The wallet facts the Bitchat faces need, gathered once by the host. */
 internal data class BitchatPayContext(
@@ -146,8 +144,8 @@ fun BitchatNearbySheet(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
     val liveState by coordinator.sendState.collectAsState()
+    val submitting by coordinator.isSending.collectAsState()
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
@@ -164,7 +162,6 @@ fun BitchatNearbySheet(
     val liveIsTerminal = liveState.phase == BitchatSendPhase.Success || liveState.phase == BitchatSendPhase.Failure
     val state = if (!liveIsTerminal && terminal != null) checkNotNull(terminal) else liveState
 
-    var submitting by remember { mutableStateOf(false) }
     var permissionDenied by remember { mutableStateOf(false) }
     var identityOpen by remember { mutableStateOf(false) }
 
@@ -176,16 +173,17 @@ fun BitchatNearbySheet(
     }
 
     val currentTerminal by rememberUpdatedState(terminal)
-    val currentSubmitting by rememberUpdatedState(submitting)
     DisposableEffect(lifecycleOwner, coordinator) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 // Also re-checks after the permission dialog or Bluetooth settings.
-                Lifecycle.Event.ON_RESUME -> if (currentTerminal == null) coordinator.startScanning()
+                Lifecycle.Event.ON_RESUME -> if (currentTerminal == null && !coordinator.isSending.value) {
+                    coordinator.startScanning()
+                }
                 Lifecycle.Event.ON_STOP -> {
                     // A send being prepared still needs its Noise session.
                     val phase = coordinator.sendState.value.phase
-                    if (!currentSubmitting && BitchatPresentation.releasesInBackground(phase)) {
+                    if (!coordinator.isSending.value && BitchatPresentation.releasesInBackground(phase)) {
                         coordinator.stopScanning()
                     }
                 }
@@ -197,7 +195,10 @@ fun BitchatNearbySheet(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            coordinator.stopScanning()
+            val phase = coordinator.sendState.value.phase
+            if (!coordinator.isSending.value && BitchatPresentation.releasesInBackground(phase)) {
+                coordinator.stopScanning()
+            }
         }
     }
 
@@ -245,16 +246,7 @@ fun BitchatNearbySheet(
             onSelect = coordinator::selectReceiver,
             onReturnToList = coordinator::returnToNearbyList,
             onConfirm = { amount, mintUrl, label ->
-                if (!submitting) {
-                    submitting = true
-                    scope.launch {
-                        try {
-                            coordinator.confirmAndSend(amount, mintUrl, label)
-                        } finally {
-                            submitting = false
-                        }
-                    }
-                }
+                coordinator.submitSend(amount, mintUrl, label)
             },
             onRetry = {
                 terminal = null

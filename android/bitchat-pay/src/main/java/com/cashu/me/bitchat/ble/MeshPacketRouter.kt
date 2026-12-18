@@ -40,6 +40,7 @@ interface MeshRouterCallbacks {
     fun onNoisePayloadReceived(peerId: String, remoteStaticPublicKey: ByteArray, payload: NoisePayload) {}
     fun onNoiseFailed(peerId: String, reason: String) {}
     fun onLinkReady(linkId: String) {}
+    fun onBluetoothDisabled() {}
 }
 
 /**
@@ -210,6 +211,15 @@ class MeshPacketRouter(
 
     override fun onTransportError(reason: String) {
         // Non-fatal transport log hook; session state machines observe link/timeout progress.
+    }
+
+    override fun onBluetoothDisabled() {
+        started = false
+        noiseSessions.clearAll()
+        fragmenter.clear()
+        peers.clear()
+        peerLinkMap.clear()
+        callbacks.onBluetoothDisabled()
     }
 
     override fun onFrameReceived(frame: InboundMeshFrame) {
@@ -454,10 +464,13 @@ class MeshPacketRouter(
         targetLinkId: String? = null,
         excludeLinkId: String? = null,
     ): Boolean {
-        val parts = fragmenter.fragmentIfNeeded(packet)
+        val attCap = transport.maxFrameBytes().coerceAtLeast(FragmentReassembler.MIN_FRAGMENT_WIRE_BYTES)
+        val threshold = minOf(FragmentReassembler.DEFAULT_FRAGMENT_THRESHOLD_BYTES, attCap)
+        val parts = fragmenter.fragmentIfNeeded(packet, mtuThresholdBytes = threshold)
         val encodedFrames = parts.mapNotNull { part ->
-            // Apply PKCS#7 padding on unfragmented Noise packets; fragments stay compact for MTU.
-            val usePadding = parts.size == 1 && part.type == MessageType.NOISE_ENCRYPTED.value
+            // Apply PKCS#7 padding on unfragmented Noise packets only when the negotiated ATT MTU
+            // can fit padded frames (256B+); skip padding on low-MTU links (e.g. 185B iOS peers).
+            val usePadding = parts.size == 1 && part.type == MessageType.NOISE_ENCRYPTED.value && attCap >= 256
             BinaryProtocol.encode(part, padding = usePadding)
         }
         if (encodedFrames.isEmpty()) return false

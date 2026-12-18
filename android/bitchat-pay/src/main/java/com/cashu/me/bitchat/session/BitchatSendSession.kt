@@ -129,6 +129,10 @@ class BitchatSendSession(
                     pendingReceiptGate?.completeExceptionally(IllegalStateException(reason))
                 }
             }
+
+            override fun onBluetoothDisabled() {
+                handleBluetoothDisabled()
+            }
         },
         acceptInboundHandshakes = false,
         clockMs = clockMs,
@@ -528,6 +532,35 @@ class BitchatSendSession(
             phase = BitchatSendPhase.Idle,
             localNickname = router.currentNickname(),
         )
+    }
+
+    private fun handleBluetoothDisabled() {
+        handshakeJob?.cancel()
+        handshakeJob = null
+        pendingOfferGate?.completeExceptionally(IllegalStateException("Bluetooth was turned off."))
+        pendingOfferGate = null
+        housekeepingJob?.cancel()
+        housekeepingJob = null
+        trustObserverJob?.cancel()
+        trustObserverJob = null
+        scope?.cancel()
+        scope = null
+        discoveredByRequestId.clear()
+        mutableState.update { current ->
+            if (current.phase == BitchatSendPhase.Success ||
+                current.phase == BitchatSendPhase.Failure ||
+                current.phase == BitchatSendPhase.Sending ||
+                current.phase == BitchatSendPhase.WaitingReceipt
+            ) {
+                current
+            } else {
+                BitchatSendState(
+                    phase = BitchatSendPhase.BluetoothOff,
+                    localNickname = current.localNickname,
+                    error = "Turn on Bluetooth to find nearby Bitchat receivers.",
+                )
+            }
+        }
     }
 
     private fun handlePaymentRequestBroadcast(
