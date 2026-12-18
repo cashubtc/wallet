@@ -110,7 +110,7 @@ extension WalletManager {
     private func publishRecoveredDepositAccountsAssumingLease() async {
         _ = await reconcileReceivedAccountsAssumingLease()
         await refreshBalanceAssumingWalletOperationLease()
-        await loadTransactionsAssumingWalletOperationLease()
+        await loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
         performICloudBackup()
         Task { await NostrMintBackupService.shared.backupCurrentMintsIfEnabled() }
     }

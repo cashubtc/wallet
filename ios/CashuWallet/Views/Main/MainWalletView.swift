@@ -169,7 +169,7 @@ struct MainWalletView: View {
                     .observeBottomSheetDismissal { isSheetDismissing = $0 }
             }
             .task(id: walletManager.isRuntimeReady) {
-                guard walletManager.isRuntimeReady else { return }
+                guard walletManager.isRuntimeReady, !walletManager.hasLoadedTransactions else { return }
                 await walletManager.loadTransactions(includeRemoteObservations: false)
             }
         }

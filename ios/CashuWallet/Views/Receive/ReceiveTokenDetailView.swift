@@ -662,7 +662,7 @@ struct ReceiveTokenDetailView: View {
         )
         walletManager.savePendingReceiveToken(pendingReceive)
         // Rebuild History so the parked token shows as a claimable row right away.
-        Task { await walletManager.loadTransactions() }
+        Task { await walletManager.loadTransactions(includeRemoteObservations: false) }
         if let onComplete = onComplete {
             onComplete()
         } else {

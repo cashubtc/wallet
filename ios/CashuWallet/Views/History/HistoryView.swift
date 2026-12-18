@@ -89,7 +89,10 @@ struct HistoryView: View {
                     // an empty Group detaches every modifier below, including
                     // the .task that performs the initial load, deadlocking a
                     // fresh wallet on a blank screen.
-                    if didInitialLoad {
+                    if Self.showsEmptyState(
+                        didInitialLoad: didInitialLoad,
+                        hasLoadedTransactions: walletManager.hasLoadedTransactions
+                    ) {
                         ScrollView {
                             emptyStateView
                                 .containerRelativeFrame([.horizontal, .vertical])
@@ -188,17 +191,17 @@ struct HistoryView: View {
                     destructive: true
                 ) {
                     walletManager.removePendingReceiveToken(tokenId: transaction.id)
-                    Task { await walletManager.loadTransactions() }
+                    Task { await walletManager.loadTransactions(includeRemoteObservations: false) }
                 }
             }
-            .task {
-                // Show the current ledger immediately, then quietly re-check
-                // pending mint quotes (throttled) so a paid BOLT12 offer lands
-                // in history just by opening the tab — no pull-to-refresh.
-                // Held payments get the same check, so "View in History" from
-                // a payment the mint hasn't confirmed asks the mint right away.
-                await walletManager.loadTransactions()
+            .task(id: walletManager.isRuntimeReady) {
+                guard walletManager.isRuntimeReady else { return }
+                // Show the current local ledger immediately without waiting on
+                // block-explorer or mint HTTP calls, then refresh on-chain
+                // observations and pending quotes in the background.
+                await walletManager.loadTransactions(includeRemoteObservations: false)
                 didInitialLoad = true
+                await walletManager.refreshOnchainDepositObservations()
                 await walletManager.syncPendingMintQuotesIfStale()
                 await walletManager.syncPendingMeltQuotes()
             }
@@ -513,6 +516,13 @@ struct HistoryView: View {
     }
 
     // MARK: - Empty State
+
+    nonisolated static func showsEmptyState(
+        didInitialLoad: Bool,
+        hasLoadedTransactions: Bool
+    ) -> Bool {
+        didInitialLoad || hasLoadedTransactions
+    }
 
     @ViewBuilder
     private var emptyStateView: some View {

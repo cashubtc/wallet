@@ -103,6 +103,7 @@ import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.TransactionRow
 import com.cashu.me.ui.components.TransactionRowModel
 import com.cashu.me.ui.components.formatRelativeTimestamp
+import com.cashu.me.ui.home.hasLoadedTransactions
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
 
@@ -134,13 +135,13 @@ fun HistoryScreen(
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(Unit) {
-        // Show the current ledger immediately, then quietly re-check pending
-        // mint quotes (throttled) so a paid BOLT12 offer lands in history just
-        // by opening the tab — no pull-to-refresh (iOS HistoryView parity).
-        // Held payments get the same check, so "View in history" from a
-        // payment the mint hasn't confirmed asks the mint right away.
-        walletManager.loadTransactions()
+    LaunchedEffect(walletState.isRuntimeReady) {
+        if (!walletState.isRuntimeReady) return@LaunchedEffect
+        // Show the current local ledger immediately without waiting on
+        // block-explorer or mint HTTP calls, then refresh on-chain
+        // observations and pending quotes in the background (iOS parity).
+        walletManager.loadTransactions(includeRemoteObservations = false)
+        walletManager.refreshOnchainDepositObservations()
         walletManager.syncPendingMintQuotesIfStale()
         walletManager.syncPendingMeltQuotes()
     }
@@ -299,14 +300,30 @@ fun HistoryScreen(
                     }
                 }
                 if (sections.isEmpty()) {
-                    HistoryEmptyState(
-                        filter = filter,
-                        hasQuery = query.isNotBlank(),
-                        query = query.trim(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
+                    if (shouldShowHistoryEmptyState(
+                            hasLoadedTransactions = walletState.hasLoadedTransactions,
+                            hasActiveFilter = filter != HistoryFilter.All,
+                            hasQuery = query.isNotBlank(),
+                        )
+                    ) {
+                        HistoryEmptyState(
+                            filter = filter,
+                            hasQuery = query.isNotBlank(),
+                            query = query.trim(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    } else {
+                        // Match iOS HistoryView: keep the pre-load slot quiet until the
+                        // local transaction read finishes so returning wallets with an
+                        // empty cache never flash "No Activity Yet".
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    }
                 } else {
                     val listState = rememberLazyListState()
                     // A payment that starts a new section (the day's first)
@@ -470,12 +487,18 @@ fun HistoryScreen(
             onConfirm = {
                 walletManager.removePendingReceiveToken(transaction.id)
                 receiveTokenPendingDelete = null
-                scope.launch { walletManager.loadTransactions() }
+                scope.launch { walletManager.loadTransactions(includeRemoteObservations = false) }
             },
             onDismiss = { receiveTokenPendingDelete = null },
         )
     }
 }
+
+internal fun shouldShowHistoryEmptyState(
+    hasLoadedTransactions: Boolean,
+    hasActiveFilter: Boolean,
+    hasQuery: Boolean,
+): Boolean = hasLoadedTransactions || hasActiveFilter || hasQuery
 
 @Composable
 private fun HistoryEmptyState(
