@@ -1155,6 +1155,8 @@ struct UnifiedSendView: View {
     let onOpenReceiveToken: (String) -> Void
     /// Swap the sheet content to the Create-Ecash flow.
     let onSendEcash: () -> Void
+    /// Open the Nearby Bluetooth payment sheet.
+    let onNearbyPay: () -> Void
     /// Every locked destination leaves the compact input sheet and reopens in
     /// the dedicated large payment sheet (amount entry, or straight to confirm
     /// when the destination carries its amount). Avoids an in-place detent +
@@ -1376,6 +1378,7 @@ struct UnifiedSendView: View {
         onContactless: @escaping () -> Void,
         onOpenReceiveToken: @escaping (String) -> Void,
         onSendEcash: @escaping () -> Void,
+        onNearbyPay: @escaping () -> Void = {},
         onRoutePayment: @escaping (SendAmountDestination, CashuRequestRouteExplanation?) -> Void,
         onEditDestination: (() -> Void)? = nil,
         onTransferToMint: ((String, SendAmountDestination) -> Void)? = nil,
@@ -1389,6 +1392,7 @@ struct UnifiedSendView: View {
         self.onContactless = onContactless
         self.onOpenReceiveToken = onOpenReceiveToken
         self.onSendEcash = onSendEcash
+        self.onNearbyPay = onNearbyPay
         self.onRoutePayment = onRoutePayment
         self.onEditDestination = onEditDestination
         self.onTransferToMint = onTransferToMint
@@ -1681,6 +1685,7 @@ struct UnifiedSendView: View {
 
     private var sendMethodList: some View {
         let tapAvailable = NFCNDEFReaderSession.readingAvailable
+        let nearbyAvailable = BitchatPaymentCoordinator.shared.hasBleHardware
 
         return VStack(spacing: 12) {
             MethodActionRow(
@@ -1699,6 +1704,19 @@ struct UnifiedSendView: View {
             ) {
                 HapticFeedback.selection()
                 onSendEcash()
+            }
+
+            MethodActionRow(
+                icon: NearbyIcon.systemName,
+                title: NearbyCopy.methodTitle,
+                subtitle: NearbyCopy.methodSubtitle,
+                accessibilityLabel: NearbyCopy.methodAccessibility,
+                accessibilityIdentifier: "cashu.send.nearby",
+                enabled: nearbyAvailable,
+                status: nearbyAvailable ? nil : NearbyCopy.methodUnavailable
+            ) {
+                HapticFeedback.selection()
+                onNearbyPay()
             }
 
             MethodActionRow(

@@ -8,6 +8,7 @@ struct CashuRequestDetailView: View {
     @ObservedObject private var store = CashuRequestStore.shared
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var nostr = NostrService.shared
+    @ObservedObject private var bitchatCoordinator = BitchatPaymentCoordinator.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -55,9 +56,33 @@ struct CashuRequestDetailView: View {
             ? request?.quoteId : nil
     }
 
+    private var nearbyTransferActive: Bool {
+        bitchatCoordinator.receiveState.phase.isNearbyTransferActive
+    }
+
+    private var nearbyOverlayVisible: Bool {
+        bitchatCoordinator.receiveState.phase.raisesNearbyOverlay
+    }
+
+    private var nearbyActivationKey: String {
+        guard let request, request.shouldOfferBitchatReceive else { return "none" }
+        return [
+            request.id,
+            request.encoded,
+            request.amount.map(String.init) ?? "",
+            request.unit,
+            request.mints.joined(separator: ","),
+            request.memo ?? "",
+            walletManager.activeMint?.url ?? "",
+        ].joined(separator: "|")
+    }
+
     var body: some View {
         Group {
-            if showPaymentSuccess {
+            if nearbyOverlayVisible {
+                nearbyReceiveOverlay
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
+            } else if showPaymentSuccess {
                 // One receipt per payment: a second payment shown after Done
                 // mounts a fresh receipt, so its check draws in and the
                 // success haptic plays as the first one's did. Its Done lands
@@ -84,6 +109,8 @@ struct CashuRequestDetailView: View {
             }
         }
         .animation(CashuMotion.reflow, value: showPaymentSuccess)
+        .animation(CashuMotion.reflow, value: nearbyOverlayVisible)
+        .interactiveDismissDisabled(nearbyTransferActive)
         .onChange(of: showPaymentSuccess) { _, shown in
             if shown { returningFromPaymentSuccess = true }
         }
@@ -97,8 +124,10 @@ struct CashuRequestDetailView: View {
                         .font(.headline)
                 }
                 ToolbarItem(placement: .cancellationAction) {
-                    SheetCloseButton {
-                        if let onClose { onClose() } else { dismiss() }
+                    if !nearbyTransferActive {
+                        SheetCloseButton {
+                            if let onClose { onClose() } else { dismiss() }
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -152,11 +181,32 @@ struct CashuRequestDetailView: View {
             presentNextPayment()
         }
         // This screen confirms the request's payments, so home stays quiet.
-        .onAppear { store.beginWatching(requestId: requestId) }
-        .onDisappear { store.endWatching(requestId: requestId) }
+        .onAppear {
+            store.beginWatching(requestId: requestId)
+            syncNearbyReceiveActivation()
+        }
+        .onDisappear {
+            store.endWatching(requestId: requestId)
+            bitchatCoordinator.deactivateReceive()
+        }
         .onChange(of: requestId) { old, new in
             store.endWatching(requestId: old)
             store.beginWatching(requestId: new)
+        }
+        .onChange(of: nearbyActivationKey) { _, _ in
+            syncNearbyReceiveActivation()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
+                syncNearbyReceiveActivation()
+            case .background:
+                if !bitchatCoordinator.receiveState.phase.raisesNearbyOverlay {
+                    bitchatCoordinator.deactivateReceive()
+                }
+            default:
+                break
+            }
         }
         .onChange(of: showPaymentSuccess) {
             presentNextPayment()
@@ -171,12 +221,58 @@ struct CashuRequestDetailView: View {
     /// Keep the current receipt stable; payments arriving during it are picked
     /// up after Done without replaying any previously acknowledged payment.
     private func presentNextPayment() {
+        // When the Nearby overlay is already showing this payment, advance our
+        // watermark without presenting a second receipt underneath it.
+        if nearbyOverlayVisible {
+            if let request {
+                _ = paymentObservation.newlyLinkedPayment(in: request.receivedPayments)
+            }
+            return
+        }
         guard !showPaymentSuccess, let request,
               let payment = paymentObservation.newlyLinkedPayment(in: request.receivedPayments) else { return }
         receivedAmount = payment.amount
         receivedPayment = payment
         // PaymentStatusView owns the success haptic on appear — don't buzz here.
         showPaymentSuccess = true
+    }
+
+    private func syncNearbyReceiveActivation() {
+        guard !nearbyOverlayVisible, !showPaymentSuccess, scenePhase == .active else { return }
+        guard let request, request.shouldOfferBitchatReceive else {
+            bitchatCoordinator.deactivateReceive()
+            return
+        }
+        bitchatCoordinator.activateReceive(
+            request: request,
+            settlementMint: walletManager.activeMint?.url
+        )
+    }
+
+    private var nearbyReceiveOverlay: some View {
+        let state = bitchatCoordinator.receiveState
+        let amountLabel: String? = request.flatMap { currentRequest in
+            state.amountReceived.flatMap { amount in
+                amount > 0 ? formatAmount(UInt64(amount), unit: currentRequest.unit) : nil
+            }
+        }
+        let mintName = state.settlementMint.map { MintInfo.displayName(for: $0, in: walletManager.mints) }
+        return NearbyReceiveOverlayView(
+            state: state,
+            successAmountLabel: amountLabel,
+            successMintName: mintName,
+            onSuccessDone: {
+                if request?.reusable == true {
+                    bitchatCoordinator.clearReceiveResult()
+                } else {
+                    bitchatCoordinator.deactivateReceive()
+                    if let onClose { onClose() } else { dismiss() }
+                }
+            },
+            onRetry: {
+                bitchatCoordinator.clearReceiveResult()
+            }
+        )
     }
 
     /// The shared success screen (checkmark → title → detail rows → Done).
@@ -247,10 +343,20 @@ struct CashuRequestDetailView: View {
                         }
                     }
 
+                    if request.shouldOfferBitchatReceive {
+                        NearbyReceivePill(
+                            coordinator: bitchatCoordinator,
+                            onPermissionAction: {
+                                bitchatCoordinator.requestBluetoothAuthorization()
+                            }
+                        )
+                    }
+
                     deliveryStatus(for: request)
 
                     VStack(spacing: 0) {
-                        if request.rail == .ecash {
+                        let editable = request.rail == .ecash && !nearbyTransferActive
+                        if editable {
                             PaymentMetadataRow(label: "Mint", value: mintDisplayValue(for: request),
                                         action: { showMintPicker = true })
                         } else {
@@ -263,13 +369,13 @@ struct CashuRequestDetailView: View {
                         // Amount in place (that's what `regenerate` rebuilds).
                         // A missing stored quote retains this read-only fallback;
                         // available BOLT12 quotes open the shared Receive screen.
-                        if request.rail == .ecash {
+                        if editable {
                             PaymentMetadataRow(label: "Amount", value: amountDisplayValue(for: request),
                                         action: { showAmountPicker = true })
                         } else if request.amount == nil {
                             PaymentMetadataRow(label: "Amount", value: amountDisplayValue(for: request))
                         }
-                        if unitEditable(for: request) {
+                        if editable && unitEditable(for: request) {
                             PaymentMetadataRow(
                                 label: "Unit",
                                 value: request.unit.uppercased(),
@@ -318,6 +424,7 @@ struct CashuRequestDetailView: View {
                         Text("New Request")
                     }
                     .flatSheetSecondaryButton()
+                    .disabled(nearbyTransferActive)
                     .accessibilityHint("Generates a fresh Cashu Request and rotates the QR")
                 }
             }

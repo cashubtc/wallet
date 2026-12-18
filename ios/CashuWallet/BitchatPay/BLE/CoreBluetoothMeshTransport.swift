@@ -1,0 +1,793 @@
+import CoreBluetooth
+import Foundation
+
+/// Reassembles Bitchat binary packet frames from CoreBluetooth notification streams
+/// when an underlying GATT link splits a notification across ATT chunks.
+struct BitchatNotificationStreamAssembler {
+    private static let hardCapBytes = 65_536
+    private static let stallResetNs: UInt64 = 2_000_000_000 // 2 seconds
+
+    private var buffer = Data()
+    private var pendingStartedNs: UInt64?
+    private var pendingExpectedLength = 0
+
+    mutating func reset() {
+        buffer.removeAll(keepingCapacity: false)
+        pendingStartedNs = nil
+        pendingExpectedLength = 0
+    }
+
+    private mutating func discardLeadingPaddingIfPresent() -> Bool {
+        guard let first = buffer.first, first != 1, first != 2 else { return false }
+        let padLen = Int(first)
+        guard padLen > 0, padLen <= buffer.count else { return false }
+        guard buffer.prefix(padLen).allSatisfy({ $0 == first }) else { return false }
+        buffer.removeFirst(padLen)
+        pendingStartedNs = nil
+        pendingExpectedLength = 0
+        return true
+    }
+
+    mutating func append(_ chunk: Data) -> [Data] {
+        guard !chunk.isEmpty else { return [] }
+        buffer.append(chunk)
+
+        if buffer.count > Self.hardCapBytes {
+            reset()
+            return []
+        }
+
+        var frames: [Data] = []
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        let minimumPrefix = BitchatBinaryProtocol.headerSizeV1 + BitchatBinaryProtocol.senderIDSize
+
+        while buffer.count >= minimumPrefix {
+            guard let version = buffer.first else { break }
+            guard version == 1 || version == 2,
+                  let headerSize = BitchatBinaryProtocol.headerSize(for: version)
+            else {
+                if discardLeadingPaddingIfPresent() { continue }
+                buffer.removeFirst()
+                pendingStartedNs = nil
+                pendingExpectedLength = 0
+                continue
+            }
+
+            let framePrefix = headerSize + BitchatBinaryProtocol.senderIDSize
+            guard buffer.count >= framePrefix else { break }
+
+            let flags = buffer[buffer.startIndex + 11]
+            let hasRecipient = (flags & BitchatBinaryProtocol.Flags.hasRecipient) != 0
+            let hasSignature = (flags & BitchatBinaryProtocol.Flags.hasSignature) != 0
+            let isCompressed = (flags & BitchatBinaryProtocol.Flags.isCompressed) != 0
+            let hasRoute = (version >= 2) && (flags & BitchatBinaryProtocol.Flags.hasRoute) != 0
+
+            let lengthOffset = 12
+            let payloadLength: Int
+            if version == 2 {
+                let idx = buffer.startIndex + lengthOffset
+                let rawLen =
+                    (UInt32(buffer[idx]) << 24) |
+                    (UInt32(buffer[idx + 1]) << 16) |
+                    (UInt32(buffer[idx + 2]) << 8) |
+                    UInt32(buffer[idx + 3])
+                guard rawLen <= UInt32(Self.hardCapBytes) else { reset(); break }
+                payloadLength = Int(rawLen)
+            } else {
+                let idx = buffer.startIndex + lengthOffset
+                payloadLength = (Int(buffer[idx]) << 8) | Int(buffer[idx + 1])
+            }
+
+            if isCompressed {
+                let sizeFieldBytes = (version == 2) ? 4 : 2
+                if payloadLength < sizeFieldBytes {
+                    reset()
+                    break
+                }
+            }
+
+            var frameLength = framePrefix + payloadLength
+            if hasRecipient { frameLength += BitchatBinaryProtocol.recipientIDSize }
+            if hasSignature { frameLength += BitchatBinaryProtocol.signatureSize }
+
+            if hasRoute {
+                let routeCountOffset = framePrefix + (hasRecipient ? BitchatBinaryProtocol.recipientIDSize : 0)
+                guard buffer.count > routeCountOffset else { break }
+                let routeCount = Int(buffer[buffer.startIndex + routeCountOffset])
+                frameLength += 1 + routeCount * BitchatBinaryProtocol.senderIDSize
+            }
+
+            guard frameLength > 0, frameLength <= Self.hardCapBytes else {
+                reset()
+                break
+            }
+
+            if buffer.count < frameLength {
+                if pendingStartedNs == nil || frameLength != pendingExpectedLength {
+                    pendingStartedNs = nowNs
+                    pendingExpectedLength = frameLength
+                } else if let started = pendingStartedNs, nowNs &- started >= Self.stallResetNs {
+                    reset()
+                }
+                break
+            }
+
+            pendingStartedNs = nil
+            pendingExpectedLength = 0
+            frames.append(Data(buffer.prefix(frameLength)))
+            buffer.removeFirst(frameLength)
+            _ = discardLeadingPaddingIfPresent()
+        }
+
+        _ = discardLeadingPaddingIfPresent()
+        if !buffer.isEmpty && buffer.allSatisfy({ $0 == 0 }) {
+            reset()
+        }
+        return frames
+    }
+}
+
+/// Dual-role CoreBluetooth BLE mesh transport (CBCentralManager + CBPeripheralManager)
+/// wire-compatible with bitchat iOS and Android.
+///
+/// Strictly screen-scoped: starts advertising/scanning only while `start` is active
+/// and tears down every connection, service, and scan cleanly in `stop`.
+final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Sendable {
+    private static let maxPeripheralLinks = 6
+    private static let maxPendingWritesPerLink = 64
+    private static let maxPendingNotifications = 128
+    private static let maxInboundWriteBufferBytes = 65_536
+    private static let defaultSafeIOSFrameBytes = 182
+    private static let maxSupportedFrameBytes = 509
+
+    private final class PeripheralLink {
+        let peripheral: CBPeripheral
+        var characteristic: CBCharacteristic?
+        var isConnected = false
+        var isReady = false
+        var rssi: Int?
+        var assembler = BitchatNotificationStreamAssembler()
+        var pendingWrites: [Data] = []
+
+        init(peripheral: CBPeripheral, rssi: Int?) {
+            self.peripheral = peripheral
+            self.rssi = rssi
+        }
+    }
+
+    private struct PendingNotification {
+        let data: Data
+        let central: CBCentral
+    }
+
+    private let bleQueue = DispatchQueue(label: "com.cashu.me.bitchat.ble", qos: .userInitiated)
+    private let stateLock = NSLock()
+
+    private weak var listener: MeshTransportListener?
+    private var isActive = false
+    private var localPeerId: String = ""
+
+    private var centralManager: CBCentralManager?
+    private var peripheralManager: CBPeripheralManager?
+    private var localCharacteristic: CBMutableCharacteristic?
+    private var serviceAdded = false
+
+    // Central-role links (keyed by peripheral.identifier.uuidString)
+    private var peripheralLinks: [String: PeripheralLink] = [:]
+    private var connectingIds: Set<String> = []
+    private var connectFailures: [String: (count: Int, nextAllowed: Date)] = [:]
+
+    // Peripheral-role links (keyed by central.identifier.uuidString)
+    private var subscribedCentrals: [String: CBCentral] = [:]
+    private var pendingNotifications: [PendingNotification] = []
+    private var inboundWriteBuffers: [String: Data] = [:]
+
+    // Atomic snapshots readable without blocking bleQueue
+    private var cachedConnectedCount: Int = 0
+    private var cachedMaxFrameBytes: Int = CoreBluetoothMeshTransport.defaultSafeIOSFrameBytes
+
+    func setListener(_ listener: MeshTransportListener?) {
+        stateLock.withLock { self.listener = listener }
+    }
+
+    func start(localPeerId: String) -> Bool {
+        let auth = CBManager.authorization
+        if auth == .denied || auth == .restricted {
+            return false
+        }
+
+        bleQueue.sync {
+            if isActive { return }
+            self.localPeerId = localPeerId
+            self.isActive = true
+            self.serviceAdded = false
+            self.peripheralLinks.removeAll()
+            self.connectingIds.removeAll()
+            self.connectFailures.removeAll()
+            self.subscribedCentrals.removeAll()
+            self.pendingNotifications.removeAll()
+            self.inboundWriteBuffers.removeAll()
+            self.updateCachedMetricsLocked()
+
+            let centralOpts: [String: Any] = [CBCentralManagerOptionShowPowerAlertKey: false]
+            let peripheralOpts: [String: Any] = [CBPeripheralManagerOptionShowPowerAlertKey: false]
+            self.centralManager = CBCentralManager(delegate: self, queue: bleQueue, options: centralOpts)
+            self.peripheralManager = CBPeripheralManager(delegate: self, queue: bleQueue, options: peripheralOpts)
+        }
+        return true
+    }
+
+    func stop() {
+        bleQueue.sync {
+            guard isActive else { return }
+            isActive = false
+
+            if let central = centralManager {
+                if central.state == .poweredOn {
+                    central.stopScan()
+                    for link in peripheralLinks.values {
+                        central.cancelPeripheralConnection(link.peripheral)
+                    }
+                }
+                central.delegate = nil
+            }
+            centralManager = nil
+
+            if let peripheral = peripheralManager {
+                if peripheral.state == .poweredOn {
+                    peripheral.stopAdvertising()
+                    peripheral.removeAllServices()
+                }
+                peripheral.delegate = nil
+            }
+            peripheralManager = nil
+            localCharacteristic = nil
+            serviceAdded = false
+
+            peripheralLinks.removeAll()
+            connectingIds.removeAll()
+            connectFailures.removeAll()
+            subscribedCentrals.removeAll()
+            pendingNotifications.removeAll()
+            inboundWriteBuffers.removeAll()
+            updateCachedMetricsLocked()
+        }
+    }
+
+    @discardableResult
+    func sendToAll(_ data: Data, excludeLinkId: String? = nil) -> Bool {
+        bleQueue.sync {
+            guard isActive else { return false }
+            var anySent = false
+
+            for (uuid, link) in peripheralLinks {
+                let linkId = "p:\(uuid)"
+                if linkId == excludeLinkId { continue }
+                if sendToPeripheralLinkLocked(link, data: data) {
+                    anySent = true
+                }
+            }
+
+            for (uuid, central) in subscribedCentrals {
+                let linkId = "c:\(uuid)"
+                if linkId == excludeLinkId { continue }
+                if sendToCentralLocked(central, data: data) {
+                    anySent = true
+                }
+            }
+
+            return anySent
+        }
+    }
+
+    @discardableResult
+    func sendToLink(_ linkId: String, data: Data) -> Bool {
+        bleQueue.sync {
+            guard isActive else { return false }
+            if linkId.hasPrefix("p:") {
+                let uuid = String(linkId.dropFirst(2))
+                guard let link = peripheralLinks[uuid] else { return false }
+                return sendToPeripheralLinkLocked(link, data: data)
+            } else if linkId.hasPrefix("c:") {
+                let uuid = String(linkId.dropFirst(2))
+                guard let central = subscribedCentrals[uuid] else { return false }
+                return sendToCentralLocked(central, data: data)
+            }
+            return false
+        }
+    }
+
+    func connectedLinkCount() -> Int {
+        stateLock.withLock { cachedConnectedCount }
+    }
+
+    func maxFrameBytes() -> Int {
+        stateLock.withLock { cachedMaxFrameBytes }
+    }
+
+    // MARK: - Private helpers (bleQueue)
+
+    private func currentListener() -> MeshTransportListener? {
+        stateLock.withLock { listener }
+    }
+
+    private func updateCachedMetricsLocked() {
+        let readyPeripherals = peripheralLinks.values.filter { $0.isReady && $0.peripheral.state == .connected }
+        let count = readyPeripherals.count + subscribedCentrals.count
+
+        var minCap = Self.maxSupportedFrameBytes
+        var foundLink = false
+        for link in readyPeripherals {
+            let cap = link.peripheral.maximumWriteValueLength(for: .withoutResponse)
+            if cap > 0 {
+                minCap = min(minCap, cap)
+                foundLink = true
+            }
+        }
+        for central in subscribedCentrals.values {
+            let cap = central.maximumUpdateValueLength
+            if cap > 0 {
+                minCap = min(minCap, cap)
+                foundLink = true
+            }
+        }
+        let resolvedCap: Int
+        if foundLink {
+            resolvedCap = max(BitchatFragmentReassembler.minFragmentWireBytes, min(minCap, Self.maxSupportedFrameBytes))
+        } else {
+            resolvedCap = Self.defaultSafeIOSFrameBytes
+        }
+
+        stateLock.withLock {
+            cachedConnectedCount = count
+            cachedMaxFrameBytes = resolvedCap
+        }
+    }
+
+    private func sendToPeripheralLinkLocked(_ link: PeripheralLink, data: Data) -> Bool {
+        guard link.isReady,
+              link.peripheral.state == .connected,
+              let characteristic = link.characteristic
+        else { return false }
+
+        if characteristic.properties.contains(.writeWithoutResponse) {
+            if link.pendingWrites.isEmpty && link.peripheral.canSendWriteWithoutResponse {
+                link.peripheral.writeValue(data, for: characteristic, type: .withoutResponse)
+                return true
+            }
+            if link.pendingWrites.count >= Self.maxPendingWritesPerLink {
+                link.pendingWrites.removeFirst()
+            }
+            link.pendingWrites.append(data)
+            drainPeripheralWritesLocked(link)
+            return true
+        } else if characteristic.properties.contains(.write) {
+            link.peripheral.writeValue(data, for: characteristic, type: .withResponse)
+            return true
+        }
+        return false
+    }
+
+    private func drainPeripheralWritesLocked(_ link: PeripheralLink) {
+        guard link.isReady,
+              link.peripheral.state == .connected,
+              let characteristic = link.characteristic
+        else { return }
+        while !link.pendingWrites.isEmpty && link.peripheral.canSendWriteWithoutResponse {
+            let next = link.pendingWrites.removeFirst()
+            link.peripheral.writeValue(next, for: characteristic, type: .withoutResponse)
+        }
+    }
+
+    private func sendToCentralLocked(_ central: CBCentral, data: Data) -> Bool {
+        guard let peripheral = peripheralManager,
+              peripheral.state == .poweredOn,
+              let characteristic = localCharacteristic
+        else { return false }
+
+        if pendingNotifications.isEmpty {
+            if peripheral.updateValue(data, for: characteristic, onSubscribedCentrals: [central]) {
+                return true
+            }
+        }
+        if pendingNotifications.count >= Self.maxPendingNotifications {
+            pendingNotifications.removeFirst()
+        }
+        pendingNotifications.append(PendingNotification(data: data, central: central))
+        drainPendingNotificationsLocked()
+        return true
+    }
+
+    private func drainPendingNotificationsLocked() {
+        guard let peripheral = peripheralManager,
+              peripheral.state == .poweredOn,
+              let characteristic = localCharacteristic
+        else { return }
+
+        while !pendingNotifications.isEmpty {
+            let next = pendingNotifications[0]
+            guard subscribedCentrals[next.central.identifier.uuidString] != nil else {
+                pendingNotifications.removeFirst()
+                continue
+            }
+            let sent = peripheral.updateValue(
+                next.data,
+                for: characteristic,
+                onSubscribedCentrals: [next.central]
+            )
+            if sent {
+                pendingNotifications.removeFirst()
+            } else {
+                break
+            }
+        }
+    }
+
+    private func startScanningLocked() {
+        guard isActive, let central = centralManager, central.state == .poweredOn else { return }
+        central.scanForPeripherals(
+            withServices: [BitchatBleConstants.serviceUUID],
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
+        )
+    }
+
+    private func setupPeripheralServiceLocked() {
+        guard isActive, let peripheral = peripheralManager, peripheral.state == .poweredOn else { return }
+        peripheral.removeAllServices()
+        serviceAdded = false
+
+        let char = CBMutableCharacteristic(
+            type: BitchatBleConstants.characteristicUUID,
+            properties: [.notify, .write, .writeWithoutResponse, .read],
+            value: nil,
+            permissions: [.readable, .writeable]
+        )
+        localCharacteristic = char
+
+        let service = CBMutableService(type: BitchatBleConstants.serviceUUID, primary: true)
+        service.characteristics = [char]
+        peripheral.add(service)
+    }
+
+    private func startAdvertisingLocked() {
+        guard isActive, serviceAdded, let peripheral = peripheralManager, peripheral.state == .poweredOn else { return }
+        if !peripheral.isAdvertising {
+            peripheral.startAdvertising([
+                CBAdvertisementDataServiceUUIDsKey: [BitchatBleConstants.serviceUUID],
+            ])
+        }
+    }
+
+    private func handleBluetoothPoweredOffLocked() {
+        guard isActive else { return }
+        isActive = false
+        peripheralLinks.removeAll()
+        connectingIds.removeAll()
+        subscribedCentrals.removeAll()
+        pendingNotifications.removeAll()
+        inboundWriteBuffers.removeAll()
+        localCharacteristic = nil
+        serviceAdded = false
+        updateCachedMetricsLocked()
+
+        let cb = currentListener()
+        DispatchQueue.global(qos: .userInitiated).async {
+            cb?.onBluetoothDisabled()
+        }
+    }
+
+    private func recordConnectFailureLocked(uuid: String) {
+        let prev = connectFailures[uuid]?.count ?? 0
+        let count = prev + 1
+        let delay = min(pow(2.0, Double(count - 1)), 15.0)
+        connectFailures[uuid] = (count, Date().addingTimeInterval(delay))
+    }
+
+    private func deliverFrame(_ raw: Data, linkId: String, rssi: Int?) {
+        guard isActive else { return }
+        let frame = InboundMeshFrame(rawBytes: raw, linkId: linkId, rssi: rssi)
+        currentListener()?.onFrameReceived(frame)
+    }
+}
+
+// MARK: - CBCentralManagerDelegate
+
+extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard isActive else { return }
+        switch central.state {
+        case .poweredOn:
+            startScanningLocked()
+        case .poweredOff:
+            handleBluetoothPoweredOffLocked()
+        case .unauthorized, .unsupported:
+            let cb = currentListener()
+            DispatchQueue.global(qos: .userInitiated).async {
+                cb?.onTransportError(reason: "Bluetooth unavailable")
+            }
+        case .resetting, .unknown:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    func centralManager(
+        _ central: CBCentralManager,
+        didDiscover peripheral: CBPeripheral,
+        advertisementData: [String: Any],
+        rssi RSSI: NSNumber
+    ) {
+        guard isActive else { return }
+        let uuid = peripheral.identifier.uuidString
+        let rssiValue = RSSI.intValue != 127 ? RSSI.intValue : nil
+
+        if let existing = peripheralLinks[uuid] {
+            if let rssiValue { existing.rssi = rssiValue }
+            if existing.isConnected || connectingIds.contains(uuid) {
+                return
+            }
+        }
+
+        if let failure = connectFailures[uuid], Date() < failure.nextAllowed {
+            return
+        }
+
+        let activeCount = peripheralLinks.values.filter { $0.isConnected }.count + connectingIds.count
+        guard activeCount < Self.maxPeripheralLinks else { return }
+
+        let link = peripheralLinks[uuid] ?? PeripheralLink(peripheral: peripheral, rssi: rssiValue)
+        if let rssiValue { link.rssi = rssiValue }
+        peripheralLinks[uuid] = link
+        connectingIds.insert(uuid)
+        peripheral.delegate = self
+        central.connect(peripheral, options: nil)
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard isActive else {
+            central.cancelPeripheralConnection(peripheral)
+            return
+        }
+        let uuid = peripheral.identifier.uuidString
+        connectingIds.remove(uuid)
+        connectFailures.removeValue(forKey: uuid)
+
+        let link = peripheralLinks[uuid] ?? PeripheralLink(peripheral: peripheral, rssi: nil)
+        link.isConnected = true
+        link.isReady = false
+        link.characteristic = nil
+        link.assembler.reset()
+        peripheralLinks[uuid] = link
+
+        peripheral.delegate = self
+        peripheral.discoverServices([BitchatBleConstants.serviceUUID])
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        let uuid = peripheral.identifier.uuidString
+        connectingIds.remove(uuid)
+        peripheralLinks.removeValue(forKey: uuid)
+        recordConnectFailureLocked(uuid: uuid)
+        updateCachedMetricsLocked()
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        let uuid = peripheral.identifier.uuidString
+        connectingIds.remove(uuid)
+        let wasReady = peripheralLinks.removeValue(forKey: uuid)?.isReady == true
+        if error != nil {
+            recordConnectFailureLocked(uuid: uuid)
+        } else {
+            connectFailures[uuid] = (1, Date().addingTimeInterval(0.6))
+        }
+        updateCachedMetricsLocked()
+
+        if wasReady {
+            currentListener()?.onLinkClosed(linkId: "p:\(uuid)")
+        }
+
+        if isActive && central.state == .poweredOn {
+            bleQueue.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                self?.startScanningLocked()
+            }
+        }
+    }
+}
+
+// MARK: - CBPeripheralDelegate
+
+extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard isActive else { return }
+        if error != nil {
+            centralManager?.cancelPeripheralConnection(peripheral)
+            return
+        }
+        guard let service = peripheral.services?.first(where: { $0.uuid == BitchatBleConstants.serviceUUID }) else {
+            centralManager?.cancelPeripheralConnection(peripheral)
+            return
+        }
+        peripheral.discoverCharacteristics([BitchatBleConstants.characteristicUUID], for: service)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard isActive, error == nil else { return }
+        guard let char = service.characteristics?.first(where: { $0.uuid == BitchatBleConstants.characteristicUUID }) else {
+            centralManager?.cancelPeripheralConnection(peripheral)
+            return
+        }
+        let uuid = peripheral.identifier.uuidString
+        guard let link = peripheralLinks[uuid] else { return }
+        link.characteristic = char
+
+        if char.properties.contains(.notify) {
+            peripheral.setNotifyValue(true, for: char)
+        } else {
+            link.isReady = true
+            updateCachedMetricsLocked()
+            currentListener()?.onLinkReady(linkId: "p:\(uuid)", rssi: link.rssi)
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        guard isActive, error == nil else { return }
+        let uuid = peripheral.identifier.uuidString
+        guard let link = peripheralLinks[uuid] else { return }
+        if characteristic.isNotifying && !link.isReady {
+            link.isReady = true
+            updateCachedMetricsLocked()
+            currentListener()?.onLinkReady(linkId: "p:\(uuid)", rssi: link.rssi)
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard isActive, error == nil, let data = characteristic.value, !data.isEmpty else { return }
+        let uuid = peripheral.identifier.uuidString
+        guard let link = peripheralLinks[uuid] else { return }
+
+        // Fast path: complete packet in a single notification (most common case on BLE)
+        if BitchatBinaryProtocol.decode(data) != nil {
+            link.assembler.reset()
+            deliverFrame(data, linkId: "p:\(uuid)", rssi: link.rssi)
+            return
+        }
+
+        let frames = link.assembler.append(data)
+        for frame in frames {
+            deliverFrame(frame, linkId: "p:\(uuid)", rssi: link.rssi)
+        }
+    }
+
+    func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        guard isActive else { return }
+        let uuid = peripheral.identifier.uuidString
+        guard let link = peripheralLinks[uuid] else { return }
+        drainPeripheralWritesLocked(link)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
+        guard isActive else { return }
+        if invalidatedServices.contains(where: { $0.uuid == BitchatBleConstants.serviceUUID }) {
+            let uuid = peripheral.identifier.uuidString
+            if let link = peripheralLinks[uuid] {
+                link.characteristic = nil
+                link.isReady = false
+                link.assembler.reset()
+            }
+            updateCachedMetricsLocked()
+            peripheral.discoverServices([BitchatBleConstants.serviceUUID])
+        }
+    }
+}
+
+// MARK: - CBPeripheralManagerDelegate
+
+extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
+    func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+        guard isActive else { return }
+        switch peripheral.state {
+        case .poweredOn:
+            setupPeripheralServiceLocked()
+        case .poweredOff:
+            handleBluetoothPoweredOffLocked()
+        case .unauthorized, .unsupported, .resetting, .unknown:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        guard isActive, error == nil else { return }
+        serviceAdded = true
+        startAdvertisingLocked()
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
+        guard isActive else { return }
+        let uuid = central.identifier.uuidString
+        subscribedCentrals[uuid] = central
+        updateCachedMetricsLocked()
+        currentListener()?.onLinkReady(linkId: "c:\(uuid)", rssi: nil)
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
+        let uuid = central.identifier.uuidString
+        subscribedCentrals.removeValue(forKey: uuid)
+        inboundWriteBuffers.removeValue(forKey: uuid)
+        pendingNotifications.removeAll { $0.central.identifier.uuidString == uuid }
+        updateCachedMetricsLocked()
+        currentListener()?.onLinkClosed(linkId: "c:\(uuid)")
+
+        if isActive && peripheral.state == .poweredOn && !peripheral.isAdvertising {
+            startAdvertisingLocked()
+        }
+    }
+
+    func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
+        guard isActive else { return }
+        drainPendingNotificationsLocked()
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+        // Always respond immediately so the central never times out.
+        for request in requests {
+            peripheral.respond(to: request, withResult: .success)
+        }
+        guard isActive else { return }
+
+        let grouped = Dictionary(grouping: requests, by: { $0.central.identifier.uuidString })
+        for (centralUUID, group) in grouped {
+            let sorted = group.sorted { $0.offset < $1.offset }
+            guard let firstReq = sorted.first else { continue }
+
+            // Track the writing central so replies can reach it even if subscription raced.
+            if subscribedCentrals[centralUUID] == nil {
+                subscribedCentrals[centralUUID] = firstReq.central
+                updateCachedMetricsLocked()
+            }
+
+            if sorted.count == 1 && firstReq.offset == 0, let raw = firstReq.value, !raw.isEmpty {
+                if BitchatBinaryProtocol.decode(raw) != nil {
+                    inboundWriteBuffers.removeValue(forKey: centralUUID)
+                    deliverFrame(raw, linkId: "c:\(centralUUID)", rssi: nil)
+                    continue
+                }
+            }
+
+            var buffer = inboundWriteBuffers[centralUUID] ?? Data()
+            for req in sorted {
+                guard let chunk = req.value, !chunk.isEmpty else { continue }
+                let offset = req.offset
+                let end = offset + chunk.count
+                guard end <= Self.maxInboundWriteBufferBytes else {
+                    buffer.removeAll()
+                    break
+                }
+                if offset == 0 {
+                    buffer = chunk
+                } else if offset == buffer.count {
+                    buffer.append(chunk)
+                } else if offset < buffer.count {
+                    if end > buffer.count {
+                        buffer.append(Data(repeating: 0, count: end - buffer.count))
+                    }
+                    buffer.replaceSubrange(offset..<end, with: chunk)
+                } else {
+                    buffer.append(Data(repeating: 0, count: offset - buffer.count))
+                    buffer.append(chunk)
+                }
+            }
+
+            if !buffer.isEmpty && BitchatBinaryProtocol.decode(buffer) != nil {
+                inboundWriteBuffers.removeValue(forKey: centralUUID)
+                deliverFrame(buffer, linkId: "c:\(centralUUID)", rssi: nil)
+            } else if buffer.isEmpty {
+                inboundWriteBuffers.removeValue(forKey: centralUUID)
+            } else {
+                inboundWriteBuffers[centralUUID] = buffer
+            }
+        }
+    }
+}

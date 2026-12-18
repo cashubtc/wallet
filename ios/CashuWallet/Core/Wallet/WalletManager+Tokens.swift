@@ -118,7 +118,7 @@ extension WalletManager {
     /// Holds one repository lease across transaction attribution, redemption,
     /// and post-receive mint setup. This is the critical receive workflow used
     /// both by the review screen and automatic Cashu Request claims.
-    private func performTokenReceive(
+    func performTokenReceive(
         tokenString: String
     ) async throws -> (amount: UInt64, transactionID: String?, mintURL: String?) {
         let recoveryContext: (mintURL: String, unit: Cdk.CurrencyUnit)? = {

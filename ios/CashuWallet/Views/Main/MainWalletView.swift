@@ -909,6 +909,12 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             SendView()
                 .environmentObject(walletManager)
                 .presentationDetents([.large])
+        case .nearbyPay:
+            NearbyPaySheet(
+                onBack: { navigationManager.activeWalletSheet = .send(prefill: nil) },
+                onClose: { navigationManager.activeWalletSheet = nil }
+            )
+            .environmentObject(walletManager)
         case .receiveLightning:
             // The request owns its compact detent; amount entry remains large.
             ReceiveLightningView()
@@ -957,6 +963,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                 navigationManager.present(.cover(.receiveToken(token)))
             },
             onSendEcash: { navigationManager.activeWalletSheet = .sendEcash },
+            onNearbyPay: { navigationManager.activeWalletSheet = .nearbyPay },
             onRoutePayment: { destination, explanation in
                 navigationManager.present(.sheet(.sendAmount(destination, explanation: explanation)))
             },
