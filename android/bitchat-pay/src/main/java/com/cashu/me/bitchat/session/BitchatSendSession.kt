@@ -16,6 +16,7 @@ import com.cashu.me.bitchat.protocol.CashuPaymentTokenPayload
 import com.cashu.me.bitchat.protocol.NoisePayload
 import com.cashu.me.bitchat.protocol.NoisePayloadType
 import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
+import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.protocol.PaymentReceiptStatus
 import com.cashu.me.bitchat.store.RememberedPeerStore
 import kotlinx.coroutines.CompletableDeferred
@@ -148,6 +149,7 @@ class BitchatSendSession(
                         phase = BitchatSendPhase.Scanning,
                         localNickname = cleanNick,
                         error = null,
+                        rejection = null,
                     )
                 } else {
                     current
@@ -208,6 +210,7 @@ class BitchatSendSession(
                 confirmedOffer = null,
                 message = "Securing Noise session…",
                 error = null,
+                rejection = null,
             )
         }
 
@@ -263,6 +266,7 @@ class BitchatSendSession(
                             confirmedOffer = offer,
                             message = null,
                             error = null,
+                            rejection = null,
                         )
                     }
                 } else {
@@ -307,6 +311,7 @@ class BitchatSendSession(
                 confirmedOffer = null,
                 message = null,
                 error = null,
+                rejection = null,
                 nearbyRequests = sortedNearby(),
             )
         }
@@ -348,6 +353,7 @@ class BitchatSendSession(
                     phase = BitchatSendPhase.Sending,
                     message = "Sending encrypted ecash…",
                     error = null,
+                    rejection = null,
                 )
             }
 
@@ -429,7 +435,7 @@ class BitchatSendSession(
                             paidUnit = unit,
                             paidMintUrl = mintUrl,
                             receiptAcknowledged = true,
-                            message = receipt.message ?: "Payment received",
+                            message = null,
                             nearbyRequests = sortedNearby(),
                         )
                     }
@@ -439,7 +445,8 @@ class BitchatSendSession(
                     mutableState.update { current ->
                         current.copy(
                             phase = BitchatSendPhase.Failure,
-                            error = receipt.message ?: "Receiver rejected the payment.",
+                            error = null,
+                            rejection = receipt.reason ?: PaymentReceiptReason.UNSPECIFIED,
                         )
                     }
                     false
@@ -510,6 +517,7 @@ class BitchatSendSession(
                 current.copy(
                     phase = BitchatSendPhase.Failure,
                     error = reason,
+                    rejection = null,
                 )
             }
         }

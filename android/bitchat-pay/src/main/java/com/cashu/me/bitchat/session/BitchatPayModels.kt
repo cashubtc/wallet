@@ -1,5 +1,6 @@
 package com.cashu.me.bitchat.session
 
+import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.store.PeerTrustState
 
 /**
@@ -90,6 +91,8 @@ data class BitchatSendState(
     val confirmedOffer: NearbyPaymentRequest? = null,
     val message: String? = null,
     val error: String? = null,
+    /** Set when the receiver rejected the payment; the UI renders its own words for it. */
+    val rejection: PaymentReceiptReason? = null,
     val paidAmount: Long? = null,
     val paidUnit: String = "sat",
     val paidMintUrl: String? = null,
@@ -109,7 +112,13 @@ sealed interface TokenSettlementResult {
         val transactionId: String?,
     ) : TokenSettlementResult
 
-    data class Rejected(val reason: String) : TokenSettlementResult
+    /**
+     * [message] is shown on this device only; [reason] is all the sender learns.
+     */
+    data class Rejected(
+        val message: String,
+        val reason: PaymentReceiptReason = PaymentReceiptReason.UNSPECIFIED,
+    ) : TokenSettlementResult
 }
 
 /**

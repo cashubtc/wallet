@@ -24,6 +24,7 @@ import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendSession
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.BitchatTokenSettlementHandler
+import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.session.TokenSettlementResult
 import com.cashu.me.bitchat.store.FileRememberedPeerPersistence
 import com.cashu.me.bitchat.store.RememberedBitchatPeer
@@ -329,24 +330,40 @@ class BitchatPaymentCoordinator(
         onStage: (BitchatReceivePhase, String) -> Unit,
     ): TokenSettlementResult {
         val ctx = activeReceiveContext
-            ?: return TokenSettlementResult.Rejected("No active payment request.")
+            ?: return TokenSettlementResult.Rejected("No active payment request.", PaymentReceiptReason.REQUEST_INACTIVE)
         if (ctx.request.id != requestId) {
-            return TokenSettlementResult.Rejected("Payment request no longer matches.")
+            return TokenSettlementResult.Rejected("Payment request no longer matches.", PaymentReceiptReason.REQUEST_INACTIVE)
+        }
+        onStage(BitchatReceivePhase.Validating, "Checking payment")
+        val tokenString = TokenParser.extractToken(rawToken) ?: rawToken.trim()
+        val token = try {
+            CdkToken.decode(tokenString)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            return TokenSettlementResult.Rejected(
+                e.userFacingWalletMessage.ifBlank { "The payment could not be received." },
+                PaymentReceiptReason.INVALID_TOKEN,
+            )
         }
         return try {
-            onStage(BitchatReceivePhase.Validating, "Checking payment")
-            val tokenString = TokenParser.extractToken(rawToken) ?: rawToken.trim()
-            val token = CdkToken.decode(tokenString)
             val sourceMint = normalizeNfcMint(token.mintUrl().url)
             val unit = token.unit()?.toDomainUnit() ?: "sat"
             val grossAmount = token.value().value.toLong()
-            val route = validateNfcReceiveTerms(
-                request = ctx.request,
-                sourceMint = sourceMint,
-                tokenUnit = unit,
-                grossAmount = grossAmount,
-                settlementMint = ctx.settlementMint,
-            )
+            val route = try {
+                validateNfcReceiveTerms(
+                    request = ctx.request,
+                    sourceMint = sourceMint,
+                    tokenUnit = unit,
+                    grossAmount = grossAmount,
+                    settlementMint = ctx.settlementMint,
+                )
+            } catch (e: IllegalArgumentException) {
+                return TokenSettlementResult.Rejected(
+                    e.message ?: "The payment could not be received.",
+                    PaymentReceiptReason.TERMS_NOT_MET,
+                )
+            }
             val fingerprint = "bitchat:" + sha256Prefix16(tokenString)
             // Complete mint redemption + request attachment non-cancellably so a transient
             // lifecycle pause/dialog never strands redeemed proofs without a receipt.
@@ -378,7 +395,10 @@ class BitchatPaymentCoordinator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            TokenSettlementResult.Rejected(e.userFacingWalletMessage.ifBlank { "The payment could not be received." })
+            TokenSettlementResult.Rejected(
+                e.userFacingWalletMessage.ifBlank { "The payment could not be received." },
+                PaymentReceiptReason.NOT_CLAIMED,
+            )
         }
     }
 

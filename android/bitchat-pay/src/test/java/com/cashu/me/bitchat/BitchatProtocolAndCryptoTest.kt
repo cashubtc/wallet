@@ -14,6 +14,7 @@ import com.cashu.me.bitchat.protocol.FragmentReassembler
 import com.cashu.me.bitchat.protocol.IdentityAnnouncement
 import com.cashu.me.bitchat.protocol.MessageType
 import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
+import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.protocol.PaymentReceiptStatus
 import com.cashu.me.bitchat.protocol.SpecialRecipients
 import org.junit.Assert.assertArrayEquals
@@ -148,8 +149,31 @@ class BitchatProtocolAndCryptoTest {
         val tok = CashuPaymentTokenPayload("r1", bigToken)
         assertEquals(tok, CashuPaymentTokenPayload.decode(tok.encode()!!))
 
-        val receipt = CashuPaymentReceiptPayload("r1", PaymentReceiptStatus.ACCEPTED, 420L, "Payment received")
+        val receipt = CashuPaymentReceiptPayload("r1", PaymentReceiptStatus.ACCEPTED, 420L)
         assertEquals(receipt, CashuPaymentReceiptPayload.decode(receipt.encode()!!))
+
+        val rejected = CashuPaymentReceiptPayload(
+            "r1",
+            PaymentReceiptStatus.REJECTED,
+            reason = PaymentReceiptReason.TERMS_NOT_MET,
+        )
+        assertEquals(rejected, CashuPaymentReceiptPayload.decode(rejected.encode()!!))
+    }
+
+    @Test
+    fun `receipts carry reason codes, never peer text`() {
+        // [0x01 len "r1"][0x02 len REJECTED][0x05 len reason]
+        fun receiptWith(vararg tail: Byte) =
+            byteArrayOf(0x01, 0x02, 'r'.code.toByte(), '1'.code.toByte(), 0x02, 0x01, 0x02, *tail)
+
+        // A code from a newer peer reads as unspecified instead of failing the receipt.
+        assertEquals(
+            PaymentReceiptReason.UNSPECIFIED,
+            CashuPaymentReceiptPayload.decode(receiptWith(0x05, 0x01, 0x7F))?.reason,
+        )
+        // The retired free-text field is refused outright.
+        val text = "Send it again".encodeToByteArray()
+        assertNull(CashuPaymentReceiptPayload.decode(receiptWith(0x04, 0x00, text.size.toByte(), *text)))
     }
 
     @Test

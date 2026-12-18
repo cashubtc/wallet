@@ -1,5 +1,7 @@
 package com.cashu.me.ui.bitchat
 
+import com.cashu.me.bitchat.protocol.PaymentReceiptReason
+
 /**
  * Every word the Nearby feature shows or speaks, in one place (the contract
  * lives in docs/product/copy-guidance.md, "Nearby"). The user-facing name is
@@ -83,6 +85,19 @@ internal object BitchatCopy {
     const val CouldNotConnect = "Couldn't connect"
     const val PaymentFailed = "Payment failed"
     const val PaymentFailedFallback = "The payment could not be sent."
+
+    /**
+     * The receiver's rejection, in this device's words. Peers send only a code
+     * (see PaymentReceiptReason); their text never reaches this screen.
+     */
+    fun rejection(reason: PaymentReceiptReason): String = when (reason) {
+        PaymentReceiptReason.REQUEST_INACTIVE -> "They're no longer asking for this payment."
+        PaymentReceiptReason.RECEIVER_BUSY -> "They're receiving another payment. Try again in a moment."
+        PaymentReceiptReason.INVALID_TOKEN -> "Their wallet couldn't read the payment."
+        PaymentReceiptReason.TERMS_NOT_MET -> "The payment didn't match their request."
+        PaymentReceiptReason.NOT_CLAIMED -> "Their wallet couldn't claim the payment."
+        PaymentReceiptReason.UNSPECIFIED -> "They couldn't accept the payment."
+    }
     const val TryAgain = "Try Again"
     const val Done = "Done"
     const val To = "To"

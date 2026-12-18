@@ -262,6 +262,7 @@ are already on their row, so no caption repeats them.
 | Review, can't pay | "Can't pay this request" / the sat-only line; "No accepted mint" / "They only accept mints you haven't added."; "Not enough balance." / "This mint holds {balance}." |
 | Pay button | "Pay {amount}" |
 | Status | "Processing…"; "Payment sent"; "Payment sent" + "Not confirmed yet." (pending clock); "Couldn't connect" (caution); "Payment failed" + Try Again / Done |
+| Status, receiver declined | "Payment failed" + one of: "They're no longer asking for this payment." / "They're receiving another payment. Try again in a moment." / "Their wallet couldn't read the payment." / "The payment didn't match their request." / "Their wallet couldn't claim the payment." / "They couldn't accept the payment." |
 | Receiver pill, idle | "{your name}" (TalkBack: "Visible nearby as {name}. Edit name") |
 | Receiver pill, connected | "{sender name} connected · 243 593", or "Sender connected · 243 593" |
 | Receiver pill, setup | "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby" |
@@ -278,6 +279,9 @@ Rules this generalizes to:
 - **Trust is a glyph and, when it warns, words** — never a colour alone.
 - **Reuse the payment words.** Nearby's review and status say exactly what
   Send's do; a person paying should not learn a second vocabulary.
+- **Peers send codes, never words.** A receiver's reply says why it declined
+  with a reason code; the sender's phone picks its own sentence. Text from
+  another device never reaches the screen.
 
 Android holds these strings in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`).
 

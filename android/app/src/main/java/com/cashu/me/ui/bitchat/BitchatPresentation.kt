@@ -136,7 +136,8 @@ internal object BitchatPresentation {
     /** One line under the title, only when it says something the glyph can't. */
     fun statusDetail(state: BitchatSendState): String? = when (state.phase) {
         BitchatSendPhase.Success -> if (state.receiptAcknowledged) null else BitchatCopy.NotConfirmed
-        BitchatSendPhase.Failure -> state.error ?: BitchatCopy.PaymentFailedFallback
+        BitchatSendPhase.Failure ->
+            state.rejection?.let(BitchatCopy::rejection) ?: state.error ?: BitchatCopy.PaymentFailedFallback
         else -> null
     }
 

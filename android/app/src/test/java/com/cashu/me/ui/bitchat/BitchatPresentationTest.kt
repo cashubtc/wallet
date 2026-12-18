@@ -1,5 +1,6 @@
 package com.cashu.me.ui.bitchat
 
+import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
 import com.cashu.me.bitchat.session.BitchatSendPhase
@@ -153,6 +154,23 @@ class BitchatPresentationTest {
         assertEquals("Payment failed", BitchatPresentation.statusTitle(afterOffer))
         assertEquals("Rejected.", BitchatPresentation.statusDetail(afterOffer))
         assertFalse(BitchatPresentation.failedBeforeOffer(afterOffer))
+    }
+
+    @Test
+    fun `a rejection is shown in this device's words`() {
+        val rejected = BitchatSendState(
+            phase = BitchatSendPhase.Failure,
+            confirmedOffer = request("a"),
+            rejection = PaymentReceiptReason.RECEIVER_BUSY,
+        )
+        assertEquals("Payment failed", BitchatPresentation.statusTitle(rejected))
+        assertEquals(
+            "They're receiving another payment. Try again in a moment.",
+            BitchatPresentation.statusDetail(rejected),
+        )
+        PaymentReceiptReason.entries.forEach { reason ->
+            assertTrue(BitchatCopy.rejection(reason).isNotBlank())
+        }
     }
 
     @Test

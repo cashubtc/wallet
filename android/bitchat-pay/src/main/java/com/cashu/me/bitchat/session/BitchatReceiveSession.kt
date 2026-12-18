@@ -17,6 +17,7 @@ import com.cashu.me.bitchat.protocol.CashuPaymentTokenPayload
 import com.cashu.me.bitchat.protocol.MessageType
 import com.cashu.me.bitchat.protocol.NoisePayload
 import com.cashu.me.bitchat.protocol.NoisePayloadType
+import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.protocol.PaymentReceiptStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -323,7 +324,7 @@ class BitchatReceiveSession(
                         receipt = CashuPaymentReceiptPayload(
                             requestId = select.requestId,
                             status = PaymentReceiptStatus.REJECTED,
-                            message = "This payment request is no longer active.",
+                            reason = PaymentReceiptReason.REQUEST_INACTIVE,
                         ),
                     )
                 }
@@ -365,7 +366,7 @@ class BitchatReceiveSession(
                 receipt = CashuPaymentReceiptPayload(
                     requestId = tokenPayload.requestId,
                     status = PaymentReceiptStatus.REJECTED,
-                    message = "Payment request mismatch.",
+                    reason = PaymentReceiptReason.REQUEST_INACTIVE,
                 ),
             )
             return
@@ -378,7 +379,7 @@ class BitchatReceiveSession(
                 receipt = CashuPaymentReceiptPayload(
                     requestId = req.requestId,
                     status = PaymentReceiptStatus.REJECTED,
-                    message = "Invalid Cashu token.",
+                    reason = PaymentReceiptReason.INVALID_TOKEN,
                 ),
             )
             return
@@ -389,7 +390,7 @@ class BitchatReceiveSession(
                 receipt = CashuPaymentReceiptPayload(
                     requestId = req.requestId,
                     status = PaymentReceiptStatus.REJECTED,
-                    message = "Receiver is already processing a payment.",
+                    reason = PaymentReceiptReason.RECEIVER_BUSY,
                 ),
             )
             return
@@ -429,7 +430,6 @@ class BitchatReceiveSession(
                             requestId = req.requestId,
                             status = PaymentReceiptStatus.ACCEPTED,
                             amountReceived = outcome.amountReceived,
-                            message = "Payment received",
                         )
                         settledReceipts[idempotencyKey] = receipt
                         sendReceiptRedundantly(peerId, receipt)
@@ -452,14 +452,14 @@ class BitchatReceiveSession(
                         val receipt = CashuPaymentReceiptPayload(
                             requestId = req.requestId,
                             status = PaymentReceiptStatus.REJECTED,
-                            message = outcome.reason,
+                            reason = outcome.reason,
                         )
                         settledReceipts[idempotencyKey] = receipt
                         sendReceiptRedundantly(peerId, receipt)
                         mutableState.update { current ->
                             current.copy(
                                 phase = BitchatReceivePhase.Failure,
-                                message = outcome.reason,
+                                message = outcome.message,
                             )
                         }
                     }
@@ -471,7 +471,7 @@ class BitchatReceiveSession(
                 val receipt = CashuPaymentReceiptPayload(
                     requestId = req.requestId,
                     status = PaymentReceiptStatus.REJECTED,
-                    message = msg,
+                    reason = PaymentReceiptReason.NOT_CLAIMED,
                 )
                 settledReceipts[idempotencyKey] = receipt
                 runCatching { sendReceiptRedundantly(peerId, receipt) }

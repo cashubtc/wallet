@@ -275,27 +275,48 @@ enum class PaymentReceiptStatus(val code: Byte) {
 }
 
 /**
+ * Why a receiver rejected a payment. Only the code travels: each device renders
+ * its own words, so a peer can never put text on the other person's screen.
+ * Unknown codes from newer peers read as [UNSPECIFIED].
+ */
+enum class PaymentReceiptReason(val code: Byte) {
+    UNSPECIFIED(0x00),
+    /** The request was closed, replaced, or is not the one being paid. */
+    REQUEST_INACTIVE(0x01),
+    /** The receiver is already settling another payment. */
+    RECEIVER_BUSY(0x02),
+    /** The payload was not a readable Cashu token. */
+    INVALID_TOKEN(0x03),
+    /** Wrong mint, wrong unit, or less than the request asked for. */
+    TERMS_NOT_MET(0x04),
+    /** The token was valid but the mint would not redeem it. */
+    NOT_CLAIMED(0x05);
+
+    companion object {
+        fun fromCode(code: Byte): PaymentReceiptReason = entries.firstOrNull { it.code == code } ?: UNSPECIFIED
+    }
+}
+
+/**
  * Noise payload `CASHU_PAYMENT_RECEIPT (0x32)` — receiver's encrypted settlement result.
  */
 data class CashuPaymentReceiptPayload(
     val requestId: String,
     val status: PaymentReceiptStatus,
     val amountReceived: Long? = null,
-    val message: String? = null,
+    val reason: PaymentReceiptReason? = null,
 ) {
     fun encode(): ByteArray? {
         val idBytes = requestId.toByteArray(Charsets.UTF_8)
         if (idBytes.isEmpty() || idBytes.size > 255) return null
-        val msgBytes = message?.toByteArray(Charsets.UTF_8)
-        if (msgBytes != null && msgBytes.size > 65_535) return null
         val out = ByteArrayOutputStream()
         TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
         TlvCodec.writeTlv1(out, TLV_STATUS, byteArrayOf(status.code))
         amountReceived?.let { amt ->
             TlvCodec.writeTlv1(out, TLV_AMOUNT, TlvCodec.longToBytes(amt))
         }
-        msgBytes?.let { msg ->
-            TlvCodec.writeTlv2(out, TLV_MESSAGE, msg)
+        reason?.let { r ->
+            TlvCodec.writeTlv1(out, TLV_REASON, byteArrayOf(r.code))
         }
         return out.toByteArray()
     }
@@ -304,13 +325,14 @@ data class CashuPaymentReceiptPayload(
         private const val TLV_REQUEST_ID: Byte = 0x01
         private const val TLV_STATUS: Byte = 0x02
         private const val TLV_AMOUNT: Byte = 0x03
-        private const val TLV_MESSAGE: Byte = 0x04
+        // 0x04 carried free text in early builds; retired so peers send codes only.
+        private const val TLV_REASON: Byte = 0x05
 
         fun decode(data: ByteArray): CashuPaymentReceiptPayload? {
             var requestId: String? = null
             var status: PaymentReceiptStatus? = null
             var amount: Long? = null
-            var message: String? = null
+            var reason: PaymentReceiptReason? = null
             var pos = 0
             while (pos < data.size) {
                 when (data[pos++]) {
@@ -333,16 +355,17 @@ data class CashuPaymentReceiptPayload(
                         amount = parsed
                         pos = v.second
                     }
-                    TLV_MESSAGE -> {
-                        val v = TlvCodec.readTlv2(data, pos) ?: return null
-                        message = v.first.decodeToString()
+                    TLV_REASON -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        if (v.first.size != 1) return null
+                        reason = PaymentReceiptReason.fromCode(v.first[0])
                         pos = v.second
                     }
                     else -> return null
                 }
             }
             if (requestId.isNullOrBlank() || status == null) return null
-            return CashuPaymentReceiptPayload(requestId, status, amount, message)
+            return CashuPaymentReceiptPayload(requestId, status, amount, reason)
         }
     }
 }
