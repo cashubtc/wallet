@@ -43,6 +43,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Screen-scoped Android BLE mesh transport speaking the live bitchat GATT profile.
@@ -70,6 +72,7 @@ class AndroidBleMeshTransport(
     private var serverCharacteristic: BluetoothGattCharacteristic? = null
     private var advertiseCallback: AdvertiseCallback? = null
     private var scanCallback: ScanCallback? = null
+    private var scanRetryJob: Job? = null
     private var bluetoothStateReceiver: BroadcastReceiver? = null
 
     private data class ClientLink(
@@ -79,10 +82,19 @@ class AndroidBleMeshTransport(
         val characteristic: BluetoothGattCharacteristic,
         val rssi: Int?,
         val sendQueue: Channel<ByteArray>,
+        val connectedAtMs: Long,
+        @Volatile var lastInboundFrameMs: Long? = null,
         @Volatile var negotiatedMtu: Int? = null,
         @Volatile var pendingWrite: CompletableDeferred<Int>? = null,
         @Volatile var workerJob: Job? = null,
-    )
+    ) {
+        fun toSnapshot(latestRssi: Int?): ActiveClientLinkSnapshot = ActiveClientLinkSnapshot(
+            address = deviceAddress,
+            rssi = latestRssi ?: rssi,
+            connectedAtMs = connectedAtMs,
+            lastInboundFrameMs = lastInboundFrameMs,
+        )
+    }
 
     private data class ServerLink(
         val linkId: String,
@@ -95,15 +107,15 @@ class AndroidBleMeshTransport(
         @Volatile var workerJob: Job? = null,
     )
 
+    private val budgetPolicy = BleConnectionBudgetPolicy()
     private val clientLinksByAddress = ConcurrentHashMap<String, ClientLink>()
-    private val pendingClientAddresses = ConcurrentHashMap.newKeySet<String>()
+    private val pendingClientAttempts = ConcurrentHashMap<String, String>() // address -> linkId
     private val pendingClientGatts = ConcurrentHashMap<String, BluetoothGatt>()
     private val pendingClientLinks = ConcurrentHashMap<String, ClientLink>()
     private val serverLinksByAddress = ConcurrentHashMap<String, ServerLink>()
     private val linksById = ConcurrentHashMap<String, Any>()
     private val scanRssiByAddress = ConcurrentHashMap<String, Int>()
     private val mtuByAddress = ConcurrentHashMap<String, Int>()
-    private val lastConnectAttemptMs = ConcurrentHashMap<String, Long>()
 
     override fun setListener(listener: MeshTransportListener?) {
         this.listener = listener
@@ -162,33 +174,42 @@ class AndroidBleMeshTransport(
         active = false
         val adapter = bluetoothManager?.adapter
 
+        scanRetryJob?.cancel()
+        scanRetryJob = null
         stopScanning(adapter)
         stopAdvertising(adapter)
         unregisterBluetoothStateReceiverLocked()
 
+        val closedGatts = HashSet<BluetoothGatt>()
         clientLinksByAddress.values.forEach { link ->
             link.sendQueue.close()
             link.workerJob?.cancel()
             link.pendingWrite?.complete(BluetoothGatt.GATT_FAILURE)
-            runCatching { link.gatt.disconnect() }
-            runCatching { link.gatt.close() }
+            if (closedGatts.add(link.gatt)) {
+                runCatching { link.gatt.disconnect() }
+                runCatching { link.gatt.close() }
+            }
         }
         clientLinksByAddress.clear()
 
         pendingClientLinks.values.forEach { link ->
             link.sendQueue.close()
             link.workerJob?.cancel()
-            runCatching { link.gatt.disconnect() }
-            runCatching { link.gatt.close() }
+            if (closedGatts.add(link.gatt)) {
+                runCatching { link.gatt.disconnect() }
+                runCatching { link.gatt.close() }
+            }
         }
         pendingClientLinks.clear()
 
         pendingClientGatts.values.forEach { gatt ->
-            runCatching { gatt.disconnect() }
-            runCatching { gatt.close() }
+            if (closedGatts.add(gatt)) {
+                runCatching { gatt.disconnect() }
+                runCatching { gatt.close() }
+            }
         }
         pendingClientGatts.clear()
-        pendingClientAddresses.clear()
+        pendingClientAttempts.clear()
 
         serverLinksByAddress.values.forEach { link ->
             link.sendQueue.close()
@@ -200,7 +221,7 @@ class AndroidBleMeshTransport(
         linksById.clear()
         scanRssiByAddress.clear()
         mtuByAddress.clear()
-        lastConnectAttemptMs.clear()
+        budgetPolicy.clear()
 
         runCatching { gattServer?.close() }
         gattServer = null
@@ -618,6 +639,20 @@ class AndroidBleMeshTransport(
 
             override fun onScanFailed(errorCode: Int) {
                 Log.w(TAG, "BLE scan failed with code $errorCode")
+                synchronized(lifecycleLock) {
+                    if (!active) return
+                    stopScanning(adapter)
+                    val retryDelay = budgetPolicy.nextScanRetryDelayMs() ?: return
+                    scanRetryJob?.cancel()
+                    scanRetryJob = scope?.launch {
+                        delay(retryDelay)
+                        synchronized(lifecycleLock) {
+                            if (active && scanCallback == null) {
+                                startScanning(adapter)
+                            }
+                        }
+                    }
+                }
             }
         }
         scanCallback = cb
@@ -642,6 +677,7 @@ class AndroidBleMeshTransport(
         val device = result.device ?: return
         val address = device.address ?: return
         val rssi = result.rssi
+        budgetPolicy.recordScanHealthy()
         if (scanRssiByAddress.size >= MAX_TRACKED_ADDRESSES && !scanRssiByAddress.containsKey(address)) {
             scanRssiByAddress.clear()
         }
@@ -654,51 +690,144 @@ class AndroidBleMeshTransport(
             if (scannedPeerId.equals(localPeerId, ignoreCase = true)) return
         }
 
-        if (clientLinksByAddress.containsKey(address)) return
-        if (clientLinksByAddress.size >= MAX_CLIENT_CONNECTIONS) return
-
-        val now = System.currentTimeMillis()
-        if (lastConnectAttemptMs.size >= MAX_TRACKED_ADDRESSES && !lastConnectAttemptMs.containsKey(address)) {
-            lastConnectAttemptMs.entries.removeIf { now - it.value > CONNECT_RETRY_COOLDOWN_MS * 4 }
+        val linkId: String = synchronized(lifecycleLock) {
+            if (!active) return
+            val activeSnapshots = clientLinksByAddress.values.map { link ->
+                link.toSnapshot(scanRssiByAddress[link.deviceAddress])
+            }
+            val subscribedServers = serverLinksByAddress.values
+                .filter { it.subscribed }
+                .mapTo(HashSet()) { it.device.address }
+            val decision = budgetPolicy.evaluateCandidate(
+                candidateAddress = address,
+                candidateRssi = rssi,
+                activeClients = activeSnapshots,
+                pendingClientAddresses = pendingClientAttempts.keys.toSet(),
+                subscribedServerAddresses = subscribedServers,
+            )
+            when (decision) {
+                ConnectDecision.Skip -> return
+                is ConnectDecision.EvictAndConnect -> {
+                    evictClientLinkLocked(decision.victimAddress)
+                }
+                ConnectDecision.Connect -> Unit
+            }
+            val newLinkId = "cli:${UUID.randomUUID()}"
+            pendingClientAttempts[address] = newLinkId
+            budgetPolicy.recordAttemptStarted(address)
+            newLinkId
         }
-        val lastAttempt = lastConnectAttemptMs[address] ?: 0L
-        if (now - lastAttempt < CONNECT_RETRY_COOLDOWN_MS) return
-        if (!pendingClientAddresses.add(address)) return
-        lastConnectAttemptMs[address] = now
 
-        connectClient(device, rssi)
+        connectClient(device, rssi, linkId)
     }
 
-    private fun connectClient(device: BluetoothDevice, initialRssi: Int) {
+    private fun evictClientLinkLocked(address: String) {
+        val victim = clientLinksByAddress.remove(address) ?: return
+        victim.sendQueue.close()
+        victim.workerJob?.cancel()
+        victim.pendingWrite?.complete(BluetoothGatt.GATT_FAILURE)
+        linksById.remove(victim.linkId)
+        runCatching { victim.gatt.disconnect() }
+        runCatching { victim.gatt.close() }
+        listener?.onLinkClosed(victim.linkId)
+        Log.d(TAG, "Evicted stale/weaker GATT client link $address (${victim.linkId}) to free TCB slot")
+    }
+
+    private fun connectClient(device: BluetoothDevice, initialRssi: Int, linkId: String) {
         val address = device.address
-        val linkId = "cli:${UUID.randomUUID()}"
         Log.d(TAG, "Connecting GATT client to $address ($linkId)")
 
-        fun cleanupFailedClient(gatt: BluetoothGatt) {
-            pendingClientAddresses.remove(address)
-            pendingClientGatts.remove(address)
-            pendingClientLinks.remove(address)?.let { pending ->
-                pending.sendQueue.close()
-                pending.workerJob?.cancel()
+        val closed = AtomicBoolean(false)
+        val activated = AtomicBoolean(false)
+        val discoveryStarted = AtomicBoolean(false)
+        val attemptGatt = AtomicReference<BluetoothGatt?>(null)
+        val setupTimeoutJob = AtomicReference<Job?>(null)
+        val mtuFallbackJob = AtomicReference<Job?>(null)
+
+        fun cleanupAttempt(gatt: BluetoothGatt?, isFailure: Boolean, reason: String) {
+            if (!closed.compareAndSet(false, true)) return
+            setupTimeoutJob.getAndSet(null)?.cancel()
+            mtuFallbackJob.getAndSet(null)?.cancel()
+
+            val targetGatt = gatt ?: attemptGatt.get()
+            var closedActiveLink: ClientLink? = null
+            synchronized(lifecycleLock) {
+                pendingClientAttempts.remove(address, linkId)
+                if (targetGatt != null) {
+                    pendingClientGatts.remove(address, targetGatt)
+                }
+                val pendingLink = pendingClientLinks[address]
+                if (pendingLink != null && pendingLink.linkId == linkId) {
+                    pendingClientLinks.remove(address, pendingLink)
+                    pendingLink.sendQueue.close()
+                    pendingLink.workerJob?.cancel()
+                }
+                val currentActive = clientLinksByAddress[address]
+                if (currentActive != null && currentActive.linkId == linkId) {
+                    clientLinksByAddress.remove(address, currentActive)
+                    currentActive.sendQueue.close()
+                    currentActive.workerJob?.cancel()
+                    currentActive.pendingWrite?.complete(BluetoothGatt.GATT_FAILURE)
+                    linksById.remove(currentActive.linkId)
+                    closedActiveLink = currentActive
+                }
             }
-            clientLinksByAddress.remove(address)?.let { old ->
-                old.sendQueue.close()
-                old.workerJob?.cancel()
-                old.pendingWrite?.complete(BluetoothGatt.GATT_FAILURE)
-                linksById.remove(old.linkId)
-                listener?.onLinkClosed(old.linkId)
+
+            if (isFailure) {
+                val earlyDisconnectWithNoTraffic = closedActiveLink?.let { link ->
+                    !link.toSnapshot(null).hasInboundTraffic &&
+                        (System.currentTimeMillis() - link.connectedAtMs) < EARLY_DISCONNECT_PENALTY_MS
+                } == true
+                if (!activated.get() || earlyDisconnectWithNoTraffic) {
+                    budgetPolicy.recordPreActivationFailure(address)
+                }
             }
-            runCatching { gatt.disconnect() }
-            runCatching { gatt.close() }
+
+            if (targetGatt != null) {
+                runCatching { targetGatt.disconnect() }
+                runCatching { targetGatt.close() }
+            }
+            closedActiveLink?.let { listener?.onLinkClosed(it.linkId) }
+            Log.d(TAG, "Cleaned up GATT client $address ($linkId): $reason")
+        }
+
+        fun triggerServiceDiscovery(gatt: BluetoothGatt) {
+            if (!discoveryStarted.compareAndSet(false, true)) return
+            mtuFallbackJob.getAndSet(null)?.cancel()
+            if (!active || closed.get()) {
+                cleanupAttempt(gatt, isFailure = false, reason = "inactive before discoverServices")
+                return
+            }
+            val started = runCatching { gatt.discoverServices() }.getOrDefault(false)
+            if (!started) {
+                cleanupAttempt(gatt, isFailure = true, reason = "discoverServices returned false")
+            }
         }
 
         fun activateClientLink(link: ClientLink) {
-            pendingClientAddresses.remove(address)
-            pendingClientGatts.remove(address)
-            pendingClientLinks.remove(address)
-            clientLinksByAddress[address] = link
-            linksById[link.linkId] = link
-            link.workerJob = launchClientSendWorker(link)
+            setupTimeoutJob.getAndSet(null)?.cancel()
+            mtuFallbackJob.getAndSet(null)?.cancel()
+
+            val registered = synchronized(lifecycleLock) {
+                if (!active || closed.get() || pendingClientAttempts[address] != linkId) {
+                    false
+                } else {
+                    pendingClientAttempts.remove(address, linkId)
+                    pendingClientGatts.remove(address, link.gatt)
+                    pendingClientLinks.remove(address, link)
+                    activated.set(true)
+                    clientLinksByAddress[address] = link
+                    linksById[link.linkId] = link
+                    budgetPolicy.recordConnected(address)
+                    link.workerJob = launchClientSendWorker(link)
+                    true
+                }
+            }
+            if (!registered) {
+                link.sendQueue.close()
+                cleanupAttempt(link.gatt, isFailure = false, reason = "transport stopped before activation")
+                return
+            }
             scope?.launch {
                 delay(80)
                 if (active && clientLinksByAddress[address] === link) {
@@ -709,57 +838,76 @@ class AndroidBleMeshTransport(
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-                if (!active) {
-                    cleanupFailedClient(gatt)
+                if (!active || closed.get()) {
+                    cleanupAttempt(gatt, isFailure = false, reason = "inactive onConnectionStateChange")
                     return
                 }
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     scope?.launch {
                         delay(150)
-                        if (active) {
-                            val requested = runCatching {
-                                gatt.requestMtu(BitchatBleConstants.REQUESTED_MTU)
-                            }.getOrDefault(false)
-                            if (!requested) {
-                                runCatching { gatt.discoverServices() }
-                            }
+                        if (!active || closed.get()) return@launch
+                        val requested = runCatching {
+                            gatt.requestMtu(BitchatBleConstants.REQUESTED_MTU)
+                        }.getOrDefault(false)
+                        if (!requested) {
+                            triggerServiceDiscovery(gatt)
+                        } else {
+                            mtuFallbackJob.getAndSet(
+                                scope?.launch {
+                                    delay(MTU_FALLBACK_TIMEOUT_MS)
+                                    if (active && !closed.get()) {
+                                        Log.d(TAG, "MTU timeout for $address ($linkId), falling back to discoverServices")
+                                        triggerServiceDiscovery(gatt)
+                                    }
+                                },
+                            )?.cancel()
                         }
                     }
                 } else {
-                    cleanupFailedClient(gatt)
-                    Log.d(TAG, "GATT client disconnected from $address (state=$newState status=$status)")
+                    cleanupAttempt(
+                        gatt = gatt,
+                        isFailure = true,
+                        reason = "disconnected state=$newState status=$status",
+                    )
                 }
             }
 
             override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-                if (!active) return
+                if (!active || closed.get()) {
+                    cleanupAttempt(gatt, isFailure = false, reason = "inactive onMtuChanged")
+                    return
+                }
                 if (status == BluetoothGatt.GATT_SUCCESS && mtu > ATT_HEADER_OVERHEAD_BYTES) {
                     if (mtuByAddress.size >= MAX_TRACKED_ADDRESSES && !mtuByAddress.containsKey(address)) {
                         mtuByAddress.clear()
                     }
                     mtuByAddress[address] = mtu
-                    clientLinksByAddress[address]?.negotiatedMtu = mtu
-                    pendingClientLinks[address]?.negotiatedMtu = mtu
+                    clientLinksByAddress[address]?.takeIf { it.linkId == linkId }?.negotiatedMtu = mtu
+                    pendingClientLinks[address]?.takeIf { it.linkId == linkId }?.negotiatedMtu = mtu
                 }
                 Log.d(TAG, "GATT MTU changed for $address: mtu=$mtu status=$status")
-                runCatching { gatt.discoverServices() }
+                triggerServiceDiscovery(gatt)
             }
 
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-                if (!active || status != BluetoothGatt.GATT_SUCCESS) {
-                    cleanupFailedClient(gatt)
+                if (!active || closed.get()) {
+                    cleanupAttempt(gatt, isFailure = false, reason = "inactive onServicesDiscovered")
+                    return
+                }
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    cleanupAttempt(gatt, isFailure = true, reason = "onServicesDiscovered status=$status")
                     return
                 }
                 val service = gatt.getService(BitchatBleConstants.SERVICE_UUID)
                 val char = service?.getCharacteristic(BitchatBleConstants.CHARACTERISTIC_UUID)
                 if (char == null) {
-                    cleanupFailedClient(gatt)
+                    cleanupAttempt(gatt, isFailure = true, reason = "bitchat characteristic missing")
                     return
                 }
 
                 val notifEnabled = runCatching { gatt.setCharacteristicNotification(char, true) }.getOrDefault(false)
                 if (!notifEnabled) {
-                    cleanupFailedClient(gatt)
+                    cleanupAttempt(gatt, isFailure = true, reason = "setCharacteristicNotification failed")
                     return
                 }
                 val cccd = char.getDescriptor(BitchatBleConstants.CCCD_UUID)
@@ -770,15 +918,28 @@ class AndroidBleMeshTransport(
                     characteristic = char,
                     rssi = scanRssiByAddress[address] ?: initialRssi,
                     sendQueue = Channel(CHANNEL_CAPACITY),
+                    connectedAtMs = System.currentTimeMillis(),
                     negotiatedMtu = mtuByAddress[address],
                 )
 
                 if (cccd != null) {
                     // Wait for onDescriptorWrite before registering the link and launching writes
                     // so we never collide a characteristic write with the in-flight CCCD write.
-                    pendingClientLinks[address] = link
+                    val stored = synchronized(lifecycleLock) {
+                        if (!active || closed.get() || pendingClientAttempts[address] != linkId) {
+                            false
+                        } else {
+                            pendingClientLinks[address] = link
+                            true
+                        }
+                    }
+                    if (!stored) {
+                        link.sendQueue.close()
+                        cleanupAttempt(gatt, isFailure = false, reason = "transport stopped before CCCD write")
+                        return
+                    }
                     if (!writeDescriptorCompat(gatt, cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) {
-                        cleanupFailedClient(gatt)
+                        cleanupAttempt(gatt, isFailure = true, reason = "writeDescriptor returned false")
                     }
                 } else {
                     activateClientLink(link)
@@ -790,13 +951,16 @@ class AndroidBleMeshTransport(
                 descriptor: BluetoothGattDescriptor,
                 status: Int,
             ) {
-                if (!active) return
+                if (!active || closed.get()) {
+                    cleanupAttempt(gatt, isFailure = false, reason = "inactive onDescriptorWrite")
+                    return
+                }
                 if (descriptor.uuid == BitchatBleConstants.CCCD_UUID) {
-                    val pending = pendingClientLinks.remove(address)
+                    val pending = pendingClientLinks[address]?.takeIf { it.linkId == linkId }
                     if (status == BluetoothGatt.GATT_SUCCESS && pending != null) {
                         activateClientLink(pending)
-                    } else if (status != BluetoothGatt.GATT_SUCCESS) {
-                        cleanupFailedClient(gatt)
+                    } else {
+                        cleanupAttempt(gatt, isFailure = true, reason = "onDescriptorWrite status=$status")
                     }
                 }
             }
@@ -806,7 +970,7 @@ class AndroidBleMeshTransport(
                 characteristic: BluetoothGattCharacteristic,
                 status: Int,
             ) {
-                clientLinksByAddress[address]?.pendingWrite?.complete(status)
+                clientLinksByAddress[address]?.takeIf { it.linkId == linkId }?.pendingWrite?.complete(status)
             }
 
             // API 33+ callback
@@ -836,10 +1000,39 @@ class AndroidBleMeshTransport(
         }.onFailure {
             Log.w(TAG, "connectGatt failed for $address: ${it.message}")
         }.getOrNull()
+
         if (gatt == null) {
-            pendingClientAddresses.remove(address)
-        } else {
-            pendingClientGatts[address] = gatt
+            cleanupAttempt(null, isFailure = true, reason = "connectGatt returned null")
+            return
+        }
+
+        attemptGatt.set(gatt)
+        val registered = synchronized(lifecycleLock) {
+            if (!active || closed.get() || pendingClientAttempts[address] != linkId) {
+                false
+            } else {
+                pendingClientGatts.put(address, gatt)?.let { stale ->
+                    if (stale !== gatt) {
+                        runCatching { stale.disconnect() }
+                        runCatching { stale.close() }
+                    }
+                }
+                setupTimeoutJob.getAndSet(
+                    scope?.launch {
+                        delay(SETUP_TIMEOUT_MS)
+                        if (!activated.get()) {
+                            cleanupAttempt(gatt, isFailure = true, reason = "setup watchdog timeout (${SETUP_TIMEOUT_MS}ms)")
+                        }
+                    },
+                )?.cancel()
+                true
+            }
+        }
+        if (!registered) {
+            // Transport stopped concurrently while connectGatt() was executing: close immediately
+            // so this BluetoothGatt handle and its controller TCB slot can never leak.
+            runCatching { gatt.disconnect() }
+            runCatching { gatt.close() }
         }
     }
 
@@ -850,6 +1043,8 @@ class AndroidBleMeshTransport(
         value: ByteArray,
     ) {
         if (!active || characteristic.uuid != BitchatBleConstants.CHARACTERISTIC_UUID) return
+        clientLinksByAddress[address]?.takeIf { it.linkId == linkId }?.lastInboundFrameMs =
+            System.currentTimeMillis()
         inboundFrames?.trySend(
             InboundMeshFrame(
                 rawBytes = value.copyOf(),
@@ -912,10 +1107,11 @@ class AndroidBleMeshTransport(
     companion object {
         private const val TAG = "BitchatBleTransport"
         private const val ATT_HEADER_OVERHEAD_BYTES = 3
-        private const val MAX_CLIENT_CONNECTIONS = 6
         private const val MAX_TRACKED_ADDRESSES = 256
         private const val CHANNEL_CAPACITY = 128
         private const val SEND_OP_TIMEOUT_MS = 1_500L
-        private const val CONNECT_RETRY_COOLDOWN_MS = 4_000L
+        private const val SETUP_TIMEOUT_MS = 8_000L
+        private const val MTU_FALLBACK_TIMEOUT_MS = 2_500L
+        private const val EARLY_DISCONNECT_PENALTY_MS = 1_500L
     }
 }
