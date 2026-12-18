@@ -8,7 +8,6 @@ struct NearbyPaymentRequest: Equatable, Identifiable, Sendable {
     let noisePublicKeyHex: String
     let signingPublicKeyHex: String
     let advertisedNickname: String
-    let safetyCode: String
     let shortFingerprint: String
     let amount: Int64?
     let unit: String
@@ -40,6 +39,8 @@ enum BitchatReceivePhase: Equatable, Sendable {
     case permissionRequired
     case bluetoothOff
     case broadcasting
+    /// A payer that has not remembered this phone is showing the emoji check.
+    case verifying
     case connected
     case receiving
     case validating
@@ -53,7 +54,6 @@ struct BitchatReceiveState: Equatable, Sendable {
     var phase: BitchatReceivePhase = .inactive
     var message: String? = nil
     var localNickname: String = ""
-    var safetyCode: String = ""
     var shortFingerprint: String = ""
     var connectedPeers: Int = 0
     var amountReceived: Int64? = nil
@@ -66,6 +66,20 @@ struct BitchatReceiveState: Equatable, Sendable {
     /// The name the connected sender's phone announced itself with, once its
     /// signed announcement for the same key has arrived; nil until then.
     var senderNickname: String? = nil
+    /// The four `NearbyEmojiCode` indexes, in display order, while `.verifying`
+    /// (and on the matched `.connected` right after it).
+    var emojiIndexes: [Int] = []
+    /// The payer confirmed the emojis match (or paid while they showed). Set on
+    /// the `.connected` that follows `.verifying`, so the screen can say "Matched".
+    var verificationMatched: Bool = false
+}
+
+/// Who stopped an emoji check, for the payer's status words.
+enum BitchatVerificationStop: Equatable, Sendable {
+    /// This phone said the emojis don't match.
+    case local
+    /// The receiver said the emojis don't match.
+    case peer
 }
 
 enum BitchatSendPhase: Equatable, Sendable {
@@ -75,6 +89,9 @@ enum BitchatSendPhase: Equatable, Sendable {
     case bluetoothOff
     case scanning
     case handshaking
+    /// The receiver is not remembered: both phones show four emojis and the
+    /// payer confirms they match before anything can be paid.
+    case verifying
     case readyToConfirm
     case sending
     case waitingReceipt
@@ -96,6 +113,10 @@ struct BitchatSendState: Equatable, Sendable {
     var paidUnit: String = "sat"
     var paidMintUrl: String? = nil
     var receiptAcknowledged: Bool = false
+    /// The four `NearbyEmojiCode` indexes, in display order, while `.verifying`.
+    var emojiIndexes: [Int] = []
+    /// Set on the `.failure` an emoji check ended in.
+    var verificationStop: BitchatVerificationStop? = nil
 }
 
 /// Settlement outcome returned by the wallet integration layer when a receiver

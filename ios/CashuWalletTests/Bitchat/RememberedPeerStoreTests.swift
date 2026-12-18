@@ -63,4 +63,35 @@ final class RememberedPeerStoreTests: XCTestCase {
         reloaded.forget(noisePublicKeyHex: alice.noisePublicKeyHex)
         XCTAssertTrue(reloaded.currentPeers.isEmpty)
     }
+
+    func testForgetOthersSharingNameKeepsTheConfirmedKey() {
+        let store = RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence())
+        let oldCafe = BitchatIdentity.generateRandom()
+        let renamedCafe = BitchatIdentity.generateRandom()
+        let bakery = BitchatIdentity.generateRandom()
+        let newCafe = BitchatIdentity.generateRandom()
+
+        store.remember(noisePublicKeyHex: oldCafe.noisePublicKeyHex, signingPublicKeyHex: oldCafe.signingPublicKeyHex,
+                       label: "Cafe", lastSeenNickname: "Cafe")
+        // Saved under another label, but last seen as "cafe".
+        store.remember(noisePublicKeyHex: renamedCafe.noisePublicKeyHex, signingPublicKeyHex: renamedCafe.signingPublicKeyHex,
+                       label: "Corner", lastSeenNickname: " cafe ")
+        store.remember(noisePublicKeyHex: bakery.noisePublicKeyHex, signingPublicKeyHex: bakery.signingPublicKeyHex,
+                       label: "Bakery", lastSeenNickname: "Bakery")
+        store.remember(noisePublicKeyHex: newCafe.noisePublicKeyHex, signingPublicKeyHex: newCafe.signingPublicKeyHex,
+                       label: "Cafe", lastSeenNickname: "Cafe")
+
+        XCTAssertEqual(store.forgetOthers(sharingName: "CAFE", exceptNoisePublicKeyHex: newCafe.noisePublicKeyHex.uppercased()), 2)
+        XCTAssertNil(store.findByNoiseKey(oldCafe.noisePublicKeyHex))
+        XCTAssertNil(store.findByNoiseKey(renamedCafe.noisePublicKeyHex))
+        XCTAssertNotNil(store.findByNoiseKey(bakery.noisePublicKeyHex))
+        XCTAssertNotNil(store.findByNoiseKey(newCafe.noisePublicKeyHex))
+        XCTAssertEqual(
+            store.evaluateTrust(noisePublicKeyHex: newCafe.noisePublicKeyHex, advertisedNickname: "Cafe"),
+            .remembered(store.findByNoiseKey(newCafe.noisePublicKeyHex)!)
+        )
+        XCTAssertEqual(store.forgetOthers(sharingName: "   ", exceptNoisePublicKeyHex: newCafe.noisePublicKeyHex), 0)
+        XCTAssertEqual(store.forgetOthers(sharingName: "Cafe", exceptNoisePublicKeyHex: newCafe.noisePublicKeyHex), 0)
+        XCTAssertEqual(store.currentPeers.count, 2)
+    }
 }

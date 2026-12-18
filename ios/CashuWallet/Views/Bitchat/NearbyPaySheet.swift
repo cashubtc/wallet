@@ -21,7 +21,6 @@ struct NearbyPaySheet: View {
     @State private var payStep: NearbyPayStep = .confirm
     @State private var amountString = ""
     @State private var selectedMint: MintInfo?
-    @State private var rememberReceiver = false
     @State private var draftOfferKey: String?
 
     @State private var compactHeight: CGFloat = 320
@@ -73,11 +72,26 @@ struct NearbyPaySheet: View {
                 case .nearby:
                     NearbyListView(
                         state: effectiveState,
+                        localName: localName,
                         useBitcoinSymbol: settings.useBitcoinSymbol,
                         onSelect: { coordinator.selectReceiver(requestId: $0) },
-                        onCancelConnect: { coordinator.returnToNearbyList() }
+                        onCancelConnect: { coordinator.returnToNearbyList() },
+                        onRename: { coordinator.updateLocalNickname($0) }
                     )
                     .transition(.opacity)
+
+                case .verify:
+                    if let offer = effectiveState.selectedRequest {
+                        NearbyPayerEmojiCheckView(
+                            offer: offer,
+                            indexes: effectiveState.emojiIndexes,
+                            onMatch: { coordinator.confirmEmojiMatch() },
+                            onStop: { coordinator.stopEmojiCheck() }
+                        )
+                        // One check per offer and session: a new code mounts fresh.
+                        .id(effectiveState.emojiIndexes)
+                        .transition(.opacity)
+                    }
 
                 case .pay:
                     if let offer = currentOffer {
@@ -86,13 +100,11 @@ struct NearbyPaySheet: View {
                             step: $payStep,
                             amountString: $amountString,
                             selectedMint: $selectedMint,
-                            rememberReceiver: $rememberReceiver,
                             submitting: coordinator.isSending,
-                            onPay: { amountSats, mintUrl, label in
+                            onPay: { amountSats, mintUrl in
                                 coordinator.submitSend(
                                     amountSats: amountSats,
-                                    mintUrl: mintUrl,
-                                    rememberLabel: label
+                                    mintUrl: mintUrl
                                 )
                             }
                         )
@@ -176,21 +188,19 @@ struct NearbyPaySheet: View {
                     payStep = offer.isAmountless ? .amount : .confirm
                     amountString = ""
                     selectedMint = nil
-                    rememberReceiver = NearbyPresentation.rememberByDefault(for: offer.trustState)
                 }
             }
         }
     }
 
+    /// The name other phones see, as the session announces it.
+    private var localName: String {
+        let live = effectiveState.localNickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        return live.isEmpty ? coordinator.localNickname : live
+    }
+
     private var leadingIconName: String {
-        switch face {
-        case .setup, .nearby:
-            return effectiveState.phase == .handshaking ? "chevron.left" : "chevron.left"
-        case .pay:
-            return "chevron.left"
-        case .status:
-            return "xmark"
-        }
+        face == .status ? "xmark" : "chevron.left"
     }
 
     private var leadingAccessibilityLabel: String {
@@ -208,6 +218,9 @@ struct NearbyPaySheet: View {
             } else {
                 onBack()
             }
+        case .verify:
+            // Leaving the check is not a match: the receiver is told, nothing is saved.
+            coordinator.returnToNearbyList()
         case .pay:
             if payStep == .confirm, let offer = currentOffer, offer.isAmountless, NearbyPresentation.isSat(offer.unit) {
                 payStep = .amount

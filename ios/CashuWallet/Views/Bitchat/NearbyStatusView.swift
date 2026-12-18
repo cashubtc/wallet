@@ -36,7 +36,7 @@ struct NearbyStatusView: View {
             case .failure:
                 return .failure(
                     message: NearbyPresentation.statusDetail(for: state) ?? NearbyCopy.paymentFailedFallback,
-                    isCaution: NearbyPresentation.failedBeforeOffer(state),
+                    isCaution: NearbyPresentation.failureIsCaution(state),
                     isTerminal: false
                 )
             default:

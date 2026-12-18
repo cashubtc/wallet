@@ -13,16 +13,13 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         XCTAssertEqual(id1.signingPrivateKey, id2.signingPrivateKey)
         XCTAssertEqual(id1.signingPublicKey, id2.signingPublicKey)
         XCTAssertEqual(id1.peerId, id2.peerId)
-        XCTAssertEqual(id1.safetyCode, id2.safetyCode)
         XCTAssertEqual(id1.peerId.count, 16)
         XCTAssertTrue(BitchatIdentity.matchesPeerId(id1.peerId, noiseStaticPublicKey: id1.noisePublicKey))
-        XCTAssertNotNil(id1.safetyCode.range(of: "^\\d{3} \\d{3}$", options: .regularExpression))
 
         // Cross-platform vector pinned identically in Android BitchatProtocolAndCryptoTest.kt
         XCTAssertEqual(id1.noisePublicKeyHex, "7eb1d7fd488f801d8e9a5fbd86c51928f65073a37db50c5d22170183a682d678")
         XCTAssertEqual(id1.signingPublicKeyHex, "e30451f3652a39ea250a484be68649ce1e1d2ac869d68db6fedf538796490571")
         XCTAssertEqual(id1.peerId, "c0ad52b6bb88958a")
-        XCTAssertEqual(id1.safetyCode, "857 423")
     }
 
     func testBinaryProtocolPreservesEd25519SignatureAcrossTTLDecrementAndCompression() throws {
@@ -164,6 +161,91 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         legacyTextRaw.append(contentsOf: [0x02, 0x01, PaymentReceiptStatus.rejected.rawValue])
         legacyTextRaw.append(contentsOf: [0x04, 0x04, UInt8(ascii: "h"), UInt8(ascii: "a"), UInt8(ascii: "c"), UInt8(ascii: "k")])
         XCTAssertNil(CashuPaymentReceiptPayload.decode(legacyTextRaw))
+    }
+
+    func testVerifyPayloadRoundTripsWithPinnedBytesAndRejectsUnknowns() throws {
+        XCTAssertEqual(BitchatNoisePayloadType.cashuPaymentVerify.rawValue, 0x34)
+        XCTAssertEqual(PaymentVerifyStatus.started.rawValue, 0x01)
+        XCTAssertEqual(PaymentVerifyStatus.matched.rawValue, 0x02)
+        XCTAssertEqual(PaymentVerifyStatus.stopped.rawValue, 0x03)
+
+        for status in PaymentVerifyStatus.allCases {
+            let payload = CashuPaymentVerifyPayload(requestId: "r1", status: status)
+            XCTAssertEqual(CashuPaymentVerifyPayload.decode(try XCTUnwrap(payload.encode())), payload)
+        }
+
+        // Contract bytes, shared with Android: [0x01][len][id][0x02][0x01][status].
+        let matched = try XCTUnwrap(CashuPaymentVerifyPayload(requestId: "r1", status: .matched).encode())
+        XCTAssertEqual(Array(matched), [0x01, 0x02, UInt8(ascii: "r"), UInt8(ascii: "1"), 0x02, 0x01, 0x02])
+        let envelope = BitchatNoisePayload(type: .cashuPaymentVerify, body: matched).encode()
+        XCTAssertEqual(envelope.first, 0x34)
+        XCTAssertEqual(BitchatNoisePayload.decode(envelope)?.type, .cashuPaymentVerify)
+
+        // Fields in either order decode the same.
+        let reordered = Data([0x02, 0x01, 0x03, 0x01, 0x02, UInt8(ascii: "r"), UInt8(ascii: "1")])
+        XCTAssertEqual(CashuPaymentVerifyPayload.decode(reordered), CashuPaymentVerifyPayload(requestId: "r1", status: .stopped))
+
+        // Unknown statuses, unknown TLVs, a wrong status length, a missing field
+        // or a truncated value make the payload invalid. No text travels.
+        let id: [UInt8] = [0x01, 0x02, UInt8(ascii: "r"), UInt8(ascii: "1")]
+        for badStatus: UInt8 in [0x00, 0x04, 0x7F, 0xFF] {
+            XCTAssertNil(CashuPaymentVerifyPayload.decode(Data(id + [0x02, 0x01, badStatus])), "status \(badStatus)")
+        }
+        XCTAssertNil(CashuPaymentVerifyPayload.decode(Data(id + [0x02, 0x01, 0x01, 0x03, 0x01, 0x00])))
+        XCTAssertNil(CashuPaymentVerifyPayload.decode(Data(id + [0x02, 0x02, 0x01, 0x01])))
+        XCTAssertNil(CashuPaymentVerifyPayload.decode(Data(id)))
+        XCTAssertNil(CashuPaymentVerifyPayload.decode(Data([0x02, 0x01, 0x01])))
+        XCTAssertNil(CashuPaymentVerifyPayload.decode(Data([0x01, 0x05, UInt8(ascii: "r"), 0x02, 0x01, 0x01])))
+        XCTAssertNil(CashuPaymentVerifyPayload.decode(Data([0x01, 0x01, UInt8(ascii: " "), 0x02, 0x01, 0x01])))
+        XCTAssertNil(CashuPaymentVerifyPayload(requestId: "", status: .started).encode())
+    }
+
+    func testBothEndsOfANoiseHandshakeShareTheHandshakeHashAndEmojis() throws {
+        let alice = BitchatIdentity.generateRandom()
+        let bob = BitchatIdentity.generateRandom()
+        let initiator = NoiseXXSession(
+            peerId: bob.peerId,
+            isInitiator: true,
+            localStaticPrivateKey: alice.noisePrivateKey,
+            localStaticPublicKey: alice.noisePublicKey
+        )
+        let responder = NoiseXXSession(
+            peerId: alice.peerId,
+            isInitiator: false,
+            localStaticPrivateKey: bob.noisePrivateKey,
+            localStaticPublicKey: bob.noisePublicKey
+        )
+        XCTAssertNil(initiator.establishedHandshakeHash)
+        let msg2 = try XCTUnwrap(responder.processHandshakeMessage(try initiator.startHandshake()))
+        let msg3 = try XCTUnwrap(initiator.processHandshakeMessage(msg2))
+        XCTAssertNil(responder.establishedHandshakeHash)
+        _ = try responder.processHandshakeMessage(msg3)
+
+        let h1 = try XCTUnwrap(initiator.establishedHandshakeHash)
+        let h2 = try XCTUnwrap(responder.establishedHandshakeHash)
+        XCTAssertEqual(h1.count, 32)
+        XCTAssertEqual(h1, h2)
+        XCTAssertEqual(NearbyEmojiCode.indexes(for: h1), NearbyEmojiCode.indexes(for: h2))
+
+        // A second handshake between the same keys yields a different hash.
+        let again = NoiseXXSession(
+            peerId: bob.peerId,
+            isInitiator: true,
+            localStaticPrivateKey: alice.noisePrivateKey,
+            localStaticPublicKey: alice.noisePublicKey
+        )
+        let responder2 = NoiseXXSession(
+            peerId: alice.peerId,
+            isInitiator: false,
+            localStaticPrivateKey: bob.noisePrivateKey,
+            localStaticPublicKey: bob.noisePublicKey
+        )
+        let m2 = try XCTUnwrap(responder2.processHandshakeMessage(try again.startHandshake()))
+        _ = try again.processHandshakeMessage(m2)
+        XCTAssertNotEqual(try XCTUnwrap(again.establishedHandshakeHash), h1)
+
+        initiator.destroy()
+        XCTAssertNil(initiator.establishedHandshakeHash)
     }
 
     func testFragmentSplitAndReassemblyRespectsLowIOSMTU() throws {

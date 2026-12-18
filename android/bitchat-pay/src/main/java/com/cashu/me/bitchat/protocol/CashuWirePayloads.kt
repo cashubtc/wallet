@@ -6,13 +6,14 @@ import java.io.ByteArrayOutputStream
  * Payload type prefixes carried inside `NOISE_ENCRYPTED (0x11)`.
  *
  * Values `0x01..0x21` are reserved by bitchat chat/media/verification.
- * Values `0x30..0x33` are dedicated Cashu payment payloads.
+ * Values `0x30..0x34` are dedicated Cashu payment payloads.
  */
 enum class NoisePayloadType(val value: UByte) {
     CASHU_PAYMENT_OFFER(0x30u),
     CASHU_PAYMENT_TOKEN(0x31u),
     CASHU_PAYMENT_RECEIPT(0x32u),
-    CASHU_PAYMENT_SELECT(0x33u);
+    CASHU_PAYMENT_SELECT(0x33u),
+    CASHU_PAYMENT_VERIFY(0x34u);
 
     companion object {
         fun fromValue(v: UByte): NoisePayloadType? = entries.firstOrNull { it.value == v }
@@ -261,6 +262,69 @@ data class CashuPaymentTokenPayload(
             }
             if (requestId.isNullOrBlank() || token.isNullOrBlank()) return null
             return CashuPaymentTokenPayload(requestId, token)
+        }
+    }
+}
+
+/** Where the emoji check stands, as one side tells the other. */
+enum class PaymentVerifyStatus(val code: Byte) {
+    /** The payer is showing the emojis; re-sent while it waits. */
+    STARTED(0x01),
+    /** The payer confirmed the emojis match. */
+    MATCHED(0x02),
+    /** Either side said the emojis don't match. */
+    STOPPED(0x03);
+
+    companion object {
+        /** Unknown codes are invalid: a newer status must not be read as an older one. */
+        fun fromCode(code: Byte): PaymentVerifyStatus? = entries.firstOrNull { it.code == code }
+    }
+}
+
+/**
+ * Noise payload `CASHU_PAYMENT_VERIFY (0x34)`: the emoji check's progress for
+ * `requestId` (docs/product/nearby-pairing.md, "Wire"). Only a status code
+ * travels, never text. Unknown TLVs or statuses make the payload invalid.
+ */
+data class CashuPaymentVerifyPayload(
+    val requestId: String,
+    val status: PaymentVerifyStatus,
+) {
+    fun encode(): ByteArray? {
+        val idBytes = requestId.toByteArray(Charsets.UTF_8)
+        if (idBytes.isEmpty() || idBytes.size > 255) return null
+        val out = ByteArrayOutputStream()
+        TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
+        TlvCodec.writeTlv1(out, TLV_STATUS, byteArrayOf(status.code))
+        return out.toByteArray()
+    }
+
+    companion object {
+        private const val TLV_REQUEST_ID: Byte = 0x01
+        private const val TLV_STATUS: Byte = 0x02
+
+        fun decode(data: ByteArray): CashuPaymentVerifyPayload? {
+            var requestId: String? = null
+            var status: PaymentVerifyStatus? = null
+            var pos = 0
+            while (pos < data.size) {
+                when (data[pos++]) {
+                    TLV_REQUEST_ID -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        requestId = v.first.decodeToString()
+                        pos = v.second
+                    }
+                    TLV_STATUS -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        if (v.first.size != 1) return null
+                        status = PaymentVerifyStatus.fromCode(v.first[0]) ?: return null
+                        pos = v.second
+                    }
+                    else -> return null
+                }
+            }
+            if (requestId.isNullOrBlank() || status == null) return null
+            return CashuPaymentVerifyPayload(requestId, status)
         }
     }
 }

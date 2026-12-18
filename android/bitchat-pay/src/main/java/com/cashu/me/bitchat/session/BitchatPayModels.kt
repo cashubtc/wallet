@@ -13,7 +13,6 @@ data class NearbyPaymentRequest(
     val noisePublicKeyHex: String,
     val signingPublicKeyHex: String,
     val advertisedNickname: String,
-    val safetyCode: String,
     val shortFingerprint: String,
     val amount: Long?,
     val unit: String,
@@ -39,6 +38,8 @@ enum class BitchatReceivePhase {
     PermissionRequired,
     BluetoothOff,
     Broadcasting,
+    /** A payer that has not remembered this phone is comparing the emojis. */
+    Verifying,
     Connected,
     Receiving,
     Validating,
@@ -52,7 +53,6 @@ data class BitchatReceiveState(
     val phase: BitchatReceivePhase = BitchatReceivePhase.Inactive,
     val message: String? = null,
     val localNickname: String = "",
-    val safetyCode: String = "",
     val shortFingerprint: String = "",
     val connectedPeers: Int = 0,
     val amountReceived: Long? = null,
@@ -67,6 +67,14 @@ data class BitchatReceiveState(
      * signed announcement for the same key has arrived; null until then.
      */
     val senderNickname: String? = null,
+    /**
+     * The four [com.cashu.me.bitchat.crypto.NearbyEmojiCode] indexes, in display
+     * order, while [BitchatReceivePhase.Verifying]; kept through the
+     * [matched] Connected state so the emojis can gather into the check.
+     */
+    val emojiCode: List<Int>? = null,
+    /** The payer confirmed the emojis match (or paid while they were shown). */
+    val matched: Boolean = false,
 )
 
 enum class BitchatSendPhase {
@@ -76,6 +84,8 @@ enum class BitchatSendPhase {
     BluetoothOff,
     Scanning,
     Handshaking,
+    /** Both phones show the emojis; the payer has to confirm they match. */
+    Verifying,
     ReadyToConfirm,
     Sending,
     WaitingReceipt,
@@ -97,7 +107,18 @@ data class BitchatSendState(
     val paidUnit: String = "sat",
     val paidMintUrl: String? = null,
     val receiptAcknowledged: Boolean = false,
+    /**
+     * The four [com.cashu.me.bitchat.crypto.NearbyEmojiCode] indexes, in display
+     * order, while [BitchatSendPhase.Verifying]. The receiver being checked is
+     * [selectedRequest]; [confirmedOffer] stays null until the payer confirms.
+     */
+    val emojiCode: List<Int>? = null,
+    /** Set when the emoji check ended a [BitchatSendPhase.Failure]: who said they didn't match. */
+    val stoppedBy: NearbyCheckStop? = null,
 )
+
+/** Who stopped the emoji check: this phone ("They don't match") or the receiver. */
+enum class NearbyCheckStop { Local, Peer }
 
 /**
  * Settlement outcome returned by the wallet integration layer when a receiver

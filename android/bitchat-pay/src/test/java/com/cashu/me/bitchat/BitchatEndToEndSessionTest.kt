@@ -17,14 +17,18 @@ import com.cashu.me.bitchat.session.BitchatReceiveSession
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendSession
 import com.cashu.me.bitchat.session.BitchatTokenSettlementHandler
+import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.TokenSettlementResult
 import com.cashu.me.bitchat.store.InMemoryRememberedPeerPersistence
 import com.cashu.me.bitchat.store.PeerTrustState
 import com.cashu.me.bitchat.store.RememberedPeerStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -39,7 +43,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * 2. Forged/spoofed payment requests are rejected
  * 3. Noise XX handshake + Noise-authenticated `CASHU_PAYMENT_OFFER` across relay hop
  * 4. Fragmented large Cashu token delivery (`CASHU_PAYMENT_TOKEN`) + encrypted settlement receipt
- * 5. Saving receiver as remembered and recognizing them on the next payment
+ * 5. The emoji check for a receiver that is not remembered, remembering it on a match, and
+ *    recognizing it on the next payment
  */
 class BitchatEndToEndSessionTest {
 
@@ -228,15 +233,20 @@ class BitchatEndToEndSessionTest {
         delay(100)
         assertTrue(sendSession.state.value.nearbyRequests.none { it.requestId == "req-forged" })
 
-        // Select receiver -> Noise XX handshake + Noise-authenticated CASHU_PAYMENT_OFFER
+        // Select receiver -> Noise XX handshake + Noise-authenticated CASHU_PAYMENT_OFFER,
+        // then the emoji check across the relay hop: both phones show the same four.
         sendSession.selectReceiver(requestId)
-        waitUntil(3_000) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+        waitUntil(3_000) { sendSession.state.value.phase == BitchatSendPhase.Verifying }
+        waitUntil(3_000) { receiveSession.state.value.phase == BitchatReceivePhase.Verifying }
+        assertEquals(sendSession.state.value.emojiCode, receiveSession.state.value.emojiCode)
+        // The receiver can name who is paying, from the sender's signed announcement.
+        waitUntil(3_000) { receiveSession.state.value.senderNickname == "Bob" }
+        assertTrue(sendSession.confirmMatch())
         val confirmed = sendSession.state.value.confirmedOffer!!
         assertEquals(requestId, confirmed.requestId)
-        assertEquals(receiverId.safetyCode, confirmed.safetyCode)
-        // The receiver can name who connected, from the sender's signed announcement.
-        waitUntil(3_000) { receiveSession.state.value.senderNickname == "Bob" }
-        assertEquals(BitchatReceivePhase.Connected, receiveSession.state.value.phase)
+        assertEquals(BitchatSendPhase.ReadyToConfirm, sendSession.state.value.phase)
+        waitUntil(3_000) { receiveSession.state.value.phase == BitchatReceivePhase.Connected }
+        assertTrue(receiveSession.state.value.matched)
 
         // Deliver a large token (>1200 bytes) to exercise BLE fragmentation across relay hop!
         val largeToken = "cashuBo2F0" + "x".repeat(1400)
@@ -245,7 +255,6 @@ class BitchatEndToEndSessionTest {
             amount = 100L,
             unit = "sat",
             mintUrl = "https://testnut.cashu.space",
-            rememberLabel = "Alice's Coffee",
         )
         assertTrue(ok)
         waitUntil(2_000) { receiveSession.state.value.phase == BitchatReceivePhase.Success }
@@ -270,7 +279,9 @@ class BitchatEndToEndSessionTest {
         waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == req2Id } }
         val second = sendSession.state.value.nearbyRequests.first { it.requestId == req2Id }
         assertTrue(second.trustState is PeerTrustState.Remembered)
-        assertEquals("Alice's Coffee", second.displayName)
+        // Remembered under the name it advertised, at the moment the emojis matched.
+        assertEquals("Alice Cafe", second.displayName)
+        assertTrue(rememberedStore.findByNoiseKey(receiverId.noisePublicKeyHex)!!.lastPaidAtEpochMs != null)
 
         receiveSession.stop()
         sendSession.stop()
@@ -346,7 +357,6 @@ class BitchatEndToEndSessionTest {
                 amount = 250L,
                 unit = "sat",
                 mintUrl = "https://testnut.cashu.space",
-                rememberLabel = null,
             )
             assertTrue("Iteration $idx failed", ok)
             assertEquals("Iteration $idx phase mismatch immediately after return", BitchatSendPhase.Success, sendSession.state.value.phase)
@@ -429,8 +439,7 @@ class BitchatEndToEndSessionTest {
         receiveSession.start(reqId, creq, unit = "sat", nickname = "Alice")
         waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
 
-        sendSession.selectReceiver(reqId)
-        waitUntil(3_000) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+        selectAndMatch(sendSession, reqId)
 
         // Drop the 2nd fragment of the first TOKEN attempt to simulate a lost BLE write/notification.
         val fragmentsSeen = AtomicInteger(0)
@@ -449,7 +458,6 @@ class BitchatEndToEndSessionTest {
             amount = 77L,
             unit = "sat",
             mintUrl = "https://testnut.cashu.space",
-            rememberLabel = null,
         )
         assertTrue(ok)
         assertEquals(BitchatSendPhase.Success, sendSession.state.value.phase)
@@ -516,8 +524,7 @@ class BitchatEndToEndSessionTest {
         receiveSession.start(reqId, creq, unit = "sat", nickname = "Alice")
         waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
 
-        sendSession.selectReceiver(reqId)
-        waitUntil(3_000) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+        selectAndMatch(sendSession, reqId)
 
         // Drop the first 3 encrypted packets from receiver (initial receipt + both RetryingPacketSender retries),
         // forcing the sender's TOKEN retry to hit the receiver's settledReceipts cache.
@@ -536,7 +543,6 @@ class BitchatEndToEndSessionTest {
             amount = 55L,
             unit = "sat",
             mintUrl = "https://testnut.cashu.space",
-            rememberLabel = "Alice",
         )
         assertTrue(ok)
         assertEquals(BitchatSendPhase.Success, sendSession.state.value.phase)
@@ -607,8 +613,8 @@ class BitchatEndToEndSessionTest {
         }
 
         sendSession.selectReceiver(reqId)
-        waitUntil(3_500) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
-        assertEquals(reqId, sendSession.state.value.confirmedOffer?.requestId)
+        waitUntil(3_500) { sendSession.state.value.phase == BitchatSendPhase.Verifying }
+        assertEquals(reqId, sendSession.state.value.selectedRequest?.requestId)
         assertTrue("Expected msg1 retry", msg1Count.get() >= 2)
         assertTrue("Expected msg3 recovery after re-initiation", msg3Count.get() >= 2)
 
@@ -665,8 +671,7 @@ class BitchatEndToEndSessionTest {
         receiveSession.start(reqId, creq, unit = "sat", nickname = "Alice iOS")
         waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
 
-        sendSession.selectReceiver(reqId)
-        waitUntil(3_000) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+        selectAndMatch(sendSession, reqId)
 
         val largeToken = "cashuBo2F0" + "q".repeat(1400)
         val ok = sendSession.deliverToken(
@@ -674,7 +679,6 @@ class BitchatEndToEndSessionTest {
             amount = 42L,
             unit = "sat",
             mintUrl = "https://testnut.cashu.space",
-            rememberLabel = null,
         )
         assertTrue(ok)
         assertEquals(BitchatSendPhase.Success, sendSession.state.value.phase)
@@ -739,6 +743,279 @@ class BitchatEndToEndSessionTest {
 
         receiveSession.stop()
         sendSession.stop()
+    }
+
+    /** Two phones on one link, a receiver broadcasting one request, a payer scanning. */
+    private class TwoPhones(
+        val receiverId: BitchatIdentity,
+        val senderTransport: FakeMeshTransport,
+        val receiveSession: BitchatReceiveSession,
+        val sendSession: BitchatSendSession,
+        val store: RememberedPeerStore,
+        val receivedTokens: MutableList<String>,
+        val requestId: String,
+    ) {
+        fun stop() {
+            receiveSession.stop()
+            sendSession.stop()
+        }
+    }
+
+    private suspend fun twoPhones(
+        receiverName: String = "Alice",
+        store: RememberedPeerStore = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+        receiverId: BitchatIdentity = BitchatIdentity.generateRandom(),
+        verifyResendIntervalMs: Long = 2_000L,
+    ): TwoPhones {
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val senderTransport = FakeMeshTransport()
+        receiverTransport.connectTo(senderTransport, rssi = -50)
+        val receivedTokens = CopyOnWriteArrayList<String>()
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult {
+                    receivedTokens += token
+                    return TokenSettlementResult.Accepted(
+                        amountReceived = 21L,
+                        unit = "sat",
+                        sourceMint = "https://testnut.cashu.space",
+                        settlementMint = "https://testnut.cashu.space",
+                        transactionId = "tx-$requestId",
+                    )
+                }
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 40L,
+        )
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = store,
+            dispatcher = Dispatchers.Default,
+            handshakeRetryIntervalMs = 150L,
+            tokenRetryIntervalMs = 250L,
+            verifyResendIntervalMs = verifyResendIntervalMs,
+            controlRetryDelayMs = 40L,
+        )
+        val requestId = "req-${receiverName.lowercase().replace(' ', '-')}"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = requestId,
+            amount = 21L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        sendSession.startScanning("Bob")
+        receiveSession.start(requestId, creq, unit = "sat", nickname = receiverName)
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == requestId } }
+        return TwoPhones(receiverId, senderTransport, receiveSession, sendSession, store, receivedTokens, requestId)
+    }
+
+    /** Selects [reqId] and, when the receiver is not remembered, confirms the emojis match. */
+    private suspend fun selectAndMatch(sendSession: BitchatSendSession, reqId: String) {
+        sendSession.selectReceiver(reqId)
+        waitUntil(3_000) {
+            sendSession.state.value.phase == BitchatSendPhase.Verifying ||
+                sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm
+        }
+        if (sendSession.state.value.phase == BitchatSendPhase.Verifying) {
+            assertTrue(sendSession.confirmMatch())
+        }
+        waitUntil(3_000) { sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+    }
+
+    @Test
+    fun `first payment checks the emojis, a match remembers the receiver, then pays`() = runBlocking {
+        val phones = twoPhones(receiverName = "Market Stall", verifyResendIntervalMs = 100L)
+        val send = phones.sendSession
+        val receive = phones.receiveSession
+
+        send.selectReceiver(phones.requestId)
+        waitUntil(3_000) { send.state.value.phase == BitchatSendPhase.Verifying }
+        waitUntil(3_000) { receive.state.value.phase == BitchatReceivePhase.Verifying }
+        val code = send.state.value.emojiCode!!
+        assertEquals(4, code.size)
+        assertTrue(code.all { it in 0..255 })
+        assertEquals(code, receive.state.value.emojiCode)
+        // Nothing is paid or saved while the emojis are up.
+        assertNull(send.state.value.confirmedOffer)
+        assertEquals(phones.requestId, send.state.value.selectedRequest?.requestId)
+        assertTrue(phones.store.peers.value.isEmpty())
+        waitUntil(3_000) { receive.state.value.senderNickname == "Bob" }
+        // STARTED keeps coming while the payer looks, and changes nothing.
+        delay(350)
+        assertEquals(BitchatReceivePhase.Verifying, receive.state.value.phase)
+        assertEquals(code, receive.state.value.emojiCode)
+
+        assertTrue(send.confirmMatch())
+        assertFalse("A second confirm is a no-op", send.confirmMatch())
+        assertEquals(BitchatSendPhase.ReadyToConfirm, send.state.value.phase)
+        assertNull(send.state.value.emojiCode)
+        val saved = phones.store.findByNoiseKey(phones.receiverId.noisePublicKeyHex)!!
+        assertEquals("Market Stall", saved.savedLabel)
+        assertNull("Remembered at the match, not paid yet", saved.lastPaidAtEpochMs)
+        assertTrue(send.state.value.confirmedOffer!!.trustState is PeerTrustState.Remembered)
+        waitUntil(3_000) { receive.state.value.phase == BitchatReceivePhase.Connected }
+        assertTrue(receive.state.value.matched)
+        // A STARTED still in flight after the match doesn't bring the emojis back.
+        delay(300)
+        assertEquals(BitchatReceivePhase.Connected, receive.state.value.phase)
+
+        assertTrue(send.deliverToken("cashuBo2F0_match_then_pay", amount = 21L, unit = "sat", mintUrl = null))
+        waitUntil(2_000) { receive.state.value.phase == BitchatReceivePhase.Success }
+        assertEquals(listOf("cashuBo2F0_match_then_pay"), phones.receivedTokens.toList())
+        assertTrue(phones.store.findByNoiseKey(phones.receiverId.noisePublicKeyHex)!!.lastPaidAtEpochMs != null)
+        phones.stop()
+    }
+
+    @Test
+    fun `payer says they don't match - nothing is sent or saved and the receiver keeps its request open`() = runBlocking {
+        val phones = twoPhones()
+        val send = phones.sendSession
+        val receive = phones.receiveSession
+
+        send.selectReceiver(phones.requestId)
+        waitUntil(3_000) { receive.state.value.phase == BitchatReceivePhase.Verifying }
+        val firstCode = send.state.value.emojiCode!!
+
+        send.stopVerification()
+        assertEquals(BitchatSendPhase.Failure, send.state.value.phase)
+        assertEquals(NearbyCheckStop.Local, send.state.value.stoppedBy)
+        assertNull(send.state.value.confirmedOffer)
+        assertNull(send.state.value.emojiCode)
+        waitUntil(2_000) { receive.state.value.phase == BitchatReceivePhase.Broadcasting }
+        assertNull(receive.state.value.emojiCode)
+        assertFalse(receive.state.value.matched)
+        assertTrue(phones.store.peers.value.isEmpty())
+        assertTrue(phones.receivedTokens.isEmpty())
+
+        // The request is still open: trying again runs a fresh handshake, so a fresh check.
+        send.returnToNearbyList()
+        waitUntil(3_000) { send.state.value.nearbyRequests.any { it.requestId == phones.requestId } }
+        send.selectReceiver(phones.requestId)
+        waitUntil(3_000) { receive.state.value.phase == BitchatReceivePhase.Verifying }
+        waitUntil(3_000) { send.state.value.phase == BitchatSendPhase.Verifying }
+        assertEquals(send.state.value.emojiCode, receive.state.value.emojiCode)
+        // Four random bytes: a fresh handshake all but never repeats the old code.
+        assertTrue("Expected a fresh session", firstCode != send.state.value.emojiCode)
+        phones.stop()
+    }
+
+    @Test
+    fun `receiver says they don't match - the payer stops and is told why`() = runBlocking {
+        val phones = twoPhones()
+        val send = phones.sendSession
+        val receive = phones.receiveSession
+
+        send.selectReceiver(phones.requestId)
+        waitUntil(3_000) { receive.state.value.phase == BitchatReceivePhase.Verifying }
+        waitUntil(3_000) { send.state.value.phase == BitchatSendPhase.Verifying }
+
+        receive.stopVerification()
+        assertEquals(BitchatReceivePhase.Broadcasting, receive.state.value.phase)
+        waitUntil(2_000) { send.state.value.phase == BitchatSendPhase.Failure }
+        assertEquals(NearbyCheckStop.Peer, send.state.value.stoppedBy)
+        assertNull(send.state.value.confirmedOffer)
+        assertFalse("The payer can no longer confirm", send.confirmMatch())
+        assertTrue(phones.store.peers.value.isEmpty())
+        assertTrue(phones.receivedTokens.isEmpty())
+        // The payer's STARTED re-sends have stopped, so the receiver stays put.
+        delay(400)
+        assertEquals(BitchatReceivePhase.Broadcasting, receive.state.value.phase)
+        phones.stop()
+    }
+
+    @Test
+    fun `a remembered receiver skips the check and never shows the emojis`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val store = RememberedPeerStore(InMemoryRememberedPeerPersistence())
+        store.remember(receiverId.noisePublicKeyHex, receiverId.signingPublicKeyHex, label = "Coffee Cart", lastSeenNickname = "Alice")
+        val phones = twoPhones(receiverName = "Alice", store = store, receiverId = receiverId, verifyResendIntervalMs = 100L)
+        val receivePhases = CopyOnWriteArrayList<BitchatReceivePhase>()
+        val sendPhases = CopyOnWriteArrayList<BitchatSendPhase>()
+        val watchers = listOf(
+            launch(Dispatchers.Default) { phones.receiveSession.state.collect { receivePhases += it.phase } },
+            launch(Dispatchers.Default) { phones.sendSession.state.collect { sendPhases += it.phase } },
+        )
+
+        phones.sendSession.selectReceiver(phones.requestId)
+        waitUntil(3_000) { phones.sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+        assertEquals("Coffee Cart", phones.sendSession.state.value.confirmedOffer!!.displayName)
+        delay(400)
+        assertTrue(phones.sendSession.deliverToken("cashuBo2F0_remembered", amount = 21L, unit = "sat", mintUrl = null))
+        waitUntil(2_000) { phones.receiveSession.state.value.phase == BitchatReceivePhase.Success }
+        watchers.forEach { it.cancel() }
+
+        assertFalse(BitchatSendPhase.Verifying in sendPhases)
+        assertFalse(BitchatReceivePhase.Verifying in receivePhases)
+        assertNull(phones.receiveSession.state.value.emojiCode)
+        assertFalse(phones.sendSession.confirmMatch())
+        phones.stop()
+    }
+
+    @Test
+    fun `confirming a phone that uses a saved name replaces the old entry`() = runBlocking {
+        val store = RememberedPeerStore(InMemoryRememberedPeerPersistence())
+        val oldAlice = BitchatIdentity.generateRandom()
+        val bakery = BitchatIdentity.generateRandom()
+        store.remember(oldAlice.noisePublicKeyHex, oldAlice.signingPublicKeyHex, label = "Alice", lastSeenNickname = "Alice")
+        store.remember(bakery.noisePublicKeyHex, bakery.signingPublicKeyHex, label = "Bakery", lastSeenNickname = "Bakery")
+        val phones = twoPhones(receiverName = "Alice", store = store)
+        val listed = phones.sendSession.state.value.nearbyRequests.first { it.requestId == phones.requestId }
+        assertEquals(PeerTrustState.PossibleImpersonation("Alice"), listed.trustState)
+
+        phones.sendSession.selectReceiver(phones.requestId)
+        // The check is mandatory for a borrowed name.
+        waitUntil(3_000) { phones.sendSession.state.value.phase == BitchatSendPhase.Verifying }
+        assertTrue(phones.sendSession.state.value.selectedRequest!!.trustState is PeerTrustState.PossibleImpersonation)
+        assertTrue(phones.sendSession.confirmMatch())
+
+        assertEquals(
+            setOf(phones.receiverId.noisePublicKeyHex, bakery.noisePublicKeyHex),
+            store.peers.value.map { it.noisePublicKeyHex }.toSet(),
+        )
+        assertTrue(store.evaluateTrust(phones.receiverId.noisePublicKeyHex, "Alice") is PeerTrustState.Remembered)
+        // The warning does not come back for anyone else's view of the list either.
+        waitUntil(2_000) {
+            phones.sendSession.state.value.nearbyRequests.first { it.requestId == phones.requestId }.trustState is PeerTrustState.Remembered
+        }
+        phones.stop()
+    }
+
+    @Test
+    fun `a token arriving while the receiver shows the emojis counts as matched`() = runBlocking {
+        val phones = twoPhones(verifyResendIntervalMs = 100L)
+        val send = phones.sendSession
+        val receive = phones.receiveSession
+
+        send.selectReceiver(phones.requestId)
+        waitUntil(3_000) { receive.state.value.phase == BitchatReceivePhase.Verifying }
+        waitUntil(3_000) { send.state.value.phase == BitchatSendPhase.Verifying }
+
+        // Lose MATCHED and its retries (small encrypted frames), as a bad link would.
+        phones.senderTransport.dropOutbound = { raw ->
+            val decoded = BinaryProtocol.decode(raw)
+            decoded?.type == MessageType.NOISE_ENCRYPTED.value && decoded.payload.size < 96
+        }
+        assertTrue(send.confirmMatch())
+        delay(300)
+        assertEquals(BitchatReceivePhase.Verifying, receive.state.value.phase)
+        phones.senderTransport.dropOutbound = null
+
+        val token = "cashuBo2F0_token_during_verify_" + "t".repeat(120)
+        assertTrue(send.deliverToken(token, amount = 21L, unit = "sat", mintUrl = null))
+        waitUntil(2_000) { receive.state.value.phase == BitchatReceivePhase.Success }
+        assertTrue(receive.state.value.matched)
+        assertEquals(listOf(token), phones.receivedTokens.toList())
+        assertTrue(send.state.value.receiptAcknowledged)
+        phones.stop()
     }
 
     private suspend fun waitUntil(timeoutMs: Long, predicate: () -> Boolean) {

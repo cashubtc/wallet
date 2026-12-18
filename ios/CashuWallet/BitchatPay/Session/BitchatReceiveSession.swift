@@ -8,6 +8,12 @@ import Foundation
 /// via `CASHU_PAYMENT_OFFER (0x30)`, handles `CASHU_PAYMENT_TOKEN (0x31)` idempotently
 /// (caching receipts so sender retries self-heal dropped BLE receipts), and sends
 /// `CASHU_PAYMENT_RECEIPT (0x32)` redundantly across active links.
+///
+/// When a payer that has not remembered this phone shows the emoji check, it
+/// sends `CASHU_PAYMENT_VERIFY (0x34)` STARTED and this session shows the same
+/// four emojis (`.verifying`) until the payer confirms (MATCHED), either side
+/// stops (STOPPED), a TOKEN arrives (counts as matched), or the payer goes
+/// quiet for `verifyStaleTimeoutMs`. The receiver remembers nothing.
 final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     private struct ActiveRequest {
         let requestId: String
@@ -19,6 +25,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     private let transport: MeshTransport
     private let settlementHandler: BitchatTokenSettlementHandler
     private let controlRetryDelayMs: Int64
+    private let verifyStaleTimeoutMs: Int64
     private let clockMs: @Sendable () -> Int64
 
     private let lock = NSLock()
@@ -33,6 +40,13 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     private var broadcastTask: Task<Void, Never>?
     private var settlementTask: Task<Void, Never>?
     private var controlSender: RetryingPacketSender?
+    /// The payer whose emoji check is on screen, and when it last said STARTED.
+    private var verifyingPeerId: String?
+    private var lastVerifyStartedMs: Int64 = 0
+    private var verifyWatchdogTask: Task<Void, Never>?
+    /// Sessions whose check this phone stopped: a STARTED still in flight on
+    /// one of them must not bring the emojis back.
+    private var stoppedVerifyHashes: [Data] = []
 
     var statePublisher: AnyPublisher<BitchatReceiveState, Never> {
         stateSubject.eraseToAnyPublisher()
@@ -47,18 +61,19 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         transport: MeshTransport,
         settlementHandler: BitchatTokenSettlementHandler,
         controlRetryDelayMs: Int64 = 350,
+        verifyStaleTimeoutMs: Int64 = 10_000,
         clockMs: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.identity = identity
         self.transport = transport
         self.settlementHandler = settlementHandler
         self.controlRetryDelayMs = controlRetryDelayMs
+        self.verifyStaleTimeoutMs = verifyStaleTimeoutMs
         self.clockMs = clockMs
         self.stateSubject = CurrentValueSubject(
             BitchatReceiveState(
                 phase: .inactive,
                 localNickname: identity.defaultNickname,
-                safetyCode: identity.safetyCode,
                 shortFingerprint: identity.shortFingerprint
             )
         )
@@ -100,8 +115,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
                         phase: .bluetoothOff,
                         message: "Turn on Bluetooth to be paid nearby.",
                         localNickname: cleanNick,
-                        safetyCode: identity.safetyCode,
-                        shortFingerprint: identity.shortFingerprint
+                                shortFingerprint: identity.shortFingerprint
                     )
                 )
                 return false
@@ -145,13 +159,13 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         }
 
         if !isCurrentlyProcessing {
+            clearVerification()
             setState(
                 BitchatReceiveState(
                     phase: .broadcasting,
                     message: "Visible nearby",
                     localNickname: cleanNick,
-                    safetyCode: identity.safetyCode,
-                    shortFingerprint: identity.shortFingerprint,
+                        shortFingerprint: identity.shortFingerprint,
                     connectedPeers: transport.connectedLinkCount(),
                     unit: unit
                 )
@@ -183,12 +197,12 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
             return req
         }
         guard let req = reqAndActive else { return }
+        clearVerification()
         setState(
             BitchatReceiveState(
                 phase: .broadcasting,
                 message: "Visible nearby",
                 localNickname: router.currentNickname(),
-                safetyCode: identity.safetyCode,
                 shortFingerprint: identity.shortFingerprint,
                 connectedPeers: transport.connectedLinkCount(),
                 unit: req.unit
@@ -212,6 +226,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
             settledReceipts.removeAll()
             return (cancelReq, t, s, processing)
         }
+        clearVerification()
 
         if let reqToCancel {
             _ = broadcastCancelOnce(reqToCancel.requestId)
@@ -225,8 +240,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
                 BitchatReceiveState(
                     phase: .inactive,
                     localNickname: router.currentNickname(),
-                    safetyCode: identity.safetyCode,
-                    shortFingerprint: identity.shortFingerprint
+                        shortFingerprint: identity.shortFingerprint
                 )
             )
         }
@@ -259,6 +273,9 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         let senderNick = announcedNickname(peerId: peerId, noiseStaticPublicKey: remoteStaticPublicKey)
         updateState { current in
             guard current.phase == .broadcasting || current.phase == .connected else { return }
+            if current.senderPeerId?.caseInsensitiveCompare(peerId) != .orderedSame {
+                current.verificationMatched = false
+            }
             current.phase = .connected
             current.message = "Sender connected"
             current.senderPeerId = peerId
@@ -271,7 +288,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         // The sender's announcement can land after the handshake: name
         // the connected sender then, but only for the key it proved.
         updateState { current in
-            guard current.phase == .connected,
+            guard current.phase == .connected || current.phase == .verifying,
                   current.senderPeerId == peer.peerId,
                   current.senderNoisePublicKeyHex?.caseInsensitiveCompare(peer.noisePublicKeyHex) == .orderedSame
             else { return }
@@ -299,6 +316,18 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
                     )
                 )
             }
+        case .cashuPaymentVerify:
+            guard let verify = CashuPaymentVerifyPayload.decode(payload.body),
+                  verify.requestId == req.requestId
+            else { return }
+            switch verify.status {
+            case .started:
+                handleVerifyStarted(peerId: peerId, remoteStaticPublicKey: remoteStaticPublicKey)
+            case .matched:
+                handleVerifyMatched(peerId: peerId)
+            case .stopped:
+                handlePeerStopped(peerId: peerId)
+            }
         case .cashuPaymentToken:
             guard let tokenPayload = CashuPaymentTokenPayload.decode(payload.body) else { return }
             handleInboundToken(
@@ -323,14 +352,14 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         }
         sender?.cancelAll()
         bTask?.cancel()
+        clearVerification()
 
         updateState { current in
-            guard current.phase == .broadcasting || current.phase == .connected else { return }
+            guard current.phase == .broadcasting || current.phase == .connected || current.phase == .verifying else { return }
             current = BitchatReceiveState(
                 phase: .bluetoothOff,
                 message: "Turn on Bluetooth to be paid nearby.",
                 localNickname: current.localNickname,
-                safetyCode: identity.safetyCode,
                 shortFingerprint: identity.shortFingerprint
             )
         }
@@ -383,15 +412,18 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
             return
         }
 
-        let acquired = lock.withLock { () -> Bool in
-            guard armed, !processing else { return false }
-            guard !inFlightTokens.contains(idempotencyKey) else { return false }
+        let acquired = lock.withLock { () -> (ok: Bool, wasVerifying: Bool) in
+            guard armed, !processing else { return (false, false) }
+            guard !inFlightTokens.contains(idempotencyKey) else { return (false, false) }
             processing = true
             armed = false
             inFlightTokens.insert(idempotencyKey)
-            return true
+            // A TOKEN from the payer whose emojis are showing counts as MATCHED.
+            let fromVerifyingPeer = verifyingPeerId?.caseInsensitiveCompare(peerId) == .orderedSame
+            verifyingPeerId = nil
+            return (true, fromVerifyingPeer)
         }
-        if !acquired {
+        if !acquired.ok {
             sendReceiptRedundantly(
                 peerId: peerId,
                 receipt: CashuPaymentReceiptPayload(
@@ -405,10 +437,14 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
 
         let senderNoiseHex = BitchatHex.encode(remoteStaticPublicKey)
         updateState { current in
+            if acquired.wasVerifying || current.phase == .verifying {
+                current.verificationMatched = acquired.wasVerifying || current.verificationMatched
+            }
             current.phase = .receiving
             current.message = "Receiving payment"
             current.senderPeerId = peerId
             current.senderNoisePublicKeyHex = senderNoiseHex
+            current.emojiIndexes = []
         }
 
         let task = Task.detached(priority: .userInitiated) { [weak self] in
@@ -468,6 +504,189 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
             }
         }
         lock.withLock { settlementTask = task }
+    }
+
+    // MARK: - Emoji check
+
+    /// "They don't match" on this phone: the payer hears STOPPED, the Noise
+    /// session with it is dropped, and the request goes back to being visible.
+    /// Returns false when no check is showing.
+    @discardableResult
+    func stopEmojiCheck() -> Bool {
+        let peer = lock.withLock { () -> String? in
+            guard let peer = verifyingPeerId, !processing else { return nil }
+            verifyingPeerId = nil
+            return peer
+        }
+        guard let peer else { return false }
+        let req = lock.withLock { () -> ActiveRequest? in
+            if let hash = router.handshakeHash(peer) {
+                stoppedVerifyHashes.append(hash)
+                if stoppedVerifyHashes.count > 8 { stoppedVerifyHashes.removeFirst() }
+            }
+            return activeRequest
+        }
+        if let req {
+            sendStoppedThenReset(peerId: peer, requestId: req.requestId)
+        } else {
+            router.resetNoiseSession(peerId: peer)
+        }
+        returnToBroadcastingAfterCheck()
+        return true
+    }
+
+    private func handleVerifyStarted(peerId: String, remoteStaticPublicKey: Data) {
+        // The emojis come from the session this STARTED arrived on.
+        guard let handshakeHash = router.handshakeHash(peerId) else { return }
+        let now = clockMs()
+        let accepted = lock.withLock { () -> Bool in
+            guard armed, !processing, !stoppedVerifyHashes.contains(handshakeHash) else { return false }
+            if let current = verifyingPeerId,
+               current.caseInsensitiveCompare(peerId) != .orderedSame,
+               now - lastVerifyStartedMs < verifyStaleTimeoutMs {
+                // Another payer's check is live; it keeps the screen.
+                return false
+            }
+            verifyingPeerId = peerId
+            lastVerifyStartedMs = now
+            return true
+        }
+        guard accepted else { return }
+
+        let indexes = NearbyEmojiCode.indexes(for: handshakeHash)
+        let senderHex = BitchatHex.encode(remoteStaticPublicKey)
+        let senderNick = announcedNickname(peerId: peerId, noiseStaticPublicKey: remoteStaticPublicKey)
+        updateState { current in
+            guard current.phase == .broadcasting || current.phase == .connected || current.phase == .verifying else { return }
+            let samePeer = current.senderPeerId?.caseInsensitiveCompare(peerId) == .orderedSame
+            current.phase = .verifying
+            current.message = nil
+            current.emojiIndexes = indexes
+            current.verificationMatched = false
+            current.senderNickname = senderNick ?? (samePeer ? current.senderNickname : nil)
+            current.senderPeerId = peerId
+            current.senderNoisePublicKeyHex = senderHex
+        }
+        startVerifyWatchdogIfNeeded()
+    }
+
+    private func handleVerifyMatched(peerId: String) {
+        let matched = lock.withLock { () -> Bool in
+            guard let current = verifyingPeerId,
+                  current.caseInsensitiveCompare(peerId) == .orderedSame
+            else { return false }
+            verifyingPeerId = nil
+            return true
+        }
+        guard matched else { return }
+        updateState { current in
+            guard current.phase == .verifying else { return }
+            // The indexes stay so the screen can gather them into "Matched".
+            current.phase = .connected
+            current.message = "Sender connected"
+            current.verificationMatched = true
+        }
+    }
+
+    /// The payer said the emojis don't match (or left the check).
+    private func handlePeerStopped(peerId: String) {
+        let stop = lock.withLock { () -> Bool in
+            guard !processing else { return false }
+            if let current = verifyingPeerId, current.caseInsensitiveCompare(peerId) == .orderedSame {
+                verifyingPeerId = nil
+                return true
+            }
+            return false
+        }
+        let state = currentState
+        let isConnectedPeer = state.senderPeerId?.caseInsensitiveCompare(peerId) == .orderedSame
+            && (state.phase == .connected || state.phase == .verifying)
+        guard stop || isConnectedPeer else { return }
+        router.resetNoiseSession(peerId: peerId)
+        returnToBroadcastingAfterCheck()
+    }
+
+    private func returnToBroadcastingAfterCheck() {
+        let unit = lock.withLock { activeRequest?.unit }
+        let nickname = router.currentNickname()
+        let links = transport.connectedLinkCount()
+        updateState { current in
+            guard current.phase == .verifying || current.phase == .connected else { return }
+            current = BitchatReceiveState(
+                phase: .broadcasting,
+                message: "Visible nearby",
+                localNickname: nickname,
+                shortFingerprint: identity.shortFingerprint,
+                connectedPeers: links,
+                unit: unit ?? current.unit
+            )
+        }
+    }
+
+    private func clearVerification() {
+        let task = lock.withLock { () -> Task<Void, Never>? in
+            verifyingPeerId = nil
+            let t = verifyWatchdogTask
+            verifyWatchdogTask = nil
+            return t
+        }
+        task?.cancel()
+    }
+
+    /// A payer that stops re-sending STARTED has gone (closed the sheet,
+    /// walked off): after `verifyStaleTimeoutMs` the check is dropped.
+    private func startVerifyWatchdogIfNeeded() {
+        let stale = max(verifyStaleTimeoutMs, 50)
+        let checkNs = UInt64(max(min(stale / 4, 1_000), 10)) * 1_000_000
+        lock.withLock {
+            guard verifyWatchdogTask == nil else { return }
+            verifyWatchdogTask = Task.detached(priority: .utility) { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: checkNs)
+                    guard let self, !Task.isCancelled else { return }
+                    let now = self.clockMs()
+                    let expired = self.lock.withLock { () -> String?? in
+                        guard let peer = self.verifyingPeerId else {
+                            self.verifyWatchdogTask = nil
+                            return .some(nil)
+                        }
+                        guard now - self.lastVerifyStartedMs >= stale else { return nil }
+                        self.verifyingPeerId = nil
+                        self.verifyWatchdogTask = nil
+                        return .some(peer)
+                    }
+                    guard let outcome = expired else { continue }
+                    if let peer = outcome {
+                        self.router.resetNoiseSession(peerId: peer)
+                        self.returnToBroadcastingAfterCheck()
+                    }
+                    return
+                }
+            }
+        }
+    }
+
+    /// STOPPED goes out like a receipt (now, then retried), and the session it
+    /// was about is dropped once the retries are done.
+    private func sendStoppedThenReset(peerId: String, requestId: String) {
+        guard let body = CashuPaymentVerifyPayload(requestId: requestId, status: .stopped).encode() else {
+            router.resetNoiseSession(peerId: peerId)
+            return
+        }
+        let payload = BitchatNoisePayload(type: .cashuPaymentVerify, body: body)
+        let hash = router.handshakeHash(peerId)
+        router.sendNoisePayload(peerId: peerId, payload: payload)
+        let delayNs = UInt64(max(controlRetryDelayMs, 1)) * 1_000_000
+        Task.detached(priority: .utility) { [weak self] in
+            for _ in 0..<2 {
+                try? await Task.sleep(nanoseconds: delayNs)
+                guard let self else { return }
+                guard self.router.handshakeHash(peerId) == hash else { return }
+                self.router.sendNoisePayload(peerId: peerId, payload: payload)
+            }
+            guard let self, self.router.handshakeHash(peerId) == hash else { return }
+            self.router.resetNoiseSession(peerId: peerId)
+        }
     }
 
     // MARK: - Helpers

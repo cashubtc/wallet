@@ -132,6 +132,14 @@ final class NoiseSessionManager: @unchecked Sendable {
         }
     }
 
+    /// The final Noise `h` of the established session with `peerId`: the same
+    /// 32 bytes on both ends, and different for any phone in the middle.
+    func handshakeHash(peerId: String) -> Data? {
+        lock.withLock {
+            activeSessions[normalize(peerId)]?.establishedHandshakeHash
+        }
+    }
+
     func encrypt(peerId: String, plaintext: Data) throws -> Data {
         try lock.withLock {
             guard let session = activeSessions[normalize(peerId)] else {

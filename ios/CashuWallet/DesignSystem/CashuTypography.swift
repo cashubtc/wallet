@@ -67,6 +67,11 @@ extension Font {
     /// imported, transaction detail). One size, so every outcome face carries
     /// the same visual weight.
     static let statusGlyph = Font.system(size: 64)
+
+    /// One emoji of the Nearby emoji check (docs/product/nearby-pairing.md):
+    /// 96pt on both platforms, so two phones held side by side match. A glyph
+    /// to compare, not text to read; its label underneath carries the words.
+    static let nearbyEmoji = Font.system(size: 96)
 }
 
 /// Per-role tracking, in **em**.

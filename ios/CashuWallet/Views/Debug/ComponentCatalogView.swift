@@ -25,6 +25,7 @@ struct ComponentCatalogView: View {
         case sendRecovery(SendRecoveryCatalog.Variant)
         case receiveEcash(CatalogData), receiveEcashRetry, transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab), tabsWorst
         case app(MainTabView.Tab, CatalogData), mintDetail(CatalogData), mintPicker(CatalogData), notices(CatalogData)
+        case nearby(String)
 
         init(rawValue: String?) {
             switch rawValue {
@@ -61,7 +62,10 @@ struct ComponentCatalogView: View {
                 // `app-<tab>-<data>`, for example `app-mints-worst` or
                 // `app-history-huge`: the whole app over one fixture.
                 let parts = (rawValue ?? "").split(separator: "-").map(String.init)
-                if parts.count >= 2, parts[0] == "app" {
+                if parts.count >= 2, parts[0] == "nearby" {
+                    // `nearby-<variant>`, for example `nearby-check-payer`.
+                    self = .nearby(parts.dropFirst().joined(separator: "-"))
+                } else if parts.count >= 2, parts[0] == "app" {
                     let tab: MainTabView.Tab = switch parts[1] {
                     case "history": .history
                     case "mints": .mints
@@ -78,7 +82,7 @@ struct ComponentCatalogView: View {
         var fillsScreen: Bool {
             switch self {
             case .awaitingMint, .paymentFailed, .sendRecovery, .receiveEcash, .receiveEcashRetry, .tabs, .tabsWorst,
-                 .app, .mintDetail, .mintPicker, .notices: return true
+                 .app, .mintDetail, .mintPicker, .notices, .nearby: return true
             default: return false
             }
         }
@@ -131,6 +135,8 @@ struct ComponentCatalogView: View {
                 AwaitingMintCatalog(error: .compensated(operationID: "catalog-operation"))
             case .sendRecovery(let variant):
                 SendRecoveryCatalog(variant: variant)
+            case .nearby(let variant):
+                NearbyCatalogView(variant: variant)
             }
             Spacer(minLength: 0)
         }

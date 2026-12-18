@@ -147,6 +147,11 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         noiseSessions.authenticatedRemoteStaticKey(peerId: peerId)
     }
 
+    /// The established Noise session's handshake hash, for the emoji check.
+    func handshakeHash(_ peerId: String) -> Data? {
+        noiseSessions.handshakeHash(peerId: peerId)
+    }
+
     func broadcastAnnounce(targetLinkId: String? = nil) {
         let nick = currentNickname()
         guard let announcement = BitchatIdentityAnnouncement(

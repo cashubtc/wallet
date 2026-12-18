@@ -83,7 +83,10 @@ internal class BitchatNearbyActions(
     val onCheckAgain: () -> Unit = {},
     val onSelect: (String) -> Unit = {},
     val onReturnToList: () -> Unit = {},
-    val onConfirm: (amountSats: Long, mintUrl: String, rememberLabel: String?) -> Unit = { _, _, _ -> },
+    val onConfirmMatch: () -> Unit = {},
+    val onStopCheck: () -> Unit = {},
+    val onEditName: () -> Unit = {},
+    val onConfirm: (amountSats: Long, mintUrl: String) -> Unit = { _, _ -> },
     val onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit = {},
     val onRetry: () -> Unit = {},
 )
@@ -117,6 +120,7 @@ fun BitchatNearbySheet(
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
     val formatter = remember { AmountFormatter() }
+    var nameOpen by remember { mutableStateOf(false) }
 
     // A receipt or failure outlives the BLE session it came from: leaving the
     // app releases the radio, and the outcome must still be on screen after.
@@ -208,7 +212,13 @@ fun BitchatNearbySheet(
             onCheckAgain = { coordinator.startScanning() },
             onSelect = coordinator::selectReceiver,
             onReturnToList = coordinator::returnToNearbyList,
-            onConfirm = { amount, mintUrl, label -> coordinator.submitSend(amount, mintUrl, label) },
+            onConfirmMatch = coordinator::confirmEmojiMatch,
+            onStopCheck = coordinator::stopEmojiCheck,
+            onEditName = {
+                coordinator.refreshIdentityMetadata()
+                nameOpen = true
+            },
+            onConfirm = { amount, mintUrl -> coordinator.submitSend(amount, mintUrl) },
             onFlipEntryPrimary = { settingsManager.setAmountDisplayPrimary(it.rawValue) },
             onRetry = {
                 terminal = null
@@ -220,13 +230,22 @@ fun BitchatNearbySheet(
             },
         ),
     )
+
+    if (nameOpen) {
+        val name by coordinator.localNickname.collectAsState()
+        BitchatNameSheet(
+            name = name,
+            onSave = coordinator::updateLocalNickname,
+            onDismiss = { nameOpen = false },
+        )
+    }
 }
 
 /**
  * The sheet body for a given send state: setup, the Nearby list, the pay
  * faces and the status. Stateless toward the coordinator, so previews and
  * screenshot tests can drive every face; it keeps only the payer's draft
- * (step, amount, mint, remember) for the receiver being paid.
+ * (step, amount, mint) for the receiver being paid.
  */
 @Composable
 internal fun BitchatNearbyContent(
@@ -239,6 +258,7 @@ internal fun BitchatNearbyContent(
     locationOff: Boolean = false,
     initialPayStep: NearbyPayStep? = null,
     initialAmount: String = "",
+    initiallyMatched: Boolean = false,
 ) {
     val face = BitchatPresentation.face(state.phase, submitting)
     val compact = BitchatPresentation.usesCompactSheet(state.phase)
@@ -271,6 +291,8 @@ internal fun BitchatNearbyContent(
 
     val connecting = state.phase == BitchatSendPhase.Handshaking
     BackHandler(enabled = face == BitchatFace.Nearby && connecting, onBack = actions.onReturnToList)
+    // Leaving the emojis is not a match: back to the list, and the receiver is told.
+    BackHandler(enabled = face == BitchatFace.Verify, onBack = actions.onReturnToList)
     PredictiveBackHandler(enabled = face == BitchatFace.Pay && !submitting) { gesture ->
         backSettle?.cancel()
         // A gesture caught while this face settles leans on from where it is;
@@ -318,6 +340,7 @@ internal fun BitchatNearbyContent(
         val backAction: (() -> Unit)? = when (face) {
             BitchatFace.Setup -> actions.onBack
             BitchatFace.Nearby -> if (connecting) actions.onReturnToList else actions.onBack
+            BitchatFace.Verify -> actions.onReturnToList
             BitchatFace.Pay -> ::payBack
             BitchatFace.Status -> null
         }
@@ -345,6 +368,19 @@ internal fun BitchatNearbyContent(
                         walletStarting = state.error == BitchatCopy.WalletStarting,
                     )
                     BitchatFace.Nearby -> BitchatNearbyListFace(state, context, actions)
+                    BitchatFace.Verify -> {
+                        val checking = rememberLastNonNull(state.selectedRequest)
+                        val code = rememberLastNonNull(state.emojiCode)
+                        if (checking != null && code != null) {
+                            BitchatVerifyFace(
+                                request = checking,
+                                code = code,
+                                onMatch = actions.onConfirmMatch,
+                                onStop = actions.onStopCheck,
+                                initiallyMatched = initiallyMatched,
+                            )
+                        }
+                    }
                     BitchatFace.Pay -> if (offer != null) {
                         BitchatPayFace(
                             offer = offer,
@@ -368,17 +404,15 @@ internal fun BitchatNearbyContent(
 private fun newDraft(offer: NearbyPaymentRequest, initialStep: NearbyPayStep?, initialAmount: String) = NearbyPayDraft(
     step = initialStep ?: if (offer.isAmountless) NearbyPayStep.Amount else NearbyPayStep.Confirm,
     amountRaw = initialAmount,
-    remember = BitchatPresentation.rememberByDefault(offer.trustState),
 )
 
 private val NearbyPayDraftSaver = Saver<NearbyPayDraft, List<Any?>>(
-    save = { listOf(it.step.name, it.amountRaw, it.mintUrl, it.remember) },
+    save = { listOf(it.step.name, it.amountRaw, it.mintUrl) },
     restore = {
         NearbyPayDraft(
             step = NearbyPayStep.valueOf(it[0] as String),
             amountRaw = it[1] as String,
             mintUrl = it[2] as String?,
-            remember = it[3] as Boolean,
         )
     },
 )

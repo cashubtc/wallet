@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,6 +22,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +42,7 @@ import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.ui.components.LedgerLargeTextScale
 import com.cashu.me.ui.components.NameMonogram
+import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.RowAvatarSize
 import com.cashu.me.ui.theme.CashuTheme
 
@@ -48,9 +53,11 @@ private val ConnectingIndicatorSize = 24.dp
 private const val WaitingRowAlpha = 0.38f
 
 /**
- * The list face: the radar, then one row per phone asking to be paid. While a
- * row is connecting it holds a spinner where its amount was and the others
- * step back; tapping it again (or Back) cancels.
+ * The discover face: who this phone appears as (with Edit), the radar with
+ * you at its centre, then what was found. One phone gets a card of its own
+ * with "Pay {name}"; several get the list, as before. While a phone is
+ * connecting its button (or row) holds a spinner and the rest step back;
+ * tapping it again (or Back) cancels.
  */
 @Composable
 internal fun BitchatNearbyListFace(
@@ -63,18 +70,32 @@ internal fun BitchatNearbyListFace(
     val requests = state.nearbyRequests.let { listed ->
         if (connecting != null && listed.none { it.requestId == connecting.requestId }) listed + connecting else listed
     }
+    val single = requests.singleOrNull()?.takeIf { BitchatPresentation.showsSingleCard(requests) }
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("bitchatNearbyList"),
         contentPadding = PaddingValues(bottom = CashuTheme.spacing.section),
     ) {
+        item(key = "you") {
+            NearbyNameLockup(
+                caption = BitchatCopy.YouAppearAs,
+                name = state.localNickname,
+                onEdit = actions.onEditName,
+                modifier = Modifier.padding(
+                    start = CashuTheme.spacing.comfortable,
+                    end = CashuTheme.spacing.snug,
+                    bottom = CashuTheme.spacing.snug,
+                ),
+            )
+        }
         item(key = "radar") {
             BitchatNearbyRadar(
                 requests = requests,
+                localName = state.localNickname,
                 modifier = Modifier.padding(horizontal = CashuTheme.spacing.page, vertical = CashuTheme.spacing.snug),
             )
         }
-        if (requests.isEmpty()) {
-            item(key = "empty") {
+        when {
+            requests.isEmpty() -> item(key = "empty") {
                 Text(
                     text = BitchatCopy.Empty,
                     style = MaterialTheme.typography.bodyMedium,
@@ -86,8 +107,19 @@ internal fun BitchatNearbyListFace(
                         .padding(horizontal = CashuTheme.spacing.page, vertical = CashuTheme.spacing.default),
                 )
             }
-        } else {
-            items(requests, key = { it.requestId }) { request ->
+            single != null -> item(key = "single-${single.requestId}") {
+                val isConnecting = connecting?.requestId == single.requestId
+                BitchatSingleReceiverCard(
+                    request = single,
+                    amountLabel = BitchatPresentation.amountLabel(single, context.formatter, context.useBitcoinSymbol),
+                    connecting = isConnecting,
+                    onPay = { if (isConnecting) actions.onReturnToList() else actions.onSelect(single.requestId) },
+                    modifier = Modifier
+                        .animateItem()
+                        .padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.snug),
+                )
+            }
+            else -> items(requests, key = { it.requestId }) { request ->
                 val isConnecting = connecting?.requestId == request.requestId
                 BitchatReceiverRow(
                     request = request,
@@ -103,6 +135,88 @@ internal fun BitchatNearbyListFace(
         }
     }
 }
+
+/**
+ * The one phone found, made prominent: its monogram, name and trust (New,
+ * Remembered, or the caution in words), what it is asking for, and a
+ * primary "Pay {name}". While it connects the button holds a spinner.
+ */
+@Composable
+internal fun BitchatSingleReceiverCard(
+    request: NearbyPaymentRequest,
+    amountLabel: String?,
+    connecting: Boolean,
+    onPay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val impersonated = BitchatPresentation.impersonatedName(request.trustState)
+    val memo = request.description?.takeIf { it.isNotBlank() }
+    Surface(
+        modifier = modifier.fillMaxWidth().testTag("bitchatSingleReceiver"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(modifier = Modifier.padding(CashuTheme.spacing.comfortable)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+            ) {
+                NameMonogram(name = request.displayName, size = SingleCardAvatarSize)
+                Spacer(Modifier.width(CashuTheme.spacing.default))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = request.displayName,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        BitchatTrustGlyph(request.trustState, Modifier.padding(start = CashuTheme.spacing.micro))
+                    }
+                    if (impersonated != null) {
+                        CautionLine(BitchatCopy.notTheSaved(impersonated))
+                    } else {
+                        BitchatPresentation.trustLabel(request.trustState)?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            if (amountLabel != null || memo != null) {
+                Spacer(Modifier.height(CashuTheme.spacing.default))
+                Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                    amountLabel?.let {
+                        Text(text = it, style = CashuTheme.type.amountCompact, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                    }
+                    memo?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+            PrimaryButton(
+                text = BitchatCopy.payName(request.displayName),
+                onClick = onPay,
+                loading = connecting,
+                modifier = Modifier.fillMaxWidth().testTag("bitchatPaySingle"),
+            )
+        }
+    }
+}
+
+private val SingleCardAvatarSize = 48.dp
 
 /**
  * One phone asking to be paid: monogram, name and trust, the memo if there

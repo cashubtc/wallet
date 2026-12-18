@@ -401,8 +401,7 @@ like a port, make the Android-native choice instead.
   lives in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`), the contract in
   `docs/product/copy-guidance.md`, Nearby.
   - *One glyph.* Material's `Radar` (`NearbyIcon`) marks Nearby wherever it
-    appears: Send's method row, the receiver's pill and Settings › Nearby
-    payments. It previews the radar sheet it opens, names no transport, and
+    appears: Send's method row and Settings › Nearby payments. It previews the radar sheet it opens, names no transport, and
     shares no arcs with Tap's contactless glyph beside it. Bluetooth glyphs
     stay only where Bluetooth itself is the problem (Allow Bluetooth,
     Bluetooth off, unavailable).
@@ -412,13 +411,35 @@ like a port, make the Android-native choice instead.
     glyph (`onPendingContainer`) and says so in `cautionText`. No green or
     orange dots, no tinted names. Monograms come from `NameMonogram`, the
     mint avatar's grey disc.
-  - *The radar is decoration.* Two hairline rings (`Stroke.HairlineWidth`),
-    your centre dot, and a monogram dot per receiver, nearer the centre when
-    its signal is strong (RSSI only). One pulse leaves the centre every
-    `CashuMotion.WaitingPulseMs`; it rests under reduced motion. TalkBack
-    hears it once, as a count; the rows below carry names, memos and
-    amounts. Connecting is a `LoadingIndicator` in the tapped row's amount
-    slot, the other rows stepping back, never a face of its own.
+  - *Who you are, first.* The sheet opens on "You appear as" over your
+    name in `headlineSmall` SemiBold, with a Compact `GhostButton` "Edit"
+    (`NearbyNameLockup`). The receiver shows the same lockup in a
+    `surfaceContainer` card ("Visible nearby as", a breathing dot on
+    `CashuMotion.WaitingPulseMs`) on its Cashu Request, in place of the old
+    pill; only the setup states (Allow Bluetooth, Bluetooth off) stay pills.
+    While a payer is connected or paying, "{sender name} connected" (or
+    "Sender connected") expands under the name in `bodyMedium`, secondary
+    ink: the receiver's only sign of a remembered payer, which skips the
+    emoji check.
+  - *The radar is decoration.* At most 320dp: two hairline rings
+    (`Stroke.HairlineWidth`), your monogram (44dp) at the centre, and a
+    52dp monogram with its name (`labelMedium`) per receiver, nearer the
+    centre when its signal is strong (RSSI only). Angles are a pure
+    function of the receivers: same-ring nodes keep 70° / 42° apart and an
+    outer node keeps `CrossRingGapDegrees` (48°) from every inner one, so a
+    name never lands on a monogram. Past four phones the names go and the
+    monograms shrink to 40dp; names stop growing at 1.3× font scale (they
+    repeat the rows in full). A soft sweep turns once every
+    `CashuMotion.NearbySweepMs` (6 s) and each phone swells a little as it
+    passes; both rest under reduced motion, and previews catch the sweep
+    at one o'clock. TalkBack hears it once, as a count.
+  - *One phone is a card, several are rows.* A single receiver gets a
+    `surfaceContainer` card: 48dp monogram, name in `titleLarge` with its
+    trust glyph, "Remembered" / "New" or the caution line, the amount in
+    `amountCompact` (or just the memo when open), and a `PrimaryButton`
+    "Pay {name}" that shows its loading state while connecting. Two or more
+    are rows; connecting there is a `LoadingIndicator` in the tapped row's
+    amount slot, the other rows stepping back, never a face of its own.
   - *Paying reuses Send's faces.* `ui/send/PayFaces.kt` holds Send's pinned
     `ToRow`, `AmountFace` (keypad) and `PayReviewScaffold` (review skeleton);
     Send and Nearby both draw from it, and `UnifiedSendScreen` knows nothing
@@ -427,12 +448,28 @@ like a port, make the Android-native choice instead.
     keypad first. Pay is the `SecondaryButton`, as every Cashu Request Pay
     is. Back steps review → keypad → list, with Transfer's predictive-back
     lean.
-  - *The safety code only while the key is unverified.* Under the To row
-    ("Safety code 243 593", code in mono) for a new or impersonating
-    receiver, never for a remembered one; on the receiver, only in the
-    connected pill. "Remember {name}" is one checkbox row, on for a new
-    receiver and off for an impersonator, and saves the name the phone
-    advertised.
+  - *The emoji check, once per receiver.* The protocol is
+    `docs/product/nearby-pairing.md`. The first time this phone pays a
+    receiver it has not remembered, both phones show "Check the emojis" and
+    the same four emojis (96dp at every text size, label in `bodyLarge`
+    under each) before any amount. They sit on a circle in code order,
+    clockwise from twelve, turning once every 240 s with the angle taken
+    from the wall clock so two phones agree; each springs in
+    `CashuMotion.NearbyEmojiStaggerMs` (80 ms) after the last with a
+    `SegmentTick`. The circle only appears where its tiles clear each other
+    at every angle; reduced motion, a narrow phone or large text get a still
+    grid in code order (2×2, or one column when a label's longest word
+    would not fit). TalkBack hears the four labels in order. The payer's
+    `PrimaryButton` "They match" gathers the emojis into an ink check
+    (`slowSpatialSpec`, `Confirm` haptic; not green, nothing is paid yet),
+    remembers the receiver under its advertised name, then moves on to the
+    amount; "They don't match" (`GhostButton`) on either phone stops both,
+    and the payer lands on "Stopped" / "Nothing was sent." A phone borrowing
+    a saved receiver's name always checks, with the caution line above the
+    emojis. The receiver's side is a full-screen overlay over its request
+    that can only stop, and reads "Matched" for a moment when the payer
+    confirms. Remembered receivers skip the check. There is no safety code
+    anywhere, and no remember checkbox: matching is remembering.
   - *Default names.* A phone with no saved name is called by two words,
     adjective and noun ("Quiet Otter"), from SHA-256 of its 32-byte Noise
     static public key: `adjectives[digest[0] & 63] + " " + nouns[digest[1]

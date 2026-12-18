@@ -40,8 +40,8 @@ struct NearbyCautionLine: View {
 }
 
 /// The pay faces' pinned chrome: Send's To row with the receiver's monogram,
-/// name and trust; the safety code under it while the key is unverified; and,
-/// for a phone that borrows a saved name, the caution in words.
+/// name and trust. A receiver reaches it remembered (directly, or by passing
+/// the emoji check), so there is nothing left to verify here.
 struct NearbyRecipientView: View {
     let offer: NearbyPaymentRequest
 
@@ -76,40 +76,7 @@ struct NearbyRecipientView: View {
                 )
             )
             .accessibilityIdentifier("bitchatRecipient")
-
-            if NearbyPresentation.showsSafetyCode(for: trust), !offer.safetyCode.isEmpty {
-                NearbySafetyCodeLine(code: offer.safetyCode)
-            }
-
-            if let savedName = NearbyPresentation.impersonatedName(for: trust) {
-                NearbyCautionLine(text: NearbyCopy.impersonation(savedName))
-                    .padding(.top, 4)
-                    .padding(.bottom, 8)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// "Safety code 243 593", in the To row's label ink with the code in mono.
-struct NearbySafetyCodeLine: View {
-    let code: String
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(NearbyCopy.safetyCode)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            Text(code)
-                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-        }
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(NearbyCopy.safetyCode) \(NearbyCopy.spokenCode(code))")
-        .accessibilityIdentifier("bitchatSafetyCode")
     }
 }

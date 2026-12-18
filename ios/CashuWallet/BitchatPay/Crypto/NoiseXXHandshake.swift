@@ -106,7 +106,9 @@ final class NoiseXXSession: @unchecked Sendable {
         }
     }
 
-    var sessionToken: Data? {
+    /// The final handshake hash `h` (32 bytes) once the session is
+    /// established; nil before. Both ends of one handshake hold the same value.
+    var establishedHandshakeHash: Data? {
         lock.withLock {
             state == .established ? handshakeHash : nil
         }

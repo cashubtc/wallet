@@ -33,6 +33,9 @@ struct CashuRequestDetailView: View {
     /// VoiceOver Share action for the QR: ShareLink can't be invoked
     /// imperatively, so the accessibility action presents the share sheet.
     @State private var showShareSheet = false
+    /// The receiver's "Matched" beat: the emoji check stays up briefly after
+    /// the payer confirms, then the usual receive flow returns.
+    @State private var nearbyMatchedShowing = false
 
     init(request: CashuRequest, onClose: (() -> Void)? = nil, showsNavigationHeader: Bool = true) {
         self._requestId = State(initialValue: request.id)
@@ -64,6 +67,12 @@ struct CashuRequestDetailView: View {
         bitchatCoordinator.receiveState.phase.raisesNearbyOverlay
     }
 
+    /// A payer is checking the emojis with this phone (or has just matched).
+    private var nearbyCheckVisible: Bool {
+        let phase = bitchatCoordinator.receiveState.phase
+        return phase.raisesNearbyCheck || (nearbyMatchedShowing && phase == .connected)
+    }
+
     private var nearbyActivationKey: String {
         guard let request, request.shouldOfferBitchatReceive else { return "none" }
         return [
@@ -82,6 +91,13 @@ struct CashuRequestDetailView: View {
             if nearbyOverlayVisible {
                 nearbyReceiveOverlay
                     .transition(AnyTransition.opacity.combined(with: .leavesInert))
+            } else if nearbyCheckVisible {
+                NearbyReceiveEmojiCheckView(
+                    state: bitchatCoordinator.receiveState,
+                    matched: nearbyMatchedShowing,
+                    onStop: { bitchatCoordinator.stopReceiveEmojiCheck() }
+                )
+                .transition(AnyTransition.opacity.combined(with: .leavesInert))
             } else if showPaymentSuccess {
                 // One receipt per payment: a second payment shown after Done
                 // mounts a fresh receipt, so its check draws in and the
@@ -110,6 +126,20 @@ struct CashuRequestDetailView: View {
         }
         .animation(CashuMotion.reflow, value: showPaymentSuccess)
         .animation(CashuMotion.reflow, value: nearbyOverlayVisible)
+        .animation(CashuMotion.reflow, value: nearbyCheckVisible)
+        .onChange(of: bitchatCoordinator.receiveState.phase) { oldPhase, newPhase in
+            guard oldPhase == .verifying, newPhase == .connected,
+                  bitchatCoordinator.receiveState.verificationMatched
+            else {
+                if newPhase != .connected { nearbyMatchedShowing = false }
+                return
+            }
+            nearbyMatchedShowing = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(NearbyPresentation.receiverMatchedHoldMs))
+                nearbyMatchedShowing = false
+            }
+        }
         .interactiveDismissDisabled(nearbyTransferActive)
         .onChange(of: showPaymentSuccess) { _, shown in
             if shown { returningFromPaymentSuccess = true }
@@ -238,7 +268,8 @@ struct CashuRequestDetailView: View {
     }
 
     private func syncNearbyReceiveActivation() {
-        guard !nearbyOverlayVisible, !showPaymentSuccess, scenePhase == .active else { return }
+        // Re-arming mid-check would drop the emojis the payer is comparing.
+        guard !nearbyOverlayVisible, !nearbyCheckVisible, !showPaymentSuccess, scenePhase == .active else { return }
         guard let request, request.shouldOfferBitchatReceive else {
             bitchatCoordinator.deactivateReceive()
             return
@@ -344,8 +375,12 @@ struct CashuRequestDetailView: View {
                     }
 
                     if request.shouldOfferBitchatReceive {
-                        NearbyReceivePill(
-                            coordinator: bitchatCoordinator,
+                        NearbyReceiveCard(
+                            state: bitchatCoordinator.receiveState,
+                            fallbackName: bitchatCoordinator.localNickname,
+                            permissionDenied: bitchatCoordinator.permissionDenied,
+                            onWillEditName: { bitchatCoordinator.refreshIdentityMetadata() },
+                            onRename: { bitchatCoordinator.updateLocalNickname($0) },
                             onPermissionAction: {
                                 bitchatCoordinator.requestBluetoothAuthorization()
                             }

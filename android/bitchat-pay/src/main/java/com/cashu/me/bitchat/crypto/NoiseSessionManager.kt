@@ -123,6 +123,14 @@ class NoiseSessionManager(
         activeSessions[peerId.trim().lowercase()]?.authenticatedRemoteStaticKey
     }
 
+    /**
+     * The final Noise `h` of the established session with [peerId], the value
+     * both ends hold and the emoji check is derived from; null until established.
+     */
+    fun handshakeHash(peerId: String): ByteArray? = synchronized(lock) {
+        activeSessions[peerId.trim().lowercase()]?.sessionToken
+    }
+
     fun encrypt(peerId: String, plaintext: ByteArray): ByteArray = synchronized(lock) {
         val session = activeSessions[peerId.trim().lowercase()]
             ?: throw IllegalStateException("No Noise session for $peerId")

@@ -15,6 +15,15 @@ enum NearbyCopy {
     static let back = "Back"
     static let empty = "Ask them to open a Cashu Request."
 
+    // Discover header: the name other phones see.
+    static let youAppearAs = "You appear as"
+    static let edit = "Edit"
+    static func youAppearAsAccessibility(_ name: String) -> String { "You appear as \(name). Edit name" }
+
+    /// The single phone's primary action.
+    static func payName(_ name: String) -> String { "Pay \(name)" }
+    static let newReceiver = "New"
+
     /// The radar's one VoiceOver description; the list under it carries each receiver.
     static func radarSummary(count: Int) -> String {
         switch count {
@@ -48,12 +57,19 @@ enum NearbyCopy {
         "Not the \(savedName) you saved"
     }
 
-    // Review.
-    static let safetyCode = "Safety code"
-    static func remember(_ name: String) -> String { "Remember \(name)" }
-    static func impersonation(_ savedName: String) -> String {
-        "Not the \(savedName) you saved. Pay only if the codes match."
+    // The emoji check (both phones).
+    static let checkTitle = "Check the emojis"
+    static func checkPayerBody(_ name: String) -> String { "\(name) should show the same four." }
+    static func checkReceiverBody(_ senderName: String?) -> String {
+        "\(senderName ?? "Someone") wants to pay you. They should see the same four."
     }
+    static let theyMatch = "They match"
+    static let theyDontMatch = "They don't match"
+    static let matched = "Matched"
+    /// What VoiceOver hears for the four emojis: their labels, in code order.
+    static func emojiSequence(_ labels: [String]) -> String { labels.joined(separator: ", ") }
+
+    // Review.
     static func pay(_ amount: String) -> String { "Pay \(amount)" }
     static let continueLabel = "Continue"
     static let changeAmount = "Change Amount"
@@ -72,14 +88,6 @@ enum NearbyCopy {
         return "Recipient \(name)"
     }
 
-    /// A safety code read digit by digit ("2 4 3, 5 9 3").
-    static func spokenCode(_ code: String) -> String {
-        code.trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(separator: " ")
-            .map { group in group.map(String.init).joined(separator: " ") }
-            .joined(separator: ", ")
-    }
-
     // Sender status.
     static let processing = "Processing…"
     static let paymentSent = "Payment Sent!"
@@ -87,6 +95,9 @@ enum NearbyCopy {
     static let couldNotConnect = "Couldn't Connect"
     static let paymentFailed = "Payment Failed"
     static let paymentFailedFallback = "The payment could not be sent."
+    static let stopped = "Stopped"
+    static let stoppedLocally = "Nothing was sent."
+    static let stoppedByReceiver = "They said the emojis didn't match. Nothing was sent."
 
     /// The receiver's rejection, in this device's words. Peers send only a code
     /// (`PaymentReceiptReason`); their text never reaches this screen.
@@ -107,7 +118,8 @@ enum NearbyCopy {
     static let mint = "Mint"
     static let amount = "Amount"
 
-    // Receiver pill on Cashu Request.
+    // Receiver card on Cashu Request.
+    static let visibleNearbyAs = "Visible nearby as"
     static func visibleAs(_ name: String) -> String { "Visible nearby as \(name). Edit name" }
     static func connected(senderName: String?) -> String { "\(senderName ?? "Sender") connected" }
     static let allowBluetooth = "Allow Bluetooth for Nearby"
@@ -131,7 +143,6 @@ enum NearbyCopy {
     static let rememberedReceivers = "Remembered receivers"
     static let rememberedEmpty = "People you remember when paying appear here."
     static let details = "Details"
-    static let yourSafetyCode = "Your safety code"
     static let key = "Key"
     static let theirName = "Their name"
     static let forgetReceiver = "Forget Receiver"

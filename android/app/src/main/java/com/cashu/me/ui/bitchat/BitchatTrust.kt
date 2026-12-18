@@ -1,7 +1,6 @@
 package com.cashu.me.ui.bitchat
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,12 +13,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
@@ -60,8 +55,8 @@ internal fun BitchatTrustGlyph(trust: PeerTrustState, modifier: Modifier = Modif
 
 /**
  * The pay faces' pinned chrome: Send's To row with the receiver's monogram,
- * name and trust; the safety code under it while the key is unverified; and,
- * for a phone that borrows a saved name, the caution in words.
+ * name and trust glyph. A receiver that was not remembered was checked with
+ * the emojis (and remembered) before this row ever shows.
  */
 @Composable
 internal fun NearbyRecipient(offer: NearbyPaymentRequest, modifier: Modifier = Modifier) {
@@ -83,43 +78,6 @@ internal fun NearbyRecipient(offer: NearbyPaymentRequest, modifier: Modifier = M
             )
             BitchatTrustGlyph(trust, Modifier.padding(start = CashuTheme.spacing.micro))
         }
-        if (BitchatPresentation.showsSafetyCode(trust) && offer.safetyCode.isNotBlank()) {
-            SafetyCodeLine(code = offer.safetyCode)
-        }
-        BitchatPresentation.impersonatedName(trust)?.let { saved ->
-            CautionLine(
-                text = BitchatCopy.impersonation(saved),
-                modifier = Modifier.padding(top = CashuTheme.spacing.micro, bottom = CashuTheme.spacing.snug),
-            )
-        }
-    }
-}
-
-/** "Safety code 243 593", in the To row's label ink with the code in mono. */
-@Composable
-internal fun SafetyCodeLine(code: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = CashuTheme.spacing.snug)
-            .clearAndSetSemantics {
-                contentDescription = "${BitchatCopy.SafetyCode} ${BitchatCopy.spokenCode(code)}"
-            }
-            .testTag("bitchatSafetyCode"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = BitchatCopy.SafetyCode,
-            style = CashuTheme.type.mintSelector.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(CashuTheme.spacing.snug))
-        Text(
-            text = code,
-            style = CashuTheme.type.monoDisplay.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
     }
 }
 

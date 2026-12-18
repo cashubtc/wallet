@@ -4,13 +4,15 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.CashuPaymentRequestSummary
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
+import com.cashu.me.bitchat.crypto.NearbyEmojiCode
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
+import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
 
 /** The Nearby sheet's faces, in the order a payment moves through them. */
-internal enum class BitchatFace { Setup, Nearby, Pay, Status }
+internal enum class BitchatFace { Setup, Nearby, Verify, Pay, Status }
 
 /** How a receiver's trust is drawn: a check, nothing, or the caution glyph. */
 internal enum class BitchatTrustMark { Remembered, New, Caution }
@@ -57,6 +59,7 @@ internal object BitchatPresentation {
         BitchatSendPhase.Scanning,
         // Connecting is a spinner on the tapped row, not a face of its own.
         BitchatSendPhase.Handshaking -> BitchatFace.Nearby
+        BitchatSendPhase.Verifying -> BitchatFace.Verify
         BitchatSendPhase.ReadyToConfirm -> if (submitting) BitchatFace.Status else BitchatFace.Pay
         BitchatSendPhase.Sending,
         BitchatSendPhase.WaitingReceipt,
@@ -82,18 +85,35 @@ internal object BitchatPresentation {
             "${BitchatCopy.Caution}. ${BitchatCopy.notTheSaved(trust.conflictingLabel)}"
     }
 
+    /** The single-phone card's trust word under the name; the caution has its own line. */
+    fun trustLabel(trust: PeerTrustState): String? = when (trust) {
+        is PeerTrustState.Remembered -> BitchatCopy.Remembered
+        PeerTrustState.New -> BitchatCopy.New
+        is PeerTrustState.PossibleImpersonation -> null
+    }
+
+    /** One phone found gets a card and its own Pay button; several get the list. */
+    fun showsSingleCard(requests: List<NearbyPaymentRequest>): Boolean = requests.size == 1
+
+    /** The emojis for a code, in display order (clockwise from the top). */
+    fun emojis(code: List<Int>): List<NearbyEmojiCode.Emoji> =
+        code.mapNotNull { NearbyEmojiCode.EMOJIS.getOrNull(it) }
+
+    /** What TalkBack hears for the emojis: their labels, in order. */
+    fun emojiDescription(code: List<Int>): String = BitchatCopy.emojiLabels(emojis(code).map { it.label })
+
     /**
-     * The safety code is shown only while the key is unverified: a new
-     * receiver, or one that borrows a saved receiver's name. A remembered key
-     * was already compared once.
+     * The orbit's turn, in degrees clockwise, from the wall clock: one turn
+     * every [OrbitPeriodMs], so two phones side by side show the same positions.
      */
-    fun showsSafetyCode(trust: PeerTrustState): Boolean = trust !is PeerTrustState.Remembered
+    fun orbitAngleDegrees(epochMillis: Long): Float =
+        (Math.floorMod(epochMillis, OrbitPeriodMs) / OrbitPeriodMs.toFloat()) * 360f
 
-    /** "Remember {name}" is offered for any key not saved yet. */
-    fun offersRemember(trust: PeerTrustState): Boolean = trust !is PeerTrustState.Remembered
+    /** Where emoji [index] of four sits, in degrees clockwise from the top, once turned by [turn]. */
+    fun orbitSlotDegrees(index: Int, turn: Float): Float = ((index * 90f + turn) % 360f + 360f) % 360f
 
-    /** Remembering defaults on for a new receiver and off for a suspected impersonator. */
-    fun rememberByDefault(trust: PeerTrustState): Boolean = trust == PeerTrustState.New
+    /** A slow turn: once every four minutes. */
+    const val OrbitPeriodMs = 240_000L
 
     /** The offer as Send's mint selection understands a Cashu Request. */
     fun summaryOf(offer: NearbyPaymentRequest): CashuPaymentRequestSummary = CashuPaymentRequestSummary(
@@ -128,16 +148,22 @@ internal object BitchatPresentation {
     /** The status title: Send's words for each stage. */
     fun statusTitle(state: BitchatSendState): String = when (state.phase) {
         BitchatSendPhase.Success -> BitchatCopy.PaymentSent
-        BitchatSendPhase.Failure ->
-            if (failedBeforeOffer(state)) BitchatCopy.CouldNotConnect else BitchatCopy.PaymentFailed
+        BitchatSendPhase.Failure -> when {
+            state.stoppedBy != null -> BitchatCopy.Stopped
+            failedBeforeOffer(state) -> BitchatCopy.CouldNotConnect
+            else -> BitchatCopy.PaymentFailed
+        }
         else -> BitchatCopy.Processing
     }
 
     /** One line under the title, only when it says something the glyph can't. */
     fun statusDetail(state: BitchatSendState): String? = when (state.phase) {
         BitchatSendPhase.Success -> if (state.receiptAcknowledged) null else BitchatCopy.NotConfirmed
-        BitchatSendPhase.Failure ->
-            state.rejection?.let(BitchatCopy::rejection) ?: state.error ?: BitchatCopy.PaymentFailedFallback
+        BitchatSendPhase.Failure -> when (state.stoppedBy) {
+            NearbyCheckStop.Local -> BitchatCopy.NothingSent
+            NearbyCheckStop.Peer -> BitchatCopy.StoppedByReceiver
+            null -> state.rejection?.let(BitchatCopy::rejection) ?: state.error ?: BitchatCopy.PaymentFailedFallback
+        }
         else -> null
     }
 
@@ -156,48 +182,108 @@ internal object BitchatPresentation {
     /**
      * Places every receiver on its ring at an angle derived from its peer, so a
      * node never jumps when the list refreshes. Nodes that would overlap on the
-     * same ring are spread apart deterministically (ordered by key), keeping the
-     * whole layout a pure function of the set of receivers.
+     * same ring are spread apart deterministically (ordered by key), and an
+     * outer node keeps [CrossRingGapDegrees] clear of every inner node so a
+     * monogram never lands on the name under another. The whole layout is a
+     * pure function of the set of receivers.
      */
-    fun radarPlacements(requests: List<NearbyPaymentRequest>): List<RadarPlacement> =
-        requests
-            .groupBy(::ringFor)
-            .flatMap { (ring, onRing) ->
-                val minGap = minOf(MinAngularGapDegrees[ring], 360f / onRing.size)
-                val sorted = onRing
-                    .map { it to baseAngleDegrees(it.peerId, it.requestId) }
-                    .sortedWith(compareBy<Pair<NearbyPaymentRequest, Float>> { it.second }.thenBy { it.first.requestId })
-                val angles = FloatArray(sorted.size) { sorted[it].second }
-                // Forward pass enforces spacing between consecutive angles.
-                for (i in 1 until angles.size) {
+    fun radarPlacements(requests: List<NearbyPaymentRequest>): List<RadarPlacement> {
+        val byRing = requests.groupBy(::ringFor)
+        val inner = placeRing(0, byRing[0].orEmpty(), blocked = FloatArray(0))
+        val outer = placeRing(1, byRing[1].orEmpty(), blocked = FloatArray(inner.size) { inner[it].angleDegrees })
+        return inner + outer
+    }
+
+    private fun placeRing(ring: Int, onRing: List<NearbyPaymentRequest>, blocked: FloatArray): List<RadarPlacement> {
+        if (onRing.isEmpty()) return emptyList()
+        val minGap = minOf(MinAngularGapDegrees[ring], 360f / onRing.size)
+        val sorted = onRing
+            .map { it to baseAngleDegrees(it.peerId, it.requestId) }
+            .sortedWith(compareBy<Pair<NearbyPaymentRequest, Float>> { it.second }.thenBy { it.first.requestId })
+        val bases = FloatArray(sorted.size) { sorted[it].second }
+        val angles = clearOf(bases, minGap, blocked) ?: spreadOnRing(bases, minGap)
+        return sorted.mapIndexed { idx, (request, _) ->
+            RadarPlacement(request.requestId, ring, ((angles[idx] % 360f) + 360f) % 360f)
+        }
+    }
+
+    /** Spaces sorted angles at least [minGap] apart, across 360°/0° too. */
+    private fun spreadOnRing(bases: FloatArray, minGap: Float): FloatArray {
+        val angles = bases.copyOf()
+        // Forward pass enforces spacing between consecutive angles.
+        for (i in 1 until angles.size) {
+            if (angles[i] - angles[i - 1] < minGap) {
+                angles[i] = angles[i - 1] + minGap
+            }
+        }
+        // Wrap-around pass ensures the last node doesn't collide with the first across 360°/0°.
+        if (angles.size > 1) {
+            val wrapGap = (angles[0] + 360f) - angles[angles.lastIndex]
+            if (wrapGap < minGap) {
+                val shift = (minGap - wrapGap) / 2f
+                angles[0] = angles[0] + shift
+                angles[angles.lastIndex] = angles[angles.lastIndex] - shift
+                for (i in 1 until angles.size - 1) {
                     if (angles[i] - angles[i - 1] < minGap) {
                         angles[i] = angles[i - 1] + minGap
                     }
                 }
-                // Wrap-around pass ensures the last node doesn't collide with the first across 360°/0°.
-                if (angles.size > 1) {
-                    val wrapGap = (angles[0] + 360f) - angles[angles.lastIndex]
-                    if (wrapGap < minGap) {
-                        val shift = (minGap - wrapGap) / 2f
-                        angles[0] = angles[0] + shift
-                        angles[angles.lastIndex] = angles[angles.lastIndex] - shift
-                        for (i in 1 until angles.size - 1) {
-                            if (angles[i] - angles[i - 1] < minGap) {
-                                angles[i] = angles[i - 1] + minGap
-                            }
-                        }
-                        for (i in angles.size - 2 downTo 1) {
-                            if (angles[i + 1] - angles[i] < minGap) {
-                                angles[i] = angles[i + 1] - minGap
-                            }
-                        }
+                for (i in angles.size - 2 downTo 1) {
+                    if (angles[i + 1] - angles[i] < minGap) {
+                        angles[i] = angles[i + 1] - minGap
                     }
                 }
-                sorted.mapIndexed { idx, (request, _) ->
-                    val normalized = ((angles[idx] % 360f) + 360f) % 360f
-                    RadarPlacement(request.requestId, ring, normalized)
-                }
             }
+        }
+        return angles
+    }
+
+    /**
+     * Like [spreadOnRing], and also keeps every angle [CrossRingGapDegrees]
+     * from each of [blocked] (the inner ring). Walks round once from each node
+     * in turn, stepping a node to the near side of a blocked angle when that
+     * spot is clear and there is room behind it, else past it, and keeps the walk that fits with the
+     * least movement (the earliest start on a tie). Returns null when the ring
+     * is too crowded for both rules, and the caller falls back to same-ring
+     * spacing alone.
+     */
+    private fun clearOf(bases: FloatArray, minGap: Float, blocked: FloatArray): FloatArray? {
+        if (blocked.isEmpty()) return null
+        val n = bases.size
+        var best: FloatArray? = null
+        var bestMovement = Float.MAX_VALUE
+        for (start in 0 until n) {
+            val walked = FloatArray(n)
+            for (step in 0 until n) {
+                val base = bases[(start + step) % n] + if (start + step >= n) 360f else 0f
+                val earliest = if (step == 0) Float.NEGATIVE_INFINITY else walked[step - 1] + minGap
+                var angle = maxOf(base, earliest)
+                repeat(blocked.size + 1) {
+                    val hit = blocked.firstOrNull { angularDistance(angle, it) < CrossRingGapDegrees - Epsilon } ?: return@repeat
+                    val offset = signedDelta(angle, hit)
+                    val before = angle - offset - CrossRingGapDegrees
+                    val beforeIsClear = before >= earliest && blocked.all { angularDistance(before, it) >= CrossRingGapDegrees - Epsilon }
+                    angle = if (offset < 0f && beforeIsClear) before else angle - offset + CrossRingGapDegrees
+                }
+                walked[step] = angle
+            }
+            val fits = walked.last() - walked.first() <= 360f - minGap + Epsilon &&
+                walked.all { a -> blocked.all { angularDistance(a, it) >= CrossRingGapDegrees - Epsilon } }
+            if (!fits) continue
+            val angles = FloatArray(n) { walked[(it - start + n) % n] }
+            val movement = (0 until n).sumOf { angularDistance(angles[it], bases[it]).toDouble() }.toFloat()
+            if (movement < bestMovement - Epsilon) {
+                best = angles
+                bestMovement = movement
+            }
+        }
+        return best
+    }
+
+    /** [a] minus [b], wrapped into -180°..180°. */
+    private fun signedDelta(a: Float, b: Float): Float = (((a - b) % 360f) + 540f) % 360f - 180f
+
+    private fun angularDistance(a: Float, b: Float): Float = kotlin.math.abs(signedDelta(a, b))
 
     /** A stable angle from the peer (and request, for two requests from one peer). */
     internal fun baseAngleDegrees(peerId: String, requestId: String): Float {
@@ -220,6 +306,15 @@ internal object BitchatPresentation {
     const val RingCount = 2
 
     private val MinAngularGapDegrees = floatArrayOf(70f, 42f)
+
+    /**
+     * How far round an outer node stays from an inner one. With the rings at
+     * half and nine tenths of the radius this keeps an outer node's name clear
+     * of an inner monogram, down to the smallest radar on a compact phone.
+     */
+    const val CrossRingGapDegrees = 48f
+
+    private const val Epsilon = 0.001f
 }
 
 internal data class RadarPlacement(val requestId: String, val ring: Int, val angleDegrees: Float)

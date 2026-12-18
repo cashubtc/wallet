@@ -9,7 +9,6 @@ import Security
 final class BitchatIdentity: @unchecked Sendable {
     private static let noiseDomain = "cashu-bitchat-noise-v1:"
     private static let ed25519Domain = "cashu-bitchat-ed25519-v1:"
-    private static let safetyDomain = "cashu-bitchat-safety-v1:"
 
     private let lock = NSLock()
     private var _noisePrivateKey: Data
@@ -21,7 +20,6 @@ final class BitchatIdentity: @unchecked Sendable {
     let signingPublicKeyHex: String
     let peerId: String
     let peerIdBytes: Data
-    let safetyCode: String
     let shortFingerprint: String
     /// Two words from this key ("Quiet Otter"); see `BitchatDefaultNames` for the derivation.
     let defaultNickname: String
@@ -48,7 +46,6 @@ final class BitchatIdentity: @unchecked Sendable {
         self.signingPublicKeyHex = BitchatHex.encode(signingPublicKey)
         self.peerId = Self.derivePeerId(noisePublicKey)
         self.peerIdBytes = BitchatHex.peerIdToBytes(self.peerId)
-        self.safetyCode = Self.computeSafetyCode(noisePublicKey)
         self.shortFingerprint = Self.formatShortFingerprint(self.noisePublicKeyHex)
         self.defaultNickname = BitchatDefaultNames.forNoiseKey(noisePublicKey)
     }
@@ -133,22 +130,6 @@ final class BitchatIdentity: @unchecked Sendable {
         guard noiseStaticPublicKey.count == 32 else { return false }
         let expected = derivePeerId(noiseStaticPublicKey)
         return expected.caseInsensitiveCompare(claimedPeerId.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
-    }
-
-    /// Human-verifiable 6-digit visual code formatted as `"123 456"`.
-    static func computeSafetyCode(_ noiseStaticPublicKey: Data) -> String {
-        var input = Data(safetyDomain.utf8)
-        input.append(noiseStaticPublicKey)
-        let digest = Array(sha256(input))
-        let raw: UInt32 =
-            (UInt32(digest[0]) << 24) |
-            (UInt32(digest[1]) << 16) |
-            (UInt32(digest[2]) << 8) |
-            UInt32(digest[3])
-        let six = Int((raw & 0x7FFF_FFFF) % 1_000_000)
-        let formatted = String(format: "%06d", six)
-        let split = formatted.index(formatted.startIndex, offsetBy: 3)
-        return "\(formatted[..<split]) \(formatted[split...])"
     }
 
     static func formatShortFingerprint(_ noisePublicKeyHex: String) -> String {

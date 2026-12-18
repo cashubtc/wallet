@@ -3,24 +3,19 @@ package com.cashu.me.ui.worst
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
-import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.ui.bitchat.BitchatNearbyActions
 import com.cashu.me.ui.bitchat.BitchatNearbyContent
 import com.cashu.me.ui.bitchat.BitchatPreviewSurface
-import com.cashu.me.ui.bitchat.BitchatReceiveIndicatorContent
+import com.cashu.me.ui.bitchat.BitchatReceiveCardStack
+import com.cashu.me.ui.bitchat.BitchatReceiveVerifyPreview
 import com.cashu.me.ui.bitchat.BitchatSamples
 import com.cashu.me.ui.bitchat.NearbyPayStep
 import com.cashu.me.ui.settings.NearbyPaymentsContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
-import com.cashu.me.ui.theme.CashuTheme
 
 // Nearby at its worst: a 320dp phone at twice the text size, with many
 // receivers, a name that runs the width of the row, an emoji-first name,
-// the impersonation caution, and a send nobody confirmed. Each preview has
+// the impersonation caution, the emoji check, and a send nobody confirmed. Each preview has
 // its own viewport height so Layoutlib never reuses a cached layer.
 
 @Composable
@@ -63,9 +58,36 @@ fun nearbyConnectingWorstScreenshot() = Sheet(
 fun payLongNameWorstScreenshot() = Sheet(BitchatSamples.paying(BitchatSamples.LongName))
 
 @PreviewTest
-@Preview(name = "pay-impersonation-compact-large-text", widthDp = 320, heightDp = 644, fontScale = 2f)
+@Preview(name = "nearby-single-long-name-compact-large-text", widthDp = 320, heightDp = 649, fontScale = 2f)
 @Composable
-fun payImpersonationWorstScreenshot() = Sheet(BitchatSamples.paying(BitchatSamples.Impersonation))
+fun nearbySingleLongNameWorstScreenshot() = Sheet(BitchatSamples.scanning(BitchatSamples.LongName))
+
+@PreviewTest
+@Preview(name = "nearby-single-impersonation-compact-large-text", widthDp = 320, heightDp = 650, fontScale = 2f)
+@Composable
+fun nearbySingleImpersonationWorstScreenshot() = Sheet(BitchatSamples.scanning(BitchatSamples.Impersonation))
+
+@PreviewTest
+@Preview(name = "verify-impersonation-compact-large-text", widthDp = 320, heightDp = 644, fontScale = 2f)
+@Composable
+fun verifyImpersonationWorstScreenshot() = Sheet(BitchatSamples.verifying(BitchatSamples.Impersonation))
+
+@PreviewTest
+@Preview(name = "verify-long-name-compact-large-text", widthDp = 320, heightDp = 651, fontScale = 2f)
+@Composable
+fun verifyLongNameWorstScreenshot() = Sheet(BitchatSamples.verifying(BitchatSamples.LongName))
+
+@PreviewTest
+@Preview(name = "receive-verify-long-name-compact-large-text", widthDp = 320, heightDp = 652, fontScale = 2f)
+@Composable
+fun receiveVerifyWorstScreenshot() = BitchatPreviewSurface {
+    BitchatReceiveVerifyPreview(
+        BitchatSamples.ReceiverVerifying.copy(
+            senderNickname = "The Extraordinarily Long Named Farmers Market Stall",
+            emojiCode = listOf(139, 201, 211, 212),
+        ),
+    )
+}
 
 @PreviewTest
 @Preview(name = "pay-emoji-amountless-compact-large-text", widthDp = 320, heightDp = 645, fontScale = 2f)
@@ -78,20 +100,10 @@ fun payEmojiAmountlessWorstScreenshot() = Sheet(BitchatSamples.paying(BitchatSam
 fun sentUnconfirmedWorstScreenshot() = Sheet(BitchatSamples.sent(receipt = false))
 
 @PreviewTest
-@Preview(name = "receive-pills-long-names-compact-large-text", widthDp = 320, heightDp = 647, fontScale = 2f)
+@Preview(name = "receive-cards-long-names-compact-large-text", widthDp = 320, heightDp = 653, fontScale = 2f)
 @Composable
-fun receivePillsWorstScreenshot() = BitchatPreviewSurface {
-    val base = BitchatSamples.Broadcasting.copy(localNickname = "The Extraordinarily Long Named Stall")
-    Column(
-        modifier = Modifier.padding(CashuTheme.spacing.comfortable),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-    ) {
-        BitchatReceiveIndicatorContent(state = base)
-        BitchatReceiveIndicatorContent(
-            state = base.copy(phase = BitchatReceivePhase.Connected, senderNickname = "🌮 Taco Truck Downtown"),
-        )
-        BitchatReceiveIndicatorContent(state = base.copy(phase = BitchatReceivePhase.BluetoothOff))
-    }
+fun receiveCardsWorstScreenshot() = BitchatPreviewSurface {
+    BitchatReceiveCardStack(name = "The Extraordinarily Long Named Stall")
 }
 
 @PreviewTest
@@ -100,7 +112,6 @@ fun receivePillsWorstScreenshot() = BitchatPreviewSurface {
 fun settingsNearbyWorstScreenshot() = BitchatPreviewSurface {
     NearbyPaymentsContent(
         name = "The Extraordinarily Long Named Stall",
-        safetyCode = BitchatSamples.SafetyCode,
         fingerprint = "1f3a5c7e…8b0d1f",
         peers = listOf(BitchatSamples.RememberedPeer, BitchatSamples.RenamedPeer),
         onSaveName = {},

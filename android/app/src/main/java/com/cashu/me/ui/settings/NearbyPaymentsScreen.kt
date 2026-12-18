@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -63,7 +64,7 @@ import com.cashu.me.ui.theme.CashuTheme
 
 /**
  * Settings › Nearby payments: the name nearby phones see, the receivers you
- * chose to remember, and (folded away) your own safety code and key.
+ * remembered when the emojis matched, and (folded away) your own key.
  */
 @Composable
 fun NearbyPaymentsScreen(
@@ -73,13 +74,11 @@ fun NearbyPaymentsScreen(
 ) {
     LaunchedEffect(coordinator) { coordinator.refreshIdentityMetadata() }
     val name by coordinator.localNickname.collectAsState()
-    val safetyCode by coordinator.localSafetyCode.collectAsState()
     val fingerprint by coordinator.localShortFingerprint.collectAsState()
     val peers by coordinator.rememberedPeers.collectAsState()
     SettingsPage(title = BitchatCopy.SettingsTitle, onClose = onClose) {
         NearbyPaymentsContent(
             name = name,
-            safetyCode = safetyCode,
             fingerprint = fingerprint,
             peers = peers,
             onSaveName = coordinator::updateLocalNickname,
@@ -92,7 +91,6 @@ fun NearbyPaymentsScreen(
 @Composable
 internal fun NearbyPaymentsContent(
     name: String,
-    safetyCode: String,
     fingerprint: String,
     peers: List<RememberedBitchatPeer>,
     onSaveName: (String) -> Unit,
@@ -155,9 +153,6 @@ internal fun NearbyPaymentsContent(
             exit = fadeOut() + shrinkVertically(),
         ) {
             Column {
-                if (safetyCode.isNotBlank()) {
-                    ValueRow(label = BitchatCopy.YourSafetyCode, value = safetyCode, spoken = BitchatCopy.spokenCode(safetyCode))
-                }
                 if (fingerprint.isNotBlank()) ValueRow(label = BitchatCopy.Key, value = fingerprint)
             }
         }
@@ -167,7 +162,7 @@ internal fun NearbyPaymentsContent(
 
 /**
  * One remembered receiver: rename, the name their phone gives itself when it
- * differs, the safety code you compared, and Forget. Pops once forgotten.
+ * differs, its key, and Forget. Pops once forgotten.
  */
 @Composable
 fun NearbyReceiverScreen(
@@ -211,8 +206,8 @@ internal fun NearbyReceiverContent(
         if (theirName.isNotEmpty() && !theirName.equals(peer.savedLabel.trim(), ignoreCase = false)) {
             ValueRow(label = BitchatCopy.TheirName, value = theirName, monospaced = false)
         }
-        if (peer.safetyCode.isNotBlank()) {
-            ValueRow(label = BitchatCopy.SafetyCode, value = peer.safetyCode, spoken = BitchatCopy.spokenCode(peer.safetyCode))
+        if (peer.shortFingerprint.isNotBlank()) {
+            ValueRow(label = BitchatCopy.Key, value = peer.shortFingerprint)
         }
         Spacer(Modifier.height(CashuTheme.spacing.section))
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -228,20 +223,24 @@ internal fun NearbyReceiverContent(
 
 /** A label and its value on one M3 row; one TalkBack stop. */
 @Composable
-private fun ValueRow(label: String, value: String, monospaced: Boolean = true, spoken: String = value) {
+private fun ValueRow(label: String, value: String, monospaced: Boolean = true) {
+    // With large text the value moves under its label, so neither has to break mid-word.
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    val valueText: @Composable () -> Unit = {
+        Text(
+            text = value,
+            style = if (monospaced) CashuTheme.type.monoBody else MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
     ListItem(
-        modifier = Modifier.clearAndSetSemantics { contentDescription = "$label, $spoken" },
+        modifier = Modifier.clearAndSetSemantics { contentDescription = "$label, $value" },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(label) },
-        trailingContent = {
-            Text(
-                text = value,
-                style = if (monospaced) CashuTheme.type.monoBody else MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
+        supportingContent = if (stacked) valueText else null,
+        trailingContent = if (stacked) null else valueText,
     )
 }
 

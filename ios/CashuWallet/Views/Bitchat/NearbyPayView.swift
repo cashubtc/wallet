@@ -6,17 +6,16 @@ enum NearbyPayStep: Equatable {
 }
 
 /// Paying the receiver the Bluetooth session reached, using Send's own faces:
-/// the pinned To row (with the safety code while the key is unverified), then
-/// Send's amount keypad when the request leaves the amount open, then Send's
-/// review with "Remember {name}" under its rows and the Pay button pinned.
+/// the pinned To row, then Send's amount keypad when the request leaves the
+/// amount open, then Send's review with the Pay button pinned. Remembering
+/// happened at the emoji check, so review asks nothing more.
 struct NearbyPayView: View {
     let offer: NearbyPaymentRequest
     @Binding var step: NearbyPayStep
     @Binding var amountString: String
     @Binding var selectedMint: MintInfo?
-    @Binding var rememberReceiver: Bool
     let submitting: Bool
-    let onPay: (UInt64, String, String?) -> Void
+    let onPay: (UInt64, String) -> Void
 
     @EnvironmentObject private var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
@@ -251,13 +250,6 @@ struct NearbyPayView: View {
                     if let memo = offer.description?.trimmingCharacters(in: .whitespacesAndNewlines), !memo.isEmpty {
                         PaymentMetadataRow(label: NearbyCopy.memo, value: memo)
                     }
-                    if NearbyPresentation.offersRemember(for: offer.trustState) {
-                        NearbyRememberRow(
-                            name: offer.advertisedNickname,
-                            isOn: $rememberReceiver,
-                            disabled: submitting
-                        )
-                    }
                 }
                 .padding(.horizontal, 4)
             }
@@ -280,10 +272,7 @@ struct NearbyPayView: View {
                     Button {
                         guard let mint = payingMint, sats > 0 else { return }
                         HapticFeedback.impact(.light)
-                        let label: String? = (NearbyPresentation.offersRemember(for: offer.trustState) && rememberReceiver)
-                            ? offer.advertisedNickname
-                            : nil
-                        onPay(sats, mint.url, label)
+                        onPay(sats, mint.url)
                     } label: {
                         LoadingButtonLabel(title: NearbyCopy.pay(amountLabel), isLoading: submitting)
                     }
@@ -297,44 +286,5 @@ struct NearbyPayView: View {
                 }
             }
         }
-    }
-}
-
-private struct NearbyRememberRow: View {
-    let name: String
-    @Binding var isOn: Bool
-    let disabled: Bool
-
-    var body: some View {
-        Button {
-            HapticFeedback.selection()
-            isOn.toggle()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: isOn ? "checkmark.square.fill" : "square")
-                    .font(.title3)
-                    .foregroundStyle(isOn ? Color.primary : Color.secondary)
-                    .accessibilityHidden(true)
-
-                Text(NearbyCopy.remember(name))
-                    .cashuText(.body)
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: 320, minHeight: 52, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .frame(maxWidth: .infinity)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityLabel(NearbyCopy.remember(name))
-        .accessibilityValue(isOn ? "On" : "Off")
-        .accessibilityIdentifier("bitchatRememberReceiver")
     }
 }

@@ -22,6 +22,14 @@ internal object BitchatCopy {
     const val Back = "Back"
     const val Empty = "Ask them to open a Cashu Request."
 
+    // Discover: who this phone appears as, and the one phone found.
+    const val YouAppearAs = "You appear as"
+    const val Edit = "Edit"
+    /** The single-phone card's button. */
+    fun payName(name: String): String = "Pay $name"
+    /** The single-phone card's trust word for a key not saved yet. */
+    const val New = "New"
+
     /** The radar's one description; the list under it carries each receiver. */
     fun radarSummary(count: Int): String = when (count) {
         0 -> "Looking for people nearby"
@@ -57,10 +65,19 @@ internal object BitchatCopy {
     /** Under the name of a phone that uses a saved receiver's name with another key. */
     fun notTheSaved(savedName: String): String = "Not the $savedName you saved"
 
+    // The emoji check (both phones), the first time a phone is paid.
+    const val CheckTitle = "Check the emojis"
+    fun checkPayer(name: String): String = "$name should show the same four."
+    const val TheyMatch = "They match"
+    const val TheyDontMatch = "They don't match"
+    fun checkReceiver(senderName: String?): String =
+        "${senderName?.takeIf { it.isNotBlank() } ?: "Someone"} wants to pay you. They should see the same four."
+    const val Matched = "Matched"
+
+    /** TalkBack hears the four labels in code order, clockwise from the top. */
+    fun emojiLabels(labels: List<String>): String = labels.joinToString(", ")
+
     // Review.
-    const val SafetyCode = "Safety code"
-    fun remember(name: String): String = "Remember $name"
-    fun impersonation(savedName: String): String = "Not the $savedName you saved. Pay only if the codes match."
     fun pay(amount: String): String = "Pay $amount"
     const val ChangeAmount = "Change Amount"
     const val Memo = "Memo"
@@ -74,10 +91,6 @@ internal object BitchatCopy {
     fun recipient(name: String, trustWord: String?): String =
         listOfNotNull("Recipient $name", trustWord).joinToString(", ")
 
-    /** A safety code read digit by digit ("2 4 3, 5 9 3"). */
-    fun spokenCode(code: String): String =
-        code.trim().split(' ').joinToString(", ") { group -> group.toList().joinToString(" ") }
-
     // Sender status.
     const val Processing = "Processing…"
     const val PaymentSent = "Payment sent"
@@ -85,6 +98,9 @@ internal object BitchatCopy {
     const val CouldNotConnect = "Couldn't connect"
     const val PaymentFailed = "Payment failed"
     const val PaymentFailedFallback = "The payment could not be sent."
+    const val Stopped = "Stopped"
+    const val NothingSent = "Nothing was sent."
+    const val StoppedByReceiver = "They said the emojis didn't match. Nothing was sent."
 
     /**
      * The receiver's rejection, in this device's words. Peers send only a code
@@ -104,9 +120,15 @@ internal object BitchatCopy {
     const val Mint = "Mint"
     const val Amount = "Amount"
 
-    // The receiver's pill on a Cashu Request.
-    fun visibleAs(name: String): String = "Visible nearby as $name. Edit name"
-    fun connected(senderName: String?): String = "${senderName ?: "Sender"} connected"
+    // The receiver's card on a Cashu Request (the setup states keep a pill).
+    const val VisibleNearbyAs = "Visible nearby as"
+
+    /**
+     * Under the receiver's name once a payer has connected: the only sign of
+     * a remembered payer, which skips the emoji check.
+     */
+    fun connected(senderName: String?): String =
+        "${senderName?.trim()?.takeIf { it.isNotEmpty() } ?: "Sender"} connected"
     const val AllowBluetooth = "Allow Bluetooth for Nearby"
     const val TurnOnBluetooth = "Turn on Bluetooth for Nearby"
 
@@ -129,7 +151,6 @@ internal object BitchatCopy {
     const val RememberedReceivers = "Remembered receivers"
     const val RememberedEmpty = "People you remember when paying appear here."
     const val Details = "Details"
-    const val YourSafetyCode = "Your safety code"
     const val Key = "Key"
     const val TheirName = "Their name"
     const val ForgetReceiver = "Forget Receiver"

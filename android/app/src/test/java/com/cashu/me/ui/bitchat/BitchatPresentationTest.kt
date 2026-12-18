@@ -5,6 +5,7 @@ import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
+import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
 import com.cashu.me.bitchat.store.RememberedBitchatPeer
@@ -38,7 +39,6 @@ class BitchatPresentationTest {
         noisePublicKeyHex = "00",
         signingPublicKeyHex = "00",
         advertisedNickname = "Name $id",
-        safetyCode = "000 000",
         shortFingerprint = "",
         amount = amount,
         unit = unit,
@@ -83,6 +83,31 @@ class BitchatPresentationTest {
     }
 
     @Test
+    fun `an outer node keeps clear of an inner node at the same angle`() {
+        fun gap(a: Float, b: Float): Float {
+            val d = ((a - b) % 360f + 360f) % 360f
+            return minOf(d, 360f - d)
+        }
+        // Same peer on both rings: the base angles nearly coincide.
+        val crossing = listOf(request("a", peer = "same", rssi = -50), request("b", peer = "same", rssi = -90))
+        val placed = BitchatPresentation.radarPlacements(crossing).associateBy { it.requestId }
+        assertEquals(0, placed.getValue("a").ring)
+        assertEquals(1, placed.getValue("b").ring)
+        assertTrue(gap(placed.getValue("a").angleDegrees, placed.getValue("b").angleDegrees) >= BitchatPresentation.CrossRingGapDegrees - 0.001f)
+
+        // As many phones as the radar still names: every outer node clears every inner node,
+        // and outer nodes still clear each other.
+        val busy = (0 until 2).map { request("in$it", rssi = -50) } + (0 until 2).map { request("out$it", rssi = -90) }
+        val all = BitchatPresentation.radarPlacements(busy)
+        val inner = all.filter { it.ring == 0 }.map { it.angleDegrees }
+        val outer = all.filter { it.ring == 1 }.map { it.angleDegrees }
+        assertEquals(4, all.size)
+        assertTrue(outer.all { o -> inner.all { gap(o, it) >= BitchatPresentation.CrossRingGapDegrees - 0.001f } })
+        for (i in outer.indices) for (j in outer.indices) if (i != j) assertTrue(gap(outer[i], outer[j]) >= 42f - 0.001f)
+        assertEquals(all, BitchatPresentation.radarPlacements(busy.reversed()))
+    }
+
+    @Test
     fun `trust is a glyph and words, never a colour`() {
         assertEquals(BitchatTrustMark.Remembered, BitchatPresentation.trustMark(PeerTrustState.Remembered(saved)))
         assertEquals(BitchatTrustMark.New, BitchatPresentation.trustMark(PeerTrustState.New))
@@ -98,16 +123,69 @@ class BitchatPresentationTest {
     }
 
     @Test
-    fun `safety code and remember only for an unverified key`() {
-        val remembered = PeerTrustState.Remembered(saved)
-        val impersonation = PeerTrustState.PossibleImpersonation("Coffee Cart")
-        assertFalse(BitchatPresentation.showsSafetyCode(remembered))
-        assertTrue(BitchatPresentation.showsSafetyCode(PeerTrustState.New))
-        assertTrue(BitchatPresentation.showsSafetyCode(impersonation))
-        assertFalse(BitchatPresentation.offersRemember(remembered))
-        assertTrue(BitchatPresentation.offersRemember(impersonation))
-        assertTrue(BitchatPresentation.rememberByDefault(PeerTrustState.New))
-        assertFalse(BitchatPresentation.rememberByDefault(impersonation))
+    fun `the single-phone card names its trust in words`() {
+        assertEquals("Remembered", BitchatPresentation.trustLabel(PeerTrustState.Remembered(saved)))
+        assertEquals("New", BitchatPresentation.trustLabel(PeerTrustState.New))
+        // The caution has its own line in caution ink instead.
+        assertNull(BitchatPresentation.trustLabel(PeerTrustState.PossibleImpersonation("Coffee Cart")))
+        assertTrue(BitchatPresentation.showsSingleCard(listOf(request("a"))))
+        assertFalse(BitchatPresentation.showsSingleCard(emptyList()))
+        assertFalse(BitchatPresentation.showsSingleCard(listOf(request("a"), request("b"))))
+        assertEquals("Pay Coffee Cart", BitchatCopy.payName("Coffee Cart"))
+    }
+
+    @Test
+    fun `the emojis read clockwise from the top and TalkBack hears their labels in order`() {
+        val code = listOf(0x90, 0x44, 0x7c, 0x70)
+        assertEquals(listOf("🎾", "🍍", "⛄", "🍺"), BitchatPresentation.emojis(code).map { it.glyph })
+        assertEquals("Tennis, Pineapple, Snowman, Beer", BitchatPresentation.emojiDescription(code))
+        assertEquals(0f, BitchatPresentation.orbitSlotDegrees(0, 0f), 0.001f)
+        assertEquals(90f, BitchatPresentation.orbitSlotDegrees(1, 0f), 0.001f)
+        assertEquals(180f, BitchatPresentation.orbitSlotDegrees(2, 0f), 0.001f)
+        assertEquals(270f, BitchatPresentation.orbitSlotDegrees(3, 0f), 0.001f)
+        assertEquals(10f, BitchatPresentation.orbitSlotDegrees(3, 100f), 0.001f)
+    }
+
+    @Test
+    fun `the orbit turns once every four minutes, from the wall clock`() {
+        assertEquals(240_000L, BitchatPresentation.OrbitPeriodMs)
+        assertEquals(0f, BitchatPresentation.orbitAngleDegrees(0L), 0.001f)
+        assertEquals(90f, BitchatPresentation.orbitAngleDegrees(60_000L), 0.001f)
+        assertEquals(180f, BitchatPresentation.orbitAngleDegrees(120_000L), 0.001f)
+        // Two phones reading the same instant agree, whatever the epoch.
+        val now = 1_766_000_123_456L
+        assertEquals(BitchatPresentation.orbitAngleDegrees(now), BitchatPresentation.orbitAngleDegrees(now + 240_000L * 7), 0.001f)
+        assertTrue(BitchatPresentation.orbitAngleDegrees(now) in 0f..360f)
+        assertTrue(BitchatPresentation.orbitAngleDegrees(-1L) in 0f..360f)
+    }
+
+    @Test
+    fun `check copy`() {
+        assertEquals("Check the emojis", BitchatCopy.CheckTitle)
+        assertEquals("Market Stall should show the same four.", BitchatCopy.checkPayer("Market Stall"))
+        assertEquals(
+            "Brave Heron wants to pay you. They should see the same four.",
+            BitchatCopy.checkReceiver("Brave Heron"),
+        )
+        assertEquals("Someone wants to pay you. They should see the same four.", BitchatCopy.checkReceiver(null))
+        assertEquals("Someone wants to pay you. They should see the same four.", BitchatCopy.checkReceiver(" "))
+    }
+
+    @Test
+    fun `a stopped check says who stopped it and that nothing was sent`() {
+        val local = BitchatSendState(
+            phase = BitchatSendPhase.Failure,
+            selectedRequest = request("a"),
+            stoppedBy = NearbyCheckStop.Local,
+        )
+        assertEquals("Stopped", BitchatPresentation.statusTitle(local))
+        assertEquals("Nothing was sent.", BitchatPresentation.statusDetail(local))
+        // Nothing was spent: a caution, not a red X.
+        assertTrue(BitchatPresentation.failedBeforeOffer(local))
+
+        val peer = local.copy(stoppedBy = NearbyCheckStop.Peer)
+        assertEquals("Stopped", BitchatPresentation.statusTitle(peer))
+        assertEquals("They said the emojis didn't match. Nothing was sent.", BitchatPresentation.statusDetail(peer))
     }
 
     @Test
@@ -116,6 +194,8 @@ class BitchatPresentationTest {
         assertEquals(BitchatFace.Setup, BitchatPresentation.face(BitchatSendPhase.Unavailable))
         assertEquals(BitchatFace.Nearby, BitchatPresentation.face(BitchatSendPhase.Scanning))
         assertEquals(BitchatFace.Nearby, BitchatPresentation.face(BitchatSendPhase.Handshaking))
+        assertEquals(BitchatFace.Verify, BitchatPresentation.face(BitchatSendPhase.Verifying))
+        assertFalse(BitchatPresentation.locksDismissal(BitchatSendPhase.Verifying))
         assertEquals(BitchatFace.Pay, BitchatPresentation.face(BitchatSendPhase.ReadyToConfirm))
         assertEquals(BitchatFace.Status, BitchatPresentation.face(BitchatSendPhase.ReadyToConfirm, submitting = true))
         assertEquals(BitchatFace.Status, BitchatPresentation.face(BitchatSendPhase.WaitingReceipt))
@@ -183,21 +263,47 @@ class BitchatPresentationTest {
     }
 
     @Test
-    fun `receiver pill says who connected and spells the code out`() {
+    fun `receiver card names this phone, and setup keeps its pill`() {
         val idle = BitchatReceiveState(
             phase = BitchatReceivePhase.Broadcasting,
             localNickname = "Quiet Otter",
-            safetyCode = "243 593",
         )
-        assertEquals("Visible nearby as Quiet Otter. Edit name", idle.indicatorDescription())
-        val connected = idle.copy(phase = BitchatReceivePhase.Connected, senderNickname = "Brave Heron")
-        assertEquals("Brave Heron connected. Safety code 2 4 3, 5 9 3", connected.indicatorDescription())
-        assertEquals(
-            "Sender connected. Safety code 2 4 3, 5 9 3",
-            connected.copy(senderNickname = null).indicatorDescription(),
-        )
+        assertEquals(IndicatorKind.Visible, idle.indicatorKind())
+        assertEquals("Visible nearby as Quiet Otter", idle.indicatorDescription())
+        assertNull(idle.connectedLine())
+        // The card holds still while a payer checks, connects or pays.
+        listOf(BitchatReceivePhase.Verifying, BitchatReceivePhase.Connected, BitchatReceivePhase.Receiving).forEach { phase ->
+            assertEquals(IndicatorKind.Visible, idle.copy(phase = phase).indicatorKind())
+        }
+        assertEquals(IndicatorKind.NeedsPermission, idle.copy(phase = BitchatReceivePhase.PermissionRequired).indicatorKind())
         assertEquals("Allow Bluetooth for Nearby", idle.copy(phase = BitchatReceivePhase.PermissionRequired).indicatorDescription())
         assertEquals("Turn on Bluetooth for Nearby", idle.copy(phase = BitchatReceivePhase.BluetoothOff).indicatorDescription())
+        assertEquals(IndicatorKind.Hidden, idle.copy(phase = BitchatReceivePhase.Inactive).indicatorKind())
+        // Verifying has its own overlay; it does not take the payment overlay.
+        assertFalse(BitchatReceivePhase.Verifying.raisesBitchatOverlay())
+    }
+
+    @Test
+    fun `receiver card says who connected while a payer is connected or paying`() {
+        val idle = BitchatReceiveState(phase = BitchatReceivePhase.Broadcasting, localNickname = "Quiet Otter")
+        val connected = idle.copy(phase = BitchatReceivePhase.Connected, senderNickname = "Brave Heron")
+        assertEquals("Brave Heron connected", connected.connectedLine())
+        assertEquals("Visible nearby as Quiet Otter. Brave Heron connected", connected.indicatorDescription())
+        assertEquals("Sender connected", connected.copy(senderNickname = null).connectedLine())
+        assertEquals("Sender connected", connected.copy(senderNickname = "  ").connectedLine())
+        listOf(
+            BitchatReceivePhase.Receiving,
+            BitchatReceivePhase.Validating,
+            BitchatReceivePhase.Redeeming,
+            BitchatReceivePhase.Converting,
+        ).forEach { phase -> assertEquals("Brave Heron connected", connected.copy(phase = phase).connectedLine()) }
+        // The check has its own screen, and the outcome its own overlay.
+        listOf(
+            BitchatReceivePhase.Verifying,
+            BitchatReceivePhase.Success,
+            BitchatReceivePhase.Failure,
+            BitchatReceivePhase.Broadcasting,
+        ).forEach { phase -> assertNull(connected.copy(phase = phase).connectedLine()) }
     }
 
     @Test
@@ -205,7 +311,7 @@ class BitchatPresentationTest {
         assertEquals("Looking for people nearby", BitchatCopy.radarSummary(0))
         assertEquals("1 person nearby", BitchatCopy.radarSummary(1))
         assertEquals("4 people nearby", BitchatCopy.radarSummary(4))
-        assertEquals("Not the Coffee Cart you saved. Pay only if the codes match.", BitchatCopy.impersonation("Coffee Cart"))
+        assertEquals("Not the Coffee Cart you saved", BitchatCopy.notTheSaved("Coffee Cart"))
         assertEquals("Recipient Tip Jar", BitchatCopy.recipient("Tip Jar", null))
         assertEquals("Recipient Tip Jar, Remembered", BitchatCopy.recipient("Tip Jar", "Remembered"))
     }

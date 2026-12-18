@@ -3,12 +3,13 @@ import Foundation
 /// Payload type prefixes carried inside `NOISE_ENCRYPTED (0x11)`.
 ///
 /// Values `0x01...0x21` are reserved by bitchat chat/media/verification.
-/// Values `0x30...0x33` are dedicated Cashu payment payloads.
+/// Values `0x30...0x34` are dedicated Cashu payment payloads.
 enum BitchatNoisePayloadType: UInt8, CaseIterable, Sendable {
     case cashuPaymentOffer = 0x30
     case cashuPaymentToken = 0x31
     case cashuPaymentReceipt = 0x32
     case cashuPaymentSelect = 0x33
+    case cashuPaymentVerify = 0x34
 }
 
 /// Wire envelope inside `NOISE_ENCRYPTED`: `[type_byte][body]`.
@@ -257,6 +258,68 @@ struct CashuPaymentTokenPayload: Equatable, Sendable {
             return nil
         }
         return CashuPaymentTokenPayload(requestId: requestId, token: token)
+    }
+}
+
+/// Where the emoji check (docs/product/nearby-pairing.md) stands. Only the
+/// code travels; each phone draws its own emojis from its own handshake hash.
+enum PaymentVerifyStatus: UInt8, CaseIterable, Sendable {
+    /// Payer → receiver: the payer is showing the emojis. Re-sent while it does.
+    case started = 0x01
+    /// Payer → receiver: the payer confirmed the emojis match.
+    case matched = 0x02
+    /// Either way: someone said the emojis don't match. Nothing will be sent.
+    case stopped = 0x03
+}
+
+/// Noise payload `CASHU_PAYMENT_VERIFY (0x34)`:
+/// `[0x01][len][requestId UTF-8][0x02][0x01][status]`.
+/// Unknown TLVs and unknown statuses make the whole payload invalid.
+struct CashuPaymentVerifyPayload: Equatable, Sendable {
+    let requestId: String
+    let status: PaymentVerifyStatus
+
+    private static let tlvRequestId: UInt8 = 0x01
+    private static let tlvStatus: UInt8 = 0x02
+
+    func encode() -> Data? {
+        let idBytes = Data(requestId.utf8)
+        guard !idBytes.isEmpty, idBytes.count <= 255 else { return nil }
+        var out = Data()
+        BitchatTlvCodec.writeTlv1(&out, type: Self.tlvRequestId, value: idBytes)
+        BitchatTlvCodec.writeTlv1(&out, type: Self.tlvStatus, value: Data([status.rawValue]))
+        return out
+    }
+
+    static func decode(_ data: Data) -> CashuPaymentVerifyPayload? {
+        let bytes = Array(data)
+        var requestId: String?
+        var status: PaymentVerifyStatus?
+        var pos = 0
+        while pos < bytes.count {
+            let type = bytes[pos]; pos += 1
+            switch type {
+            case tlvRequestId:
+                guard let (v, next) = BitchatTlvCodec.readTlv1(bytes, offset: pos) else { return nil }
+                requestId = String(decoding: v, as: UTF8.self)
+                pos = next
+            case tlvStatus:
+                guard let (v, next) = BitchatTlvCodec.readTlv1(bytes, offset: pos),
+                      v.count == 1,
+                      let parsed = PaymentVerifyStatus(rawValue: v[0])
+                else { return nil }
+                status = parsed
+                pos = next
+            default:
+                return nil
+            }
+        }
+        guard let requestId, !requestId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let status
+        else {
+            return nil
+        }
+        return CashuPaymentVerifyPayload(requestId: requestId, status: status)
     }
 }
 

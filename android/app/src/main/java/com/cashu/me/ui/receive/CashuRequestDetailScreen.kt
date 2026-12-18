@@ -109,6 +109,7 @@ import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.ui.bitchat.BitchatReceiveIndicator
 import com.cashu.me.ui.bitchat.BitchatReceiveLifecycle
 import com.cashu.me.ui.bitchat.BitchatReceiveOverlay
+import com.cashu.me.ui.bitchat.BitchatReceiveVerifyOverlay
 import com.cashu.me.ui.bitchat.isBitchatTransferActive
 import com.cashu.me.ui.bitchat.shouldKeepBitchatSessionMounted
 import com.cashu.me.ui.components.rememberCopyAction
@@ -610,6 +611,10 @@ fun CashuRequestDetailScreen(
                         )
                     }
 
+                    if (offerBitchatReceive) {
+                        // The emoji check, while a payer that hasn't remembered this phone compares them.
+                        BitchatReceiveVerifyOverlay(coordinator = bitchatPaymentCoordinator)
+                    }
                     if (keepBitchatSessionMounted) {
                         val bitchatSuccessAmountLabel = request?.let { currentRequest ->
                             bitchatState.amountReceived?.takeIf { it > 0L }?.let { amount ->

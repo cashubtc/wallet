@@ -27,7 +27,6 @@ final class BitchatPaymentCoordinator: ObservableObject {
     @Published private(set) var sendState = BitchatSendState()
     @Published private(set) var isSending = false
     @Published private(set) var localNickname = ""
-    @Published private(set) var localSafetyCode = ""
     @Published private(set) var localShortFingerprint = ""
     @Published private(set) var permissionDenied = false
 
@@ -105,7 +104,6 @@ final class BitchatPaymentCoordinator: ObservableObject {
         guard let id = resolveIdentity() else { return }
         let nick = resolveNickname(for: id)
         localNickname = nick
-        localSafetyCode = id.safetyCode
         localShortFingerprint = id.shortFingerprint
     }
 
@@ -124,20 +122,6 @@ final class BitchatPaymentCoordinator: ObservableObject {
             receiveSession?.updateNickname(trimmed)
             sendSession?.updateNickname(trimmed)
         }
-    }
-
-    func rememberPeer(
-        noisePublicKeyHex: String,
-        signingPublicKeyHex: String,
-        label: String,
-        lastSeenNickname: String
-    ) {
-        rememberedPeerStore.remember(
-            noisePublicKeyHex: noisePublicKeyHex,
-            signingPublicKeyHex: signingPublicKeyHex,
-            label: label,
-            lastSeenNickname: lastSeenNickname
-        )
     }
 
     func renameRememberedPeer(noisePublicKeyHex: String, newLabel: String) {
@@ -160,7 +144,6 @@ final class BitchatPaymentCoordinator: ObservableObject {
         }
         let nick = resolveNickname(for: id)
         localNickname = nick
-        localSafetyCode = id.safetyCode
         localShortFingerprint = id.shortFingerprint
 
         guard request.shouldOfferBitchatReceive else {
@@ -177,7 +160,6 @@ final class BitchatPaymentCoordinator: ObservableObject {
                 phase: .unavailable,
                 message: "Bluetooth LE isn't available on this device.",
                 localNickname: nick,
-                safetyCode: id.safetyCode,
                 shortFingerprint: id.shortFingerprint
             )
             return
@@ -188,7 +170,6 @@ final class BitchatPaymentCoordinator: ObservableObject {
                 phase: .permissionRequired,
                 message: "Allow Bluetooth for Nearby.",
                 localNickname: nick,
-                safetyCode: id.safetyCode,
                 shortFingerprint: id.shortFingerprint
             )
             return
@@ -198,7 +179,6 @@ final class BitchatPaymentCoordinator: ObservableObject {
                 phase: .bluetoothOff,
                 message: "Turn on Bluetooth for Nearby.",
                 localNickname: nick,
-                safetyCode: id.safetyCode,
                 shortFingerprint: id.shortFingerprint
             )
             return
@@ -220,7 +200,6 @@ final class BitchatPaymentCoordinator: ObservableObject {
                 phase: .unavailable,
                 message: "Add a mint to receive from people nearby.",
                 localNickname: nick,
-                safetyCode: id.safetyCode,
                 shortFingerprint: id.shortFingerprint
             )
             return
@@ -255,13 +234,17 @@ final class BitchatPaymentCoordinator: ObservableObject {
         receiveState = BitchatReceiveState(
             phase: .inactive,
             localNickname: id.map(resolveNickname(for:)) ?? "",
-            safetyCode: id?.safetyCode ?? "",
             shortFingerprint: id?.shortFingerprint ?? ""
         )
     }
 
     func clearReceiveResult() {
         receiveSession?.resetToBroadcasting()
+    }
+
+    /// The receiver's "They don't match": stops the payer's emoji check.
+    func stopReceiveEmojiCheck() {
+        receiveSession?.stopEmojiCheck()
     }
 
     private func ensureReceiveSession(for identity: BitchatIdentity) -> BitchatReceiveSession {
@@ -399,7 +382,6 @@ final class BitchatPaymentCoordinator: ObservableObject {
         }
         let nick = resolveNickname(for: id)
         localNickname = nick
-        localSafetyCode = id.safetyCode
         localShortFingerprint = id.shortFingerprint
 
         pendingSendActivation = true
@@ -447,6 +429,16 @@ final class BitchatPaymentCoordinator: ObservableObject {
         sendSession?.returnToNearbyList()
     }
 
+    /// The payer's "They match": remembers the receiver and moves on to paying.
+    func confirmEmojiMatch() {
+        sendSession?.confirmEmojiMatch()
+    }
+
+    /// The payer's "They don't match": nothing is saved or sent.
+    func stopEmojiCheck() {
+        sendSession?.stopEmojiCheck()
+    }
+
     func stopScanning() {
         pendingSendActivation = false
         stopSendSessionOnly()
@@ -457,7 +449,7 @@ final class BitchatPaymentCoordinator: ObservableObject {
         )
     }
 
-    func submitSend(amountSats: UInt64, mintUrl: String, rememberLabel: String?) {
+    func submitSend(amountSats: UInt64, mintUrl: String) {
         guard !isSending else { return }
         isSending = true
         Task { @MainActor [weak self] in
@@ -465,16 +457,14 @@ final class BitchatPaymentCoordinator: ObservableObject {
             defer { self.isSending = false }
             await self.confirmAndSend(
                 amountSats: amountSats,
-                mintUrl: mintUrl,
-                rememberLabel: rememberLabel
+                mintUrl: mintUrl
             )
         }
     }
 
     private func confirmAndSend(
         amountSats: UInt64,
-        mintUrl: String,
-        rememberLabel: String?
+        mintUrl: String
     ) async {
         guard let session = sendSession else {
             sendState.phase = .failure
@@ -520,8 +510,7 @@ final class BitchatPaymentCoordinator: ObservableObject {
                             token: token,
                             amount: Int64(amountSats),
                             unit: offer.unit,
-                            mintUrl: mintUrl,
-                            rememberLabel: rememberLabel
+                            mintUrl: mintUrl
                         )
                         if !acceptedOrInFlight {
                             throw BitchatSendSessionError.sessionError(
@@ -585,11 +574,11 @@ final class BitchatPaymentCoordinator: ObservableObject {
                 activateReceive(request: pending.request, settlementMint: pending.settlementMint)
             }
         case .poweredOff:
-            if pendingSendActivation && (sendState.phase == .permissionRequired || sendState.phase == .scanning || sendState.phase == .handshaking) {
+            if pendingSendActivation && (sendState.phase == .permissionRequired || sendState.phase == .scanning || sendState.phase == .handshaking || sendState.phase == .verifying) {
                 startScanning()
             }
             if let pending = pendingReceiveActivation,
-               (receiveState.phase == .permissionRequired || receiveState.phase == .broadcasting || receiveState.phase == .connected) {
+               (receiveState.phase == .permissionRequired || receiveState.phase == .broadcasting || receiveState.phase == .verifying || receiveState.phase == .connected) {
                 activateReceive(request: pending.request, settlementMint: pending.settlementMint)
             }
         case .unsupported:

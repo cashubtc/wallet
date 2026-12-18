@@ -28,12 +28,6 @@ data class RememberedBitchatPeer(
             ?.let(BitchatIdentity::derivePeerId)
             ?: noisePublicKeyHex.take(16)
 
-    val safetyCode: String
-        get() = BitchatHex.decode(noisePublicKeyHex)
-            ?.takeIf { it.size == 32 }
-            ?.let(BitchatIdentity::computeSafetyCode)
-            ?: "000 000"
-
     val shortFingerprint: String
         get() = BitchatIdentity.formatShortFingerprint(noisePublicKeyHex)
 }
@@ -124,7 +118,7 @@ class RememberedPeerStore(
         // Any other key using a saved receiver's name is flagged, including a
         // stranger whose own key happens to generate the same two words: there
         // are only 4096 default names, so finding a key that generates a given
-        // one is cheap. The safety code settles an honest collision.
+        // one is cheap. The emoji check settles an honest collision.
         if (candidate.isNotEmpty()) {
             val collision = peersByKey.values.firstOrNull { saved ->
                 saved.savedLabel.trim().equals(candidate, ignoreCase = true) ||
@@ -186,6 +180,29 @@ class RememberedPeerStore(
         )
         peersByKey[normalizedKey] = updated
         persistLocked()
+    }
+
+    /**
+     * Forgets every saved receiver other than [keepNoisePublicKeyHex] whose
+     * saved label or last-seen name is [name] (the same match
+     * [evaluateTrust] uses to raise an impersonation warning). Called once the
+     * payer has compared the emojis with a new key that uses that name, so the
+     * warning does not repeat. Returns how many entries were forgotten.
+     */
+    fun forgetNamesakes(name: String, keepNoisePublicKeyHex: String): Int = synchronized(lock) {
+        val candidate = name.trim()
+        if (candidate.isEmpty()) return 0
+        val keep = keepNoisePublicKeyHex.trim().lowercase()
+        val namesakes = peersByKey.filter { (key, saved) ->
+            key != keep && (
+                saved.savedLabel.trim().equals(candidate, ignoreCase = true) ||
+                    saved.lastSeenNickname.trim().equals(candidate, ignoreCase = true)
+                )
+        }.keys
+        if (namesakes.isEmpty()) return 0
+        namesakes.forEach(peersByKey::remove)
+        persistLocked()
+        namesakes.size
     }
 
     fun forget(noisePublicKeyHex: String) = synchronized(lock) {

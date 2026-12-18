@@ -7,6 +7,7 @@ import com.cashu.me.bitchat.ble.MeshTransport
 import com.cashu.me.bitchat.ble.RetryingPacketSender
 import com.cashu.me.bitchat.ble.VerifiedPeerInfo
 import com.cashu.me.bitchat.crypto.BitchatIdentity
+import com.cashu.me.bitchat.crypto.NearbyEmojiCode
 import com.cashu.me.bitchat.protocol.BitchatHex
 import com.cashu.me.bitchat.protocol.CashuPaymentCancelBroadcast
 import com.cashu.me.bitchat.protocol.CashuPaymentOfferPayload
@@ -14,11 +15,13 @@ import com.cashu.me.bitchat.protocol.CashuPaymentReceiptPayload
 import com.cashu.me.bitchat.protocol.CashuPaymentRequestBroadcast
 import com.cashu.me.bitchat.protocol.CashuPaymentSelectPayload
 import com.cashu.me.bitchat.protocol.CashuPaymentTokenPayload
+import com.cashu.me.bitchat.protocol.CashuPaymentVerifyPayload
 import com.cashu.me.bitchat.protocol.MessageType
 import com.cashu.me.bitchat.protocol.NoisePayload
 import com.cashu.me.bitchat.protocol.NoisePayloadType
 import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.protocol.PaymentReceiptStatus
+import com.cashu.me.bitchat.protocol.PaymentVerifyStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +47,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * via `CASHU_PAYMENT_OFFER (0x30)`, handles `CASHU_PAYMENT_TOKEN (0x31)` idempotently
  * (caching receipts so sender retries self-heal dropped BLE receipts), and sends
  * `CASHU_PAYMENT_RECEIPT (0x32)` redundantly across active links.
+ *
+ * While a payer that has not remembered this phone compares the emojis, `CASHU_PAYMENT_VERIFY
+ * (0x34)` STARTED puts the session in [BitchatReceivePhase.Verifying] with the same four emojis
+ * (derived from the same handshake hash). MATCHED, or a TOKEN, moves it to a matched
+ * [BitchatReceivePhase.Connected]; STOPPED from the payer, or [stopVerification] here, resets
+ * that Noise session and goes back to [BitchatReceivePhase.Broadcasting] with the request open.
+ * The receiver never remembers anyone.
  */
 class BitchatReceiveSession(
     val identity: BitchatIdentity,
@@ -51,6 +61,8 @@ class BitchatReceiveSession(
     private val settlementHandler: BitchatTokenSettlementHandler,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val controlRetryDelayMs: Long = 350L,
+    /** A check whose payer has stopped re-sending STARTED for this long is abandoned. */
+    private val verifyIdleTimeoutMs: Long = 10_000L,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private data class ActiveRequest(
@@ -63,7 +75,6 @@ class BitchatReceiveSession(
         BitchatReceiveState(
             phase = BitchatReceivePhase.Inactive,
             localNickname = identity.defaultNickname,
-            safetyCode = identity.safetyCode,
             shortFingerprint = identity.shortFingerprint,
         ),
     )
@@ -77,6 +88,10 @@ class BitchatReceiveSession(
 
     @Volatile private var activeRequest: ActiveRequest? = null
     @Volatile private var armed: Boolean = false
+    /** The payer comparing emojis with this phone, while [BitchatReceivePhase.Verifying]. */
+    @Volatile private var verifyingPeerId: String? = null
+    @Volatile private var lastStartedAtMs: Long = 0L
+    private var verifyWatchdog: Job? = null
     private val processingSlot = AtomicBoolean(false)
     private val processing: Boolean get() = processingSlot.get()
 
@@ -122,7 +137,7 @@ class BitchatReceiveSession(
                 // The sender's announcement can land after the handshake: name
                 // the connected sender then, but only for the key it proved.
                 mutableState.update { current ->
-                    if (current.phase == BitchatReceivePhase.Connected &&
+                    if ((current.phase == BitchatReceivePhase.Connected || current.phase == BitchatReceivePhase.Verifying) &&
                         current.senderPeerId == peer.peerId &&
                         current.senderNoisePublicKeyHex.equals(peer.noisePublicKeyHex, ignoreCase = true)
                     ) {
@@ -165,6 +180,11 @@ class BitchatReceiveSession(
         router.setNickname(cleanNick)
         val req = ActiveRequest(requestId = requestId, encodedRequest = encodedRequest, unit = unit)
         val previous = activeRequest
+        // Re-arming the same request (the screen resumed) keeps a check that is on screen.
+        val keepsCheck = previous?.requestId == requestId &&
+            verifyingPeerId != null &&
+            mutableState.value.phase == BitchatReceivePhase.Verifying
+        if (!keepsCheck) endVerifyTracking()
         activeRequest = req
         armed = true
 
@@ -176,8 +196,7 @@ class BitchatReceiveSession(
                     phase = BitchatReceivePhase.BluetoothOff,
                     message = "Turn on Bluetooth to be paid nearby.",
                     localNickname = cleanNick,
-                    safetyCode = identity.safetyCode,
-                    shortFingerprint = identity.shortFingerprint,
+                            shortFingerprint = identity.shortFingerprint,
                 )
                 return false
             }
@@ -213,13 +232,14 @@ class BitchatReceiveSession(
             }
         }
 
-        if (!processing) {
+        if (keepsCheck) {
+            mutableState.update { it.copy(localNickname = cleanNick) }
+        } else if (!processing) {
             mutableState.value = BitchatReceiveState(
                 phase = BitchatReceivePhase.Broadcasting,
                 message = "Visible nearby",
                 localNickname = cleanNick,
-                safetyCode = identity.safetyCode,
-                shortFingerprint = identity.shortFingerprint,
+                    shortFingerprint = identity.shortFingerprint,
                 connectedPeers = transport.connectedLinkCount(),
                 unit = unit,
             )
@@ -238,15 +258,29 @@ class BitchatReceiveSession(
         }
     }
 
+    /**
+     * "They don't match" on this phone: tells the payer STOPPED (redundantly),
+     * resets the Noise session once that has gone, and goes back to
+     * [BitchatReceivePhase.Broadcasting] with the request still open.
+     */
+    fun stopVerification() {
+        val req = activeRequest ?: return
+        val peerId = verifyingPeerId ?: return
+        if (mutableState.value.phase != BitchatReceivePhase.Verifying) return
+        endVerifyTracking()
+        sendStopThenReset(peerId, req.requestId)
+        backToBroadcasting(req)
+    }
+
     fun resetToBroadcasting() {
         val req = activeRequest ?: return
         if (processing) return
+        endVerifyTracking()
         armed = true
         mutableState.value = BitchatReceiveState(
             phase = BitchatReceivePhase.Broadcasting,
             message = "Visible nearby",
             localNickname = router.currentNickname(),
-            safetyCode = identity.safetyCode,
             shortFingerprint = identity.shortFingerprint,
             connectedPeers = transport.connectedLinkCount(),
             unit = req.unit,
@@ -255,6 +289,7 @@ class BitchatReceiveSession(
     }
 
     fun stop() {
+        endVerifyTracking()
         val req = activeRequest
         if (req != null && armed) {
             runCatching { broadcastCancelOnce(req.requestId) }
@@ -274,13 +309,13 @@ class BitchatReceiveSession(
             mutableState.value = BitchatReceiveState(
                 phase = BitchatReceivePhase.Inactive,
                 localNickname = router.currentNickname(),
-                safetyCode = identity.safetyCode,
-                shortFingerprint = identity.shortFingerprint,
+                    shortFingerprint = identity.shortFingerprint,
             )
         }
     }
 
     private fun handleBluetoothDisabled() {
+        endVerifyTracking()
         armed = false
         controlSender?.cancelAll()
         controlSender = null
@@ -292,14 +327,14 @@ class BitchatReceiveSession(
         }
         mutableState.update { current ->
             if (current.phase == BitchatReceivePhase.Broadcasting ||
+                current.phase == BitchatReceivePhase.Verifying ||
                 current.phase == BitchatReceivePhase.Connected
             ) {
                 BitchatReceiveState(
                     phase = BitchatReceivePhase.BluetoothOff,
                     message = "Turn on Bluetooth to be paid nearby.",
                     localNickname = current.localNickname,
-                    safetyCode = identity.safetyCode,
-                    shortFingerprint = identity.shortFingerprint,
+                            shortFingerprint = identity.shortFingerprint,
                 )
             } else {
                 current
@@ -333,7 +368,168 @@ class BitchatReceiveSession(
                 val tokenPayload = CashuPaymentTokenPayload.decode(payload.body) ?: return
                 handleInboundToken(peerId, remoteStaticPublicKey, req, tokenPayload)
             }
+            NoisePayloadType.CASHU_PAYMENT_VERIFY -> {
+                val verify = CashuPaymentVerifyPayload.decode(payload.body) ?: return
+                handleVerify(peerId, remoteStaticPublicKey, req, verify)
+            }
             else -> Unit
+        }
+    }
+
+    /**
+     * VERIFY counts only for the active, armed request, from a peer whose
+     * Noise session is established (it decrypted, so it is).
+     */
+    private fun handleVerify(
+        peerId: String,
+        remoteStaticPublicKey: ByteArray,
+        req: ActiveRequest,
+        verify: CashuPaymentVerifyPayload,
+    ) {
+        if (verify.requestId != req.requestId || !armed || processing) return
+        if (!router.hasEstablishedNoise(peerId)) return
+        val current = mutableState.value
+        val checkingPeer = verifyingPeerId
+        val fromCheckingPeer = checkingPeer != null && checkingPeer.equals(peerId, ignoreCase = true)
+        when (verify.status) {
+            PaymentVerifyStatus.STARTED -> {
+                when {
+                    current.phase == BitchatReceivePhase.Verifying && fromCheckingPeer -> {
+                        lastStartedAtMs = clockMs()
+                        // A re-handshake moves the hash; show what this session derives.
+                        val code = emojiCodeFor(peerId) ?: return
+                        if (code != current.emojiCode) {
+                            mutableState.update { it.copy(emojiCode = code) }
+                        }
+                    }
+                    // A late STARTED from the payer that just matched changes nothing.
+                    current.phase == BitchatReceivePhase.Connected && current.matched &&
+                        current.senderPeerId.equals(peerId, ignoreCase = true) -> Unit
+                    current.phase == BitchatReceivePhase.Broadcasting ||
+                        current.phase == BitchatReceivePhase.Connected -> beginVerifying(peerId, remoteStaticPublicKey)
+                    // Another payer is already checking: one at a time.
+                    else -> Unit
+                }
+            }
+            PaymentVerifyStatus.MATCHED -> {
+                if (current.phase != BitchatReceivePhase.Verifying || !fromCheckingPeer) return
+                endVerifyTracking()
+                mutableState.update { state ->
+                    if (state.phase != BitchatReceivePhase.Verifying) {
+                        state
+                    } else {
+                        state.copy(phase = BitchatReceivePhase.Connected, matched = true, message = "Matched")
+                    }
+                }
+            }
+            PaymentVerifyStatus.STOPPED -> {
+                if (current.phase != BitchatReceivePhase.Verifying || !fromCheckingPeer) return
+                endVerifyTracking()
+                router.resetNoiseSession(peerId)
+                backToBroadcasting(req)
+            }
+        }
+    }
+
+    private fun beginVerifying(peerId: String, remoteStaticPublicKey: ByteArray) {
+        val code = emojiCodeFor(peerId) ?: return
+        verifyingPeerId = peerId
+        lastStartedAtMs = clockMs()
+        val senderHex = BitchatHex.encode(remoteStaticPublicKey)
+        val senderNickname = announcedNickname(peerId, remoteStaticPublicKey)
+        var began = false
+        mutableState.update { current ->
+            if (current.phase != BitchatReceivePhase.Broadcasting && current.phase != BitchatReceivePhase.Connected) {
+                current
+            } else {
+                began = true
+                current.copy(
+                    phase = BitchatReceivePhase.Verifying,
+                    message = "Checking emojis",
+                    senderPeerId = peerId,
+                    senderNoisePublicKeyHex = senderHex,
+                    senderNickname = senderNickname,
+                    emojiCode = code,
+                    matched = false,
+                )
+            }
+        }
+        if (!began) {
+            verifyingPeerId = null
+            return
+        }
+        verifyWatchdog?.cancel()
+        verifyWatchdog = scope?.launch {
+            while (isActive) {
+                delay(verifyIdleTimeoutMs / 4)
+                if (verifyingPeerId == null) break
+                if (clockMs() - lastStartedAtMs >= verifyIdleTimeoutMs) {
+                    // The payer went quiet (walked off, closed the app): stop waiting.
+                    val req = activeRequest
+                    val quietPeer = verifyingPeerId
+                    endVerifyTracking(cancelWatchdog = false)
+                    quietPeer?.let(router::resetNoiseSession)
+                    if (req != null && mutableState.value.phase == BitchatReceivePhase.Verifying) backToBroadcasting(req)
+                    break
+                }
+            }
+        }
+    }
+
+    private fun emojiCodeFor(peerId: String): List<Int>? =
+        router.handshakeHash(peerId)?.let(NearbyEmojiCode::indexesFor)
+
+    private fun endVerifyTracking(cancelWatchdog: Boolean = true) {
+        verifyingPeerId = null
+        if (cancelWatchdog) verifyWatchdog?.cancel()
+        verifyWatchdog = null
+    }
+
+    private fun backToBroadcasting(req: ActiveRequest) {
+        mutableState.update { current ->
+            if (current.phase != BitchatReceivePhase.Verifying) {
+                current
+            } else {
+                BitchatReceiveState(
+                    phase = BitchatReceivePhase.Broadcasting,
+                    message = "Visible nearby",
+                    localNickname = current.localNickname,
+                    shortFingerprint = identity.shortFingerprint,
+                    connectedPeers = transport.connectedLinkCount(),
+                    unit = req.unit,
+                )
+            }
+        }
+    }
+
+    private fun sendVerify(peerId: String, requestId: String, status: PaymentVerifyStatus): Boolean {
+        val body = CashuPaymentVerifyPayload(requestId, status).encode() ?: return false
+        return router.sendNoisePayload(
+            peerId = peerId,
+            payload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_VERIFY, body),
+        )
+    }
+
+    /** STOPPED goes out like a receipt, then the session is reset so it can't be reused. */
+    private fun sendStopThenReset(peerId: String, requestId: String) {
+        val sessionScope = scope
+        if (sessionScope == null) {
+            runCatching { sendVerify(peerId, requestId, PaymentVerifyStatus.STOPPED) }
+            router.resetNoiseSession(peerId)
+            return
+        }
+        sessionScope.launch {
+            sendVerify(peerId, requestId, PaymentVerifyStatus.STOPPED)
+            repeat(STOP_RETRIES) {
+                delay(controlRetryDelayMs)
+                sendVerify(peerId, requestId, PaymentVerifyStatus.STOPPED)
+            }
+            // Unless that payer has already started over on a fresh handshake.
+            if (verifyingPeerId?.equals(peerId, ignoreCase = true) != true &&
+                mutableState.value.senderPeerId?.equals(peerId, ignoreCase = true) != true
+            ) {
+                router.resetNoiseSession(peerId)
+            }
         }
     }
 
@@ -403,6 +599,10 @@ class BitchatReceiveSession(
 
         armed = false
         val senderNoiseHex = BitchatHex.encode(remoteStaticPublicKey)
+        // A TOKEN while the emojis are up means the payer matched them (its
+        // MATCHED was lost or overtaken): the check is over.
+        val matchedByToken = verifyingPeerId?.equals(peerId, ignoreCase = true) == true
+        endVerifyTracking()
 
         mutableState.update {
             it.copy(
@@ -410,6 +610,7 @@ class BitchatReceiveSession(
                 message = "Receiving payment",
                 senderPeerId = peerId,
                 senderNoisePublicKeyHex = senderNoiseHex,
+                matched = it.matched || matchedByToken,
             )
         }
 
@@ -540,6 +741,10 @@ class BitchatReceiveSession(
         controlSender?.scheduleRetries("cancel:$requestId") {
             broadcastCancelOnce(requestId)
         }
+    }
+
+    private companion object {
+        const val STOP_RETRIES = 2
     }
 
     private fun updateConnectedCount() {

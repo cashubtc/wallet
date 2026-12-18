@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.cashu.me.Models.MintInfo
@@ -16,10 +17,12 @@ import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
+import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
 import com.cashu.me.bitchat.store.RememberedBitchatPeer
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.LocalReducedMotion
 
 /**
  * Sample Nearby states shared by the previews and the screenshot tests.
@@ -33,7 +36,9 @@ internal object BitchatSamples {
     private const val KeyE = "5d7f9a1c3e5b7d9f2a4c6e8b0d1f3a5c7e9b2d4f6a8c0e1b3d5f7a9c2e4b6d8f"
 
     const val LocalName = "Quiet Otter"
-    const val SafetyCode = "243 593"
+
+    /** The first cross-platform vector: Tennis, Pineapple, Snowman, Beer. */
+    val Code = listOf(0x90, 0x44, 0x7c, 0x70)
 
     val RememberedPeer = RememberedBitchatPeer(
         noisePublicKeyHex = KeyA,
@@ -68,7 +73,6 @@ internal object BitchatSamples {
         noisePublicKeyHex = key,
         signingPublicKeyHex = key,
         advertisedNickname = name,
-        safetyCode = SafetyCode,
         shortFingerprint = "${key.take(8)}…${key.takeLast(6)}",
         amount = amount,
         unit = unit,
@@ -143,11 +147,44 @@ internal object BitchatSamples {
         selectedRequest = selected,
     )
 
-    fun paying(offer: NearbyPaymentRequest) = BitchatSendState(
-        phase = BitchatSendPhase.ReadyToConfirm,
-        selectedRequest = offer,
-        confirmedOffer = offer,
+    fun verifying(request: NearbyPaymentRequest) = BitchatSendState(
+        phase = BitchatSendPhase.Verifying,
+        localNickname = LocalName,
+        selectedRequest = request,
+        emojiCode = Code,
     )
+
+    fun stopped(by: NearbyCheckStop) = BitchatSendState(
+        phase = BitchatSendPhase.Failure,
+        selectedRequest = New,
+        stoppedBy = by,
+    )
+
+    /** Paying always follows a check (or a remembered key), so the receiver is remembered by now. */
+    fun paying(offer: NearbyPaymentRequest): BitchatSendState {
+        val checked = offer.afterMatch()
+        return BitchatSendState(
+            phase = BitchatSendPhase.ReadyToConfirm,
+            selectedRequest = checked,
+            confirmedOffer = checked,
+        )
+    }
+
+    private fun NearbyPaymentRequest.afterMatch(): NearbyPaymentRequest =
+        if (trustState is PeerTrustState.Remembered) {
+            this
+        } else {
+            copy(
+                trustState = PeerTrustState.Remembered(
+                    RememberedPeer.copy(
+                        noisePublicKeyHex = noisePublicKeyHex,
+                        signingPublicKeyHex = signingPublicKeyHex,
+                        savedLabel = advertisedNickname,
+                        lastSeenNickname = advertisedNickname,
+                    ),
+                ),
+            )
+        }
 
     fun sent(receipt: Boolean) = BitchatSendState(
         phase = BitchatSendPhase.Success,
@@ -174,14 +211,26 @@ internal object BitchatSamples {
     val Broadcasting = BitchatReceiveState(
         phase = BitchatReceivePhase.Broadcasting,
         localNickname = LocalName,
-        safetyCode = SafetyCode,
+    )
+
+    val ReceiverVerifying = Broadcasting.copy(
+        phase = BitchatReceivePhase.Verifying,
+        emojiCode = Code,
+        senderNickname = "Brave Heron",
     )
 }
 
 @Composable
-internal fun BitchatPreviewSurface(dark: Boolean = false, content: @Composable () -> Unit) {
+internal fun BitchatPreviewSurface(
+    dark: Boolean = false,
+    reducedMotion: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     CashuTheme(darkTheme = dark) {
-        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) { content() }
+        // Reduced motion is drawn by providing it over the theme's own reading.
+        CompositionLocalProvider(LocalReducedMotion provides (reducedMotion || (LocalReducedMotion.current ?: false))) {
+            Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) { content() }
+        }
     }
 }
 
@@ -201,21 +250,45 @@ private fun SheetPreview(
     )
 }
 
-/** Every receiver pill state, stacked as they would sit under a request. */
+/** The receiver's card, then the setup pills that stand in for it, as they would sit under a request. */
 @Composable
-internal fun BitchatPillStack(modifier: Modifier = Modifier) {
-    val base = BitchatSamples.Broadcasting
+internal fun BitchatReceiveCardStack(modifier: Modifier = Modifier, name: String = BitchatSamples.LocalName) {
+    val base = BitchatSamples.Broadcasting.copy(localNickname = name)
     Column(
         modifier = modifier.fillMaxWidth().padding(CashuTheme.spacing.comfortable),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
         BitchatReceiveIndicatorContent(state = base)
-        BitchatReceiveIndicatorContent(state = base.copy(phase = BitchatReceivePhase.Connected, senderNickname = "Brave Heron"))
-        BitchatReceiveIndicatorContent(state = base.copy(phase = BitchatReceivePhase.Connected))
         BitchatReceiveIndicatorContent(state = base.copy(phase = BitchatReceivePhase.PermissionRequired))
         BitchatReceiveIndicatorContent(state = base.copy(phase = BitchatReceivePhase.BluetoothOff))
     }
 }
+
+/**
+ * The receiver's card once a payer has connected: a remembered payer that
+ * announced its name, then one whose name has not arrived yet.
+ */
+@Composable
+internal fun BitchatReceiveConnectedStack(modifier: Modifier = Modifier) {
+    val connected = BitchatSamples.Broadcasting.copy(phase = BitchatReceivePhase.Connected)
+    Column(
+        modifier = modifier.fillMaxWidth().padding(CashuTheme.spacing.comfortable),
+        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+    ) {
+        BitchatReceiveIndicatorContent(state = connected.copy(senderNickname = "Brave Heron"))
+        BitchatReceiveIndicatorContent(state = connected.copy(phase = BitchatReceivePhase.Receiving, senderNickname = null))
+    }
+}
+
+/** The receiver's emoji check over its request, waiting or matched. */
+@Composable
+internal fun BitchatReceiveVerifyPreview(state: BitchatReceiveState = BitchatSamples.ReceiverVerifying, matched: Boolean = false) =
+    BitchatReceiveVerifyContent(
+        senderName = state.senderNickname,
+        code = state.emojiCode ?: BitchatSamples.Code,
+        matched = matched,
+        onStop = {},
+    )
 
 // The list
 
@@ -229,6 +302,10 @@ private fun NearbyThreeDarkPreview() = SheetPreview(
     BitchatSamples.scanning(BitchatSamples.Remembered, BitchatSamples.New, BitchatSamples.Impersonation),
     dark = true,
 )
+
+@Preview(name = "Nearby · one phone", heightDp = 900)
+@Composable
+private fun NearbySinglePreview() = SheetPreview(BitchatSamples.scanning(BitchatSamples.Remembered))
 
 @Preview(name = "Nearby · connecting", heightDp = 900)
 @Composable
@@ -247,19 +324,29 @@ private fun PermissionPreview() = BitchatPreviewSurface {
     )
 }
 
+// The emoji check
+
+@Preview(name = "Check · payer", heightDp = 860)
+@Composable
+private fun VerifyPayerPreview() = SheetPreview(BitchatSamples.verifying(BitchatSamples.New))
+
+@Preview(name = "Check · payer · impersonation · dark", heightDp = 860, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun VerifyImpersonationPreview() = SheetPreview(BitchatSamples.verifying(BitchatSamples.Impersonation), dark = true)
+
+@Preview(name = "Check · receiver", heightDp = 860)
+@Composable
+private fun VerifyReceiverPreview() = BitchatPreviewSurface { BitchatReceiveVerifyPreview() }
+
 // Paying
 
-@Preview(name = "Pay · new", heightDp = 800)
+@Preview(name = "Pay · just matched", heightDp = 800)
 @Composable
 private fun PayNewPreview() = SheetPreview(BitchatSamples.paying(BitchatSamples.New))
 
 @Preview(name = "Pay · remembered · dark", heightDp = 800, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PayRememberedPreview() = SheetPreview(BitchatSamples.paying(BitchatSamples.Remembered), dark = true)
-
-@Preview(name = "Pay · impersonation", heightDp = 800)
-@Composable
-private fun PayImpersonationPreview() = SheetPreview(BitchatSamples.paying(BitchatSamples.Impersonation))
 
 @Preview(name = "Pay · amountless", heightDp = 800)
 @Composable
@@ -273,13 +360,17 @@ private fun SentUnconfirmedPreview() = SheetPreview(BitchatSamples.sent(receipt 
 
 // Receiver
 
-@Preview(name = "Receive pill", heightDp = 360)
+@Preview(name = "Receive card", heightDp = 360)
 @Composable
-private fun PillPreview() = BitchatPreviewSurface { BitchatPillStack() }
+private fun CardPreview() = BitchatPreviewSurface { BitchatReceiveCardStack() }
 
-@Preview(name = "Receive pill · dark", heightDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Receive card · connected", heightDp = 280)
 @Composable
-private fun PillDarkPreview() = BitchatPreviewSurface(dark = true) { BitchatPillStack() }
+private fun CardConnectedPreview() = BitchatPreviewSurface { BitchatReceiveConnectedStack() }
+
+@Preview(name = "Receive card · dark", heightDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun CardDarkPreview() = BitchatPreviewSurface(dark = true) { BitchatReceiveCardStack() }
 
 @Preview(name = "Received overlay", heightDp = 800)
 @Composable

@@ -6,11 +6,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatSendState
+import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.ui.settings.NearbyPaymentsContent
 import com.cashu.me.ui.settings.NearbyReceiverContent
 
-// Nearby (pay a phone close by): every face of the payer's sheet, the
-// receiver's pill and overlay, and Settings › Nearby payments, drawn from the
+// Nearby (pay a phone close by): every face of the payer's sheet, the emoji
+// check on both phones, the receiver's card and overlay, and Settings ›
+// Nearby payments, drawn from the
 // fictional samples in BitchatSamples. Each preview has its own viewport
 // height so Layoutlib never reuses a cached layer between them.
 
@@ -22,7 +24,9 @@ private fun Sheet(
     amount: String = "",
     submitting: Boolean = false,
     context: BitchatPayContext = BitchatSamples.Context,
-) = BitchatPreviewSurface(dark) {
+    reducedMotion: Boolean = false,
+    matched: Boolean = false,
+) = BitchatPreviewSurface(dark, reducedMotion) {
     BitchatNearbyContent(
         state = state,
         context = context,
@@ -30,6 +34,7 @@ private fun Sheet(
         submitting = submitting,
         initialPayStep = step,
         initialAmount = amount,
+        initiallyMatched = matched,
     )
 }
 
@@ -61,18 +66,82 @@ fun nearbyListDarkScreenshot() = Sheet(
 )
 
 @PreviewTest
+@Preview(name = "nearby-single", widthDp = 412, heightDp = 824)
+@Composable
+fun nearbySingleScreenshot() = Sheet(BitchatSamples.scanning(BitchatSamples.Remembered))
+
+@PreviewTest
+@Preview(name = "nearby-single-new-dark", widthDp = 412, heightDp = 825, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun nearbySingleNewDarkScreenshot() = Sheet(BitchatSamples.scanning(BitchatSamples.New), dark = true)
+
+@PreviewTest
+@Preview(name = "nearby-single-connecting", widthDp = 412, heightDp = 826)
+@Composable
+fun nearbySingleConnectingScreenshot() = Sheet(BitchatSamples.connecting(BitchatSamples.Amountless))
+
+@PreviewTest
 @Preview(name = "nearby-connecting", widthDp = 412, heightDp = 803)
 @Composable
 fun nearbyConnectingScreenshot() = Sheet(
     BitchatSamples.connecting(BitchatSamples.New, BitchatSamples.Remembered, BitchatSamples.Amountless),
 )
 
-// Paying
+// The emoji check
 
 @PreviewTest
-@Preview(name = "pay-new", widthDp = 412, heightDp = 804)
+@Preview(name = "verify-payer", widthDp = 412, heightDp = 827)
 @Composable
-fun payNewScreenshot() = Sheet(BitchatSamples.paying(BitchatSamples.New))
+fun verifyPayerScreenshot() = Sheet(BitchatSamples.verifying(BitchatSamples.New))
+
+@PreviewTest
+@Preview(name = "verify-payer-dark", widthDp = 412, heightDp = 828, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun verifyPayerDarkScreenshot() = Sheet(BitchatSamples.verifying(BitchatSamples.New), dark = true)
+
+@PreviewTest
+@Preview(name = "verify-payer-reduced-motion", widthDp = 412, heightDp = 829)
+@Composable
+fun verifyPayerReducedMotionScreenshot() = Sheet(BitchatSamples.verifying(BitchatSamples.New), reducedMotion = true)
+
+@PreviewTest
+@Preview(name = "verify-payer-impersonation", widthDp = 412, heightDp = 830)
+@Composable
+fun verifyPayerImpersonationScreenshot() = Sheet(BitchatSamples.verifying(BitchatSamples.Impersonation))
+
+@PreviewTest
+@Preview(name = "verify-payer-matched", widthDp = 412, heightDp = 831)
+@Composable
+fun verifyPayerMatchedScreenshot() = Sheet(BitchatSamples.verifying(BitchatSamples.New), matched = true)
+
+@PreviewTest
+@Preview(name = "receive-verify", widthDp = 412, heightDp = 832)
+@Composable
+fun receiveVerifyScreenshot() = BitchatPreviewSurface { BitchatReceiveVerifyPreview() }
+
+@PreviewTest
+@Preview(name = "receive-verify-dark", widthDp = 412, heightDp = 833, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun receiveVerifyDarkScreenshot() = BitchatPreviewSurface(dark = true) { BitchatReceiveVerifyPreview() }
+
+@PreviewTest
+@Preview(name = "receive-verify-no-name-reduced-motion", widthDp = 412, heightDp = 834)
+@Composable
+fun receiveVerifyReducedMotionScreenshot() = BitchatPreviewSurface(reducedMotion = true) {
+    BitchatReceiveVerifyPreview(BitchatSamples.ReceiverVerifying.copy(senderNickname = null))
+}
+
+@PreviewTest
+@Preview(name = "receive-verify-matched", widthDp = 412, heightDp = 835)
+@Composable
+fun receiveVerifyMatchedScreenshot() = BitchatPreviewSurface { BitchatReceiveVerifyPreview(matched = true) }
+
+// Paying (always after a check, or to a remembered receiver)
+
+@PreviewTest
+@Preview(name = "pay-just-matched", widthDp = 412, heightDp = 804)
+@Composable
+fun payJustMatchedScreenshot() = Sheet(BitchatSamples.paying(BitchatSamples.New))
 
 @PreviewTest
 @Preview(name = "pay-remembered", widthDp = 412, heightDp = 805)
@@ -83,16 +152,6 @@ fun payRememberedScreenshot() = Sheet(BitchatSamples.paying(BitchatSamples.Remem
 @Preview(name = "pay-remembered-dark", widthDp = 412, heightDp = 806, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 fun payRememberedDarkScreenshot() = Sheet(BitchatSamples.paying(BitchatSamples.Remembered), dark = true)
-
-@PreviewTest
-@Preview(name = "pay-impersonation", widthDp = 412, heightDp = 807)
-@Composable
-fun payImpersonationScreenshot() = Sheet(BitchatSamples.paying(BitchatSamples.Impersonation))
-
-@PreviewTest
-@Preview(name = "pay-impersonation-dark", widthDp = 412, heightDp = 808, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-fun payImpersonationDarkScreenshot() = Sheet(BitchatSamples.paying(BitchatSamples.Impersonation), dark = true)
 
 @PreviewTest
 @Preview(name = "pay-amountless-keypad", widthDp = 412, heightDp = 809)
@@ -153,17 +212,32 @@ fun statusCouldNotConnectScreenshot() = Sheet(BitchatSamples.CouldNotConnect)
 @Composable
 fun statusPaymentFailedScreenshot() = Sheet(BitchatSamples.PaymentFailed)
 
+@PreviewTest
+@Preview(name = "status-stopped", widthDp = 412, heightDp = 836)
+@Composable
+fun statusStoppedScreenshot() = Sheet(BitchatSamples.stopped(NearbyCheckStop.Local))
+
+@PreviewTest
+@Preview(name = "status-stopped-by-receiver", widthDp = 412, heightDp = 837)
+@Composable
+fun statusStoppedByReceiverScreenshot() = Sheet(BitchatSamples.stopped(NearbyCheckStop.Peer))
+
 // Receiver
 
 @PreviewTest
-@Preview(name = "receive-pills", widthDp = 412, heightDp = 360)
+@Preview(name = "receive-cards", widthDp = 412, heightDp = 362)
 @Composable
-fun receivePillsScreenshot() = BitchatPreviewSurface { BitchatPillStack() }
+fun receiveCardsScreenshot() = BitchatPreviewSurface { BitchatReceiveCardStack() }
 
 @PreviewTest
-@Preview(name = "receive-pills-dark", widthDp = 412, heightDp = 361, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "receive-card-connected", widthDp = 412, heightDp = 280)
 @Composable
-fun receivePillsDarkScreenshot() = BitchatPreviewSurface(dark = true) { BitchatPillStack() }
+fun receiveCardConnectedScreenshot() = BitchatPreviewSurface { BitchatReceiveConnectedStack() }
+
+@PreviewTest
+@Preview(name = "receive-cards-dark", widthDp = 412, heightDp = 363, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun receiveCardsDarkScreenshot() = BitchatPreviewSurface(dark = true) { BitchatReceiveCardStack() }
 
 @PreviewTest
 @Preview(name = "receive-name-sheet", widthDp = 412, heightDp = 240)
@@ -206,7 +280,6 @@ fun receiveOverlayProcessingScreenshot() = BitchatPreviewSurface {
 fun settingsNearbyScreenshot() = BitchatPreviewSurface {
     NearbyPaymentsContent(
         name = BitchatSamples.LocalName,
-        safetyCode = BitchatSamples.SafetyCode,
         fingerprint = "1f3a5c7e…8b0d1f",
         peers = listOf(BitchatSamples.RememberedPeer, BitchatSamples.RenamedPeer),
         onSaveName = {},
@@ -221,7 +294,6 @@ fun settingsNearbyScreenshot() = BitchatPreviewSurface {
 fun settingsNearbyEmptyScreenshot() = BitchatPreviewSurface {
     NearbyPaymentsContent(
         name = BitchatSamples.LocalName,
-        safetyCode = BitchatSamples.SafetyCode,
         fingerprint = "1f3a5c7e…8b0d1f",
         peers = emptyList(),
         onSaveName = {},

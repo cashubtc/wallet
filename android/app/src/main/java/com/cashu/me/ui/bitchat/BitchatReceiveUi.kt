@@ -26,7 +26,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,15 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -75,9 +69,9 @@ fun BitchatReceivePhase.isBitchatTransferActive(): Boolean = this in setOf(
 )
 
 /**
- * The phases that take the full-screen overlay. Connected is deliberately
- * absent: the sender is still on their review screen, and the receiver needs
- * the request (and the safety code on its pill) in view to read it aloud.
+ * The phases that take the full-screen receive overlay. Connected is
+ * deliberately absent: the sender is still on their review screen. Verifying
+ * has an overlay of its own ([BitchatReceiveVerifyOverlay]).
  */
 internal fun BitchatReceivePhase.raisesBitchatOverlay(): Boolean =
     isBitchatTransferActive() || this == BitchatReceivePhase.Success || this == BitchatReceivePhase.Failure
@@ -143,10 +137,10 @@ fun BitchatReceiveLifecycle(
 }
 
 /**
- * The Nearby pill under a request's NFC pill: the name this phone shows to
- * payers close by, and, once a payer connects, who it is and the safety code
- * to read out. Tapping it edits the name. Asks for Bluetooth when it is
- * missing, and draws nothing on a phone that can't do BLE.
+ * Nearby on a Cashu Request, under its NFC pill: a card with the name this
+ * phone shows to payers close by ("Visible nearby as" / name / Edit) and a
+ * breathing dot while it is visible. Asks for Bluetooth with a pill when it
+ * is missing, and draws nothing on a phone that can't do BLE.
  */
 @Composable
 fun BitchatReceiveIndicator(
@@ -182,31 +176,42 @@ fun BitchatReceiveIndicator(
     }
 }
 
-internal enum class IndicatorKind { Advertising, SenderConnected, NeedsPermission, BluetoothOff, Hidden }
+internal enum class IndicatorKind { Visible, NeedsPermission, BluetoothOff, Hidden }
 
 internal fun BitchatReceiveState.indicatorKind(): IndicatorKind = when (phase) {
-    BitchatReceivePhase.Broadcasting -> IndicatorKind.Advertising
-    BitchatReceivePhase.Connected -> IndicatorKind.SenderConnected
-    // Under the overlay; keep the last calm face rather than collapsing.
+    BitchatReceivePhase.Broadcasting,
+    BitchatReceivePhase.Verifying,
+    BitchatReceivePhase.Connected,
+    // Under the overlay; keep the calm card rather than collapsing.
     BitchatReceivePhase.Receiving,
     BitchatReceivePhase.Validating,
     BitchatReceivePhase.Redeeming,
     BitchatReceivePhase.Converting,
     BitchatReceivePhase.Success,
-    BitchatReceivePhase.Failure -> IndicatorKind.Advertising
+    BitchatReceivePhase.Failure -> IndicatorKind.Visible
     BitchatReceivePhase.PermissionRequired -> IndicatorKind.NeedsPermission
     BitchatReceivePhase.BluetoothOff -> IndicatorKind.BluetoothOff
     BitchatReceivePhase.Inactive,
     BitchatReceivePhase.Unavailable -> IndicatorKind.Hidden
 }
 
-/** What TalkBack hears for the pill; the line itself is only read through this. */
+/**
+ * The line under the receiver's name while a payer is connected or its
+ * payment is in progress; null otherwise (the emoji check has its own screen,
+ * and the outcome its own overlay).
+ */
+internal fun BitchatReceiveState.connectedLine(): String? = when (phase) {
+    BitchatReceivePhase.Connected,
+    BitchatReceivePhase.Receiving,
+    BitchatReceivePhase.Validating,
+    BitchatReceivePhase.Redeeming,
+    BitchatReceivePhase.Converting -> BitchatCopy.connected(senderNickname)
+    else -> null
+}
+
+/** What TalkBack hears for the card's name, or for a setup pill. */
 internal fun BitchatReceiveState.indicatorDescription(kind: IndicatorKind = indicatorKind()): String = when (kind) {
-    IndicatorKind.Advertising -> BitchatCopy.visibleAs(localNickname)
-    IndicatorKind.SenderConnected -> buildString {
-        append(BitchatCopy.connected(senderNickname))
-        safetyCode.takeIf { it.isNotBlank() }?.let { append(". ${BitchatCopy.SafetyCode} ${BitchatCopy.spokenCode(it)}") }
-    }
+    IndicatorKind.Visible -> listOfNotNull("${BitchatCopy.VisibleNearbyAs} $localNickname", connectedLine()).joinToString(". ")
     IndicatorKind.NeedsPermission -> BitchatCopy.AllowBluetooth
     IndicatorKind.BluetoothOff -> BitchatCopy.TurnOnBluetooth
     IndicatorKind.Hidden -> ""
@@ -221,63 +226,35 @@ internal fun BitchatReceiveIndicatorContent(
     onOpenBluetoothSettings: () -> Unit = {},
 ) {
     val kind = state.indicatorKind()
-    val haptics = LocalHapticFeedback.current
-    LaunchedEffect(kind) {
-        if (kind == IndicatorKind.SenderConnected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    }
     AnimatedVisibility(
         visible = kind != IndicatorKind.Hidden,
         modifier = modifier.fillMaxWidth(),
         enter = fadeIn(quietSpec()) + expandVertically(expandFrom = Alignment.Top),
         exit = fadeOut(quietSpec()) + shrinkVertically(shrinkTowards = Alignment.Top),
     ) {
-        val codeStyle = CashuTheme.type.monoCaption.let {
-            SpanStyle(fontFamily = it.fontFamily, fontFeatureSettings = it.fontFeatureSettings)
+        if (kind == IndicatorKind.Visible) {
+            NearbyReceiverCard(name = state.localNickname, onEdit = onEditName, connectedLine = state.connectedLine())
+        } else {
+            // Setup keeps its pill: Bluetooth glyph, one line, the whole pill is the button.
+            ReceiveTransportPill(
+                line = AnnotatedString(state.indicatorDescription(kind)),
+                icon = Icons.Outlined.BluetoothDisabled,
+                active = false,
+                surfaceTestTag = "bitchatReceiveIndicator",
+                onClick = when (kind) {
+                    IndicatorKind.NeedsPermission -> onEnableBluetooth
+                    IndicatorKind.BluetoothOff -> onOpenBluetoothSettings
+                    else -> null
+                },
+                accessibilityLabel = state.indicatorDescription(kind),
+                label = "bitchat-indicator",
+            ) { shown -> ReceiveTransportLine(shown) }
         }
-        val line = indicatorLine(kind, state, codeStyle)
-        ReceiveTransportPill(
-            line = line,
-            icon = when (kind) {
-                // Bluetooth only where Bluetooth is the problem; Nearby otherwise.
-                IndicatorKind.NeedsPermission, IndicatorKind.BluetoothOff -> Icons.Outlined.BluetoothDisabled
-                else -> NearbyIcon
-            },
-            // A payer on the line is payment state, tinted like NFC's active pill.
-            active = kind == IndicatorKind.SenderConnected,
-            surfaceTestTag = "bitchatReceiveIndicator",
-            // While a payer is connected the pill is for reading the code
-            // aloud, not for editing the name under them.
-            onClick = when (kind) {
-                IndicatorKind.Advertising -> onEditName
-                IndicatorKind.NeedsPermission -> onEnableBluetooth
-                IndicatorKind.BluetoothOff -> onOpenBluetoothSettings
-                IndicatorKind.SenderConnected, IndicatorKind.Hidden -> null
-            },
-            accessibilityLabel = state.indicatorDescription(kind),
-            label = "bitchat-indicator",
-        ) { shown -> ReceiveTransportLine(shown) }
     }
 }
 
-private fun indicatorLine(kind: IndicatorKind, state: BitchatReceiveState, codeStyle: SpanStyle): AnnotatedString =
-    buildAnnotatedString {
-        when (kind) {
-            IndicatorKind.Advertising -> append(state.localNickname)
-            IndicatorKind.SenderConnected -> {
-                append(BitchatCopy.connected(state.senderNickname))
-                state.safetyCode.takeIf { it.isNotBlank() }?.let { code ->
-                    append(" · ")
-                    withStyle(codeStyle) { append(code) }
-                }
-            }
-            IndicatorKind.NeedsPermission -> append(BitchatCopy.AllowBluetooth)
-            IndicatorKind.BluetoothOff -> append(BitchatCopy.TurnOnBluetooth)
-            IndicatorKind.Hidden -> Unit
-        }
-    }
-
 /**
- * The compact sheet the pill opens: just your name, the same field as in
+ * The compact sheet Edit opens: just your name, the same field as in
  * Settings › Nearby payments. Saving closes it.
  */
 @OptIn(ExperimentalMaterial3Api::class)

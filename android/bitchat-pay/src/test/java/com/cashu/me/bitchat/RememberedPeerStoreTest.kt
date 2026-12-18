@@ -80,4 +80,29 @@ class RememberedPeerStoreTest {
             }
         assertTrue(store.evaluateTrust(twin, alice.defaultNickname) is PeerTrustState.PossibleImpersonation)
     }
+
+    @Test
+    fun `confirming a new key that uses a saved name forgets the namesakes only`() {
+        val store = RememberedPeerStore(InMemoryRememberedPeerPersistence())
+        val old = BitchatIdentity.generateRandom()
+        val renamed = BitchatIdentity.generateRandom()
+        val other = BitchatIdentity.generateRandom()
+        val newKey = BitchatIdentity.generateRandom()
+        store.remember(old.noisePublicKeyHex, old.signingPublicKeyHex, label = "Coffee Cart", lastSeenNickname = "Coffee Cart")
+        // Saved under another label, but last seen with the same name.
+        store.remember(renamed.noisePublicKeyHex, renamed.signingPublicKeyHex, label = "Ana", lastSeenNickname = "coffee cart")
+        store.remember(other.noisePublicKeyHex, other.signingPublicKeyHex, label = "Bakery", lastSeenNickname = "Bakery")
+
+        assertTrue(store.evaluateTrust(newKey.noisePublicKeyHex, "Coffee Cart") is PeerTrustState.PossibleImpersonation)
+        store.remember(newKey.noisePublicKeyHex, newKey.signingPublicKeyHex, label = "Coffee Cart", lastSeenNickname = "Coffee Cart")
+        assertEquals(2, store.forgetNamesakes(" Coffee Cart ", keepNoisePublicKeyHex = newKey.noisePublicKeyHex.uppercase()))
+
+        assertEquals(
+            setOf(newKey.noisePublicKeyHex, other.noisePublicKeyHex),
+            store.peers.value.map { it.noisePublicKeyHex }.toSet(),
+        )
+        assertTrue(store.evaluateTrust(newKey.noisePublicKeyHex, "Coffee Cart") is PeerTrustState.Remembered)
+        assertEquals(0, store.forgetNamesakes("Coffee Cart", keepNoisePublicKeyHex = newKey.noisePublicKeyHex))
+        assertEquals(0, store.forgetNamesakes("  ", keepNoisePublicKeyHex = newKey.noisePublicKeyHex))
+    }
 }

@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import CashuWallet
 
@@ -174,10 +175,18 @@ final class BitchatEndToEndSessionTests: XCTestCase {
 
         sendSession.selectReceiver(requestId: "req-42")
         try await waitUntil(timeoutSeconds: 2.5) {
+            sendSession.currentState.phase == .verifying
+        }
+        try await waitUntil(timeoutSeconds: 2.5) {
+            receiveSession.currentState.phase == .verifying && receiveSession.currentState.senderNickname == "Alice"
+        }
+        XCTAssertNil(peerStore.findByNoiseKey(receiverId.noisePublicKeyHex), "nothing is remembered before the match")
+        XCTAssertTrue(sendSession.confirmEmojiMatch())
+        try await waitUntil(timeoutSeconds: 2.5) {
             sendSession.currentState.phase == .readyToConfirm
         }
         try await waitUntil(timeoutSeconds: 2.5) {
-            receiveSession.currentState.phase == .connected && receiveSession.currentState.senderNickname == "Alice"
+            receiveSession.currentState.phase == .connected && receiveSession.currentState.verificationMatched
         }
 
         let token = "cashuB" + String(repeating: "x", count: 400)
@@ -185,8 +194,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
             token: token,
             amount: 12,
             unit: "sat",
-            mintUrl: "https://mint.example",
-            rememberLabel: "Barista"
+            mintUrl: "https://mint.example"
         )
         XCTAssertTrue(ok)
 
@@ -200,8 +208,9 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         XCTAssertTrue(sendSession.currentState.receiptAcknowledged)
         // Receiver sees its net 11 sats.
         XCTAssertEqual(receiveSession.currentState.amountReceived, 11)
-        // Receiver remembered in store
+        // Receiver remembered at the match under its advertised name, and dated by the payment.
         XCTAssertEqual(peerStore.findByNoiseKey(receiverId.noisePublicKeyHex)?.savedLabel, "Barista")
+        XCTAssertNotNil(peerStore.findByNoiseKey(receiverId.noisePublicKeyHex)?.lastPaidAtEpochMs)
     }
 
     func testRejectedPaymentCarriesReasonCodeOnlyAndNeverPeerText() async throws {
@@ -256,6 +265,10 @@ final class BitchatEndToEndSessionTests: XCTestCase {
 
         sendSession.selectReceiver(requestId: "req-rej")
         try await waitUntil(timeoutSeconds: 2.5) {
+            sendSession.currentState.phase == .verifying
+        }
+        XCTAssertTrue(sendSession.confirmEmojiMatch())
+        try await waitUntil(timeoutSeconds: 2.5) {
             sendSession.currentState.phase == .readyToConfirm
         }
 
@@ -263,8 +276,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
             token: "cashuBvalidtoken",
             amount: 50,
             unit: "sat",
-            mintUrl: "https://other.mint",
-            rememberLabel: nil
+            mintUrl: "https://other.mint"
         )
         XCTAssertFalse(ok)
         XCTAssertEqual(sendSession.currentState.phase, .failure)
@@ -354,6 +366,10 @@ final class BitchatEndToEndSessionTests: XCTestCase {
 
         sendSession.selectReceiver(requestId: "req-hop")
         try await waitUntil(timeoutSeconds: 3.0) {
+            sendSession.currentState.phase == .verifying
+        }
+        XCTAssertTrue(sendSession.confirmEmojiMatch())
+        try await waitUntil(timeoutSeconds: 2.5) {
             sendSession.currentState.phase == .readyToConfirm
         }
 
@@ -361,8 +377,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
             token: "cashuB" + String(repeating: "z", count: 350),
             amount: 21,
             unit: "sat",
-            mintUrl: "https://mint.example",
-            rememberLabel: nil
+            mintUrl: "https://mint.example"
         )
         XCTAssertTrue(ok)
         XCTAssertEqual(sendSession.currentState.phase, .success)
@@ -425,6 +440,10 @@ final class BitchatEndToEndSessionTests: XCTestCase {
 
         sendSession.selectReceiver(requestId: "req-idem")
         try await waitUntil(timeoutSeconds: 2.5) {
+            sendSession.currentState.phase == .verifying
+        }
+        XCTAssertTrue(sendSession.confirmEmojiMatch())
+        try await waitUntil(timeoutSeconds: 2.5) {
             sendSession.currentState.phase == .readyToConfirm
         }
 
@@ -436,8 +455,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
             token: "cashuB" + String(repeating: "r", count: 320),
             amount: 10,
             unit: "sat",
-            mintUrl: "https://mint.example",
-            rememberLabel: nil
+            mintUrl: "https://mint.example"
         )
         XCTAssertTrue(ok)
         XCTAssertEqual(sendSession.currentState.phase, .success)
@@ -490,6 +508,358 @@ final class BitchatEndToEndSessionTests: XCTestCase {
             ),
             .foreign
         )
+    }
+
+    // MARK: - Emoji check (docs/product/nearby-pairing.md)
+
+    func testEmojiCheckShowsTheSameCodeOnBothPhonesThenMatchAndPay() async throws {
+        let pair = makePair(requestId: "req-sas", receiverName: "Barista", payerName: "Alice")
+        defer { pair.stop() }
+        try await pair.discoverAndSelect()
+
+        try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .verifying }
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .verifying }
+
+        let payerCode = pair.send.currentState.emojiIndexes
+        XCTAssertEqual(payerCode.count, 4)
+        XCTAssertEqual(pair.receive.currentState.emojiIndexes, payerCode, "both phones derive one code")
+        XCTAssertNil(pair.send.currentState.confirmedOffer, "nothing can be paid before the match")
+        XCTAssertTrue(pair.store.currentPeers.isEmpty)
+        let denied = try? await pair.send.deliverToken(token: "cashuBx", amount: 1, unit: "sat", mintUrl: nil)
+        XCTAssertNil(denied, "a token cannot leave while the check is showing")
+
+        XCTAssertTrue(pair.send.confirmEmojiMatch())
+        XCTAssertFalse(pair.send.confirmEmojiMatch(), "a second confirm is a no-op")
+        XCTAssertEqual(pair.send.currentState.phase, .readyToConfirm)
+        guard case .remembered(let saved) = pair.send.currentState.confirmedOffer?.trustState else {
+            return XCTFail("the confirmed offer is remembered")
+        }
+        XCTAssertEqual(saved.savedLabel, "Barista")
+        XCTAssertEqual(pair.store.findByNoiseKey(pair.receiverId.noisePublicKeyHex)?.savedLabel, "Barista")
+        XCTAssertNil(pair.store.findByNoiseKey(pair.receiverId.noisePublicKeyHex)?.lastPaidAtEpochMs)
+
+        try await waitUntil(timeoutSeconds: 2.5) {
+            pair.receive.currentState.phase == .connected && pair.receive.currentState.verificationMatched
+        }
+
+        let ok = try await pair.send.deliverToken(
+            token: "cashuB" + String(repeating: "m", count: 300),
+            amount: 21,
+            unit: "sat",
+            mintUrl: "https://mint.example"
+        )
+        XCTAssertTrue(ok)
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .success }
+        XCTAssertNotNil(pair.store.findByNoiseKey(pair.receiverId.noisePublicKeyHex)?.lastPaidAtEpochMs)
+        XCTAssertEqual(pair.store.currentPeers.count, 1)
+    }
+
+    func testPayerStopsTheCheckAndNothingIsSavedOrSent() async throws {
+        let pair = makePair(requestId: "req-stop-payer", receiverName: "Kiosk", payerName: "Bob")
+        defer { pair.stop() }
+        try await pair.discoverAndSelect()
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .verifying }
+        try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .verifying }
+
+        XCTAssertTrue(pair.send.stopEmojiCheck())
+        XCTAssertEqual(pair.send.currentState.phase, .failure)
+        XCTAssertEqual(pair.send.currentState.verificationStop, .local)
+        XCTAssertTrue(pair.send.currentState.emojiIndexes.isEmpty)
+        XCTAssertNil(pair.send.currentState.confirmedOffer)
+        XCTAssertEqual(NearbyPresentation.statusTitle(for: pair.send.currentState), NearbyCopy.stopped)
+        XCTAssertEqual(NearbyPresentation.statusDetail(for: pair.send.currentState), NearbyCopy.stoppedLocally)
+        XCTAssertFalse(pair.send.confirmEmojiMatch(), "a stopped check cannot be confirmed")
+
+        // The receiver goes back to being visible with its request still open.
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .broadcasting }
+        XCTAssertTrue(pair.receive.currentState.emojiIndexes.isEmpty)
+        XCTAssertTrue(pair.store.currentPeers.isEmpty)
+        XCTAssertEqual(pair.settlement.settleCallCount, 0)
+
+        // A STARTED still in flight must not bring the check back.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(pair.receive.currentState.phase, .broadcasting)
+        XCTAssertFalse(pair.receivePhases.contains(.receiving))
+    }
+
+    func testReceiverStopsTheCheckAndThePayerSaysSo() async throws {
+        let pair = makePair(requestId: "req-stop-recv", receiverName: "Stall", payerName: "Carol")
+        defer { pair.stop() }
+        try await pair.discoverAndSelect()
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .verifying }
+        try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .verifying }
+
+        XCTAssertTrue(pair.receive.stopEmojiCheck())
+        XCTAssertFalse(pair.receive.stopEmojiCheck(), "nothing left to stop")
+        XCTAssertEqual(pair.receive.currentState.phase, .broadcasting)
+
+        try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .failure }
+        XCTAssertEqual(pair.send.currentState.verificationStop, .peer)
+        XCTAssertEqual(NearbyPresentation.statusTitle(for: pair.send.currentState), NearbyCopy.stopped)
+        XCTAssertEqual(NearbyPresentation.statusDetail(for: pair.send.currentState), NearbyCopy.stoppedByReceiver)
+        XCTAssertTrue(pair.store.currentPeers.isEmpty)
+
+        // The payer stops re-sending STARTED: the receiver stays visible.
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(pair.receive.currentState.phase, .broadcasting)
+        XCTAssertEqual(pair.settlement.settleCallCount, 0)
+    }
+
+    func testRememberedReceiverSkipsTheCheckOnBothPhones() async throws {
+        let store = RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence())
+        let receiverId = BitchatIdentity.generateRandom()
+        store.remember(
+            noisePublicKeyHex: receiverId.noisePublicKeyHex,
+            signingPublicKeyHex: receiverId.signingPublicKeyHex,
+            label: "My Cafe",
+            lastSeenNickname: "Cafe"
+        )
+        let pair = makePair(requestId: "req-known", receiverName: "Cafe", payerName: "Dan", receiverId: receiverId, store: store)
+        defer { pair.stop() }
+        try await pair.discoverAndSelect()
+
+        try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .readyToConfirm }
+        XCTAssertEqual(pair.send.currentState.confirmedOffer?.displayName, "My Cafe")
+        XCTAssertTrue(pair.send.currentState.emojiIndexes.isEmpty)
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .connected }
+
+        let ok = try await pair.send.deliverToken(
+            token: "cashuB" + String(repeating: "k", count: 200),
+            amount: 5,
+            unit: "sat",
+            mintUrl: "https://mint.example"
+        )
+        XCTAssertTrue(ok)
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .success }
+
+        XCTAssertFalse(pair.sendPhases.contains(.verifying), "payer never showed the check")
+        XCTAssertFalse(pair.receivePhases.contains(.verifying), "receiver never showed the check")
+        XCTAssertEqual(store.findByNoiseKey(receiverId.noisePublicKeyHex)?.savedLabel, "My Cafe", "the saved label is kept")
+        XCTAssertNotNil(store.findByNoiseKey(receiverId.noisePublicKeyHex)?.lastPaidAtEpochMs)
+    }
+
+    func testConfirmingAnImpersonatorReplacesTheSavedEntryWithItsName() async throws {
+        let store = RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence())
+        let original = BitchatIdentity.generateRandom()
+        let unrelated = BitchatIdentity.generateRandom()
+        store.remember(
+            noisePublicKeyHex: original.noisePublicKeyHex,
+            signingPublicKeyHex: original.signingPublicKeyHex,
+            label: "Bakery",
+            lastSeenNickname: "Bakery"
+        )
+        store.remember(
+            noisePublicKeyHex: unrelated.noisePublicKeyHex,
+            signingPublicKeyHex: unrelated.signingPublicKeyHex,
+            label: "Florist",
+            lastSeenNickname: "Florist"
+        )
+        let pair = makePair(requestId: "req-imp", receiverName: "Bakery", payerName: "Eve", store: store)
+        defer { pair.stop() }
+
+        try await waitUntil(timeoutSeconds: 2.5) {
+            pair.send.currentState.nearbyRequests.contains(where: { $0.requestId == "req-imp" })
+        }
+        let listed = try XCTUnwrap(pair.send.currentState.nearbyRequests.first(where: { $0.requestId == "req-imp" }))
+        XCTAssertEqual(listed.trustState, .possibleImpersonation(conflictingLabel: "Bakery"))
+
+        pair.send.selectReceiver(requestId: "req-imp")
+        try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .verifying }
+        XCTAssertEqual(
+            pair.send.currentState.selectedRequest?.trustState,
+            .possibleImpersonation(conflictingLabel: "Bakery"),
+            "the check is mandatory and carries the caution"
+        )
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .verifying }
+
+        XCTAssertTrue(pair.send.confirmEmojiMatch())
+        XCTAssertNil(store.findByNoiseKey(original.noisePublicKeyHex), "the old Bakery is forgotten")
+        XCTAssertEqual(store.findByNoiseKey(pair.receiverId.noisePublicKeyHex)?.savedLabel, "Bakery")
+        XCTAssertNotNil(store.findByNoiseKey(unrelated.noisePublicKeyHex), "other names are untouched")
+        XCTAssertEqual(store.currentPeers.count, 2)
+        XCTAssertEqual(
+            store.evaluateTrust(noisePublicKeyHex: pair.receiverId.noisePublicKeyHex, advertisedNickname: "Bakery"),
+            .remembered(try XCTUnwrap(store.findByNoiseKey(pair.receiverId.noisePublicKeyHex)))
+        )
+        // The confirmed key now owns the name; the forgotten one is the stranger.
+        XCTAssertEqual(
+            store.evaluateTrust(noisePublicKeyHex: original.noisePublicKeyHex, advertisedNickname: "Bakery"),
+            .possibleImpersonation(conflictingLabel: "Bakery")
+        )
+        try await waitUntil(timeoutSeconds: 2.5) {
+            pair.send.currentState.nearbyRequests.first(where: { $0.requestId == "req-imp" })
+                .map { if case .remembered = $0.trustState { return true } else { return false } } ?? false
+        }
+    }
+
+    func testTokenArrivingWhileTheReceiverIsVerifyingCountsAsMatched() async throws {
+        let pair = makePair(requestId: "req-token-verify", receiverName: "Market", payerName: "Frank")
+        defer { pair.stop() }
+        try await pair.discoverAndSelect()
+        try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .verifying }
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .verifying }
+
+        // Lose MATCHED and both of its retries: the receiver keeps showing the emojis.
+        pair.senderTransport.dropNextSendCount = 3
+        XCTAssertTrue(pair.send.confirmEmojiMatch())
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertEqual(pair.receive.currentState.phase, .verifying)
+
+        let ok = try await pair.send.deliverToken(
+            token: "cashuB" + String(repeating: "t", count: 250),
+            amount: 8,
+            unit: "sat",
+            mintUrl: "https://mint.example"
+        )
+        XCTAssertTrue(ok)
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .success }
+        XCTAssertTrue(pair.receive.currentState.verificationMatched)
+        XCTAssertEqual(pair.settlement.settleCallCount, 1)
+        XCTAssertTrue(pair.receivePhases.contains(.receiving))
+    }
+
+    func testReceiverDropsACheckWhenThePayerGoesQuiet() async throws {
+        let pair = makePair(
+            requestId: "req-quiet",
+            receiverName: "Booth",
+            payerName: "Gina",
+            verifyRetryIntervalMs: 60_000,
+            verifyStaleTimeoutMs: 400
+        )
+        defer { pair.stop() }
+        try await pair.discoverAndSelect()
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .verifying }
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .broadcasting }
+        XCTAssertTrue(pair.receive.currentState.emojiIndexes.isEmpty)
+    }
+
+    func testLeavingTheCheckFreesTheReceiver() async throws {
+        let pair = makePair(requestId: "req-back", receiverName: "Cart", payerName: "Hal")
+        defer { pair.stop() }
+        try await pair.discoverAndSelect()
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .verifying }
+        try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .verifying }
+
+        pair.send.returnToNearbyList()
+        XCTAssertEqual(pair.send.currentState.phase, .scanning)
+        XCTAssertNil(pair.send.currentState.verificationStop)
+        try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .broadcasting }
+        XCTAssertTrue(pair.store.currentPeers.isEmpty)
+    }
+
+    // MARK: - Pair fixture
+
+    private final class PhaseLog<Phase: Equatable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var phases: [Phase] = []
+        func append(_ phase: Phase) { lock.withLock { if phases.last != phase { phases.append(phase) } } }
+        func contains(_ phase: Phase) -> Bool { lock.withLock { phases.contains(phase) } }
+    }
+
+    private struct NearbyPair {
+        let receiverId: BitchatIdentity
+        let senderTransport: FakeMeshTransport
+        let settlement: StubSettlementHandler
+        let store: RememberedPeerStore
+        let receive: BitchatReceiveSession
+        let send: BitchatSendSession
+        let requestId: String
+        let payerName: String
+        let receiverName: String
+        let encodedRequest: String
+        let sendLog = PhaseLog<BitchatSendPhase>()
+        let receiveLog = PhaseLog<BitchatReceivePhase>()
+        var cancellables: [AnyCancellable] = []
+
+        var sendPhases: PhaseLog<BitchatSendPhase> { sendLog }
+        var receivePhases: PhaseLog<BitchatReceivePhase> { receiveLog }
+
+        func discoverAndSelect() async throws {
+            let deadline = Date().addingTimeInterval(2.5)
+            while !send.currentState.nearbyRequests.contains(where: { $0.requestId == requestId }) {
+                guard Date() < deadline else {
+                    XCTFail("receiver never appeared")
+                    return
+                }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            send.selectReceiver(requestId: requestId)
+        }
+
+        func stop() {
+            cancellables.forEach { $0.cancel() }
+            send.stop()
+            receive.stop()
+        }
+    }
+
+    private func makePair(
+        requestId: String,
+        receiverName: String,
+        payerName: String,
+        receiverId: BitchatIdentity = BitchatIdentity.generateRandom(),
+        store: RememberedPeerStore = RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence()),
+        verifyRetryIntervalMs: Int64 = 150,
+        verifyStaleTimeoutMs: Int64 = 4_000
+    ) -> NearbyPair {
+        let senderId = BitchatIdentity.generateRandom()
+        let senderTransport = FakeMeshTransport(frameLimit: 182)
+        let receiverTransport = FakeMeshTransport(frameLimit: 182)
+        FakeMeshTransport.connect(senderTransport, receiverTransport, rssi: -50)
+        let settlement = StubSettlementHandler(
+            result: .accepted(
+                amountReceived: 1,
+                unit: "sat",
+                sourceMint: "https://mint.example",
+                settlementMint: "https://mint.example",
+                transactionId: "tx-\(requestId)"
+            )
+        )
+        let receive = BitchatReceiveSession(
+            identity: receiverId,
+            transport: receiverTransport,
+            settlementHandler: settlement,
+            controlRetryDelayMs: 40,
+            verifyStaleTimeoutMs: verifyStaleTimeoutMs
+        )
+        let send = BitchatSendSession(
+            identity: senderId,
+            transport: senderTransport,
+            rememberedPeers: store,
+            handshakeTimeoutMs: 3_000,
+            handshakeRetryIntervalMs: 150,
+            receiptTimeoutMs: 3_000,
+            tokenRetryIntervalMs: 150,
+            verifyRetryIntervalMs: verifyRetryIntervalMs,
+            controlRetryDelayMs: 40
+        )
+        let creq = Nut18BitchatCodec.buildRequest(
+            id: requestId,
+            amount: nil,
+            unit: "sat",
+            mints: ["https://mint.example"],
+            noisePublicKeyHex: receiverId.noisePublicKeyHex,
+            signingPublicKeyHex: receiverId.signingPublicKeyHex
+        )
+        var pair = NearbyPair(
+            receiverId: receiverId,
+            senderTransport: senderTransport,
+            settlement: settlement,
+            store: store,
+            receive: receive,
+            send: send,
+            requestId: requestId,
+            payerName: payerName,
+            receiverName: receiverName,
+            encodedRequest: creq
+        )
+        let sendLog = pair.sendLog
+        let receiveLog = pair.receiveLog
+        pair.cancellables.append(send.statePublisher.sink { sendLog.append($0.phase) })
+        pair.cancellables.append(receive.statePublisher.sink { receiveLog.append($0.phase) })
+        XCTAssertTrue(receive.start(requestId: requestId, encodedRequest: creq, unit: "sat", nickname: receiverName))
+        XCTAssertTrue(send.startScanning(nickname: payerName))
+        return pair
     }
 
     private func waitUntil(timeoutSeconds: TimeInterval, condition: @escaping () -> Bool) async throws {

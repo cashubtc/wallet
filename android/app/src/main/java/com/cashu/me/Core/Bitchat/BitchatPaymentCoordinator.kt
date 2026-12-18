@@ -89,9 +89,6 @@ class BitchatPaymentCoordinator(
     private val mutableLocalNickname = MutableStateFlow("")
     val localNickname: StateFlow<String> = mutableLocalNickname.asStateFlow()
 
-    private val mutableLocalSafetyCode = MutableStateFlow("")
-    val localSafetyCode: StateFlow<String> = mutableLocalSafetyCode.asStateFlow()
-
     private val mutableLocalShortFingerprint = MutableStateFlow("")
     val localShortFingerprint: StateFlow<String> = mutableLocalShortFingerprint.asStateFlow()
 
@@ -114,7 +111,6 @@ class BitchatPaymentCoordinator(
         resolveIdentity()?.let { id ->
             val nick = resolveNickname(id)
             mutableLocalNickname.value = nick
-            mutableLocalSafetyCode.value = id.safetyCode
             mutableLocalShortFingerprint.value = id.shortFingerprint
         }
     }
@@ -133,22 +129,6 @@ class BitchatPaymentCoordinator(
             mutableLocalNickname.value = trimmed
             receiveSession?.updateNickname(trimmed)
             sendSession?.updateNickname(trimmed)
-        }
-    }
-
-    fun rememberPeer(
-        noisePublicKeyHex: String,
-        signingPublicKeyHex: String,
-        label: String,
-        lastSeenNickname: String,
-    ) {
-        scope.launch {
-            rememberedPeerStore.remember(
-                noisePublicKeyHex = noisePublicKeyHex,
-                signingPublicKeyHex = signingPublicKeyHex,
-                label = label,
-                lastSeenNickname = lastSeenNickname,
-            )
         }
     }
 
@@ -179,7 +159,6 @@ class BitchatPaymentCoordinator(
         }
         val nick = resolveNickname(id)
         mutableLocalNickname.value = nick
-        mutableLocalSafetyCode.value = id.safetyCode
         mutableLocalShortFingerprint.value = id.shortFingerprint
 
         if (!request.shouldOfferBitchatReceive()) {
@@ -194,7 +173,6 @@ class BitchatPaymentCoordinator(
                     phase = BitchatReceivePhase.Unavailable,
                     message = "Bluetooth LE isn't available on this device.",
                     localNickname = nick,
-                    safetyCode = id.safetyCode,
                     shortFingerprint = id.shortFingerprint,
                 )
                 return
@@ -205,7 +183,6 @@ class BitchatPaymentCoordinator(
                     phase = BitchatReceivePhase.PermissionRequired,
                     message = "Allow Bluetooth for Nearby.",
                     localNickname = nick,
-                    safetyCode = id.safetyCode,
                     shortFingerprint = id.shortFingerprint,
                 )
                 return
@@ -216,7 +193,6 @@ class BitchatPaymentCoordinator(
                     phase = BitchatReceivePhase.BluetoothOff,
                     message = "Turn on Bluetooth for Nearby.",
                     localNickname = nick,
-                    safetyCode = id.safetyCode,
                     shortFingerprint = id.shortFingerprint,
                 )
                 return
@@ -227,7 +203,6 @@ class BitchatPaymentCoordinator(
                     phase = BitchatReceivePhase.BluetoothOff,
                     message = "Turn on Location Services so Bluetooth can scan nearby devices.",
                     localNickname = nick,
-                    safetyCode = id.safetyCode,
                     shortFingerprint = id.shortFingerprint,
                 )
                 return
@@ -243,7 +218,6 @@ class BitchatPaymentCoordinator(
                 phase = BitchatReceivePhase.Unavailable,
                 message = "Add a mint to receive from people nearby.",
                 localNickname = nick,
-                safetyCode = id.safetyCode,
                 shortFingerprint = id.shortFingerprint,
             )
             return
@@ -277,13 +251,17 @@ class BitchatPaymentCoordinator(
         mutableReceiveState.value = BitchatReceiveState(
             phase = BitchatReceivePhase.Inactive,
             localNickname = id?.let(::resolveNickname).orEmpty(),
-            safetyCode = id?.safetyCode.orEmpty(),
             shortFingerprint = id?.shortFingerprint.orEmpty(),
         )
     }
 
     fun clearReceiveResult() {
         receiveSession?.resetToBroadcasting()
+    }
+
+    /** "They don't match" on the receiving phone: the payer is told and the request stays open. */
+    fun stopReceiveEmojiCheck() {
+        receiveSession?.stopVerification()
     }
 
     private fun ensureReceiveSession(identity: BitchatIdentity): BitchatReceiveSession {
@@ -417,7 +395,6 @@ class BitchatPaymentCoordinator(
         }
         val nick = resolveNickname(id)
         mutableLocalNickname.value = nick
-        mutableLocalSafetyCode.value = id.safetyCode
         mutableLocalShortFingerprint.value = id.shortFingerprint
 
         when (BitchatPermissions.evaluate(appContext)) {
@@ -472,6 +449,16 @@ class BitchatPaymentCoordinator(
         sendSession?.returnToNearbyList()
     }
 
+    /** "They match": remembers the receiver now and moves on to the amount and review. */
+    fun confirmEmojiMatch() {
+        sendSession?.confirmMatch()
+    }
+
+    /** "They don't match" on the paying phone: nothing is sent or saved. */
+    fun stopEmojiCheck() {
+        sendSession?.stopVerification()
+    }
+
     fun stopScanning() {
         stopSendSessionOnly()
         val id = cachedIdentity
@@ -488,7 +475,6 @@ class BitchatPaymentCoordinator(
     fun submitSend(
         amountSats: Long,
         mintUrl: String,
-        rememberLabel: String?,
     ) {
         if (!sendInFlight.compareAndSet(false, true)) return
         mutableIsSending.value = true
@@ -497,7 +483,6 @@ class BitchatPaymentCoordinator(
                 confirmAndSend(
                     amountSats = amountSats,
                     mintUrl = mintUrl,
-                    rememberLabel = rememberLabel,
                 )
             } finally {
                 mutableIsSending.value = false
@@ -514,7 +499,6 @@ class BitchatPaymentCoordinator(
     suspend fun confirmAndSend(
         amountSats: Long,
         mintUrl: String,
-        rememberLabel: String?,
     ): Result<Unit> {
         val session = sendSession
             ?: return Result.failure(IllegalStateException("The connection to the other phone closed."))
@@ -533,7 +517,7 @@ class BitchatPaymentCoordinator(
                     amount = amountSats,
                     mintUrl = mintUrl,
                     callbacks = ContactlessSendCallbacks(
-                        // User already verified the receiver, safety code, amount and mint on screen.
+                        // The payer already checked the receiver (emojis, or remembered), amount and mint on screen.
                         approve = { true },
                         deliver = { token ->
                             val acceptedOrInFlight = session.deliverToken(
@@ -541,7 +525,6 @@ class BitchatPaymentCoordinator(
                                 amount = amountSats,
                                 unit = offer.unit,
                                 mintUrl = mintUrl,
-                                rememberLabel = rememberLabel,
                             )
                             if (!acceptedOrInFlight) {
                                 throw IllegalStateException(

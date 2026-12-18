@@ -1,30 +1,20 @@
 package com.cashu.me.ui.bitchat
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Models.MintInfo
@@ -38,7 +28,6 @@ import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.MintSelectorDirection
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.TwoFaceScreen
-import com.cashu.me.ui.components.paymentDetailWidth
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.send.AmountFace
 import com.cashu.me.ui.send.ConfirmCautionFace
@@ -56,7 +45,6 @@ internal data class NearbyPayDraft(
     val step: NearbyPayStep,
     val amountRaw: String = "",
     val mintUrl: String? = null,
-    val remember: Boolean = false,
 )
 
 /** Shown while a back gesture is held: the face leans away and dims a little (Transfer's preview). */
@@ -65,9 +53,10 @@ private const val BackPreviewAlpha = 0.9f
 
 /**
  * Paying the receiver the Bluetooth session reached, on Send's own faces:
- * the pinned To row (with the safety code while the key is unverified), then
- * Send's amount keypad when the request leaves the amount open, then Send's
- * review with "Remember {name}" under its rows and the Pay button pinned.
+ * the pinned To row, then Send's amount keypad when the request leaves the
+ * amount open, then Send's review with the Pay button pinned. A receiver
+ * that was not remembered has already been checked with the emojis and
+ * remembered by now, so the review has nothing more to ask.
  */
 @Composable
 internal fun BitchatPayFace(
@@ -75,7 +64,7 @@ internal fun BitchatPayFace(
     context: BitchatPayContext,
     draft: NearbyPayDraft,
     onDraftChange: (NearbyPayDraft) -> Unit,
-    onPay: (amountSats: Long, mintUrl: String, rememberLabel: String?) -> Unit,
+    onPay: (amountSats: Long, mintUrl: String) -> Unit,
     onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit,
     submitting: Boolean,
     modifier: Modifier = Modifier,
@@ -144,8 +133,6 @@ internal fun BitchatPayFace(
                         shownMint = shownMint,
                         payingMint = payingMint,
                         onPickMint = pickMint,
-                        remember = draft.remember,
-                        onRememberChange = { onDraftChange(draft.copy(remember = it)) },
                         onChangeAmount = if (fixedAmount == null) {
                             { onDraftChange(draft.copy(step = NearbyPayStep.Amount)) }
                         } else {
@@ -180,11 +167,9 @@ private fun ConfirmStep(
     shownMint: MintInfo?,
     payingMint: MintInfo?,
     onPickMint: (() -> Unit)?,
-    remember: Boolean,
-    onRememberChange: (Boolean) -> Unit,
     onChangeAmount: (() -> Unit)?,
     submitting: Boolean,
-    onPay: (amountSats: Long, mintUrl: String, rememberLabel: String?) -> Unit,
+    onPay: (amountSats: Long, mintUrl: String) -> Unit,
 ) {
     val formatter = context.formatter
     val amountLabel = BitchatPresentation.formatAmount(amountSats, offer.unit, formatter, context.useBitcoinSymbol)
@@ -230,14 +215,6 @@ private fun ConfirmStep(
                     offer.description?.takeIf { it.isNotBlank() }?.let {
                         InspectorRow(label = BitchatCopy.Memo, value = it)
                     }
-                    if (BitchatPresentation.offersRemember(offer.trustState)) {
-                        RememberRow(
-                            name = offer.advertisedNickname,
-                            checked = remember,
-                            onCheckedChange = onRememberChange,
-                            enabled = !submitting,
-                        )
-                    }
                 }
             }
         },
@@ -254,9 +231,7 @@ private fun ConfirmStep(
                     text = BitchatCopy.pay(amountLabel),
                     onClick = {
                         val mint = payingMint ?: return@SecondaryButton
-                        val label = offer.advertisedNickname
-                            .takeIf { BitchatPresentation.offersRemember(offer.trustState) && remember }
-                        onPay(amountSats, mint.url, label)
+                        onPay(amountSats, mint.url)
                     },
                     enabled = !submitting && amountSats > 0L,
                     modifier = Modifier.testTag("bitchatSend").settlesBeforePresses(),
@@ -265,40 +240,6 @@ private fun ConfirmStep(
         },
     )
 }
-
-/** "Remember {name}": one checkbox row; the row is the control. */
-@Composable
-private fun RememberRow(
-    name: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean,
-) {
-    Row(
-        // On the detail rows' width, so the box lines up with their labels.
-        modifier = Modifier
-            .paymentDetailWidth()
-            .heightIn(min = RememberRowMinHeight)
-            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
-            // The rows' own inset, so the box starts under their labels.
-            .padding(horizontal = CashuTheme.spacing.comfortable)
-            .testTag("bitchatRememberReceiver"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // A null callback keeps the box from becoming a second TalkBack stop.
-        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-        Spacer(Modifier.width(CashuTheme.spacing.default))
-        Text(
-            text = BitchatCopy.remember(name),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-private val RememberRowMinHeight = 56.dp
 
 /** A receiver this wallet can't pay: Send's caution face where the amount would be. */
 @Composable

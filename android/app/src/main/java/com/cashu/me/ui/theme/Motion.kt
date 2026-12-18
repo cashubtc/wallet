@@ -48,6 +48,12 @@ object CashuMotion {
     /** One beat of a waiting pulse: a loop that says "still looking" (iOS waiting pulse). */
     const val WaitingPulseMs = 1100
 
+    /** One turn of the Nearby radar's sweep (docs/product/nearby-pairing.md). */
+    const val NearbySweepMs = 6000
+
+    /** Between one emoji of the Nearby check springing in and the next. */
+    const val NearbyEmojiStaggerMs = 80
+
     /**
      * Soft fade-through between sibling tabs (Wallet / History / Mints).
      * Outgoing empties in [TabFadeOutMs]; incoming settles over [TabFadeInMs]

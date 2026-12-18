@@ -18,13 +18,6 @@ struct RememberedBitchatPeer: Codable, Equatable, Identifiable, Sendable {
         return String(noisePublicKeyHex.prefix(16))
     }
 
-    var safetyCode: String {
-        if let key = BitchatHex.decode(noisePublicKeyHex), key.count == 32 {
-            return BitchatIdentity.computeSafetyCode(key)
-        }
-        return "000 000"
-    }
-
     var shortFingerprint: String {
         BitchatIdentity.formatShortFingerprint(noisePublicKeyHex)
     }
@@ -117,7 +110,7 @@ final class RememberedPeerStore: @unchecked Sendable {
             // Any other key using a saved receiver's name is flagged, including a
             // stranger whose own key happens to generate the same two words: there
             // are only 4096 default names, so finding a key that generates a given
-            // one is cheap. The safety code settles an honest collision.
+            // one is cheap. The emoji check settles an honest collision.
             if !candidate.isEmpty {
                 if let collision = peersByKey.values.first(where: { saved in
                     saved.savedLabel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -202,6 +195,35 @@ final class RememberedPeerStore: @unchecked Sendable {
         if let snapshot {
             publishAndPersist(snapshot)
         }
+    }
+
+    /// Forgets every saved receiver other than `exceptNoisePublicKeyHex` whose
+    /// saved label or last-seen name is `name` (case and surrounding space
+    /// ignored). Used when the payer confirms the emojis for a new key that
+    /// borrowed a saved receiver's name, so the warning does not repeat.
+    /// Returns how many entries were forgotten.
+    @discardableResult
+    func forgetOthers(sharingName name: String, exceptNoisePublicKeyHex: String) -> Int {
+        let candidate = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !candidate.isEmpty else { return 0 }
+        let keep = exceptNoisePublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let (removed, snapshot) = lock.withLock { () -> (Int, [RememberedBitchatPeer]?) in
+            let doomed = peersByKey.filter { key, saved in
+                key != keep && (
+                    saved.savedLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+                        .caseInsensitiveCompare(candidate) == .orderedSame ||
+                    saved.lastSeenNickname.trimmingCharacters(in: .whitespacesAndNewlines)
+                        .caseInsensitiveCompare(candidate) == .orderedSame
+                )
+            }.keys
+            guard !doomed.isEmpty else { return (0, nil) }
+            doomed.forEach { peersByKey.removeValue(forKey: $0) }
+            return (doomed.count, sortedSnapshotLocked())
+        }
+        if let snapshot {
+            publishAndPersist(snapshot)
+        }
+        return removed
     }
 
     func forget(noisePublicKeyHex: String) {

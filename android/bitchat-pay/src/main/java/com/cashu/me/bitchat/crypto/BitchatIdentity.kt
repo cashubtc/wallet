@@ -7,7 +7,6 @@ import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Locale
 
 /**
  * Local bitchat mesh cryptographic identity:
@@ -25,7 +24,6 @@ class BitchatIdentity private constructor(
     val signingPublicKeyHex: String = BitchatHex.encode(signingPublicKey)
     val peerId: String = derivePeerId(noisePublicKey)
     val peerIdBytes: ByteArray = BitchatHex.peerIdToBytes(peerId)
-    val safetyCode: String = computeSafetyCode(noisePublicKey)
     val shortFingerprint: String = formatShortFingerprint(noisePublicKeyHex)
     /** Two words from this key ("Quiet Otter"); see [BitchatDefaultNames] for the derivation. */
     val defaultNickname: String = BitchatDefaultNames.forNoiseKey(noisePublicKey)
@@ -45,7 +43,6 @@ class BitchatIdentity private constructor(
     companion object {
         private const val NOISE_DOMAIN = "cashu-bitchat-noise-v1:"
         private const val ED25519_DOMAIN = "cashu-bitchat-ed25519-v1:"
-        private const val SAFETY_DOMAIN = "cashu-bitchat-safety-v1:"
 
         fun fromMnemonic(mnemonic: String): BitchatIdentity {
             val normalized = mnemonic.trim()
@@ -105,18 +102,6 @@ class BitchatIdentity private constructor(
         fun matchesPeerId(claimedPeerId: String, noiseStaticPublicKey: ByteArray): Boolean {
             if (noiseStaticPublicKey.size != 32) return false
             return derivePeerId(noiseStaticPublicKey).equals(claimedPeerId.trim(), ignoreCase = true)
-        }
-
-        /** Human-verifiable 6-digit visual code formatted as `"123 456"`. */
-        fun computeSafetyCode(noiseStaticPublicKey: ByteArray): String {
-            val digest = sha256(SAFETY_DOMAIN.toByteArray(Charsets.UTF_8) + noiseStaticPublicKey)
-            val raw = ((digest[0].toLong() and 0xFF) shl 24) or
-                ((digest[1].toLong() and 0xFF) shl 16) or
-                ((digest[2].toLong() and 0xFF) shl 8) or
-                (digest[3].toLong() and 0xFF)
-            val six = ((raw and 0x7FFF_FFFFL) % 1_000_000L).toInt()
-            val formatted = String.format(Locale.US, "%06d", six)
-            return "${formatted.substring(0, 3)} ${formatted.substring(3, 6)}"
         }
 
         fun formatShortFingerprint(noisePublicKeyHex: String): String {

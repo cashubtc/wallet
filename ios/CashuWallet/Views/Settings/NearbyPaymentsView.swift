@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings › Nearby payments: the name nearby phones see, the receivers you
-/// chose to remember, and (folded away) your own safety code and key.
+/// chose to remember, and (folded away) your own key.
 struct NearbyPaymentsView: View {
     @ObservedObject private var coordinator = BitchatPaymentCoordinator.shared
     @State private var detailsOpen = false
@@ -82,14 +82,6 @@ struct NearbyPaymentsView: View {
 
                     if detailsOpen {
                         VStack(spacing: 0) {
-                            if !coordinator.localSafetyCode.isEmpty {
-                                NearbySettingsValueRow(
-                                    label: NearbyCopy.yourSafetyCode,
-                                    value: coordinator.localSafetyCode,
-                                    spoken: NearbyCopy.spokenCode(coordinator.localSafetyCode),
-                                    monospaced: true
-                                )
-                            }
                             if !coordinator.localShortFingerprint.isEmpty {
                                 NearbySettingsValueRow(
                                     label: NearbyCopy.key,
@@ -118,7 +110,7 @@ struct NearbyPaymentsView: View {
 }
 
 /// One remembered receiver: rename, the name their phone gives itself when it
-/// differs, the safety code you compared, and Forget. Pops once forgotten.
+/// differs, and Forget. Pops once forgotten.
 struct NearbyReceiverDetailView: View {
     let noisePublicKeyHex: String
 
@@ -156,14 +148,6 @@ struct NearbyReceiverDetailView: View {
                                     value: theirName,
                                     spoken: theirName,
                                     monospaced: false
-                                )
-                            }
-                            if !peer.safetyCode.isEmpty {
-                                NearbySettingsValueRow(
-                                    label: NearbyCopy.safetyCode,
-                                    value: peer.safetyCode,
-                                    spoken: NearbyCopy.spokenCode(peer.safetyCode),
-                                    monospaced: true
                                 )
                             }
                         }

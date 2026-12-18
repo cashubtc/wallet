@@ -12,10 +12,16 @@ extension BitchatReceivePhase {
         }
     }
 
-    /// Phases that raise the full-screen receive overlay. `.connected` stays on the
-    /// request screen so the receiver can read the safety code aloud from the pill.
+    /// Phases that raise the full-screen receive overlay. `.connected` and
+    /// `.verifying` stay on the request screen: the emoji check has its own
+    /// overlay (`raisesNearbyCheck`).
     var raisesNearbyOverlay: Bool {
         isNearbyTransferActive || self == .success || self == .failure
+    }
+
+    /// A payer is showing the emoji check: the receiver shows the same four.
+    var raisesNearbyCheck: Bool {
+        self == .verifying
     }
 }
 
@@ -32,7 +38,7 @@ extension BitchatReceiveState {
         switch phase {
         case .broadcasting:
             return .advertising
-        case .connected:
+        case .connected, .verifying:
             return .senderConnected
         case .receiving, .validating, .redeeming, .converting, .success, .failure:
             return .advertising
@@ -50,11 +56,7 @@ extension BitchatReceiveState {
         case .advertising:
             return NearbyCopy.visibleAs(localNickname)
         case .senderConnected:
-            let base = NearbyCopy.connected(senderName: senderNickname)
-            if !safetyCode.isEmpty {
-                return "\(base). \(NearbyCopy.safetyCode) \(NearbyCopy.spokenCode(safetyCode))"
-            }
-            return base
+            return "\(NearbyCopy.visibleAs(localNickname)). \(NearbyCopy.connected(senderName: senderNickname))"
         case .needsPermission:
             return NearbyCopy.allowBluetooth
         case .bluetoothOff:
@@ -65,24 +67,35 @@ extension BitchatReceiveState {
     }
 }
 
-/// The calm pill under a Cashu Request's QR: shows your nearby name (tappable to edit),
-/// switches to a warm tint with "<Sender> connected · 243 593" while a payer is connected,
-/// or asks to allow/enable Bluetooth when needed. Hidden on hardware without BLE.
-struct NearbyReceivePill: View {
-    @ObservedObject var coordinator: BitchatPaymentCoordinator
+/// The card under a Cashu Request's QR: "Visible nearby as" over your name in a
+/// large style, with Edit, and a breathing dot while visible; once a payer has
+/// connected, who it is under the name. Setup states (permission, Bluetooth
+/// off) keep the compact prompt and its wording. Hidden on hardware without BLE.
+struct NearbyReceiveCard: View {
+    let state: BitchatReceiveState
+    /// Your saved name, for when the session hasn't announced one yet.
+    let fallbackName: String
+    let permissionDenied: Bool
+    let onWillEditName: () -> Void
+    let onRename: (String) -> Void
     let onPermissionAction: () -> Void
 
     @State private var showNameSheet = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var state: BitchatReceiveState { coordinator.receiveState }
     private var kind: NearbyIndicatorKind { state.indicatorKind }
 
     var body: some View {
         Group {
-            if kind != .hidden {
-                pillButton
+            switch kind {
+            case .advertising, .senderConnected:
+                identityCard
                     .transition(.opacity)
+            case .needsPermission, .bluetoothOff:
+                setupPrompt
+                    .transition(.opacity)
+            case .hidden:
+                EmptyView()
             }
         }
         .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip, value: kind)
@@ -92,109 +105,86 @@ struct NearbyReceivePill: View {
             }
         }
         .sheet(isPresented: $showNameSheet) {
-            NearbyNameEditSheet(
-                name: coordinator.localNickname,
-                onSave: { coordinator.updateLocalNickname($0) }
-            )
+            NearbyNameEditSheet(name: displayName, onSave: onRename)
             .presentationDetents([.height(220)])
             .presentationDragIndicator(.visible)
         }
     }
 
-    @ViewBuilder
-    private var pillButton: some View {
-        let isActive = kind == .senderConnected
-        let isTappable = kind == .advertising || kind == .needsPermission || kind == .bluetoothOff
-
-        let content = HStack(spacing: 8) {
-            Image(systemName: iconName)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(isActive ? Color.orange : Color.secondary)
-                .accessibilityHidden(true)
-
-            pillText
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(
-            Capsule()
-                .fill(isActive ? Color.orange.opacity(0.12) : Color(.secondarySystemFill))
-        )
-
-        if isTappable {
-            Button(action: handleTap) { content }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(state.indicatorAccessibilityLabel)
-                .accessibilityIdentifier("bitchatReceiveIndicator")
-        } else {
-            content
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(state.indicatorAccessibilityLabel)
-                .accessibilityIdentifier("bitchatReceiveIndicator")
-        }
+    private var displayName: String {
+        let live = state.localNickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        return live.isEmpty ? fallbackName : live
     }
 
-    private var iconName: String {
-        switch kind {
-        case .needsPermission, .bluetoothOff:
-            return NearbyIcon.bluetoothOffSystemName
-        default:
-            return NearbyIcon.systemName
-        }
-    }
-
-    @ViewBuilder
-    private var pillText: some View {
-        switch kind {
-        case .advertising:
-            Text(state.localNickname)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-        case .senderConnected:
-            HStack(spacing: 4) {
-                Text(NearbyCopy.connected(senderName: state.senderNickname))
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.primary)
-                if !state.safetyCode.isEmpty {
-                    Text("·")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text(state.safetyCode)
-                        .font(.system(.footnote, design: .monospaced).weight(.semibold))
-                        .foregroundStyle(.primary)
-                }
+    private var identityCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            NearbyIdentityHeader(
+                caption: NearbyCopy.visibleNearbyAs,
+                name: displayName,
+                accessibilityLabel: state.indicatorAccessibilityLabel,
+                onEdit: kind == .advertising ? {
+                    HapticFeedback.selection()
+                    onWillEditName()
+                    showNameSheet = true
+                } : nil
+            ) {
+                NearbyBreathingDot(breathes: kind == .advertising)
             }
-        case .needsPermission:
-            Text(NearbyCopy.allowBluetooth)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-        case .bluetoothOff:
-            Text(NearbyCopy.turnOnBluetooth)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-        case .hidden:
-            EmptyView()
+
+            if kind == .senderConnected {
+                Text(NearbyCopy.connected(senderName: state.senderNickname))
+                    .cashuText(.metadata)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .accessibilityHidden(true)
+            }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color(.secondarySystemFill).opacity(0.5))
+        )
+        .accessibilityIdentifier("bitchatReceiveIndicator")
     }
 
-    private func handleTap() {
+    private var setupPrompt: some View {
+        Button(action: handleSetupTap) {
+            HStack(spacing: 8) {
+                Image(systemName: NearbyIcon.bluetoothOffSystemName)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+
+                Text(kind == .needsPermission ? NearbyCopy.allowBluetooth : NearbyCopy.turnOnBluetooth)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(Color(.secondarySystemFill)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(state.indicatorAccessibilityLabel)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("bitchatReceiveIndicator")
+    }
+
+    private func handleSetupTap() {
         HapticFeedback.selection()
         switch kind {
-        case .advertising:
-            coordinator.refreshIdentityMetadata()
-            showNameSheet = true
         case .needsPermission:
-            if coordinator.permissionDenied {
+            if permissionDenied {
                 openSettings()
             } else {
                 onPermissionAction()
             }
         case .bluetoothOff:
             openSettings()
-        case .senderConnected, .hidden:
+        case .advertising, .senderConnected, .hidden:
             break
         }
     }
@@ -205,7 +195,37 @@ struct NearbyReceivePill: View {
     }
 }
 
-private struct NearbyNameEditSheet: View {
+/// A small ink dot that breathes while this phone is visible nearby, and holds
+/// still once a payer has connected or under Reduce Motion.
+struct NearbyBreathingDot: View {
+    let breathes: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    var body: some View {
+        Circle()
+            .fill(Color.primary)
+            .frame(width: 8, height: 8)
+            .opacity(breathes && !reduceMotion && dim ? 0.3 : 1)
+            .accessibilityHidden(true)
+            .onAppear { restart() }
+            .onChange(of: breathes) { _, _ in restart() }
+            .onChange(of: reduceMotion) { _, _ in restart() }
+    }
+
+    private func restart() {
+        guard breathes && !reduceMotion else {
+            dim = false
+            return
+        }
+        withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+            dim = true
+        }
+    }
+}
+
+struct NearbyNameEditSheet: View {
     let name: String
     let onSave: (String) -> Void
     @Environment(\.dismiss) private var dismiss
