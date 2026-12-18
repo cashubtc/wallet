@@ -400,6 +400,12 @@ like a port, make the Android-native choice instead.
   "Nearby payments"); Bitchat, Noise and hops are never named. Every string
   lives in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`), the contract in
   `docs/product/copy-guidance.md`, Nearby.
+  - *One glyph.* Material's `Radar` (`NearbyIcon`) marks Nearby wherever it
+    appears: Send's method row, the receiver's pill and Settings › Nearby
+    payments. It previews the radar sheet it opens, names no transport, and
+    shares no arcs with Tap's contactless glyph beside it. Bluetooth glyphs
+    stay only where Bluetooth itself is the problem (Allow Bluetooth,
+    Bluetooth off, unavailable).
   - *Trust without colour.* A remembered receiver shows a small check in
     secondary ink beside its saved name; a new one shows nothing; a phone
     that uses a saved receiver's name with another key shows the caution

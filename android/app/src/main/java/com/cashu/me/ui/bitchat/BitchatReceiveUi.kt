@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bluetooth
-import androidx.compose.material.icons.outlined.BluetoothConnected
 import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -240,9 +238,9 @@ internal fun BitchatReceiveIndicatorContent(
         ReceiveTransportPill(
             line = line,
             icon = when (kind) {
-                IndicatorKind.SenderConnected -> Icons.Outlined.BluetoothConnected
+                // Bluetooth only where Bluetooth is the problem; Nearby otherwise.
                 IndicatorKind.NeedsPermission, IndicatorKind.BluetoothOff -> Icons.Outlined.BluetoothDisabled
-                else -> Icons.Outlined.Bluetooth
+                else -> NearbyIcon
             },
             // A payer on the line is payment state, tinted like NFC's active pill.
             active = kind == IndicatorKind.SenderConnected,

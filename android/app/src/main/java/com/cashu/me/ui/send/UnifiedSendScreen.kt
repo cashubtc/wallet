@@ -1,6 +1,7 @@
 package com.cashu.me.ui.send
 
 import com.cashu.me.ui.bitchat.BitchatCopy
+import com.cashu.me.ui.bitchat.NearbyIcon
 import com.cashu.me.Core.PendingSendRecovery
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -29,7 +30,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.BluetoothSearching
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Contactless
 import androidx.compose.material.icons.outlined.Payments
@@ -1491,7 +1491,7 @@ private fun InputFace(
                 onClick = onSendEcash,
             )
             MethodActionRow(
-                icon = Icons.AutoMirrored.Outlined.BluetoothSearching,
+                icon = NearbyIcon,
                 title = BitchatCopy.MethodTitle,
                 subtitle = BitchatCopy.MethodSubtitle,
                 accessibilityLabel = BitchatCopy.MethodAccessibility,

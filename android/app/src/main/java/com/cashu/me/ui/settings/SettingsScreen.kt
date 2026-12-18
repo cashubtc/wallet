@@ -1,5 +1,6 @@
 package com.cashu.me.ui.settings
 
+import com.cashu.me.ui.bitchat.NearbyIcon
 import com.cashu.me.ui.components.openExternal
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -19,7 +20,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Contactless
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -171,7 +171,7 @@ fun SettingsScreen(
             }
             if (showsNearby) {
                 item("nearby") {
-                    NavRow(title = "Nearby payments", leadingIcon = Icons.Outlined.Bluetooth, onClick = onOpenNearby)
+                    NavRow(title = "Nearby payments", leadingIcon = NearbyIcon, onClick = onOpenNearby)
                 }
             }
             item("lightning") {
