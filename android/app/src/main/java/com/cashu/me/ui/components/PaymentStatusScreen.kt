@@ -342,12 +342,8 @@ fun PaymentStatusScreen(
                                         ),
                                         label = "status-glyph-grow",
                                     )
-                                    StatusCircleGlyph(
-                                        kind = StatusGlyphKind.Success,
-                                        contentDescription = "Success",
-                                        tint = CashuTheme.colors.received,
+                                    PaymentSuccessGlyph(
                                         modifier = Modifier
-                                            .size(StatusGlyphSize)
                                             .graphicsLayer {
                                                 val bounceScale = bounce.value
                                                 val grow = if (mountedCelebrating) glyphGrow else 1f
@@ -567,6 +563,25 @@ fun PaymentStatusScreen(
 private data class StatusSubline(val amount: String?, val processingDetail: String?)
 
 private enum class StatusGlyphKind { Success, Failure, Pending }
+
+/**
+ * The status screen's green success check at its size, shared with the
+ * Nearby emoji check's "Matched" so both read as one success mark. [modifier]
+ * follows the size, so a caller's entrance layers wrap the sized glyph. The
+ * caller owns the entrance (fade, grow, bounce, blur).
+ */
+@Composable
+internal fun PaymentSuccessGlyph(
+    modifier: Modifier = Modifier,
+    contentDescription: String = "Success",
+) {
+    StatusCircleGlyph(
+        kind = StatusGlyphKind.Success,
+        contentDescription = contentDescription,
+        tint = CashuTheme.colors.received,
+        modifier = Modifier.size(StatusGlyphSize).then(modifier),
+    )
+}
 
 /**
  * SF Symbols-style filled status glyph. Compose's Material check/cancel/clock

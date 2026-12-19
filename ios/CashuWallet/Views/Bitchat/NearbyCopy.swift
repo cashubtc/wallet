@@ -121,12 +121,19 @@ enum NearbyCopy {
     // Receiver card on Cashu Request.
     static let visibleNearbyAs = "Visible nearby as"
     /// The Nearby row's VoiceOver label; who connected follows as its value.
-    static func visibleAsLabel(_ name: String) -> String { "Visible nearby as \(name)" }
     static let editName = "Edit name"
     static let editNameHint = "Edits the name people nearby see"
     static func connected(senderName: String?) -> String { "\(senderName ?? "Sender") connected" }
     static let allowBluetooth = "Allow Bluetooth for Nearby"
     static let turnOnBluetooth = "Turn on Bluetooth for Nearby"
+    /// The status line under the QR while payers can see this phone.
+    static let visibleNearby = "Visible nearby"
+    /// The detail row that holds the name payers see.
+    static let nearbyName = "Nearby name"
+    /// The detail row's label while Bluetooth needs setting up.
+    static let nearbyRowLabel = "Nearby"
+    static let allowBluetoothShort = "Allow Bluetooth"
+    static let turnOnBluetoothShort = "Turn on Bluetooth"
 
     // Receiver overlay.
     static let receiving = "Receiving ecash"

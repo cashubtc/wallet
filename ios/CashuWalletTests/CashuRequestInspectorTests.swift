@@ -134,7 +134,7 @@ final class CashuRequestInspectorTests: XCTestCase {
         return NearbyReceiveRowModel.make(offered: offered, state: state, fallbackName: "Saved Name")
     }
 
-    func testNoNearbySectionWhenNotOfferedOrNotVisible() {
+    func testNoNearbyWhenNotOfferedOrNotVisible() {
         XCTAssertNil(nearby(.broadcasting, offered: false))
         XCTAssertNil(nearby(.inactive))
         XCTAssertNil(nearby(.unavailable))
@@ -148,8 +148,6 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertEqual(model.name, "Bright Falcon")
         XCTAssertTrue(model.breathes)
         XCTAssertTrue(model.isEditable)
-        XCTAssertEqual(model.accessibilityLabel, "Visible nearby as Bright Falcon")
-        XCTAssertEqual(model.accessibilityValue, "")
     }
 
     func testSessionWithoutANameUsesTheSavedOne() throws {
@@ -163,7 +161,6 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertEqual(model.overline, "Quiet Otter connected")
         XCTAssertFalse(model.breathes)
         XCTAssertFalse(model.isEditable)
-        XCTAssertEqual(model.accessibilityValue, "Quiet Otter connected")
         XCTAssertEqual(try XCTUnwrap(nearby(.verifying, sender: "Quiet Otter")).face, .connected)
     }
 
@@ -179,7 +176,6 @@ final class CashuRequestInspectorTests: XCTestCase {
         let permission = try XCTUnwrap(nearby(.permissionRequired))
         XCTAssertTrue(permission.isSetup)
         XCTAssertEqual(permission.setupTitle, "Allow Bluetooth for Nearby")
-        XCTAssertEqual(permission.accessibilityLabel, "Allow Bluetooth for Nearby")
 
         let off = try XCTUnwrap(nearby(.bluetoothOff))
         XCTAssertTrue(off.isSetup)

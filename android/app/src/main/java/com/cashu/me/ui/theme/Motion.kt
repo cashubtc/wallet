@@ -88,8 +88,8 @@ object CashuMotion {
 fun <T> quietSpec(): FiniteAnimationSpec<T> = spring(stiffness = Spring.StiffnessMedium)
 
 /**
- * [quietSpec] for a block opening or closing its height in place (a list
- * segment arriving or leaving), with the size threshold so it settles on the
+ * [quietSpec] for a block opening or closing its height in place (a line
+ * arriving or leaving), with the size threshold so it settles on the
  * last pixel instead of creeping toward it.
  */
 fun quietSizeSpec(): FiniteAnimationSpec<IntSize> =

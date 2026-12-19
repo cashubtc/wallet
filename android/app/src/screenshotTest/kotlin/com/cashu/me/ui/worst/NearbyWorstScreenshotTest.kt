@@ -7,7 +7,6 @@ import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.ui.bitchat.BitchatNearbyActions
 import com.cashu.me.ui.bitchat.BitchatNearbyContent
 import com.cashu.me.ui.bitchat.BitchatPreviewSurface
-import com.cashu.me.ui.bitchat.BitchatReceiveSegmentStack
 import com.cashu.me.ui.bitchat.BitchatReceiveVerifyPreview
 import com.cashu.me.ui.bitchat.BitchatSamples
 import com.cashu.me.ui.bitchat.NearbyPayStep
@@ -98,13 +97,6 @@ fun payEmojiAmountlessWorstScreenshot() = Sheet(BitchatSamples.paying(BitchatSam
 @Preview(name = "sent-unconfirmed-compact-large-text", widthDp = 320, heightDp = 646, fontScale = 2f)
 @Composable
 fun sentUnconfirmedWorstScreenshot() = Sheet(BitchatSamples.sent(receipt = false))
-
-@PreviewTest
-@Preview(name = "receive-segments-long-names-compact-large-text", widthDp = 320, heightDp = 654, fontScale = 2f)
-@Composable
-fun receiveSegmentsWorstScreenshot() = BitchatPreviewSurface {
-    BitchatReceiveSegmentStack(name = "The Extraordinarily Long Named Stall")
-}
 
 @PreviewTest
 @Preview(name = "settings-nearby-compact-large-text", widthDp = 320, heightDp = 648, fontScale = 2f)

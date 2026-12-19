@@ -103,8 +103,14 @@ fun DetailNotes(
     }
 }
 
+/**
+ * One note in the detail rows' style, on its own: the rows' type, no glyph,
+ * the tier in the first line's ink. [DetailNotes] stacks these under its
+ * hairline; a note that leads the rows (a request's delivery notice) uses it
+ * bare.
+ */
 @Composable
-private fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
+internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
     val type = MaterialTheme.typography.bodyMedium
     val spoken = note.spokenText()
     Column(

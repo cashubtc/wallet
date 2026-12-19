@@ -2,8 +2,9 @@ import SwiftUI
 
 // MARK: - Rows
 
-/// One fact on the Cashu Request page, as its grouped list shows it: the label
-/// above the value, and a chevron when tapping it edits the request.
+/// One fact on the Cashu Request page, in the app's shared detail rows:
+/// the label on the left, the value on the right, and a pencil when tapping
+/// it edits the request.
 struct CashuRequestInspectorRow: Equatable, Identifiable {
     enum Field: String, Hashable {
         case amount, mint, unit, description, totalReceived
@@ -35,7 +36,6 @@ enum CashuRequestInspectorCopy {
     static let unit = "Unit"
     static let description = "Description"
     static let totalReceived = "Total received"
-    static let requestDetails = "Request details"
     static let requestDetailsHint = "Shows quote, request and proof identifiers"
 }
 
@@ -102,16 +102,17 @@ enum CashuRequestInspectorRows {
     }
 }
 
-// MARK: - Nearby row
+// MARK: - Nearby
 
-/// What the Nearby row says, from the receive session's state. Nil when the
-/// request isn't offered nearby or this phone can't be seen (no Bluetooth LE,
-/// not started), and then the row's section is absent.
+/// What Nearby says on the page, from the receive session's state. Nil when
+/// the request isn't offered nearby or this phone can't be seen (no Bluetooth
+/// LE, not started), and then the page shows nothing for Nearby.
 struct NearbyReceiveRowModel: Equatable {
     enum Face: Equatable {
-        /// Visible to payers: the breathing dot, "Visible nearby as", Edit.
+        /// Visible to payers: the breathing dot, "Visible nearby", and a
+        /// name that can be edited.
         case visible
-        /// A payer has connected: their name takes the overline, the dot
+        /// A payer has connected: their name takes the status line, the dot
         /// holds still and the name can't be edited.
         case connected
         /// Bluetooth needs permission, or is off: the setup prompt.
@@ -122,7 +123,7 @@ struct NearbyReceiveRowModel: Equatable {
     let face: Face
     /// Your name as payers see it.
     let name: String
-    /// The line above the name.
+    /// Who connected, once a payer has; announced when it changes.
     let overline: String
 
     var isSetup: Bool { face == .needsPermission || face == .bluetoothOff }
@@ -131,15 +132,6 @@ struct NearbyReceiveRowModel: Equatable {
 
     var setupTitle: String {
         face == .bluetoothOff ? NearbyCopy.turnOnBluetooth : NearbyCopy.allowBluetooth
-    }
-
-    var accessibilityLabel: String {
-        isSetup ? setupTitle : NearbyCopy.visibleAsLabel(name)
-    }
-
-    /// Who connected, read after the name.
-    var accessibilityValue: String {
-        face == .connected ? overline : ""
     }
 
     static func make(
@@ -169,87 +161,7 @@ struct NearbyReceiveRowModel: Equatable {
     }
 }
 
-// MARK: - Grouped list
-
-/// The measures of iOS's inset-grouped list (Settings), drawn by hand so the
-/// sections sit in the same scroll view as the QR and keep this screen's
-/// motion.
-enum InsetGroupedMetrics {
-    /// The system's grouped-section corner: rounder from iOS 26.
-    static var cornerRadius: CGFloat {
-        if #available(iOS 26, *) { return 26 }
-        return 10
-    }
-
-    /// Where a row's text starts, and where its separator starts.
-    static var rowInset: CGFloat { 16 }
-    static var rowVerticalPadding: CGFloat { 11 }
-    static var minimumRowHeight: CGFloat { 52 }
-    /// Between two sections, or a section and a note.
-    static var sectionGap: CGFloat { 20 }
-    /// The widest a section runs, for iPad and landscape.
-    static var maxWidth: CGFloat { 560 }
-
-    static var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-    }
-}
-
-/// One rounded section of rows on the secondary background. The rows draw
-/// their own separators so an inserted or removed row carries its hairline.
-struct InsetGroupedSection<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(spacing: 0) {
-            content
-        }
-        .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemBackground), in: InsetGroupedMetrics.shape)
-        // A row being revealed or collapsed is cut at the section's edge as
-        // the section grows or shrinks with it.
-        .clipShape(InsetGroupedMetrics.shape)
-        .frame(maxWidth: InsetGroupedMetrics.maxWidth)
-        .frame(maxWidth: .infinity)
-    }
-}
-
-/// The hairline between two rows of a section, inset to the text.
-struct InsetGroupedSeparator: View {
-    @Environment(\.displayScale) private var displayScale
-
-    var body: some View {
-        Rectangle()
-            .fill(Color(.separator))
-            .frame(height: 1 / displayScale)
-            .padding(.horizontal, InsetGroupedMetrics.rowInset)
-            .accessibilityHidden(true)
-    }
-}
-
-/// The row's native pressed highlight, the cell selection grey.
-struct InsetGroupedRowButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Color(.systemGray4).opacity(configuration.isPressed ? 1 : 0))
-            .animation(
-                reduceMotion ? nil : CashuMotion.press(isPressed: configuration.isPressed),
-                value: configuration.isPressed
-            )
-    }
-}
-
-/// The trailing disclosure chevron of an editable row.
-struct InsetGroupedChevron: View {
-    var body: some View {
-        Image(systemName: "chevron.right")
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.tertiary)
-            .accessibilityHidden(true)
-    }
-}
+// MARK: - Motion
 
 /// How a row or section arrives and leaves: it fades while the space it takes
 /// opens or closes, uncovered from its top edge in step with the rows below
@@ -282,94 +194,10 @@ private struct InspectorRevealMask: ViewModifier, Animatable {
     }
 }
 
-/// A fact on the request: its label above its value, with a chevron and the
-/// whole row as the tap target when it can be edited.
-struct CashuRequestInspectorValueRow: View {
-    let row: CashuRequestInspectorRow
-    let showsSeparator: Bool
-    let onTap: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button {
-            HapticFeedback.selection()
-            onTap()
-        } label: {
-            content
-        }
-        .buttonStyle(InsetGroupedRowButtonStyle())
-        .allowsHitTesting(row.isEditable)
-        .overlay(alignment: .top) {
-            InsetGroupedSeparator().opacity(showsSeparator ? 1 : 0)
-        }
-        // One element per row: the button carries the label, value and hint,
-        // and stops being a button when the row can't be edited.
-        .accessibilityLabel(row.label)
-        .accessibilityValue(row.value)
-        .accessibilityHint(row.accessibilityHint ?? "")
-        .accessibilityRemoveTraits(row.isEditable ? [] : .isButton)
-    }
-
-    private var content: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.label)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                value
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .multilineTextAlignment(.leading)
-            // Read through the row's own label and value.
-            .accessibilityHidden(true)
-
-            if row.isEditable {
-                InsetGroupedChevron()
-                    .transition(.opacity)
-            }
-        }
-        .padding(.horizontal, InsetGroupedMetrics.rowInset)
-        .padding(.vertical, InsetGroupedMetrics.rowVerticalPadding)
-        .frame(minHeight: InsetGroupedMetrics.minimumRowHeight)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var value: some View {
-        if let amount = row.amount {
-            if dynamicTypeSize.isAccessibilitySize {
-                // A long amount scales down on its own line rather than being
-                // cut short; the scaling rung goes without the digit roll.
-                Text(row.value)
-                    .cashuText(.amountRowFitted)
-                    .foregroundStyle(.primary)
-                    .contentTransition(.opacity)
-                    .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: row.value)
-            } else {
-                Text(row.value)
-                    .cashuAmount(.amountRow, value: Double(amount))
-                    // "Any amount" is words, set like the other values; the
-                    // digits keep the amount row's weight.
-                    .fontWeight(amount == 0 ? .regular : nil)
-                    .foregroundStyle(.primary)
-            }
-        } else {
-            Text(row.value)
-                .cashuText(.body)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-                .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: row.value)
-        }
-    }
-}
-
 // MARK: - The page's details
 
-/// Everything under the QR: how to pay you (Nearby), a delivery notice, what
-/// you're asking for, the details link and a New Request error.
+/// Everything under the QR, in the shared detail rows: a delivery notice,
+/// Nearby, the request's facts, Details and a New Request error.
 struct CashuRequestInspectorDetails: View {
     let nearby: NearbyReceiveRowModel?
     var nearbyPermissionDenied = false
@@ -388,8 +216,8 @@ struct CashuRequestInspectorDetails: View {
     /// entrance.
     @State private var animatesChanges = false
 
-    /// What changes the page's shape: a section, row, note or chevron
-    /// arriving or leaving.
+    /// What changes the page's shape: a row or note arriving or leaving, or
+    /// a row's pencil.
     private struct Structure: Equatable {
         var nearby: Bool
         var nearbyFace: NearbyReceiveRowModel.Face?
@@ -413,56 +241,57 @@ struct CashuRequestInspectorDetails: View {
     private var reveal: AnyTransition { .inspectorReveal(reduceMotion: reduceMotion) }
 
     var body: some View {
+        // The app's shared detail rows, as the Lightning and Bitcoin requests,
+        // History and the review screens show their facts.
         VStack(spacing: 0) {
-            if let nearby {
-                InsetGroupedSection {
-                    NearbyReceiveRow(
-                        model: nearby,
-                        permissionDenied: nearbyPermissionDenied,
-                        onWillEditName: onWillEditNearbyName,
-                        onRename: onRenameNearby,
-                        onPermissionAction: onNearbyPermission
-                    )
-                }
-                .padding(.bottom, InsetGroupedMetrics.sectionGap)
-                .transition(reveal)
-            }
-
+            // Whether this request can be paid at all: said first, under the
+            // code it is about, where main's request page put its delivery status.
             if let deliveryNotice {
                 InlineNotice(
                     message: deliveryNotice.message,
                     title: deliveryNotice.title,
                     severity: .caution
                 )
-                .padding(.horizontal, InsetGroupedMetrics.rowInset)
-                .frame(maxWidth: InsetGroupedMetrics.maxWidth)
-                .padding(.bottom, InsetGroupedMetrics.sectionGap)
+                // The detail rows' note style: no glyph, the tier in the title's ink.
+                .environment(\.noticeFollowsDetailRows, true)
+                .paymentDetailColumn()
+                .padding(.bottom, 12)
                 .transition(reveal)
             }
 
-            InsetGroupedSection {
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    CashuRequestInspectorValueRow(row: row, showsSeparator: index > 0) {
-                        onEdit(row.id)
-                    }
-                    .transition(reveal)
+            if let nearby {
+                NearbyReceiveDetails(
+                    model: nearby,
+                    permissionDenied: nearbyPermissionDenied,
+                    onWillEditName: onWillEditNearbyName,
+                    onRename: onRenameNearby,
+                    onPermissionAction: onNearbyPermission
+                )
+                .transition(reveal)
+            }
+
+            ForEach(rows) { row in
+                PaymentMetadataRow(
+                    label: row.label,
+                    value: row.value,
+                    hint: row.accessibilityHint,
+                    action: row.isEditable ? { onEdit(row.id) } : nil
+                )
+                .transition(reveal)
+            }
+
+            PaymentDetailsButton(action: onDetails)
+                .accessibilityHint(CashuRequestInspectorCopy.requestDetailsHint)
+                .accessibilityIdentifier("cashu.history.details")
+
+            // New Request failed: said after the rows, by the actions.
+            DetailNotes {
+                if let regenerationError {
+                    InlineNotice(message: regenerationError, severity: .error)
                 }
             }
-
-            requestDetailsLink
-                .padding(.top, 12)
-
-            if let regenerationError {
-                // Said under the rows, by the actions, in the rows' note style;
-                // the section's edge stands in for the notes' hairline.
-                InlineNotice(message: regenerationError, severity: .error)
-                    .environment(\.noticeFollowsDetailRows, true)
-                    .padding(.horizontal, InsetGroupedMetrics.rowInset)
-                    .frame(maxWidth: InsetGroupedMetrics.maxWidth)
-                    .padding(.top, 4)
-                    .transition(reveal)
-            }
         }
+        .padding(.horizontal, 4)
         .animation(
             animatesChanges ? (reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow) : nil,
             value: structure
@@ -473,24 +302,6 @@ struct CashuRequestInspectorDetails: View {
             await Task.yield()
             animatesChanges = true
         }
-    }
-
-    private var requestDetailsLink: some View {
-        Button(action: onDetails) {
-            HStack(spacing: 4) {
-                Text(CashuRequestInspectorCopy.requestDetails)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
-            }
-            .frame(minHeight: PaymentDetailMetrics.minimumTouchHeight)
-            .padding(.horizontal, 12)
-            .contentShape(Rectangle())
-        }
-        .textLinkButton()
-        .accessibilityLabel(CashuRequestInspectorCopy.requestDetails)
-        .accessibilityHint(CashuRequestInspectorCopy.requestDetailsHint)
-        .accessibilityIdentifier("cashu.history.details")
     }
 }
 

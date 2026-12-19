@@ -15,7 +15,7 @@ import com.cashu.me.ui.theme.CashuTheme
 
 /**
  * Fictional Cashu Requests for previews and screenshot tests, one per state
- * of the page's two groups.
+ * of the page's Nearby and Tap lines and its rows.
  */
 internal object CashuRequestSamples {
     // A real-shaped NUT-18 request, so the QR has a realistic density.
@@ -66,7 +66,7 @@ internal object CashuRequestSamples {
 
     /**
      * A reusable invoice opened from History after two payments: no way to
-     * pay by tap or nearby (so no first group), a description, the total,
+     * pay by tap or nearby (so neither line), a description, the total,
      * and nothing to change.
      */
     val ReusableReceived = CashuRequestDetailModel(

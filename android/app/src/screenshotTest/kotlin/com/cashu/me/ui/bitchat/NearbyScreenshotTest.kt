@@ -225,21 +225,6 @@ fun statusStoppedByReceiverScreenshot() = Sheet(BitchatSamples.stopped(NearbyChe
 // Receiver
 
 @PreviewTest
-@Preview(name = "receive-segments", widthDp = 412, heightDp = 364)
-@Composable
-fun receiveSegmentsScreenshot() = BitchatPreviewSurface { BitchatReceiveSegmentStack() }
-
-@PreviewTest
-@Preview(name = "receive-segment-connected", widthDp = 412, heightDp = 281)
-@Composable
-fun receiveSegmentConnectedScreenshot() = BitchatPreviewSurface { BitchatReceiveConnectedStack() }
-
-@PreviewTest
-@Preview(name = "receive-segments-dark", widthDp = 412, heightDp = 365, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-fun receiveSegmentsDarkScreenshot() = BitchatPreviewSurface(dark = true) { BitchatReceiveSegmentStack() }
-
-@PreviewTest
 @Preview(name = "receive-name-sheet", widthDp = 412, heightDp = 240)
 @Composable
 fun receiveNameSheetScreenshot() = BitchatPreviewSurface {

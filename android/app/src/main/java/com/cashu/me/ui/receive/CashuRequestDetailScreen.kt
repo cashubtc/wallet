@@ -153,7 +153,7 @@ fun CashuRequestDetailScreen(
     val bitchatTransferActive = keepBitchatSessionMounted && bitchatState.phase.isBitchatTransferActive()
     val transferActive = nfcTransferActive || bitchatTransferActive
 
-    // What the "how to pay you" segments show. Each keeps its look across the
+    // What Nearby and the Tap pill show. Each keeps its look across the
     // gap between two sessions, so an edit or a trip to Settings doesn't
     // close and reopen it.
     val tapLook = rememberTapReceiveLook(

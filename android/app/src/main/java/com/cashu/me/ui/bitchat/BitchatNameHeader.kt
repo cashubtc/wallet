@@ -81,10 +81,13 @@ internal fun NearbyName(name: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A small ink dot that breathes while this phone is visible; still under reduced motion. */
+/**
+ * A small ink dot that breathes while this phone is visible; still under
+ * reduced motion, and when [breathes] is false (a payer is connected).
+ */
 @Composable
-internal fun BreathingDot() {
-    val still = rememberReducedMotion() || LocalInspectionMode.current
+internal fun BreathingDot(breathes: Boolean = true) {
+    val still = !breathes || rememberReducedMotion() || LocalInspectionMode.current
     val alpha = if (still) {
         1f
     } else {
