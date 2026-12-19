@@ -622,6 +622,8 @@ struct TransactionReceiptAmountPair: View {
 }
 
 /// Prose belongs to the inspector, with a native reader for longer descriptions.
+/// A short one ("Coffee") sits beside its label like any other row; one that
+/// doesn't fit on that line goes under the label, with Read more when cut.
 struct DescriptionDetailRow: View {
     let description: String
     @Environment(\.compactPaymentDetails) private var compactPaymentDetails
@@ -636,6 +638,43 @@ struct DescriptionDetailRow: View {
     }
 
     var body: some View {
+        content
+            .paymentDetailRow()
+            .sheet(isPresented: $showFullDescription) {
+                PaymentDescriptionView(description: description)
+                    .presentationDetents([.large])
+            }
+    }
+
+    /// Beside the label when the whole description fits there on one line,
+    /// as `PaymentDetailPair` places other values; stacked at accessibility
+    /// sizes and for text that breaks lines of its own.
+    @ViewBuilder
+    private var content: some View {
+        if dynamicTypeSize.isAccessibilitySize || description.contains(where: \.isNewline) {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                inline
+                stacked
+            }
+        }
+    }
+
+    private var inline: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Description")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 16)
+            Text(description)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("payment-description-preview")
+        }
+    }
+
+    private var stacked: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Description")
@@ -665,11 +704,6 @@ struct DescriptionDetailRow: View {
                         .accessibilityHidden(true)
                 }
                 .accessibilityIdentifier("payment-description-preview")
-        }
-        .paymentDetailRow()
-        .sheet(isPresented: $showFullDescription) {
-            PaymentDescriptionView(description: description)
-                .presentationDetents([.large])
         }
     }
 }

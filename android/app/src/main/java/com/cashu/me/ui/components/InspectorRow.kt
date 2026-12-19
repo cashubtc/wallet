@@ -313,7 +313,11 @@ private fun InspectorRowContent(
 }
 
 
-/** Prose belongs to the inspector, with a native reader for longer descriptions. */
+/**
+ * Prose belongs to the inspector, with a native reader for longer descriptions.
+ * A short one ("Coffee") sits beside its label like any other row; one that
+ * doesn't fit on that line goes under the label, with Read more when cut.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DescriptionDetailRow(
@@ -330,30 +334,62 @@ fun DescriptionDetailRow(
         style == InspectorRowStyle.Payment -> Modifier.paymentDetailWidth()
         else -> Modifier.fillMaxWidth()
     }
+    val padding = Modifier.padding(
+        horizontal = CashuTheme.spacing.comfortable,
+        vertical = if (style == InspectorRowStyle.Payment && !grouped) CashuTheme.spacing.snug else CashuTheme.spacing.default,
+    )
+    val rowStyle = MaterialTheme.typography.bodyMedium
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
 
-    Column(
-        modifier = frame.padding(
-            horizontal = CashuTheme.spacing.comfortable,
-            vertical = if (style == InspectorRowStyle.Payment && !grouped) CashuTheme.spacing.snug else CashuTheme.spacing.default,
-        ),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (overflowing) {
-                GhostButton("Read more", onClick = { showFullDescription = true }, context = TextButtonContext.Compact)
-            }
+    BoxWithConstraints(modifier = frame, contentAlignment = Alignment.CenterStart) {
+        // Beside the label when the whole description fits there on one line,
+        // as InspectorRow places other values; stacked at large text and for
+        // text that breaks lines of its own.
+        val available = with(density) {
+            (maxWidth - CashuTheme.spacing.comfortable * 2 - CashuTheme.spacing.default).roundToPx()
         }
-        SelectionContainer {
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = previewLines,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { overflowing = it.hasVisualOverflow },
-                modifier = Modifier.testTag("payment-description-preview"),
-            )
+        val inline = density.fontScale <= 1.3f && '\n' !in description &&
+            textMeasurer.measure(AnnotatedString(label), rowStyle, maxLines = 1, softWrap = false).size.width +
+            textMeasurer.measure(AnnotatedString(description), rowStyle, maxLines = 1, softWrap = false).size.width <= available
+        if (inline) {
+            Row(
+                modifier = Modifier.fillMaxWidth().then(padding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+            ) {
+                Text(label, modifier = Modifier.weight(1f), style = rowStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SelectionContainer {
+                    Text(
+                        text = description,
+                        style = rowStyle,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("payment-description-preview"),
+                    )
+                }
+            }
+        } else Column(
+            modifier = Modifier.fillMaxWidth().then(padding),
+            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (overflowing) {
+                    GhostButton("Read more", onClick = { showFullDescription = true }, context = TextButtonContext.Compact)
+                }
+            }
+            SelectionContainer {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = previewLines,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { overflowing = it.hasVisualOverflow },
+                    modifier = Modifier.testTag("payment-description-preview"),
+                )
+            }
         }
     }
     if (showFullDescription) {
