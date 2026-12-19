@@ -23,6 +23,7 @@ import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.Core.compatibleMintsForCashuPaymentRequest
 import com.cashu.me.Core.selectMintForCashuPaymentRequest
 import com.cashu.me.ui.components.AmountEntryMintSelector
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.MintSelectorDirection
@@ -209,7 +210,7 @@ private fun ConfirmStep(
         },
         details = {
             if (!shortfall) {
-                Column(modifier = Modifier.fillMaxWidth().padding(top = CashuTheme.spacing.snug)) {
+                DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
                     InspectorRow(label = BitchatCopy.Amount, value = amountLabel, valueMonospaced = true)
                     payingMint?.let { InspectorRow(label = BitchatCopy.Mint, value = it.name) }
                     offer.description?.takeIf { it.isNotBlank() }?.let {

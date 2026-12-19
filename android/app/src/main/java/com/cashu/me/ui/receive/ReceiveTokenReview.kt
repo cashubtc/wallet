@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -27,6 +26,7 @@ import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.ReceiveTokenPreview
 import com.cashu.me.Models.TokenInfo
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
@@ -287,9 +287,9 @@ internal fun pendingReceiveTokenFrom(token: String, info: TokenInfo): PendingRec
     )
 
 /**
- * Fee / Mint / P2PK / Memo inspector rows shared by the sheet Review face and
- * the full-screen detail page. A null [fee] renders the skeleton fill-in
- * (iOS: fee row spinner while the preview loads).
+ * Fee / Mint / P2PK / Memo inspector rows, in one grouped box, shared by the
+ * sheet Review face and the full-screen detail page. A null [fee] renders the
+ * skeleton fill-in (iOS: fee row spinner while the preview loads).
  */
 @Composable
 internal fun TokenInspectorRows(
@@ -308,7 +308,7 @@ internal fun TokenInspectorRows(
     val isSatToken = info.unit.equals("sat", ignoreCase = true)
     val tokenCurrency = CurrencyRegistry.currencyForMintUnit(info.unit)
     val lockPresentation = p2pkLock?.presentation()
-    Column(modifier = modifier.fillMaxWidth()) {
+    DetailRowGroup(modifier = modifier) {
         AnimatedContent(
             targetState = feeFailure != null,
             transitionSpec = {

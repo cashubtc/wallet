@@ -360,10 +360,10 @@ like a port, make the Android-native choice instead.
   black at 20% in light, the amount iOS dims its sheets by, and Material's 32%
   in dark. `SheetScrimGuardTest` fails on a sheet that omits it.
 - **Notes after detail rows go through `DetailNotes`** (2026-12-04, iOS
-  parity): a list of `DetailNote(text, severity, title, detail)` set in the
-  rows' column (`paymentDetailWidth`, or full width for
-  `InspectorRowStyle.History`) and their `bodyMedium`, with no glyph, under one
-  `CanvasDivider(leadingInset = 0.dp, trailingInset = 0.dp)`. Each note is one
+  parity): a list of `DetailNote(text, severity, title, detail)` set under the
+  rows' `DetailRowGroup` (`detailGroupWidth`, text 16dp in, lined up with the
+  row text) and in their `bodyMedium`, with no glyph, 8dp below the box like a
+  section footer (2026-12-19; a `CanvasDivider` over bare rows before). Each note is one
   TalkBack stop that says its tier first ("Caution. New mint. …") through a
   polite live region; the group fades in and out with the motion scheme.
   `InlineNotice` stays the component for a note under a field or an amount.
@@ -381,6 +381,24 @@ like a port, make the Android-native choice instead.
   `InspectorRow` values draw through `withHostBreaks`, which adds a zero-width
   space before each dot and after each hyphen inside a host, and keep their
   plain text for TalkBack and tests with `plainTextSemantics`.
+- **Detail rows sit in one `DetailRowGroup`** (2026-12-19, iOS parity, see
+  The Grouped-Rows Rule in `docs/product/DESIGN.md`): Material 3 Expressive's
+  segmented list, drawn by `SegmentedGroup`. Each row the content emits is one
+  segment, `ListItemDefaults.SegmentedGap` apart, with 24dp outer and 4dp inner
+  corners; a row with no height (closed) takes no room or gap, and the
+  outline follows rows that open or close. The group draws the fill, so a
+  row's cross-fading text keeps a solid segment, and clips each segment so a
+  ripple stays inside it. Fill: `surfaceContainer` on the canvas,
+  `surfaceContainerHighest` on a sheet's grey (`LocalOnSheetGround`, set by
+  `CashuModalBottomSheet` when its container is not the canvas colour;
+  `LocalCompactSheetStyle` can't say this, because full-height white sheets
+  set it too). Width: the content width, up to 560dp, centred
+  (`detailGroupWidth`). Inside a group `InspectorRow`, `DescriptionDetailRow`,
+  `ExplorerLinkRow`, `DisclosureRow` and `OnchainDepositStatusRow` fill their
+  segment with 16dp sides, 12dp top and bottom and at least 48dp height,
+  whatever their style; outside one (the Mint detail page) they are as
+  before. Each row must be one child: a helper that stacks rows in one
+  `Column` would make them one segment.
 - **Worst-case data** (2026-12-10): mint-supplied text has no limit in CDK or
   the NUTs, so rows are built for the worst real value, and the fixtures in
   `screenshotTest/.../ui/worst/` keep them honest (long names, deep-path URLs,
@@ -509,7 +527,7 @@ like a port, make the Android-native choice instead.
     It is a button only when it can fix something. No HCE hides it; a
     transfer keeps the ready look under its overlay.
   - *The rows*, `InspectorRow` with the label on the left and the value on
-    the right, a pencil on what can change: "Nearby name" (no pencil while a
+    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" (no pencil while a
     payer is connected), or "Nearby" with "Allow Bluetooth" / "Turn on
     Bluetooth" and a chevron while Bluetooth needs it (TalkBack hears "Allow
     Bluetooth for Nearby" / "Turn on Bluetooth for Nearby"); Amount ("Any

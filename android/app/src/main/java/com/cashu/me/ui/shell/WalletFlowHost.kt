@@ -260,6 +260,9 @@ fun WalletFlowSheetHost(
             shouldDismissOnClickOutside = !dismissLocked,
         ),
         containerColor = containerColor,
+        // Where the colour is going, not where it is mid-way: grouped rows
+        // pick their fill from it, and should not change it as it settles.
+        onSheetGround = compactContent,
         onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         contentWindowInsets = { if (keyboardBlind) sheetInsets.exclude(imeInsets) else sheetInsets },
     ) {

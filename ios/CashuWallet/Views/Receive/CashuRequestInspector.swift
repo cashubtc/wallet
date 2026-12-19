@@ -241,8 +241,8 @@ struct CashuRequestInspectorDetails: View {
     private var reveal: AnyTransition { .inspectorReveal(reduceMotion: reduceMotion) }
 
     var body: some View {
-        // The app's shared detail rows, as the Lightning and Bitcoin requests,
-        // History and the review screens show their facts.
+        // The app's shared detail rows in their grouped box, as the Lightning
+        // and Bitcoin requests, History and the review screens show their facts.
         VStack(spacing: 0) {
             // Whether this request can be paid at all: said first, under the
             // code it is about, where main's request page put its delivery status.
@@ -259,30 +259,40 @@ struct CashuRequestInspectorDetails: View {
                 .transition(reveal)
             }
 
-            if let nearby {
-                NearbyReceiveDetails(
-                    model: nearby,
-                    permissionDenied: nearbyPermissionDenied,
-                    onWillEditName: onWillEditNearbyName,
-                    onRename: onRenameNearby,
-                    onPermissionAction: onNearbyPermission
-                )
-                .transition(reveal)
+            // "Visible nearby" over the box; the setup prompt has no line.
+            if let nearby, !nearby.isSetup {
+                NearbyReceiveStatusLine(model: nearby)
+                    .padding(.bottom, 6)
+                    .transition(reveal)
             }
 
-            ForEach(rows) { row in
-                PaymentMetadataRow(
-                    label: row.label,
-                    value: row.value,
-                    hint: row.accessibilityHint,
-                    action: row.isEditable ? { onEdit(row.id) } : nil
-                )
-                .transition(reveal)
-            }
+            // One box: Nearby's row first, then the request's facts and Details.
+            DetailRowGroup {
+                if let nearby {
+                    NearbyReceiveRow(
+                        model: nearby,
+                        permissionDenied: nearbyPermissionDenied,
+                        onWillEditName: onWillEditNearbyName,
+                        onRename: onRenameNearby,
+                        onPermissionAction: onNearbyPermission
+                    )
+                    .transition(reveal)
+                }
 
-            PaymentDetailsButton(action: onDetails)
-                .accessibilityHint(CashuRequestInspectorCopy.requestDetailsHint)
-                .accessibilityIdentifier("cashu.history.details")
+                ForEach(rows) { row in
+                    PaymentMetadataRow(
+                        label: row.label,
+                        value: row.value,
+                        hint: row.accessibilityHint,
+                        action: row.isEditable ? { onEdit(row.id) } : nil
+                    )
+                    .transition(reveal)
+                }
+
+                PaymentDetailsButton(action: onDetails)
+                    .accessibilityHint(CashuRequestInspectorCopy.requestDetailsHint)
+                    .accessibilityIdentifier("cashu.history.details")
+            }
 
             // New Request failed: said after the rows, by the actions.
             DetailNotes {
@@ -291,7 +301,6 @@ struct CashuRequestInspectorDetails: View {
                 }
             }
         }
-        .padding(.horizontal, 4)
         .animation(
             animatesChanges ? (reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow) : nil,
             value: structure

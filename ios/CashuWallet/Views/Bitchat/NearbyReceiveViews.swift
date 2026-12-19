@@ -52,17 +52,12 @@ extension BitchatReceiveState {
     }
 }
 
-/// Nearby on the Cashu Request page, in the page's shared detail rows: a
-/// status line under the QR, then the name payers see as the first row. While
-/// Bluetooth needs permission or is off, one row asks for it instead.
-struct NearbyReceiveDetails: View {
+/// Nearby's status line on the Cashu Request page: "Visible nearby", or who
+/// connected, beside the breathing dot, centred over the page's box of rows.
+/// Absent while Bluetooth needs permission or is off.
+struct NearbyReceiveStatusLine: View {
     let model: NearbyReceiveRowModel
-    let permissionDenied: Bool
-    let onWillEditName: () -> Void
-    let onRename: (String) -> Void
-    let onPermissionAction: () -> Void
 
-    @State private var showNameSheet = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Half the status line's x-height, so the dot sits on the lowercase letters.
     @ScaledMetric(relativeTo: .footnote) private var dotLift: CGFloat = 3.5
@@ -72,7 +67,38 @@ struct NearbyReceiveDetails: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            NearbyBreathingDot(breathes: model.breathes)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + dotLift }
+            Text(model.face == .connected ? model.overline : NearbyCopy.visibleNearby)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .contentTransition(.opacity)
+                .animation(inPlace, value: model.face)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("bitchatReceiveIndicator")
+    }
+}
+
+/// Nearby's row on the Cashu Request page, the first in the page's box: the
+/// name payers see, which opens the name sheet. While Bluetooth needs
+/// permission or is off, the row asks for it instead.
+struct NearbyReceiveRow: View {
+    let model: NearbyReceiveRowModel
+    let permissionDenied: Bool
+    let onWillEditName: () -> Void
+    let onRename: (String) -> Void
+    let onPermissionAction: () -> Void
+
+    @State private var showNameSheet = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // One view for both faces, so the box sees a single row that changes
+        // its words in place.
+        ZStack {
             if model.isSetup {
                 PaymentMetadataRow(
                     label: NearbyCopy.nearbyRowLabel,
@@ -83,9 +109,6 @@ struct NearbyReceiveDetails: View {
                 )
                 .transition(.opacity)
             } else {
-                statusLine
-                    .padding(.bottom, 6)
-                    .transition(.opacity)
                 PaymentMetadataRow(
                     label: NearbyCopy.nearbyName,
                     value: model.name,
@@ -107,21 +130,6 @@ struct NearbyReceiveDetails: View {
                 .presentationDragIndicator(.visible)
         }
         .accessibilityIdentifier("bitchatReceiveIndicator")
-    }
-
-    /// "Visible nearby", or who connected, beside the breathing dot.
-    private var statusLine: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            NearbyBreathingDot(breathes: model.breathes)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + dotLift }
-            Text(model.face == .connected ? model.overline : NearbyCopy.visibleNearby)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .contentTransition(.opacity)
-                .animation(inPlace, value: model.face)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
     }
 
     private func editName() {

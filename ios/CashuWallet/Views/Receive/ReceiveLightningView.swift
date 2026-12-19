@@ -740,7 +740,7 @@ struct ReceiveLightningView: View {
                             ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
                     }
 
-                    VStack(spacing: 0) {
+                    DetailRowGroup {
                         if quote.paymentMethod == .onchain {
                             // An address that expired with nothing paid has no
                             // amount to show, so it says so in a Status row.
@@ -796,7 +796,6 @@ struct ReceiveLightningView: View {
                             PaymentDetailsButton { showTechnicalDetails = true }
                         }
                     }
-                    .padding(.horizontal, 4)
                 }
             }
             .contentFitMeasured { requestContentHeight = $0 }
@@ -1854,7 +1853,7 @@ struct OnchainDepositStatusRow: View {
         Group {
             if let retry {
                 Button(action: retry) { row }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.detailRow)
                     .accessibilityHint("Tries to add the payment to your wallet again")
             } else {
                 row.accessibilityElement(children: .ignore)

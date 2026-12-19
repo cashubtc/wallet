@@ -56,6 +56,12 @@ fun CashuModalBottomSheet(
      * own height keyboard-blind (see WalletFlowSheetHost).
      */
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
+    /**
+     * Whether the content sits on the sheet's own grey rather than the
+     * canvas ([LocalOnSheetGround]). Worked out from [containerColor]; a
+     * sheet whose colour animates between the two passes where it is going.
+     */
+    onSheetGround: Boolean = containerColor != MaterialTheme.colorScheme.background,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val backdropVisibilityChanged by rememberUpdatedState(onBackdropVisibilityChanged)
@@ -118,7 +124,11 @@ fun CashuModalBottomSheet(
                 ) {
                     val columnScope = this
                     // Buttons and content transitions retain the normal effects springs.
-                    WithMotionScheme(baseMotion) { columnScope.content() }
+                    WithMotionScheme(baseMotion) {
+                        CompositionLocalProvider(LocalOnSheetGround provides onSheetGround) {
+                            columnScope.content()
+                        }
+                    }
                 }
             }
         }

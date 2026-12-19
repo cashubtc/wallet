@@ -242,7 +242,7 @@ struct NearbyPayView: View {
             }
         } details: {
             if !shortfall {
-                VStack(spacing: 0) {
+                DetailRowGroup {
                     PaymentMetadataRow(label: NearbyCopy.amount, value: amountLabel)
                     if let payingMint {
                         PaymentMetadataRow(label: NearbyCopy.mint, value: payingMint.name)
@@ -251,7 +251,8 @@ struct NearbyPayView: View {
                         PaymentMetadataRow(label: NearbyCopy.memo, value: memo)
                     }
                 }
-                .padding(.horizontal, 4)
+                // The footer's inset, so the box lines up with Pay.
+                .padding(.horizontal)
             }
         } footer: {
             VStack(spacing: 0) {

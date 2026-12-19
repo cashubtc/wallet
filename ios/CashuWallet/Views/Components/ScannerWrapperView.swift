@@ -697,20 +697,22 @@ struct CashuPaymentRequestPayView: View {
                         }
                     }
                 } details: {
-                    requestDetailsSection
+                    VStack(spacing: 0) {
+                        requestDetailsSection
 
-                    // Transient warnings sit below the request facts (flexible zone)
-                    // so they never push the details anchor.
-                    DetailNotes {
-                        if !request.isSatUnit {
-                            InlineNotice(
-                                message: "This wallet can only pay sat-denominated Cashu Requests.",
-                                severity: .caution
-                            )
-                        }
+                        // Transient warnings sit below the request facts (flexible zone)
+                        // so they never push the details anchor.
+                        DetailNotes {
+                            if !request.isSatUnit {
+                                InlineNotice(
+                                    message: "This wallet can only pay sat-denominated Cashu Requests.",
+                                    severity: .caution
+                                )
+                            }
 
-                        if let errorMessage {
-                            InlineNotice(message: errorMessage, severity: errorSeverity)
+                            if let errorMessage {
+                                InlineNotice(message: errorMessage, severity: errorSeverity)
+                            }
                         }
                     }
                     .padding(.horizontal)
@@ -1002,7 +1004,7 @@ struct CashuPaymentRequestPayView: View {
         if request.isSatUnit {
             let memo = requestMemo
 
-            VStack(spacing: 0) {
+            DetailRowGroup {
                 if let routeExplanation {
                     CashuRequestRouteExplanationRow(explanation: routeExplanation)
                 }
@@ -1014,7 +1016,6 @@ struct CashuPaymentRequestPayView: View {
                 }
             }
             .padding(.top, 16)
-            .padding(.horizontal)
         }
     }
 

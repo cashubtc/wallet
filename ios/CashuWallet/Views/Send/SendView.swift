@@ -699,9 +699,9 @@ struct SendView: View {
                         }
                     }
 
-                    // Detail rows on canvas — same pattern as the Lightning
-                    // Invoice screen.
-                    VStack(spacing: 0) {
+                    // Detail rows in their grouped box — same pattern as the
+                    // Lightning Invoice screen.
+                    DetailRowGroup {
                         // Sender's send fee — zero unless the send needed a
                         // change swap. The receiver's redeem fee is shown on
                         // their side, so a "0 sat" row here only misleads.
@@ -721,7 +721,6 @@ struct SendView: View {
                         }
                     }
                     .padding(.top, 8)
-                    .padding(.horizontal, 4)
                 }
                 .padding(.horizontal)
             }
@@ -2293,14 +2292,16 @@ struct UnifiedSendView: View {
                 }
             } details: {
                 if let quote = meltQuote, shortQuote == nil {
-                    meltConfirmRows(quote)
+                    VStack(spacing: 0) {
+                        meltConfirmRows(quote)
 
-                    // Post-payment-failure context (Try Again returns here with
-                    // the quote intact) — the hero stays the amount, so the
-                    // message rides inline under the rows.
-                    DetailNotes {
-                        if let errorMessage {
-                            errorNotice(errorMessage)
+                        // Post-payment-failure context (Try Again returns here with
+                        // the quote intact) — the hero stays the amount, so the
+                        // message rides inline under the rows.
+                        DetailNotes {
+                            if let errorMessage {
+                                errorNotice(errorMessage)
+                            }
                         }
                     }
                     .padding(.horizontal)
@@ -2377,7 +2378,7 @@ struct UnifiedSendView: View {
     /// never skeleton rows.
     private func meltConfirmRows(_ quote: MeltQuoteInfo) -> some View {
         let summary = MeltPaymentSummary(quote: quote)
-        return VStack(spacing: 0) {
+        return DetailRowGroup {
             if let explanation = activeRouteExplanation {
                 CashuRequestRouteExplanationRow(explanation: explanation)
             }
@@ -2391,7 +2392,6 @@ struct UnifiedSendView: View {
             )
         }
         .padding(.top, 16)
-        .padding(.horizontal)
     }
 
     /// Shared mint detail row (used by both the melt and Cashu-request confirms):
@@ -2420,7 +2420,7 @@ struct UnifiedSendView: View {
             }) {
                 content.contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.detailRow)
             .accessibilityLabel("Pay from \(mint.name)")
             .accessibilityHint("Double-tap to choose a different mint")
         } else {
@@ -2824,18 +2824,20 @@ struct UnifiedSendView: View {
                 confirmMintSelector(mint: creqTopMint(creq))
             }
         } details: {
-            creqRequestDetails(creq)
+            VStack(spacing: 0) {
+                creqRequestDetails(creq)
 
-            DetailNotes {
-                if !creq.isSatUnit {
-                    InlineNotice(
-                        message: SendPaymentCopy.unsupportedCashuRequestUnit,
-                        severity: .caution
-                    )
-                }
+                DetailNotes {
+                    if !creq.isSatUnit {
+                        InlineNotice(
+                            message: SendPaymentCopy.unsupportedCashuRequestUnit,
+                            severity: .caution
+                        )
+                    }
 
-                if let errorMessage {
-                    errorNotice(errorMessage)
+                    if let errorMessage {
+                        errorNotice(errorMessage)
+                    }
                 }
             }
             .padding(.horizontal)
@@ -3208,7 +3210,7 @@ struct UnifiedSendView: View {
     @ViewBuilder
     private func creqRequestDetails(_ creq: CashuPaymentRequestSummary) -> some View {
         if creq.isSatUnit {
-            VStack(spacing: 0) {
+            DetailRowGroup {
                 if creqTopMint(creq) == nil {
                     creqMintRow(creq)
                 }
@@ -3221,7 +3223,6 @@ struct UnifiedSendView: View {
                 creqFeesRow
             }
             .padding(.top, 16)
-            .padding(.horizontal)
         }
     }
 

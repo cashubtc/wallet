@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.cashu.me.ui.components.bleedHorizontally
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
@@ -33,6 +32,7 @@ import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.CashuModalBottomSheet
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.InspectorRow
@@ -41,6 +41,7 @@ import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.SheetHeader
+import com.cashu.me.ui.components.detailGroupWidth
 import com.cashu.me.ui.components.openInBrowser
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
@@ -122,55 +123,51 @@ private fun TechnicalDetailsContent(
         ) {
             SheetHeader(title = "Details")
             sections.forEachIndexed { index, section ->
-                // iOS starts these rows and headers 20pt from the sheet edge; the
-                // sheet's 16dp plus each row's 16dp put them at 32.
-                Column(modifier = Modifier.fillMaxWidth().bleedHorizontally(DetailsRowBleed)) {
+                // Each section's rows in one box, in the sheet's 16dp margins,
+                // its header's words lined up with the row text in it.
+                Column(modifier = Modifier.detailGroupWidth()) {
                     SectionHeader(
                         text = section.title,
-                        contentPadding = PaddingValues(
-                            start = CashuTheme.spacing.comfortable,
-                            end = CashuTheme.spacing.comfortable,
-                            bottom = CashuTheme.spacing.snug,
-                        ),
+                        contentPadding = SectionHeaderPadding,
                     )
-                    section.rows.forEach { row ->
-                        InspectorRow(
-                            style = InspectorRowStyle.History,
-                            label = row.label,
-                            value = row.value,
-                            valueMonospaced = row.copyable && row.label != "Mint",
-                            onClick = if (row.copyable) {
-                                {
-                                    copy(row.label, row.fullValue, TransactionTechnicalDetails.copyConfirmation(row.label))
-                                }
-                            } else null,
-                            trailingIcon = if (row.copyable) Icons.Outlined.ContentCopy else null,
-                        )
-                    }
-                    if (index == sections.lastIndex && explorerUrl != null) {
-                        ExplorerLinkRow(
-                            onClick = { context.openInBrowser(explorerUrl) },
-                            style = InspectorRowStyle.History,
-                        )
+                    DetailRowGroup {
+                        section.rows.forEach { row ->
+                            InspectorRow(
+                                style = InspectorRowStyle.History,
+                                label = row.label,
+                                value = row.value,
+                                valueMonospaced = row.copyable && row.label != "Mint",
+                                onClick = if (row.copyable) {
+                                    {
+                                        copy(row.label, row.fullValue, TransactionTechnicalDetails.copyConfirmation(row.label))
+                                    }
+                                } else null,
+                                trailingIcon = if (row.copyable) Icons.Outlined.ContentCopy else null,
+                            )
+                        }
+                        if (index == sections.lastIndex && explorerUrl != null) {
+                            ExplorerLinkRow(
+                                onClick = { context.openInBrowser(explorerUrl) },
+                                style = InspectorRowStyle.History,
+                            )
+                        }
                     }
                 }
             }
             if (payments.isNotEmpty()) {
-                Column(modifier = Modifier.bleedHorizontally(DetailsRowBleed)) {
+                Column(modifier = Modifier.detailGroupWidth()) {
                     SectionHeader(
                         text = "Payment details",
-                        contentPadding = PaddingValues(
-                            start = CashuTheme.spacing.comfortable,
-                            end = CashuTheme.spacing.comfortable,
-                            bottom = CashuTheme.spacing.snug,
-                        ),
+                        contentPadding = SectionHeaderPadding,
                     )
-                    payments.forEach { (number, payment) ->
-                        DisclosureRow(
-                            label = "Payment $number",
-                            onClick = { selectedPayment = payment },
-                            modifier = Modifier.testTag("cashu.history.details.payment.${payment.id}"),
-                        )
+                    DetailRowGroup {
+                        payments.forEach { (number, payment) ->
+                            DisclosureRow(
+                                label = "Payment $number",
+                                onClick = { selectedPayment = payment },
+                                modifier = Modifier.testTag("cashu.history.details.payment.${payment.id}"),
+                            )
+                        }
                     }
                 }
             }
@@ -201,4 +198,5 @@ private fun TechnicalDetailsContent(
     }
 }
 
-private val DetailsRowBleed = 12.dp
+/** A section's header over its box: its words where the rows' words start. */
+private val SectionHeaderPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp)

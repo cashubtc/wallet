@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -112,8 +110,9 @@ private fun statusGlyph(
  * springs, and failure stays deliberately still.
  * Success/failure require an explicit Done tap; processing shows no actions.
  * Callers may pass [rows] (InspectorRow metadata — Amount/Fee/Mint, the iOS
- * payment detail rows). Set [showRowsDuringProcessing] when the row set must
- * stay anchored across processing, success, and failure.
+ * payment detail rows), which sit in one [DetailRowGroup]: emit each row on
+ * its own. Set [showRowsDuringProcessing] when the row set must stay anchored
+ * across processing, success, and failure.
  */
 @Composable
 fun PaymentStatusScreen(
@@ -123,7 +122,7 @@ fun PaymentStatusScreen(
     modifier: Modifier = Modifier,
     doneLabel: String = "Done",
     onDone: (() -> Unit)? = null,
-    rows: (@Composable ColumnScope.() -> Unit)? = null,
+    rows: (@Composable () -> Unit)? = null,
     showRowsDuringProcessing: Boolean = false,
     // The mint accepted the payment for asynchronous settlement (NUT-05) and
     // pays out in the background. The success face then must not claim
@@ -469,12 +468,9 @@ fun PaymentStatusScreen(
                     }
                 }
                 if (rows != null && (phase != PaymentStatusPhase.Processing || showRowsDuringProcessing)) {
-                    Column(
+                    DetailRowGroup(
                         modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
                             .padding(horizontal = CashuTheme.spacing.comfortable)
-                            .widthIn(max = PaymentDetailMaxWidth)
-                            .fillMaxWidth()
                             .padding(top = CashuTheme.spacing.snug)
                             .graphicsLayer {
                                 alpha = if (showRowsDuringProcessing) 1f else terminalAlpha
@@ -484,9 +480,8 @@ fun PaymentStatusScreen(
                                     translationY = 6.dp.toPx() * (1f - terminalAlpha)
                                 }
                             },
-                    ) {
-                        rows()
-                    }
+                        content = rows,
+                    )
                 }
             }
 

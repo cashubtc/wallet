@@ -278,24 +278,25 @@ struct PendingSendRecoveryView: View {
             }
 
             VStack(spacing: 0) {
-                if let sent = sentDate(of: send) {
-                    PaymentDetailTextRow(label: "Date", value: sent.formatted(date: .abbreviated, time: .shortened))
-                }
-                PaymentDetailTextRow(label: "Mint", value: mintName)
-                if let token = send.token {
-                    // The receipts' way with an opaque value: the fixed short
-                    // cut, and a tap copies all of it.
-                    PaymentMetadataRow(
-                        label: "Token", value: PaymentRequestDecoder.middleTruncated(token),
-                        symbol: "doc.on.doc", hint: "Copies the ecash token to clipboard"
-                    ) { copy(token) }
+                DetailRowGroup {
+                    if let sent = sentDate(of: send) {
+                        PaymentDetailTextRow(label: "Date", value: sent.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    PaymentDetailTextRow(label: "Mint", value: mintName)
+                    if let token = send.token {
+                        // The receipts' way with an opaque value: the fixed short
+                        // cut, and a tap copies all of it.
+                        PaymentMetadataRow(
+                            label: "Token", value: PaymentRequestDecoder.middleTruncated(token),
+                            symbol: "doc.on.doc", hint: "Copies the ecash token to clipboard"
+                        ) { copy(token) }
+                    }
                 }
 
                 if send.id == shownSend?.id {
                     noticeLine
                 }
             }
-            .padding(.horizontal, 4)
         }
     }
 
@@ -398,8 +399,10 @@ struct PendingSendRecoveryView: View {
             )
             .frame(minHeight: 220, alignment: .top)
         } details: {
-            PaymentDetailTextRow(label: "Mint", value: mintName)
-                .padding(.horizontal, 24)
+            DetailRowGroup {
+                PaymentDetailTextRow(label: "Mint", value: mintName)
+            }
+            .padding(.horizontal)
         } footer: {
             Button("Check Again") { Task { await resolve() } }
                 .flatSheetSecondaryButton()

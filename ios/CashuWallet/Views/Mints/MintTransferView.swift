@@ -651,9 +651,9 @@ struct MintTransferView: View {
                             InlineNotice(message: Self.requotedNotice, severity: .info)
                         }
                     }
-                    .frame(maxWidth: PaymentDetailMetrics.maxWidth)
-                    .padding(.horizontal, 24)
                 }
+                // PaymentStatusView's details inset.
+                .padding(.horizontal)
             }
         } footer: {
             reviewAction(shown: shown)
@@ -703,7 +703,8 @@ struct MintTransferView: View {
     /// The rows the status face carries over unchanged while the transfer
     /// runs (`statusRows`): same order, same words, same block.
     private func reviewRows(_ plan: MintTransferPlan, isRequoting: Bool) -> some View {
-        VStack(spacing: 0) {
+        // PaymentStatusView's details box.
+        DetailRowGroup {
             mintRow(label: "From", mintURL: plan.sourceMintURL)
             mintRow(label: "To", mintURL: plan.destinationMintURL)
             PaymentDetailTextRow(label: "Network fee", value: formatSats(plan.feeUpperBound), isPending: isRequoting)
@@ -711,9 +712,6 @@ struct MintTransferView: View {
         }
         // The new quote's values replace the old in place.
         .contentTransition(.opacity)
-        // PaymentStatusView's details block.
-        .frame(maxWidth: PaymentDetailMetrics.maxWidth)
-        .padding(.horizontal, 24)
     }
 
     private func mintRow(label: String, mintURL: String) -> some View {

@@ -43,14 +43,15 @@ import com.cashu.me.ui.components.DetailActionFooter
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNoteText
 import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentDetailContent
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.components.SecondaryButton
+import com.cashu.me.ui.components.detailGroupWidth
 import com.cashu.me.ui.components.morphBlur
-import com.cashu.me.ui.components.paymentDetailWidth
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.receive.nfc.TapReceiveLook
 import com.cashu.me.ui.receive.nfc.TapReceivePillTag
@@ -120,9 +121,10 @@ internal class CashuRequestDetailActions(
  * The Cashu Request page under its top bar, in the app's shared detail rows
  * (as the Lightning and on-chain requests, History and the reviews): the QR,
  * the delivery notice, Nearby's status line ("Visible nearby", or "{sender}
- * connected") and the Tap pill, and the rows, label on the left and
- * value on the right, a pencil on what can be changed. Nearby's name is the
- * first row; without Bluetooth that row says what is missing and fixes it.
+ * connected") and the Tap pill, and the rows in one grouped box, label on
+ * the left and value on the right, a pencil on what can be changed. Nearby's
+ * name is the first row; without Bluetooth that row says what is missing and
+ * fixes it.
  * Details opens the technical sheet, a failed New Request says so after the
  * rows, and Copy / New Request stay pinned below.
  *
@@ -331,9 +333,9 @@ private fun DeliveryNotice(model: CashuRequestDetailModel, animate: Boolean) {
     QuietReveal(visible = model.deliveryNoticeMessage != null, animate = animate) {
         DetailNoteText(
             note = DetailNote(text = message.orEmpty(), severity = NoticeSeverity.Caution, title = title),
-            // In the rows' column, its text lined up with the row labels.
+            // As wide as the rows' box, its text lined up with the row labels in it.
             modifier = Modifier
-                .paymentDetailWidth()
+                .detailGroupWidth()
                 .padding(horizontal = CashuTheme.spacing.comfortable)
                 .padding(bottom = CashuTheme.spacing.comfortable),
         )
@@ -341,13 +343,13 @@ private fun DeliveryNotice(model: CashuRequestDetailModel, animate: Boolean) {
 }
 
 /**
- * The request's facts in the shared rows: Nearby's name (or what Bluetooth
- * needs), Amount, Mint, Unit, the description, the total received, then
- * Details. A pencil marks what can be changed.
+ * The request's facts in the shared rows, in one box: Nearby's name (or what
+ * Bluetooth needs), Amount, Mint, Unit, the description, the total received,
+ * then Details. A pencil marks what can be changed.
  */
 @Composable
 private fun RequestRows(model: CashuRequestDetailModel, actions: CashuRequestDetailActions) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    DetailRowGroup {
         NearbyRow(model = model, actions = actions.nearby)
         InspectorRow(
             label = "Amount",

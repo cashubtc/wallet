@@ -131,10 +131,10 @@ components:
     iconSize: "16px"
     note: "Leading 36x36 history-row glyph (TransactionIcon). Pure directional arrow, always muted; direction is the arrow's orientation, never colour. The primary amount carries state: green +amount for completed incoming, unsigned .primary for completed outgoing, .secondary for pending/expired. Carve-out: supersedes the prior kind-glyph + corner directional badge model."
   row-inspector-editable:
-    backgroundColor: "transparent"
+    backgroundColor: "the grouped box: iOS Color(.tertiarySystemFill); Android surfaceContainer, surfaceContainerHighest on a sheet's grey"
     textColor: "{colors.primary-text}"
     secondaryTextColor: "{colors.secondary-text}"
-    padding: "8px 16px"
+    padding: "12px 16px"
     typography: "iOS footnote / Android bodyMedium"
     trailingHintSymbol: "pencil"
     leadingSymbol: null
@@ -206,8 +206,9 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
 - Liquid Glass on iOS 26+ for primary interactive surfaces. Quiet fallbacks below.
 - Hairline `CanvasDivider` (0.5pt at `Color(.separator)`) where a single-canvas
   detail needs separation. Home and History activity rows use spacing alone.
-  No card stacks, no nested containers — with one narrow, documented exception
-  for the seed cards (The Seed Card Exception, §5).
+  No card stacks, no nested containers — with two narrow, documented
+  exceptions: the seed cards (The Seed Card Exception, §5) and the one grouped
+  box that holds a screen's detail rows (The Grouped-Rows Rule, §5).
 - Motion is exponential ease-out, in the 180–350ms range. Eight named animations
   carry the full vocabulary: row stagger, badge symbol-replace, chooser cascade,
   press feedback, sheet cross-fade (in-sheet flow swap), payment-received
@@ -302,15 +303,15 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   both platforms. Try Again on the failure face is quiet like the flow's other
   actions, not the white primary that Send's retry uses on iOS; Android's
   status button is the neutral fill on every flow.)*
-- Payment facts use regular footnote/bodyMedium type, secondary labels, primary
-  values, 8pt/dp vertical padding, and a centered 320pt/dp maximum column width.
-  Editable rows retain at least 44pt/48dp touch height. At accessibility sizes,
+- Payment facts use regular footnote/bodyMedium type, secondary labels and
+  primary values, in the grouped box (The Grouped-Rows Rule, §5): 12pt/dp
+  vertical padding, a 44pt/48dp minimum row height, text 16pt/dp in from the
+  box's edges, and the box at the screen's content width up to 560pt/dp. At accessibility sizes,
   labels stack above full values; both platforms also adapt when an ordinary-size
   value cannot fit horizontally. Monetary values must remain readable.
-- Settled and outgoing History receipts are a deliberate spacing exception:
-  full-width facts, 12pt/dp vertical padding, and native minimum row heights.
-  Live incoming requests share the payment fact column from Receive and History,
-  inside the same compact elevated sheet.
+- History receipts, live incoming requests and the pay flows all use the same
+  box and row measures; the receipts' old full-width spacing exception is gone
+  (2026-12-19).
 - *Pending ecash (2026-11-26).* Ecash that left the wallet and has not been
   claimed holds back the next send or Cashu Request payment from the same mint,
   and History reaches the same screen from "Manage pending ecash". It is Send's
@@ -1413,10 +1414,10 @@ contexts.
 **Request rows (2026-12-19).** Under the QR the page lists its facts in the
 app's shared detail rows, as the Lightning and Bitcoin requests, History and
 the review screens do: label on the left, value on the right, a `pencil` on
-what can be changed (`PaymentMetadataRow`, footnote type, in the
-`paymentDetailColumn`). An earlier draft drew two inset-grouped sections
-here; it was the only screen that showed amount, mint and unit
-that way, so it went back to the shared rows. Android matches with
+what can be changed (`PaymentMetadataRow`, footnote type), all in one grouped
+box (`DetailRowGroup`, The Grouped-Rows Rule, §5). An earlier draft drew its
+own two-line grouped rows here; the page now shares the rows and the box with
+every other screen. Android matches with
 `InspectorRow` (`docs/android/DESIGN-ANDROID.md`). The page is built in
 `CashuRequestInspector.swift`; the debug catalog shows it over fixtures at
 `SHOW_COMPONENT_CATALOG=cashu-request-<variant>` (`any-nearby`,
@@ -1540,12 +1541,8 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   `CashuRequestStore` archives the prior one.
 - **Read-only rows** (Unit, Created): same row shape, no pencil glyph, no
   tap target.
-- **Row dividers**: 0.5pt `Rectangle().fill(Color.primary.opacity(0.08))`
-  with 8pt horizontal inset — *not* `CanvasDivider()`. The inspector lives in
-  a narrower container than a single-canvas list, and the lighter tint reads
-  better when stacked tightly between editable rows. (If this divergence
-  bothers a reader, the right fix is to add an `inset` and `tint` parameter
-  to `CanvasDivider`, not to introduce a third hairline.)
+- **Row dividers**: the grouped box's own hairline between rows (The
+  Grouped-Rows Rule, §5), not `CanvasDivider()`.
 - **Actions**: two siblings via `glassButton()` — "Copy" (stays visually stable
   and raises the shared confirmation toast) and "New Request" (regenerates,
   rotating the QR). Order matters: the existing request lives on the left
@@ -1582,8 +1579,8 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   > inventory and the proposed collapse into one surface.
 
   *(2026-12-04: a notice that follows a screen's detail rows is no longer
-  drawn this way. It sits in the rows' column at their size, with no glyph,
-  under one hairline: `DetailNotes` on both platforms. See The Aligned-Note
+  drawn this way. It sits under the rows' box at their size, with no glyph:
+  `DetailNotes` on both platforms. See The Aligned-Note
   Rule, §5. A notice under a field or an amount keeps the look above.)*
 
 ### Signature: ActivityOrb
@@ -1670,11 +1667,48 @@ leading icons — there the glyph identifies a destination, not a field.
 
 Transaction receipts group the status hero and amount with a 16pt/dp gap,
 then separate that group from the detail rows by 24pt/dp. Detail rows use
-12pt/dp vertical padding and retain native minimum touch heights (44pt on iOS,
-48dp on Android). A 12pt/dp gap after the rows combines with the last row's
-bottom padding to leave 24pt/dp before the actions. Stacked actions use a
+12pt/dp vertical padding and native minimum row heights (44pt on iOS, 48dp on
+Android) inside their grouped box (The Grouped-Rows Rule). A 12pt/dp gap
+after the box leaves room before the actions. Stacked actions use a
 12pt/dp gap, and the content ends with 16pt/dp padding above the native bottom
 inset. The QR's size and white border stay unchanged.
+
+**The Grouped-Rows Rule (2026-12-19).** A screen's detail rows sit in one
+grouped box, the way each platform's Settings groups its rows. The rows
+themselves are unchanged (label and value, the Iconless-Row Rule); the box
+gives them an edge, so a receipt or a request reads as one block of facts
+rather than loose lines between the amount and the buttons.
+
+- **iOS** draws one rounded box (continuous corners, 26pt from iOS 26, 10pt
+  before) on `Color(.tertiarySystemFill)`, with a `Color(.separator)` hairline
+  between rows that starts at the text and runs to the box's trailing edge.
+  The fill is translucent, so the same box reads on the white or black canvas
+  and on the compact sheet's grey. A row that can be tapped turns
+  `Color(.systemGray4)` while pressed (`DetailRowButtonStyle`).
+- **Android** draws Material 3 Expressive's segmented list: each row its own
+  segment, `ListItemDefaults.SegmentedGap` apart, 24dp outer corners and 4dp
+  where two segments meet, each segment clipped so a ripple stays inside it.
+  The fill is `surfaceContainer` on the canvas and `surfaceContainerHighest`
+  on a sheet's grey (`LocalOnSheetGround`), where `surfaceContainer` would all
+  but vanish.
+- **Width.** The screen's content width, so the box lines up with the
+  full-width buttons, up to 560pt/dp and centred on wider windows.
+- **Rows inside.** The same on every screen: text 16pt/dp in from the box's
+  edges, 12pt/dp vertical padding, 44pt / 48dp minimum height.
+- **One box per run of rows.** A status line, the Nearby line, Android's Tap
+  pill, an amount or a QR is not a row and stays outside. Notes about the
+  rows follow the box (The Aligned-Note Rule).
+
+One component per platform: `DetailRowGroup { … }` on iOS (each row its own
+subview, so the hairlines fall between them) and `DetailRowGroup { … }` over
+`SegmentedGroup` on Android (each row one child). It holds the rows on the
+Cashu, Lightning, BOLT12 and Bitcoin request pages, History receipts and their
+Details sheet, the Send, Cashu Request and scanner pay confirms, the sent
+token, Receive Ecash, Transfer's review, pending ecash, the payment status
+screens and Nearby's pay face. The Mint detail page keeps its own sectioned
+list, and the Estimated fee line over an any-amount keypad (the scanner's on
+iOS, the pay face's on Android) stays a bare row: it belongs to the amount
+being typed, not to a block of facts.
 
 **The Aligned-Note Rule (2026-12-04).** A note that follows a screen's detail
 rows (New mint on Receive Ecash, a failed payment on a pay confirm, a fee that
@@ -1683,10 +1717,10 @@ so it is set like them. Before, it was an `InlineNotice` at the page's own
 inset, wider than the rows, a size larger, with a glyph at the screen's edge,
 and read as a second layout under the first. Now:
 
-- **Same column.** The rows' maximum width (320pt/dp on pay flows, the full
-  width on History receipts) and centring, with the text's left edge on the
-  row labels', through the rows' own inset (`paymentDetailColumn` on iOS,
-  `paymentDetailWidth` and the row padding on Android).
+- **Same column.** The box's width (the screen's content width, up to
+  560pt/dp) and centring, with the text's left edge on the row labels' inside
+  the box, 16pt/dp in (`paymentDetailColumn` on iOS, `detailGroupWidth` and
+  the row padding on Android).
 - **Same type.** The rows' size: iOS `.footnote`, Android the Payment
   `InspectorRow` style (`bodyMedium`). A title is semibold on its own line,
   the body regular in the secondary colour beneath it.
@@ -1694,11 +1728,9 @@ and read as a second layout under the first. Now:
   caution's is the caution's ink (see Pending Orange); an information title is
   primary. A note with no title takes that colour on its words instead, so an
   error never reads as plain secondary text.
-- **One hairline** above the group, inset to the text column: a 0.5pt
-  `Color(.separator)` rule on iOS (its `CanvasDivider` view was retired in
-  #285), `CanvasDivider` with no insets on Android. 8pt/dp above it (with the
-  last row's padding, the gap a row group leaves), 10 between it and the
-  first note, 12 between notes.
+- **Under the box**, like a section footer (2026-12-19; it was one hairline
+  under bare rows before the rows went into a box): 8pt/dp below the box,
+  12 between notes, no rule.
 - **Accessibility holds.** VoiceOver still hears the tier first ("Caution.
   New mint. You haven't used…") and the announcement on appearance. TalkBack
   reads each note as one stop with the same prefix, through a polite live

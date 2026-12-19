@@ -111,6 +111,7 @@ import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.InlineNoticeHost
 import com.cashu.me.ui.components.InspectorRow
@@ -1617,11 +1618,7 @@ private fun ConfirmFace(
         },
         details = {
             if (!quoteLoading && !quoteFailed && !insufficient) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = CashuTheme.spacing.snug),
-                ) {
+                DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
                     if (isMelt) {
                         // No To row here: the pinned To row above already shows the
                         // address, and a second copy only made the review longer.

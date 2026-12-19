@@ -32,8 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,7 +54,10 @@ import androidx.compose.runtime.setValue
 private val InspectorLeadingIconSize = 18.dp
 private val InspectorEditHintSize = 16.dp
 
-/** Payment flows share an inset column; compact History receipts use the full sheet width. */
+/**
+ * A payment row on its own shares an inset column; compact History receipts
+ * use the full sheet width. In a [DetailRowGroup] the group sets the width.
+ */
 internal val PaymentDetailMaxWidth = 320.dp
 
 enum class InspectorRowStyle { Payment, History, Standard }
@@ -71,6 +72,10 @@ internal fun Modifier.paymentDetailWidth(): Modifier = fillMaxWidth()
  * groups. Optional leading icon, optional pencil affordance for editable rows
  * (which trigger a sub-sheet on tap), optional quiet trailing affordance for
  * other tappable rows (e.g. tap-to-copy: ContentCopy → green Check).
+ *
+ * In a [DetailRowGroup] it fills its segment with the group's measures (16dp
+ * in from the sides, 12dp above and below, at least 48dp tall), whatever its
+ * [style]; on its own it keeps its style's.
  *
  * @param loading skeleton fill-in (iOS `.redacted(.placeholder)` on confirm fee
  *   rows): while true a quiet placeholder bar holds the value slot, then the
@@ -103,10 +108,11 @@ fun InspectorRow(
     canStack: Boolean = style != InspectorRowStyle.Standard,
 ) {
     val rowStyle = if (style == InspectorRowStyle.Standard) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
-    val columnModifier = when (style) {
-        InspectorRowStyle.Payment -> modifier.paymentDetailWidth()
-        InspectorRowStyle.History -> modifier.fillMaxWidth().heightIn(min = 48.dp)
-        InspectorRowStyle.Standard -> modifier.fillMaxWidth()
+    val columnModifier = when {
+        LocalInDetailRowGroup.current -> modifier.fillMaxWidth()
+        style == InspectorRowStyle.Payment -> modifier.paymentDetailWidth()
+        style == InspectorRowStyle.History -> modifier.fillMaxWidth().heightIn(min = 48.dp)
+        else -> modifier.fillMaxWidth()
     }
     // Standard rows keep to one line at ordinary text sizes, so they bypass
     // BoxWithConstraints subcomposition and TextMeasurer text measurement on
@@ -196,19 +202,23 @@ private fun InspectorRowContent(
     loading: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val grouped = LocalInDetailRowGroup.current
     val paymentDetails = style == InspectorRowStyle.Payment
+    // In a group the row is the whole segment, so it fills it and is never
+    // shorter than its neighbours; its words sit in the middle of it.
+    val sized = if (grouped) modifier.fillMaxWidth().heightIn(min = DetailRowMinHeight) else modifier
     val rowMod = if (onClick != null) {
-        modifier
+        sized
             .heightIn(min = 48.dp)
             .clickable(enabled = enabled, onClickLabel = onClickLabel, onClick = onClick)
             .alpha(if (enabled) 1f else 0.5f)
     } else {
-        modifier
+        sized
     }
     Column(
         modifier = rowMod.padding(
             horizontal = CashuTheme.spacing.comfortable,
-            vertical = if (paymentDetails) CashuTheme.spacing.snug else CashuTheme.spacing.default,
+            vertical = if (paymentDetails && !grouped) CashuTheme.spacing.snug else CashuTheme.spacing.default,
         ),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
     ) {
@@ -314,13 +324,19 @@ fun DescriptionDetailRow(
     var overflowing by remember(description) { mutableStateOf(false) }
     var showFullDescription by remember(description) { mutableStateOf(false) }
     val previewLines = descriptionPreviewLines()
+    val grouped = LocalInDetailRowGroup.current
+    val frame = when {
+        grouped -> Modifier.fillMaxWidth().heightIn(min = DetailRowMinHeight)
+        style == InspectorRowStyle.Payment -> Modifier.paymentDetailWidth()
+        else -> Modifier.fillMaxWidth()
+    }
 
     Column(
-        modifier = (if (style == InspectorRowStyle.Payment) Modifier.paymentDetailWidth() else Modifier.fillMaxWidth()).padding(
+        modifier = frame.padding(
             horizontal = CashuTheme.spacing.comfortable,
-            vertical = if (style == InspectorRowStyle.Payment) CashuTheme.spacing.snug else CashuTheme.spacing.default,
+            vertical = if (style == InspectorRowStyle.Payment && !grouped) CashuTheme.spacing.snug else CashuTheme.spacing.default,
         ),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
@@ -384,7 +400,8 @@ internal fun descriptionPreviewLines(): Int {
  * A row that opens something else ("Details ›", "Payment 1 ›"). It has no value
  * to stack under its label, so unlike [InspectorRow] it stays on one line at
  * every font scale — the chevron never drops onto a line of its own (iOS keeps
- * these on one line at accessibility sizes too). Styled like a History row.
+ * these on one line at accessibility sizes too). Styled like a History row,
+ * which are a [DetailRowGroup]'s measures too.
  */
 @Composable
 fun DisclosureRow(
@@ -413,29 +430,5 @@ fun DisclosureRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(InspectorEditHintSize),
         )
-    }
-}
-
-/**
- * Lays the content out [bleed] wider on each side than the space it is given,
- * so rows that carry their own 16dp padding inside a sheet's 16dp margin can
- * start where iOS starts them.
- */
-internal fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
-    if (!constraints.hasBoundedWidth) {
-        // Nothing to bleed past: lay the content out as given.
-        val placeable = measurable.measure(constraints)
-        return@layout layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
-    }
-    val extra = (bleed * 2).roundToPx()
-    val placeable = measurable.measure(
-        constraints.copy(
-            minWidth = if (constraints.minWidth == 0) 0 else constraints.minWidth + extra,
-            maxWidth = constraints.maxWidth + extra,
-        ),
-    )
-    val width = (placeable.width - extra).coerceIn(constraints.minWidth, constraints.maxWidth)
-    layout(width, placeable.height) {
-        placeable.placeRelative(-bleed.roundToPx(), 0)
     }
 }

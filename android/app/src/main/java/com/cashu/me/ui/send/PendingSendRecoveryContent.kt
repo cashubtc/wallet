@@ -74,6 +74,7 @@ import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.NoticeSeverity
@@ -664,27 +665,29 @@ private fun TokenBlock(
                 )
             }
             Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (sent != null) {
-                    InspectorRow(label = "Date", value = sent)
-                }
-                InspectorRow(label = "Mint", value = mintName)
-                if (send.token != null) {
-                    // The receipts' way with an opaque value: the fixed short
-                    // cut, and a tap copies all of it.
-                    val copyToken = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") }
-                    InspectorRow(
-                        label = "Token",
-                        value = TransactionDisplay.middleTruncated(send.token),
-                        onClick = copyToken,
-                        trailingIcon = Icons.Outlined.ContentCopy,
-                        // One spoken element, read the way VoiceOver reads the
-                        // iOS row: its label and short value, then what a tap does.
-                        modifier = Modifier.clearAndSetSemantics {
-                            contentDescription = pendingTokenRowDescription(send.token)
-                            role = Role.Button
-                            onClick(label = PENDING_TOKEN_ROW_ACTION) { copyToken(); true }
-                        },
-                    )
+                DetailRowGroup {
+                    if (sent != null) {
+                        InspectorRow(label = "Date", value = sent)
+                    }
+                    InspectorRow(label = "Mint", value = mintName)
+                    if (send.token != null) {
+                        // The receipts' way with an opaque value: the fixed short
+                        // cut, and a tap copies all of it.
+                        val copyToken = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") }
+                        InspectorRow(
+                            label = "Token",
+                            value = TransactionDisplay.middleTruncated(send.token),
+                            onClick = copyToken,
+                            trailingIcon = Icons.Outlined.ContentCopy,
+                            // One spoken element, read the way VoiceOver reads the
+                            // iOS row: its label and short value, then what a tap does.
+                            modifier = Modifier.clearAndSetSemantics {
+                                contentDescription = pendingTokenRowDescription(send.token)
+                                role = Role.Button
+                                onClick(label = PENDING_TOKEN_ROW_ACTION) { copyToken(); true }
+                            },
+                        )
+                    }
                 }
                 // A failed check or reclaim, after the rows it is about.
                 DetailNotes(
@@ -728,7 +731,7 @@ private fun UnconfirmedFace(
                 ) {
                     ConfirmCautionFace(message = "Couldn't confirm send", detail = detail)
                 }
-                Column(
+                DetailRowGroup(
                     modifier = Modifier
                         .padding(horizontal = CashuTheme.spacing.comfortable)
                         .padding(top = CashuTheme.spacing.snug),

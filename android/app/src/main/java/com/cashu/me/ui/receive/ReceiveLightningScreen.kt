@@ -163,6 +163,8 @@ import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.ui.components.paymentDetailWidth
+import com.cashu.me.ui.components.DetailRowGroup
+import com.cashu.me.ui.components.LocalInDetailRowGroup
 import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.TextButtonContext
@@ -1717,7 +1719,7 @@ private fun DisplayFace(
             if (quote.paymentMethod == PaymentMethodKind.Bolt11 && settlementState == null && !isExpired) {
                 ExpiryCaption(expirySeconds = quote.expiryEpochSeconds, nowSeconds = nowSeconds)
             }
-            Column(modifier = Modifier.fillMaxWidth()) {
+            DetailRowGroup {
                 if (depositStatus != null) {
                     // An address that expired with nothing sent has no amount to
                     // show, so it keeps a Status row to say so.
@@ -1780,7 +1782,7 @@ private fun DisplayFace(
                     com.cashu.me.ui.components.DisclosureRow(
                         label = "Details",
                         onClick = onDetails,
-                        modifier = Modifier.paymentDetailWidth().testTag(UiTestTags.HistoryTransactionDetails),
+                        modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
                     )
                 }
             }
@@ -1990,9 +1992,11 @@ internal fun OnchainDepositStatusRow(
     val retry = onRetry.takeIf { status.needsAttention }
     val stacked = LocalDensity.current.fontScale > 1.3f
     val rowStyle = MaterialTheme.typography.bodyMedium
+    // In a DetailRowGroup it takes the group's measures, as the shared rows do.
+    val grouped = LocalInDetailRowGroup.current
     Column(
         modifier = Modifier
-            .paymentDetailWidth()
+            .then(if (grouped) Modifier.fillMaxWidth() else Modifier.paymentDetailWidth())
             .testTag(UiTestTags.ReceiveOnchainStatus)
             // Always the interactive height, so becoming a button never moves a row.
             .heightIn(min = 48.dp)
@@ -2005,7 +2009,10 @@ internal fun OnchainDepositStatusRow(
                 }
             }
             .then(if (retry != null) Modifier.clickable(onClick = retry) else Modifier)
-            .padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.snug),
+            .padding(
+                horizontal = CashuTheme.spacing.comfortable,
+                vertical = if (grouped) CashuTheme.spacing.default else CashuTheme.spacing.snug,
+            ),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
     ) {
         val label: @Composable () -> Unit = {
