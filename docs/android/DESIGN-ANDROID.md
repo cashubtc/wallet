@@ -421,6 +421,16 @@ like a port, make the Android-native choice instead.
     "Sender connected") expands under the name in `bodyMedium`, secondary
     ink: the receiver's only sign of a remembered payer, which skips the
     emoji check.
+    *(2026-12-18, Cashu Request in grouped lists: the card is now the
+    Nearby segment of the request's "how to pay you" group (see "The Cashu
+    Request is two grouped lists" below). "{sender name} connected" no
+    longer expands under the name: it takes the overline's place, cross-
+    fading with "Visible nearby as" beside the same breathing dot. While a
+    payer is connected, Edit fades out in place and the segment stops
+    opening the name sheet, so the name can't change under the payer (as
+    on iOS). Allow
+    Bluetooth and Bluetooth off are segments too, a 40dp
+    `BluetoothDisabled` badge and the unchanged line; the pills are gone.)*
   - *The radar is decoration.* At most 320dp: two hairline rings
     (`Stroke.HairlineWidth`), your monogram (44dp) at the centre, and a
     52dp monogram with its name (`labelMedium`) per receiver, nearer the
@@ -477,6 +487,58 @@ like a port, make the Android-native choice instead.
     (`:bitchat-pay`). A peer id is the first 8 bytes of that digest, so the
     name also follows from a peer id's first four hex digits. iOS must use
     the same lists in the same order. A name the user saves always wins.
+- **The Cashu Request is two grouped lists** (2026-12-18, user-chosen: "go
+  with grouped lists"). Under the unchanged top bar: the QR card (it gives
+  way first, down to 120dp, so a 360×800 phone fits without scrolling), then
+  "how to pay you", the delivery `InlineNotice`, "what you're asking for", a
+  quiet "Request details" link (`GhostButton` Compact, secondary ink, small
+  chevron), `DetailNotes`, and the Copy / New Request footer.
+  `CashuRequestDetailBody.kt` draws it from one `CashuRequestDetailModel`, so
+  previews and screenshots render the real page.
+  - *Segments, not cards.* Both groups are `SegmentedGroup`
+    (`ui/components/SegmentedGroup.kt`) over M3 Expressive
+    `SegmentedListItem`: `surfaceContainer` fills, `SegmentedGap` (2dp)
+    between, 24dp outer corners and 4dp inner ones. Each segment is one
+    merged node and at least 56dp tall; a segment that does something is
+    clickable whole, with the standard ripple and `Role.Button`. No leading
+    icons in the second group.
+  - *How to pay you.* Nearby (above) and Tap. Tap is a 40dp
+    `surfaceContainerHighest` badge with `Icons.Outlined.Nfc` (ink when
+    ready, `onSurfaceVariant` otherwise), "Receive by tap", and one line
+    from the NFC phase (`TapReceiveCopy`): "Ask the sender to hold their
+    phone near yours"; "Add an amount to turn it on" (opens the amount
+    editor); "Turn on NFC to use it" (opens NFC settings, else wireless
+    settings); "Choose a default mint to use it" (from the new
+    `NfcReceivePhase.NeedsDefaultMint`). No HCE hides the segment; a
+    transfer keeps the ready look under its overlay. The group is absent
+    when neither segment applies.
+  - *What you're asking for.* Label over value (`bodyMedium` secondary over
+    `bodyLarge`, money in `AmountText`), a `KeyboardArrowRight` chevron when
+    the row edits: Amount (always; "Any amount" replaces the old
+    `AmountHero`), Mint (or "Any mint"), Unit (no chevron with one unit),
+    Description when set (opens the reader only when it overflows, "Read
+    more"), Total received when above zero. Created moved to Request
+    details only.
+  - *Motion, all from the existing vocabulary.* A segment that comes or
+    goes is `QuietReveal`: fade plus expand/shrink from the top on the quiet
+    spring (`quietFade()`, new `quietSizeSpec()`). Its neighbours' corners
+    and the gap animate on `quietSpec()`, so a group of one is round all
+    the way and a group of two meets at 4dp without a jump. Text that
+    changes in place is an `AnimatedContent` with `quietFade()` and
+    `morphBlur()`; money cross-fades in `AmountText`; the QR cross-fades on
+    New Request; the Tap badge's ink is `animateColorAsState(quietSpec())`;
+    the chevron fades and expands sideways. Looks are held across the
+    coordinators' Inactive pause (an edit, a resume), and anything that
+    settles in the first 300ms (`awaitSwapSettled()`) lands without motion,
+    so the page opens in place. No entrance stagger (retired, product DESIGN.md §6, item 1).
+    With animations off everything lands at once, as the reduce-motion note
+    says.
+  - *Scroll.* At 200% text the page scrolls: `PaymentDetailContent`'s new
+    `endsAboveButtons` draws `scrollEndDivider` and adds `spacing.section`
+    of end room once the QR is at its floor. `PaymentDetailContent` now
+    measures the details before sizing the QR (`SubcomposeLayout`), which
+    also removes the one-frame QR jump on Transaction detail and Receive
+    Lightning.
 - Text inputs go through `CashuTextField`. **One carve-out (2026-08-08):** the
   seed-entry card in `SeedWordEntry.kt` uses a bare `BasicTextField`, because
   `CashuTextField`'s job is to supply the container and here the *card is* the

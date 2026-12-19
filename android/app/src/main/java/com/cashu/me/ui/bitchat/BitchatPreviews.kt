@@ -21,6 +21,7 @@ import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
 import com.cashu.me.bitchat.store.RememberedBitchatPeer
+import com.cashu.me.ui.components.SegmentedGroup
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.LocalReducedMotion
 
@@ -250,23 +251,27 @@ private fun SheetPreview(
     )
 }
 
-/** The receiver's card, then the setup pills that stand in for it, as they would sit under a request. */
+/**
+ * Nearby's segment on a Cashu Request in each of its looks, as it sits in the
+ * "how to pay you" group: visible, then the two setup looks that stand in for
+ * it when Bluetooth is missing. Each is its own one-segment group.
+ */
 @Composable
-internal fun BitchatReceiveCardStack(modifier: Modifier = Modifier, name: String = BitchatSamples.LocalName) {
+internal fun BitchatReceiveSegmentStack(modifier: Modifier = Modifier, name: String = BitchatSamples.LocalName) {
     val base = BitchatSamples.Broadcasting.copy(localNickname = name)
     Column(
         modifier = modifier.fillMaxWidth().padding(CashuTheme.spacing.comfortable),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
-        BitchatReceiveIndicatorContent(state = base)
-        BitchatReceiveIndicatorContent(state = base.copy(phase = BitchatReceivePhase.PermissionRequired))
-        BitchatReceiveIndicatorContent(state = base.copy(phase = BitchatReceivePhase.BluetoothOff))
+        NearbySegmentAlone(base)
+        NearbySegmentAlone(base.copy(phase = BitchatReceivePhase.PermissionRequired))
+        NearbySegmentAlone(base.copy(phase = BitchatReceivePhase.BluetoothOff))
     }
 }
 
 /**
- * The receiver's card once a payer has connected: a remembered payer that
- * announced its name, then one whose name has not arrived yet.
+ * The segment once a payer has connected: a remembered payer that announced
+ * its name, then one whose name has not arrived yet.
  */
 @Composable
 internal fun BitchatReceiveConnectedStack(modifier: Modifier = Modifier) {
@@ -275,8 +280,18 @@ internal fun BitchatReceiveConnectedStack(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth().padding(CashuTheme.spacing.comfortable),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
-        BitchatReceiveIndicatorContent(state = connected.copy(senderNickname = "Brave Heron"))
-        BitchatReceiveIndicatorContent(state = connected.copy(phase = BitchatReceivePhase.Receiving, senderNickname = null))
+        NearbySegmentAlone(connected.copy(senderNickname = "Brave Heron"))
+        NearbySegmentAlone(connected.copy(phase = BitchatReceivePhase.Receiving, senderNickname = null))
+    }
+}
+
+@Composable
+private fun NearbySegmentAlone(state: BitchatReceiveState) {
+    val look = state.nearbyReceiveLook() ?: NearbyReceiveLook.Hidden
+    SegmentedGroup {
+        segment(key = "nearby", visible = look != NearbyReceiveLook.Hidden) { shape ->
+            NearbyReceiveSegment(state = state, look = look, shape = shape, actions = NearbyReceiveActions())
+        }
     }
 }
 
@@ -360,17 +375,17 @@ private fun SentUnconfirmedPreview() = SheetPreview(BitchatSamples.sent(receipt 
 
 // Receiver
 
-@Preview(name = "Receive card", heightDp = 360)
+@Preview(name = "Receive segment", heightDp = 360)
 @Composable
-private fun CardPreview() = BitchatPreviewSurface { BitchatReceiveCardStack() }
+private fun CardPreview() = BitchatPreviewSurface { BitchatReceiveSegmentStack() }
 
-@Preview(name = "Receive card · connected", heightDp = 280)
+@Preview(name = "Receive segment · connected", heightDp = 280)
 @Composable
 private fun CardConnectedPreview() = BitchatPreviewSurface { BitchatReceiveConnectedStack() }
 
-@Preview(name = "Receive card · dark", heightDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Receive segment · dark", heightDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun CardDarkPreview() = BitchatPreviewSurface(dark = true) { BitchatReceiveCardStack() }
+private fun CardDarkPreview() = BitchatPreviewSurface(dark = true) { BitchatReceiveSegmentStack() }
 
 @Preview(name = "Received overlay", heightDp = 800)
 @Composable

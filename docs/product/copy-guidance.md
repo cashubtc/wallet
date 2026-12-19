@@ -235,6 +235,22 @@ Rules this generalizes to:
 Both platforms hold these strings in one place (`SeedEntryCopy` in
 `SeedWordEntry.kt` and `SeedWordEntry.swift`).
 
+## Cashu Request screen
+
+The request screen is two grouped lists under the QR: how to pay you (the
+Nearby row, and on Android the Tap row) and what you're asking for. Rows put
+the label above the value. A value that isn't set says what the payer may
+choose, never "None" or a dash. Supporting lines in these rows end without a
+full stop, like Send's method rows.
+
+| Where | String |
+| --- | --- |
+| Request rows | "Amount" / "{amount}" or "Any amount"; "Mint" / "{mint name}" or "Any mint"; "Unit" / "SAT"; "Description"; "Total received" (only once something arrived) |
+| Link under the rows | "Request details" |
+| Tap row (Android) | "Receive by tap" / one of: "Ask the sender to hold their phone near yours" (ready); "Add an amount to turn it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC settings); "Choose a default mint to use it". No row on a phone that can't receive by tap |
+
+The request's date is not on this screen; it lives in Request details.
+
 ## Nearby (pay a phone close by)
 
 Nearby pays a Cashu Request on a phone a few metres away, over Bluetooth. The
@@ -267,9 +283,9 @@ are already on their row, so no caption repeats them.
 | Status | "Processing…"; "Payment sent"; "Payment sent" + "Not confirmed yet." (pending clock); "Couldn't connect" (caution); "Payment failed" + Try Again / Done |
 | Status, check stopped | "Stopped" + "Nothing was sent." (this phone said no) or "They said the emojis didn't match. Nothing was sent." + Try Again / Done |
 | Status, receiver declined | "Payment failed" + one of: "They're no longer asking for this payment." / "They're receiving another payment. Try again in a moment." / "Their wallet couldn't read the payment." / "The payment didn't match their request." / "Their wallet couldn't claim the payment." / "They couldn't accept the payment." |
-| Receiver card | "Visible nearby as" / "{your name}" / "Edit" (TalkBack: "Visible nearby as {name}") |
-| Receiver card, payer connected | "{sender name} connected", or "Sender connected" with no name, under the name while connected or paying (TalkBack appends it and announces it) |
-| Receiver pill, setup | "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby" |
+| Receiver row (Cashu Request) | "Visible nearby as" / "{your name}" / "Edit"; the whole row edits the name (TalkBack: "Visible nearby as {name}") |
+| Receiver row, payer connected | "{sender name} connected", or "Sender connected" with no name, takes the place of "Visible nearby as" while connected or paying; Edit fades out and the name can't be edited until the payer leaves (TalkBack appends it and announces it) |
+| Receiver row, setup | "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby" |
 | Receiver overlay | the NFC overlay's titles ("Payment Received!" …), no transport line |
 | Settings | "Nearby payments"; "Your name"; "Remembered receivers" / "People you remember when paying appear here."; "Details" › "Key"; receiver page "Name", "Their name", "Key", "Forget Receiver" |
 

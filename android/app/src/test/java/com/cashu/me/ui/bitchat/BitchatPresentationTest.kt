@@ -263,22 +263,27 @@ class BitchatPresentationTest {
     }
 
     @Test
-    fun `receiver card names this phone, and setup keeps its pill`() {
+    fun `receiver segment names this phone, and setup keeps its words`() {
         val idle = BitchatReceiveState(
             phase = BitchatReceivePhase.Broadcasting,
             localNickname = "Quiet Otter",
         )
-        assertEquals(IndicatorKind.Visible, idle.indicatorKind())
-        assertEquals("Visible nearby as Quiet Otter", idle.indicatorDescription())
+        assertEquals(NearbyReceiveLook.Visible, idle.nearbyReceiveLook())
+        assertEquals("Visible nearby as Quiet Otter", idle.nearbyReceiveDescription(NearbyReceiveLook.Visible))
         assertNull(idle.connectedLine())
-        // The card holds still while a payer checks, connects or pays.
+        // The segment holds still while a payer checks, connects or pays.
         listOf(BitchatReceivePhase.Verifying, BitchatReceivePhase.Connected, BitchatReceivePhase.Receiving).forEach { phase ->
-            assertEquals(IndicatorKind.Visible, idle.copy(phase = phase).indicatorKind())
+            assertEquals(NearbyReceiveLook.Visible, idle.copy(phase = phase).nearbyReceiveLook())
         }
-        assertEquals(IndicatorKind.NeedsPermission, idle.copy(phase = BitchatReceivePhase.PermissionRequired).indicatorKind())
-        assertEquals("Allow Bluetooth for Nearby", idle.copy(phase = BitchatReceivePhase.PermissionRequired).indicatorDescription())
-        assertEquals("Turn on Bluetooth for Nearby", idle.copy(phase = BitchatReceivePhase.BluetoothOff).indicatorDescription())
-        assertEquals(IndicatorKind.Hidden, idle.copy(phase = BitchatReceivePhase.Inactive).indicatorKind())
+        val permission = idle.copy(phase = BitchatReceivePhase.PermissionRequired)
+        assertEquals(NearbyReceiveLook.NeedsPermission, permission.nearbyReceiveLook())
+        assertEquals("Allow Bluetooth for Nearby", permission.nearbyReceiveDescription(NearbyReceiveLook.NeedsPermission))
+        val off = idle.copy(phase = BitchatReceivePhase.BluetoothOff)
+        assertEquals(NearbyReceiveLook.BluetoothOff, off.nearbyReceiveLook())
+        assertEquals("Turn on Bluetooth for Nearby", off.nearbyReceiveDescription(NearbyReceiveLook.BluetoothOff))
+        assertEquals(NearbyReceiveLook.Hidden, idle.copy(phase = BitchatReceivePhase.Unavailable).nearbyReceiveLook())
+        // Between two sessions the segment keeps whatever it showed.
+        assertNull(idle.copy(phase = BitchatReceivePhase.Inactive).nearbyReceiveLook())
         // Verifying has its own overlay; it does not take the payment overlay.
         assertFalse(BitchatReceivePhase.Verifying.raisesBitchatOverlay())
     }
@@ -288,7 +293,10 @@ class BitchatPresentationTest {
         val idle = BitchatReceiveState(phase = BitchatReceivePhase.Broadcasting, localNickname = "Quiet Otter")
         val connected = idle.copy(phase = BitchatReceivePhase.Connected, senderNickname = "Brave Heron")
         assertEquals("Brave Heron connected", connected.connectedLine())
-        assertEquals("Visible nearby as Quiet Otter. Brave Heron connected", connected.indicatorDescription())
+        assertEquals(
+            "Visible nearby as Quiet Otter. Brave Heron connected",
+            connected.nearbyReceiveDescription(NearbyReceiveLook.Visible),
+        )
         assertEquals("Sender connected", connected.copy(senderNickname = null).connectedLine())
         assertEquals("Sender connected", connected.copy(senderNickname = "  ").connectedLine())
         listOf(

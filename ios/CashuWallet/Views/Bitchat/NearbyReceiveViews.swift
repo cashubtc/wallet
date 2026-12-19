@@ -50,31 +50,14 @@ extension BitchatReceiveState {
             return .hidden
         }
     }
-
-    var indicatorAccessibilityLabel: String {
-        switch indicatorKind {
-        case .advertising:
-            return NearbyCopy.visibleAs(localNickname)
-        case .senderConnected:
-            return "\(NearbyCopy.visibleAs(localNickname)). \(NearbyCopy.connected(senderName: senderNickname))"
-        case .needsPermission:
-            return NearbyCopy.allowBluetooth
-        case .bluetoothOff:
-            return NearbyCopy.turnOnBluetooth
-        case .hidden:
-            return ""
-        }
-    }
 }
 
-/// The card under a Cashu Request's QR: "Visible nearby as" over your name in a
-/// large style, with Edit, and a breathing dot while visible; once a payer has
-/// connected, who it is under the name. Setup states (permission, Bluetooth
-/// off) keep the compact prompt and its wording. Hidden on hardware without BLE.
-struct NearbyReceiveCard: View {
-    let state: BitchatReceiveState
-    /// Your saved name, for when the session hasn't announced one yet.
-    let fallbackName: String
+/// The Nearby row on a Cashu Request, in its own grouped section: a breathing
+/// dot and "Visible nearby as" over your name, with Edit. Once a payer has
+/// connected their name takes the overline and the dot holds still. When
+/// Bluetooth needs permission or is off, the row is the prompt to fix it.
+struct NearbyReceiveRow: View {
+    let model: NearbyReceiveRowModel
     let permissionDenied: Bool
     let onWillEditName: () -> Void
     let onRename: (String) -> Void
@@ -82,100 +65,131 @@ struct NearbyReceiveCard: View {
 
     @State private var showNameSheet = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Half the overline's x-height, so the dot sits on the lowercase letters.
+    @ScaledMetric(relativeTo: .subheadline) private var dotLift: CGFloat = 4
 
-    private var kind: NearbyIndicatorKind { state.indicatorKind }
+    private var inPlace: Animation {
+        reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade
+    }
 
     var body: some View {
-        Group {
-            switch kind {
-            case .advertising, .senderConnected:
-                identityCard
+        // The identity and the setup prompt trade places in one spot; the
+        // section eases to the new row's height.
+        ZStack(alignment: .topLeading) {
+            if model.isSetup {
+                setupRow
                     .transition(.opacity)
-            case .needsPermission, .bluetoothOff:
-                setupPrompt
+            } else {
+                identityRow
                     .transition(.opacity)
-            case .hidden:
-                EmptyView()
             }
         }
-        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip, value: kind)
-        .onChange(of: kind) { _, newKind in
-            if newKind == .senderConnected {
-                HapticFeedback.selection()
-            }
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: model.isSetup)
+        .onChange(of: model.face) { oldFace, newFace in
+            guard newFace == .connected, oldFace != .connected else { return }
+            HapticFeedback.selection()
+            AccessibilityNotification.Announcement(model.overline).post()
         }
         .sheet(isPresented: $showNameSheet) {
-            NearbyNameEditSheet(name: displayName, onSave: onRename)
-            .presentationDetents([.height(220)])
-            .presentationDragIndicator(.visible)
+            NearbyNameEditSheet(name: model.name, onSave: onRename)
+                .presentationDetents([.height(220)])
+                .presentationDragIndicator(.visible)
         }
-    }
-
-    private var displayName: String {
-        let live = state.localNickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        return live.isEmpty ? fallbackName : live
-    }
-
-    private var identityCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            NearbyIdentityHeader(
-                caption: NearbyCopy.visibleNearbyAs,
-                name: displayName,
-                accessibilityLabel: state.indicatorAccessibilityLabel,
-                onEdit: kind == .advertising ? {
-                    HapticFeedback.selection()
-                    onWillEditName()
-                    showNameSheet = true
-                } : nil
-            ) {
-                NearbyBreathingDot(breathes: kind == .advertising)
-            }
-
-            if kind == .senderConnected {
-                Text(NearbyCopy.connected(senderName: state.senderNickname))
-                    .cashuText(.metadata)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .accessibilityHidden(true)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(.secondarySystemFill).opacity(0.5))
-        )
         .accessibilityIdentifier("bitchatReceiveIndicator")
     }
 
-    private var setupPrompt: some View {
+    private var identityRow: some View {
+        Button {
+            HapticFeedback.selection()
+            onWillEditName()
+            showNameSheet = true
+        } label: {
+            // At accessibility sizes Edit moves under the name, as a cell's
+            // trailing text does, so neither is squeezed.
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        NearbyBreathingDot(breathes: model.breathes)
+                            // Centred on the overline's first line, however
+                            // large the text and however many lines it wraps to.
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + dotLift }
+                        Text(model.overline)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.opacity)
+                            .animation(inPlace, value: model.overline)
+                    }
+                    Text(model.name)
+                        .cashuText(.title)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .animation(inPlace, value: model.name)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
+                .accessibilityHidden(true)
+
+                // Beside the name it is held in place while connected, so
+                // nothing moves; stacked under it, it gives its line back.
+                if model.isEditable || !dynamicTypeSize.isAccessibilitySize {
+                    Text(NearbyCopy.edit)
+                        .cashuText(.textLink)
+                        .foregroundStyle(.secondary)
+                        .opacity(model.isEditable ? 1 : 0)
+                        .animation(inPlace, value: model.isEditable)
+                        .transition(.opacity)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, InsetGroupedMetrics.rowInset)
+            .padding(.vertical, 14)
+            .frame(minHeight: InsetGroupedMetrics.minimumRowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(InsetGroupedRowButtonStyle())
+        .allowsHitTesting(model.isEditable)
+        .accessibilityLabel(model.accessibilityLabel)
+        .accessibilityValue(model.accessibilityValue)
+        .accessibilityHint(model.isEditable ? NearbyCopy.editNameHint : "")
+        .accessibilityInputLabels(model.isEditable ? [NearbyCopy.edit, NearbyCopy.editName] : [model.accessibilityLabel])
+        .accessibilityRemoveTraits(model.isEditable ? [] : .isButton)
+    }
+
+    private var setupRow: some View {
         Button(action: handleSetupTap) {
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 Image(systemName: NearbyIcon.bluetoothOffSystemName)
-                    .font(.subheadline.weight(.medium))
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
 
-                Text(kind == .needsPermission ? NearbyCopy.allowBluetooth : NearbyCopy.turnOnBluetooth)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                Text(model.setupTitle)
+                    .cashuText(.body)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentTransition(.opacity)
+                    .animation(inPlace, value: model.setupTitle)
+
+                InsetGroupedChevron()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(Color(.secondarySystemFill)))
+            .padding(.horizontal, InsetGroupedMetrics.rowInset)
+            .padding(.vertical, InsetGroupedMetrics.rowVerticalPadding)
+            .frame(minHeight: InsetGroupedMetrics.minimumRowHeight)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(state.indicatorAccessibilityLabel)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("bitchatReceiveIndicator")
+        .buttonStyle(InsetGroupedRowButtonStyle())
+        .accessibilityLabel(model.setupTitle)
     }
 
     private func handleSetupTap() {
         HapticFeedback.selection()
-        switch kind {
+        switch model.face {
         case .needsPermission:
             if permissionDenied {
                 openSettings()
@@ -184,7 +198,7 @@ struct NearbyReceiveCard: View {
             }
         case .bluetoothOff:
             openSettings()
-        case .advertising, .senderConnected, .hidden:
+        case .visible, .connected:
             break
         }
     }
@@ -219,7 +233,7 @@ struct NearbyBreathingDot: View {
             dim = false
             return
         }
-        withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+        withAnimation(CashuMotion.waitingPulse) {
             dim = true
         }
     }

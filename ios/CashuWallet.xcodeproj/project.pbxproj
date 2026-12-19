@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AD5E00000000000000000006 /* CashuRequestInspectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5E00000000000000000005 /* CashuRequestInspectorTests.swift */; };
+		AD5E00000000000000000004 /* CashuRequestCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5E00000000000000000003 /* CashuRequestCatalogView.swift */; };
+		AD5E00000000000000000002 /* CashuRequestInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5E00000000000000000001 /* CashuRequestInspector.swift */; };
 		428000000000000000000001 /* NDEFTextRecordTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 428000000000000000000002 /* NDEFTextRecordTests.swift */; };
 		0CDDC2436692F1886D7CD29A /* MintPickerRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14B9795059FDE9BAEE232693 /* MintPickerRow.swift */; };
 		60E000177DBCB05DF08580F0 /* RestoreStagedMintRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */; };
@@ -307,6 +310,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		AD5E00000000000000000005 /* CashuRequestInspectorTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CashuRequestInspectorTests.swift; path = CashuWalletTests/CashuRequestInspectorTests.swift; sourceTree = "<group>"; };
+		AD5E00000000000000000003 /* CashuRequestCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuRequestCatalogView.swift; sourceTree = "<group>"; };
+		AD5E00000000000000000001 /* CashuRequestInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuRequestInspector.swift; sourceTree = "<group>"; };
 		428000000000000000000002 /* NDEFTextRecordTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/NDEFTextRecordTests.swift; sourceTree = "<group>"; };
 		14B9795059FDE9BAEE232693 /* MintPickerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintPickerRow.swift; sourceTree = "<group>"; };
 		6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreStagedMintRow.swift; sourceTree = "<group>"; };
@@ -659,6 +665,7 @@
 				C42200000000000000000002 /* NostrKeysTests.swift */,
 				C41000000000000000000004 /* nostr-inbox.json */,
 				C0A100000000000000000001 /* CashuRequestPaymentObservationTests.swift */,
+				AD5E00000000000000000005 /* CashuRequestInspectorTests.swift */,
 				T1B000000000000E /* CrashReportSanitizerTests.swift */,
 				T1B000000000000F /* HistorySearchTests.swift */,
 				AV00000000000012 /* AppVersionTests.swift */,
@@ -837,6 +844,7 @@
 				2100000000000009 /* ReceiveView.swift */,
 				210000000000000A /* ReceiveLightningView.swift */,
 				AC00000000000008 /* CashuRequestDetailView.swift */,
+				AD5E00000000000000000001 /* CashuRequestInspector.swift */,
 				AC0000000000000A /* CashuRequestMintPickerSheet.swift */,
 				AC0000000000000B /* CashuRequestAmountPickerSheet.swift */,
 				AC0000000000000D /* ReusableOfferDescriptionSheet.swift */,
@@ -901,6 +909,7 @@
 			children = (
 				DD00000000000020 /* ComponentCatalogView.swift */,
 				9763CB63538DE1CE87E26FA1 /* NearbyCatalogView.swift */,
+				AD5E00000000000000000003 /* CashuRequestCatalogView.swift */,
 			);
 			path = Debug;
 			sourceTree = "<group>";
@@ -1440,6 +1449,7 @@
 				C41000000000000000000001 /* CDKCashuRequestInboxTests.swift in Sources */,
 				C42200000000000000000001 /* NostrKeysTests.swift in Sources */,
 				C0A100000000000000000002 /* CashuRequestPaymentObservationTests.swift in Sources */,
+				AD5E00000000000000000006 /* CashuRequestInspectorTests.swift in Sources */,
 				T2B000000000000E /* CrashReportSanitizerTests.swift in Sources */,
 				T2B000000000000F /* HistorySearchTests.swift in Sources */,
 				AV00000000000002 /* AppVersionTests.swift in Sources */,
@@ -1634,6 +1644,7 @@
 				AC5100000000000000000001 /* ActionConfirmationSheet.swift in Sources */,
 				DD00000000000021 /* ComponentCatalogView.swift in Sources */,
 				693D7F582CF45BC09A125F2E /* NearbyCatalogView.swift in Sources */,
+				AD5E00000000000000000004 /* CashuRequestCatalogView.swift in Sources */,
 				EE00000000000004 /* TokenParser.swift in Sources */,
 				EE00000000000005 /* AmountFormatter.swift in Sources */,
 				AV00000000000001 /* AppVersion.swift in Sources */,
@@ -1659,6 +1670,7 @@
 				AB0000000000000C /* NostrMintBackupService.swift in Sources */,
 				AB00000000000007 /* CashuRequestListener.swift in Sources */,
 				AB00000000000008 /* CashuRequestDetailView.swift in Sources */,
+				AD5E00000000000000000002 /* CashuRequestInspector.swift in Sources */,
 				AB0000000000000A /* CashuRequestMintPickerSheet.swift in Sources */,
 				AB0000000000000B /* CashuRequestAmountPickerSheet.swift in Sources */,
 				AB0000000000000D /* ReusableOfferDescriptionSheet.swift in Sources */,

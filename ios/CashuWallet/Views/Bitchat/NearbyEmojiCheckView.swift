@@ -31,8 +31,8 @@ struct NearbyEmojiOrbit: View {
     private static let labelRole = CashuTextRole.body
     private static let entranceStepMs: UInt64 = 80
     /// A spring with a little give: the emojis arrive, they don't bounce.
-    private static let entrance: Animation = .spring(response: 0.42, dampingFraction: 0.78)
-    private static let gather: Animation = .spring(response: 0.5, dampingFraction: 0.86)
+    private static let entrance: Animation = CashuMotion.emojiEntrance
+    private static let gather: Animation = CashuMotion.emojiGather
 
     private var slots: [NearbyEmojiSlot] {
         NearbyPresentation.emojiSlots(for: indexes)

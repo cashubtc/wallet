@@ -69,8 +69,14 @@ struct PaymentCodeCard: View {
     let onShare: () -> Void
 
     var body: some View {
-        QRCodeView(content: content, showControls: false, staticOnly: staticOnly,
-                   onCopy: isLoading ? nil : onCopy, onShare: isLoading ? nil : onShare)
+        // A new code fades in over the old one on the same white card, when
+        // the caller animates the change (a Cashu Request's New Request).
+        ZStack {
+            QRCodeView(content: content, showControls: false, staticOnly: staticOnly,
+                       onCopy: isLoading ? nil : onCopy, onShare: isLoading ? nil : onShare)
+                .id(content)
+                .transition(.opacity)
+        }
             .opacity(isLoading ? 0.25 : 1)
             .accessibilityHidden(isLoading)
             .frame(width: size, height: size)

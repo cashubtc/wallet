@@ -11,7 +11,7 @@ import com.cashu.me.ui.settings.NearbyPaymentsContent
 import com.cashu.me.ui.settings.NearbyReceiverContent
 
 // Nearby (pay a phone close by): every face of the payer's sheet, the emoji
-// check on both phones, the receiver's card and overlay, and Settings ›
+// check on both phones, the receiver's segment and overlay, and Settings ›
 // Nearby payments, drawn from the
 // fictional samples in BitchatSamples. Each preview has its own viewport
 // height so Layoutlib never reuses a cached layer between them.
@@ -225,19 +225,19 @@ fun statusStoppedByReceiverScreenshot() = Sheet(BitchatSamples.stopped(NearbyChe
 // Receiver
 
 @PreviewTest
-@Preview(name = "receive-cards", widthDp = 412, heightDp = 362)
+@Preview(name = "receive-segments", widthDp = 412, heightDp = 364)
 @Composable
-fun receiveCardsScreenshot() = BitchatPreviewSurface { BitchatReceiveCardStack() }
+fun receiveSegmentsScreenshot() = BitchatPreviewSurface { BitchatReceiveSegmentStack() }
 
 @PreviewTest
-@Preview(name = "receive-card-connected", widthDp = 412, heightDp = 280)
+@Preview(name = "receive-segment-connected", widthDp = 412, heightDp = 281)
 @Composable
-fun receiveCardConnectedScreenshot() = BitchatPreviewSurface { BitchatReceiveConnectedStack() }
+fun receiveSegmentConnectedScreenshot() = BitchatPreviewSurface { BitchatReceiveConnectedStack() }
 
 @PreviewTest
-@Preview(name = "receive-cards-dark", widthDp = 412, heightDp = 363, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "receive-segments-dark", widthDp = 412, heightDp = 365, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-fun receiveCardsDarkScreenshot() = BitchatPreviewSurface(dark = true) { BitchatReceiveCardStack() }
+fun receiveSegmentsDarkScreenshot() = BitchatPreviewSurface(dark = true) { BitchatReceiveSegmentStack() }
 
 @PreviewTest
 @Preview(name = "receive-name-sheet", widthDp = 412, heightDp = 240)

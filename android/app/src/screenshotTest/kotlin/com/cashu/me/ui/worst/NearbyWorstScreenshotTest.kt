@@ -7,7 +7,7 @@ import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.ui.bitchat.BitchatNearbyActions
 import com.cashu.me.ui.bitchat.BitchatNearbyContent
 import com.cashu.me.ui.bitchat.BitchatPreviewSurface
-import com.cashu.me.ui.bitchat.BitchatReceiveCardStack
+import com.cashu.me.ui.bitchat.BitchatReceiveSegmentStack
 import com.cashu.me.ui.bitchat.BitchatReceiveVerifyPreview
 import com.cashu.me.ui.bitchat.BitchatSamples
 import com.cashu.me.ui.bitchat.NearbyPayStep
@@ -100,10 +100,10 @@ fun payEmojiAmountlessWorstScreenshot() = Sheet(BitchatSamples.paying(BitchatSam
 fun sentUnconfirmedWorstScreenshot() = Sheet(BitchatSamples.sent(receipt = false))
 
 @PreviewTest
-@Preview(name = "receive-cards-long-names-compact-large-text", widthDp = 320, heightDp = 653, fontScale = 2f)
+@Preview(name = "receive-segments-long-names-compact-large-text", widthDp = 320, heightDp = 654, fontScale = 2f)
 @Composable
-fun receiveCardsWorstScreenshot() = BitchatPreviewSurface {
-    BitchatReceiveCardStack(name = "The Extraordinarily Long Named Stall")
+fun receiveSegmentsWorstScreenshot() = BitchatPreviewSurface {
+    BitchatReceiveSegmentStack(name = "The Extraordinarily Long Named Stall")
 }
 
 @PreviewTest
