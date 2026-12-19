@@ -25,6 +25,8 @@ enum class NfcReceivePhase {
     Unavailable,
     Disabled,
     NeedsAmount,
+    /** No default mint to settle into, so the request isn't offered by tap. */
+    NeedsDefaultMint,
     Inactive,
     Waiting,
     Connected,
@@ -110,7 +112,7 @@ class NfcReceiveCoordinator(
         if (target == null) {
             session = null
             armed = false
-            mutableState.value = NfcReceiveState(NfcReceivePhase.Unavailable, "Choose a default mint to receive by NFC.")
+            mutableState.value = NfcReceiveState(NfcReceivePhase.NeedsDefaultMint, "Choose a default mint to receive by NFC.")
             return
         }
         session = Session(request, target)
@@ -144,6 +146,13 @@ class NfcReceiveCoordinator(
             mutableState.value = NfcReceiveState(NfcReceivePhase.Waiting)
         }
     }
+
+    /**
+     * What the hardware allows right now, before any session: [NfcReceivePhase.Unavailable]
+     * (no NFC or no card emulation), [NfcReceivePhase.Disabled] (NFC is off), or
+     * [NfcReceivePhase.Inactive] (ready).
+     */
+    fun availability(): NfcReceivePhase = initialState().phase
 
     private fun initialState(): NfcReceiveState {
         val manager = appContext.packageManager

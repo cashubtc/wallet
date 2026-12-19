@@ -60,4 +60,16 @@ enum CashuMotion {
     /// The confirmation toast sliding in, and fading out.
     static let toastEnter: Animation = .spring(response: 0.38, dampingFraction: 0.9)
     static let toastExit: Animation = .easeOut(duration: 0.14)
+
+    // MARK: Nearby
+
+    /// Something waiting to be found, breathing: the dot beside "Visible
+    /// nearby as". One beat is Android's `CashuMotion.WaitingPulseMs`.
+    static let waitingPulse: Animation = .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
+
+    /// The emoji check's emojis arriving one after another.
+    static let emojiEntrance: Animation = .spring(response: 0.42, dampingFraction: 0.78)
+
+    /// The emojis pulled to the centre once the payer confirms they match.
+    static let emojiGather: Animation = .spring(response: 0.5, dampingFraction: 0.86)
 }

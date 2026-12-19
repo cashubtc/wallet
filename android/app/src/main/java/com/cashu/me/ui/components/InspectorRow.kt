@@ -313,9 +313,7 @@ fun DescriptionDetailRow(
 ) {
     var overflowing by remember(description) { mutableStateOf(false) }
     var showFullDescription by remember(description) { mutableStateOf(false) }
-    val configuration = LocalConfiguration.current
-    val previewLines = if (LocalCompactPaymentDetails.current || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
-        configuration.fontScale > 1.3f) 1 else 3
+    val previewLines = descriptionPreviewLines()
 
     Column(
         modifier = (if (style == InspectorRowStyle.Payment) Modifier.paymentDetailWidth() else Modifier.fillMaxWidth()).padding(
@@ -343,28 +341,43 @@ fun DescriptionDetailRow(
         }
     }
     if (showFullDescription) {
-        ModalBottomSheet(
-            onDismissRequest = { showFullDescription = false },
-            scrimColor = CashuTheme.colors.sheetScrim,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        DescriptionReaderSheet(label = label, description = description, onDismiss = { showFullDescription = false })
+    }
+}
+
+/** The whole of a description that its row shows only the start of ("Read more"). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DescriptionReaderSheet(label: String, description: String, onDismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        scrimColor = CashuTheme.colors.sheetScrim,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = CashuTheme.spacing.comfortable)
+                .padding(bottom = CashuTheme.spacing.section),
+            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(horizontal = CashuTheme.spacing.comfortable)
-                    .padding(bottom = CashuTheme.spacing.section),
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
-            ) {
-                SheetHeader(title = label)
-                SelectionContainer {
-                    Text(description, style = MaterialTheme.typography.bodyLarge)
-                }
-                PrimaryButton("Done", onClick = { showFullDescription = false })
+            SheetHeader(title = label)
+            SelectionContainer {
+                Text(description, style = MaterialTheme.typography.bodyLarge)
             }
+            PrimaryButton("Done", onClick = onDismiss)
         }
     }
+}
+
+/** How many lines a description shows before "Read more": one when room is short. */
+@Composable
+internal fun descriptionPreviewLines(): Int {
+    val configuration = LocalConfiguration.current
+    return if (LocalCompactPaymentDetails.current || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
+        configuration.fontScale > 1.3f) 1 else 3
 }
 
 /**

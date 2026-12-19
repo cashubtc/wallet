@@ -88,7 +88,8 @@ class ActivityDetailJourneyTest {
         robot.tapText("History").tapText("Reusable Invoice").awaitText("Total received")
         compose.onNodeWithText("₿2,100").assertIsDisplayed()
         compose.onNodeWithText("1 payment received").assertDoesNotExist()
-        compose.onNodeWithText("Created").performScrollTo().assertIsDisplayed()
+        // The request's rows say what it asks for; when it was made is in Request details.
+        compose.onNodeWithText("Created").assertDoesNotExist()
         compose.onNodeWithContentDescription("Share").assertIsDisplayed()
         compose.onNodeWithText("New Request").assertDoesNotExist()
         compose.onNodeWithText("Total received").assertIsDisplayed()
@@ -230,7 +231,7 @@ class ActivityDetailJourneyTest {
         compose.onNodeWithText("Waiting for payment…").assertDoesNotExist()
         compose.onNodeWithText("Total received").assertDoesNotExist()
         compose.onNodeWithText("SAT").assertIsDisplayed()
-        compose.onNode(hasText("Amount").and(hasText("Any"))).assertExists()
+        compose.onNode(hasText("Amount").and(hasText("Any amount"))).assertExists()
         val next = checkNotNull(store.state.value.currentRequest)
         assertTrue(next.id != original.id)
         assertEquals("sat", next.unit)

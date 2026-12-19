@@ -207,7 +207,9 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
 - Hairline `CanvasDivider` (0.5pt at `Color(.separator)`) where a single-canvas
   detail needs separation. Home and History activity rows use spacing alone.
   No card stacks, no nested containers — with one narrow, documented exception
-  for the seed cards (The Seed Card Exception, §5).
+  for the seed cards (The Seed Card Exception, §5). *(2026-12-18: the Cashu
+  Request page's inset-grouped sections are a second, user-chosen exception;
+  see **Cashu Request Inspector**, §5.)*
 - Motion is exponential ease-out, in the 180–350ms range. Eight named animations
   carry the full vocabulary: row stagger, badge symbol-replace, chooser cascade,
   press feedback, sheet cross-fade (in-sheet flow swap), payment-received
@@ -216,6 +218,10 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   secondary label + trailing value (regular weight, adaptive wrapping) + trailing
   `pencil` hint glyph. Tap opens a `.medium`-detent sub-sheet rather than pushing
   a screen. No leading field icon — see The Iconless-Row Rule, §5.
+  *(2026-12-18: the Cashu Request page itself now lists its facts as iOS
+  inset-grouped rows, label above value with a trailing `chevron.right` when
+  the row edits; see **Cashu Request Inspector**. The sub-sheets are
+  unchanged, and other screens keep the two-column pattern above.)*
 
 ### Payment flow consistency
 
@@ -1413,13 +1419,86 @@ contexts.
   contexts themselves). Context menu on long-press exposes Copy + Share.
 - **Amount**: when set, rendered through `CurrencyAmountDisplay` at
   `primarySize: 32` so it doesn't compete with the QR but still reads as the
-  dominant numeric element.
+  dominant numeric element. *(Retired 2026-12-18: the Amount row carries it; see Grouped
+  lists below.)*
 - **Delivery state**: the idle QR has no waiting badge (a seen on-chain
   deposit replaces the QR; see **On-chain receive status**). A detected payment can
   show active claim progress or a recoverable error with Retry. Once credited,
   use the shared success screen and large amount; Done is explicit and secondary.
   Reusable requests retain their stored payment records and show Total received
   when returning to the request.
+
+**Grouped lists (2026-12-18, user-chosen).** The page under the QR is now two
+iOS inset-grouped sections, as in Settings on iOS 26, picked by the user from
+side-by-side layouts: "go with grouped lists and implement it on both
+platforms". Android builds the same page from Material 3 Expressive
+segmented lists (`docs/android/DESIGN-ANDROID.md`). The shared pieces live in
+`CashuRequestInspector.swift`; the debug catalog shows the page over fixtures
+at `SHOW_COMPONENT_CATALOG=cashu-request-<variant>` (`any-nearby`,
+`amount-connected`, `no-nearby`, `permission`, `bluetooth-off`, `worst`, and
+`cycle`, which steps through every change below to watch it animate; add
+`-xxxl`, `-ax3` or `-ax5` for large text).
+
+Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
+
+- **QR**: the same `PaymentCodeCard`, now 200–280 pt: it gives up height so
+  the usual page (Nearby, Amount, Mint, Unit) fits an iPhone 17 without
+  scrolling, and stops at 200 pt, after which the page scrolls.
+- **How to pay you**: a section holding the Nearby row, present only when
+  Nearby receive is offered and the phone can be seen (no Bluetooth LE, or not
+  started, and the section is absent). It takes the old receiver card's words:
+  the breathing dot and "Visible nearby as" over your name (`title`), with
+  "Edit" at the trailing edge; the whole row opens the name sheet. Once a
+  payer connects, their name takes the overline ("Quiet Otter connected", or
+  "Sender connected" with no name), the dot holds still, Edit fades out in
+  place, and VoiceOver announces the line. Permission and Bluetooth off are
+  the same row as a prompt, "Allow Bluetooth for Nearby" / "Turn on Bluetooth
+  for Nearby" with the Bluetooth glyph and a chevron, and do what the old pill
+  did. At accessibility sizes Edit moves under the name.
+- **Delivery notice** (Nostr key unavailable): unchanged, between the sections.
+- **What you're asking for**: Amount ("Any amount" or the amount), Mint
+  (its name, its host, or "Any mint"), Unit, then Description and Total
+  received when there is one. Each row is its label (`.subheadline`,
+  secondary) over its value (body, primary; money in `amountRow`, tabular
+  with the digit roll), and the whole row is the tap target with the cell's
+  grey press highlight. An editable row ends in a tertiary `chevron.right`;
+  Unit has none when the mint has one unit, and nothing edits while a Nearby
+  payment arrives. No leading icons (The Iconless-Row Rule). The amount
+  display that sat under the QR, and Created, are gone: the Amount row
+  carries the amount, and Request details carries the date.
+- **Request details ›**: a centred `.textLinkButton()` with a small chevron,
+  opening the same Details sheet. A New Request error follows it, in the
+  rows' note type with no glyph, inset to the row text; the section's edge
+  stands in for the notes' hairline.
+- **Copy / New Request**: unchanged, pinned under the soft scroll edge
+  (`safeAreaBar` on iOS 26), with 24 pt after the last line.
+
+The sections are drawn, not a `List`, so they share the QR's scroll view and
+its motion: `Color(.secondarySystemBackground)` on a continuous rounded
+rectangle with the system's grouped corner (26 pt on iOS 26, 10 pt before), 16
+pt from the page edges, text and hairlines (`Color(.separator)`, one pixel)
+inset 16 pt, rows at least 52 pt, measured against a native inset-grouped
+list on the same simulator. No Liquid Glass: they are content. They keep this
+page's bare-canvas rule otherwise: no shadow, no border, nothing nested inside
+a section.
+
+**Motion.** Only the existing roles (`CashuMotion`):
+
+- A section, row, notice or error that arrives or leaves fades while the space
+  it takes opens or closes (`reflow`), uncovered from its top edge in step
+  with the rows below moving (`AnyTransition.inspectorReveal`), and the
+  section's shape and hairlines follow. Nothing slides in from a side, and the
+  page never jumps.
+- A value that changes in place cross-fades on `crossFade` (Mint, Unit, the
+  Nearby overline and name); money rolls its digits on `valueRoll` (Any
+  amount → ₿21, Total received). A chevron that comes or goes fades.
+- New Request cross-fades the code on the same white card, and the values
+  with it; the card never dims.
+- The page appears in place: changes animate only once it is up, so the
+  Nearby row that arrives with the session plays no entrance. No row stagger
+  (retired, §6).
+- Reduce Motion: every one of these is a fade (`reducedFade`), with no
+  uncovering and no roll.
 
 ### On-chain receive status
 
@@ -1552,8 +1631,9 @@ moment — and it is still a system glyph at a system color.
 
 **The CanvasDivider Rule.** Single-canvas detail screens such as Lightning
 Invoice detail use `CanvasDivider` between rows. Raw `Divider()` is legacy.
-There are no card stacks. Home and History transaction activity are an explicit
-carve-out: their rows flow without hairlines, separated by spacing and grouping.
+There are no card stacks (2026-12-18: bar the Cashu Request page's
+inset-grouped sections; see **Cashu Request Inspector**). Home and History
+transaction activity are an explicit carve-out: their rows flow without hairlines, separated by spacing and grouping.
 
 *Carve-out (Settings, 2026-06-28):* the Settings screen and its detail
 subscreens drop hairlines entirely — rows flow on the bare canvas, separated by
@@ -2308,6 +2388,9 @@ drags still scroll, so it adds nothing to either path's cost.
   *The onboarding seed phrase is the one screen with a content container — see
   The Seed Card Exception in §5. It earns it because the card is the
   tap-to-reveal affordance, not decoration. Do not generalize it.*
+  *(2026-12-18: the Cashu Request page's inset-grouped sections are the
+  second, chosen by the user; they are the system's own grouped list, not
+  cards, and stay on that page.)*
 - **Don't** introduce a display font, a serif pairing, or a custom-loaded
   `.otf` **on iOS**. SF system styles only — see §3 for why this is an
   iOS-specific rule and why Android's Geist carve-out (2026-08-03,

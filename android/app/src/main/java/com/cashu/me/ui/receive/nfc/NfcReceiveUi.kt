@@ -2,33 +2,25 @@ package com.cashu.me.ui.receive.nfc
 
 import com.cashu.me.ui.components.findActivity
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.nfc.NfcAdapter
 import android.nfc.cardemulation.CardEmulation
 import android.os.Build
 import android.view.WindowManager
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material3.Icon
@@ -42,12 +34,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -61,18 +56,15 @@ import com.cashu.me.Core.NfcReceive.NfcReceivePhase
 import com.cashu.me.Core.NfcReceive.NfcReceiveState
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.ui.components.PaymentStatusPhase
+import com.cashu.me.ui.components.SegmentItem
+import com.cashu.me.ui.components.morphBlur
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.receive.CashuRequestReceiptRows
 import com.cashu.me.ui.receive.isNfcTransferActive
-import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.quietFade
+import com.cashu.me.ui.theme.quietSizeSpec
 import com.cashu.me.ui.theme.quietSpec
-import com.cashu.me.ui.theme.rememberReducedMotion
 import androidx.compose.runtime.getValue
-
-private const val NfcIndicatorResizeMillis = 220
-private const val NfcIndicatorFadeOutMillis = 90
-private const val NfcIndicatorFadeInMillis = 150
-private const val NfcIndicatorFadeInDelayMillis = 60
 
 @Composable
 fun NfcReceiveLifecycle(
@@ -134,105 +126,158 @@ fun NfcReceiveLifecycle(
     }
 }
 
-@Composable
-fun NfcReceiveIndicator(coordinator: NfcReceiveCoordinator, modifier: Modifier = Modifier) {
-    val state by coordinator.state.collectAsState()
-    NfcReceiveIndicatorContent(state = state, modifier = modifier)
+/** What the Tap segment on a Cashu Request shows. [Hidden] draws nothing. */
+internal enum class TapReceiveLook { Ready, NeedsAmount, NfcOff, NeedsDefaultMint, Hidden }
+
+/**
+ * The Tap segment's look for an NFC [NfcReceivePhase], mapped from the phase
+ * alone, never from the coordinator's message. Null for
+ * [NfcReceivePhase.Inactive], which is the gap between two sessions (the
+ * request was just edited, or the app is coming back to the front): the
+ * segment keeps what it showed. A transfer in progress keeps the ready look,
+ * under the full-screen overlay.
+ */
+internal fun NfcReceivePhase.tapReceiveLook(): TapReceiveLook? = when (this) {
+    NfcReceivePhase.Unavailable -> TapReceiveLook.Hidden
+    NfcReceivePhase.Disabled -> TapReceiveLook.NfcOff
+    NfcReceivePhase.NeedsAmount -> TapReceiveLook.NeedsAmount
+    NfcReceivePhase.NeedsDefaultMint -> TapReceiveLook.NeedsDefaultMint
+    NfcReceivePhase.Inactive -> null
+    NfcReceivePhase.Waiting,
+    NfcReceivePhase.Connected,
+    NfcReceivePhase.Receiving,
+    NfcReceivePhase.Validating,
+    NfcReceivePhase.Redeeming,
+    NfcReceivePhase.Converting,
+    NfcReceivePhase.Success,
+    NfcReceivePhase.Failure -> TapReceiveLook.Ready
 }
 
+/**
+ * The look before this screen's first session has started, from what the
+ * hardware allows ([NfcReceiveCoordinator.availability]) and whether the
+ * request has an amount, so the page opens with the segment it will keep.
+ */
+internal fun tapReceiveLookBeforeSession(availability: NfcReceivePhase, hasAmount: Boolean): TapReceiveLook =
+    when (availability) {
+        NfcReceivePhase.Unavailable -> TapReceiveLook.Hidden
+        NfcReceivePhase.Disabled -> TapReceiveLook.NfcOff
+        else -> if (hasAmount) TapReceiveLook.Ready else TapReceiveLook.NeedsAmount
+    }
+
+/** The line under "Receive by tap" for each look. */
+internal fun TapReceiveLook.supportingLine(): String = when (this) {
+    TapReceiveLook.Ready, TapReceiveLook.Hidden -> TapReceiveCopy.Ready
+    TapReceiveLook.NeedsAmount -> TapReceiveCopy.NeedsAmount
+    TapReceiveLook.NfcOff -> TapReceiveCopy.NfcOff
+    TapReceiveLook.NeedsDefaultMint -> TapReceiveCopy.NeedsDefaultMint
+}
+
+/** The Tap segment's words. Short list lines, no closing period, as Receive's method rows. */
+internal object TapReceiveCopy {
+    const val Title = "Receive by tap"
+    const val Ready = "Ask the sender to hold their phone near yours"
+    const val NeedsAmount = "Add an amount to turn it on"
+    const val NfcOff = "Turn on NFC to use it"
+    const val NeedsDefaultMint = "Choose a default mint to use it"
+}
+
+/**
+ * The Tap segment's look for this request, following [coordinator]. Between
+ * two sessions it keeps the look it had; before the first it starts from the
+ * hardware and the request. [TapReceiveLook.Hidden] when tap isn't [offered].
+ */
 @Composable
-internal fun NfcReceiveIndicatorContent(state: NfcReceiveState, modifier: Modifier = Modifier) {
-    val reducedMotion = rememberReducedMotion()
-    val active = state.phase in setOf(
-        NfcReceivePhase.Waiting,
-        NfcReceivePhase.Connected,
-        NfcReceivePhase.Receiving,
-        NfcReceivePhase.Validating,
-        NfcReceivePhase.Redeeming,
-        NfcReceivePhase.Converting,
+internal fun rememberTapReceiveLook(
+    coordinator: NfcReceiveCoordinator,
+    offered: Boolean,
+    hasAmount: Boolean,
+): TapReceiveLook {
+    val state by coordinator.state.collectAsState()
+    val held = remember { arrayOfNulls<TapReceiveLook>(1) }
+    val look = state.phase.tapReceiveLook()
+        ?: held[0]
+        ?: tapReceiveLookBeforeSession(coordinator.availability(), hasAmount)
+    held[0] = look
+    return if (offered) look else TapReceiveLook.Hidden
+}
+
+/** Opens the system's NFC switch, or the wireless settings where a phone has no NFC page. */
+internal fun Context.openNfcSettings() {
+    runCatching { startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+        .recoverCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+}
+
+/**
+ * "Receive by tap" on a Cashu Request: a 40 dp badge with the NFC glyph, in
+ * ink when a tap would work and in secondary ink otherwise, and a line that
+ * says what to do. The line cross-fades and the badge re-tints when the look
+ * changes. [onClick] makes the whole segment the way to fix it (add an amount,
+ * turn NFC on). While closing, it keeps the last look it showed.
+ */
+@Composable
+internal fun TapReceiveSegment(
+    look: TapReceiveLook,
+    shape: Shape,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val shown = remember { arrayOf(look) }
+    if (look != TapReceiveLook.Hidden) shown[0] = look
+    val current = shown[0]
+    val ready = current == TapReceiveLook.Ready
+    val glyphTint by animateColorAsState(
+        targetValue = if (ready) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = quietSpec(),
+        label = "tap-badge-tint",
     )
-    val indicatorColor by animateColorAsState(
-        targetValue = if (active) CashuTheme.colors.pendingContainer else MaterialTheme.colorScheme.surfaceContainer,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "nfc-indicator-color",
-    )
-    Box(
-        modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(
-            modifier = if (reducedMotion) {
-                Modifier.testTag("nfcReceiveIndicatorSurface")
-            } else {
-                Modifier
-                    .testTag("nfcReceiveIndicatorSurface")
-                    .animateContentSize(
-                        animationSpec = tween(
-                            durationMillis = NfcIndicatorResizeMillis,
-                            easing = FastOutSlowInEasing,
-                        ),
-                        alignment = Alignment.Center,
-                    )
-            },
-            shape = MaterialTheme.shapes.small,
-            color = indicatorColor,
-        ) {
-            Row(
+    SegmentItem(
+        shape = shape,
+        onClick = onClick,
+        modifier = modifier
+            .testTag(TapReceiveSegmentTag)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        leadingContent = {
+            Box(
                 modifier = Modifier
-                    .testTag("nfcReceiveIndicatorContent")
-                    .padding(
-                        horizontal = CashuTheme.spacing.default,
-                        vertical = CashuTheme.spacing.snug,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+                    .size(TapBadgeSize)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Nfc,
                     contentDescription = null,
-                    tint = if (active) CashuTheme.colors.onPendingContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    tint = glyphTint,
+                    modifier = Modifier.size(TapGlyphSize),
                 )
-                AnimatedContent(
-                    targetState = state.phase to (state.message ?: if (active) {
-                        "Ask the sender to hold their phone near yours."
-                    } else {
-                        "Open this request with NFC enabled."
-                    }),
-                    transitionSpec = {
-                        if (reducedMotion) {
-                            (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                        } else {
-                            (
-                                fadeIn(
-                                    tween(
-                                        durationMillis = NfcIndicatorFadeInMillis,
-                                        delayMillis = NfcIndicatorFadeInDelayMillis,
-                                        easing = LinearOutSlowInEasing,
-                                    ),
-                                ) togetherWith fadeOut(
-                                    tween(
-                                        durationMillis = NfcIndicatorFadeOutMillis,
-                                        easing = FastOutLinearInEasing,
-                                    ),
-                                )
-                            ).using(null)
-                        }
-                    },
-                    contentAlignment = Alignment.Center,
-                    label = "nfc-indicator-content",
-                ) { (_, line) ->
-                    Text(
-                        text = line,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
             }
-        }
+        },
+        supportingContent = {
+            AnimatedContent(
+                targetState = current.supportingLine(),
+                transitionSpec = { quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
+                label = "tap-line",
+            ) { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = morphBlur(),
+                )
+            }
+        },
+    ) {
+        Text(
+            text = TapReceiveCopy.Title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
+
+internal const val TapReceiveSegmentTag = "nfcReceiveSegment"
+private val TapBadgeSize = 40.dp
+private val TapGlyphSize = 24.dp
 
 @Composable
 fun NfcReceiveOverlay(

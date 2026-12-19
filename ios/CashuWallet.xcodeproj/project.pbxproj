@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AD5E00000000000000000006 /* CashuRequestInspectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5E00000000000000000005 /* CashuRequestInspectorTests.swift */; };
+		AD5E00000000000000000004 /* CashuRequestCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5E00000000000000000003 /* CashuRequestCatalogView.swift */; };
+		AD5E00000000000000000002 /* CashuRequestInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5E00000000000000000001 /* CashuRequestInspector.swift */; };
 		428000000000000000000001 /* NDEFTextRecordTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 428000000000000000000002 /* NDEFTextRecordTests.swift */; };
 		0CDDC2436692F1886D7CD29A /* MintPickerRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14B9795059FDE9BAEE232693 /* MintPickerRow.swift */; };
 		60E000177DBCB05DF08580F0 /* RestoreStagedMintRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */; };
@@ -168,6 +171,7 @@
 		E32692A9480E3C49BBF13F46 /* CashuTextRole.swift in Sources */ = {isa = PBXBuildFile; fileRef = D524F7B6EDC481010F7CDA63 /* CashuTextRole.swift */; };
 		CM00000000000001 /* CashuMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = CM00000000000011 /* CashuMotion.swift */; };
 		DD00000000000021 /* ComponentCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD00000000000020 /* ComponentCatalogView.swift */; };
+		693D7F582CF45BC09A125F2E /* NearbyCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9763CB63538DE1CE87E26FA1 /* NearbyCatalogView.swift */; };
 		EE00000000000002 /* WalletStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000012 /* WalletStore.swift */; };
 		EE00000000000003 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000013 /* SettingsStore.swift */; };
 		EE00000000000004 /* TokenParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000014 /* TokenParser.swift */; };
@@ -241,6 +245,51 @@
 		E8BB72035E264FAC92F29D6D /* WalletManager+SendRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85948366C3C542BC933C6CB2 /* WalletManager+SendRecovery.swift */; };
 		7BE613C981CB48E585C01B16 /* PendingSendRecoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */; };
 		B68EE599C9A64E3A9BDCB756 /* PendingSendRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C68F59F7A7AB4D16BAC0CFDB /* PendingSendRecoveryTests.swift */; };
+		322D57EA00332D8E2D5B05C2 /* BitchatHex.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7FCA44E501A846950D4A42 /* BitchatHex.swift */; };
+		F0AA741A72CD8BE8E840B425 /* BitchatPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9439F91C1A3D1FB4683FC7B9 /* BitchatPacket.swift */; };
+		8FB425072D3CDC3C285E15E0 /* BinaryProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADA051FB7BF32F37FC426D83 /* BinaryProtocol.swift */; };
+		D3B36398A0FCBB3D375163DE /* FragmentCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A90E665613B24A9E4468299 /* FragmentCodec.swift */; };
+		8FEAD737B89AEB41C0973CE0 /* IdentityAnnouncement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00477228DA737AC4130F140E /* IdentityAnnouncement.swift */; };
+		F34C067B3CE408E68D5815B2 /* CashuWirePayloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70A9B53F21BD71095CF78A1 /* CashuWirePayloads.swift */; };
+		F029E7225E4FF671D04648A7 /* Nut18BitchatCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = D31678243349219A5F5F4F87 /* Nut18BitchatCodec.swift */; };
+		366EFD7C4415970FEA8CBE54 /* BitchatDefaultNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93421C71987E7019197EC907 /* BitchatDefaultNames.swift */; };
+		8638B4B353D089C96D228708 /* NearbyEmojiCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E56E4C15D0857CAD3600BF56 /* NearbyEmojiCode.swift */; };
+		64DD0F1D8180B92A808165F3 /* BitchatIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96B2036E84FBB25BA5E47964 /* BitchatIdentity.swift */; };
+		3868B0585DFD700D6111EBF4 /* NoiseXXHandshake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 780FCB715E7E85B9BDA01D98 /* NoiseXXHandshake.swift */; };
+		5153C89141946CA7228C8B29 /* NoiseSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D8611FD87A4EE24614B4D36 /* NoiseSessionManager.swift */; };
+		1122FFBA4C624D841AF10C59 /* RememberedPeerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63EBA2C3C843B8EA1D0A2499 /* RememberedPeerStore.swift */; };
+		4D4AF2F29E9E427DD3ED047D /* BitchatBleConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6D2B54D911C484CEB33D973 /* BitchatBleConstants.swift */; };
+		451425F8FCC4DB17A1721966 /* MeshTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73DD40DDA8A4D9F17C64C70A /* MeshTransport.swift */; };
+		B8D4A7EF4F74237A2F516100 /* RetryingPacketSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA08B953DCF3342CB3628F41 /* RetryingPacketSender.swift */; };
+		6372861F617AE81A71B26F93 /* CoreBluetoothMeshTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE7AEB2CC83E989731038EC6 /* CoreBluetoothMeshTransport.swift */; };
+		B49C81E673B5BE45C80A0B5F /* MeshPacketRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52A42DB0C7989FC36BFC605 /* MeshPacketRouter.swift */; };
+		8A0445B35AEF82B21766B98B /* BitchatPayModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ADCDCE145ED284523FBF70E /* BitchatPayModels.swift */; };
+		DAD352E9CF43FD3EC192BD76 /* BitchatReceiveSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B2277E3CB51718C1CB4C7F6 /* BitchatReceiveSession.swift */; };
+		3C7F4071CAD9DD0E41B727EE /* BitchatSendSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D4ACE52B1D62B6B382DCA86 /* BitchatSendSession.swift */; };
+		F43DB742CCB6150EDCF6BF9D /* BitchatBluetoothAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF6557F9278C79416038A942 /* BitchatBluetoothAvailability.swift */; };
+		AD1FCB30525A47A3DE9EB8E6 /* BitchatReceiveTerms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10DD56453D5715D8FA19C35C /* BitchatReceiveTerms.swift */; };
+		72F3576EF2A6422F09B5D1B8 /* WalletManager+Nearby.swift in Sources */ = {isa = PBXBuildFile; fileRef = F123836E1CBB140F81AA1566 /* WalletManager+Nearby.swift */; };
+		CBA6E83AAC9913C515A8F708 /* BitchatPaymentCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82CF23364DFAB12EB1B6B059 /* BitchatPaymentCoordinator.swift */; };
+		FE3C3E05DC1C96FABE8AFA9A /* NearbyIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55F6075BFF0B02511ADB16DE /* NearbyIcon.swift */; };
+		88433307061DE219EE2778B2 /* NearbyCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 369854B6126FC66E630C315E /* NearbyCopy.swift */; };
+		BF8B89C8193727094E643793 /* NearbyPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42FC0A7FDC52609D38A08C91 /* NearbyPresentation.swift */; };
+		BDB36A1B399EF6B1066209A7 /* NearbyNameField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A999E63C1FD1DB48EA6849EC /* NearbyNameField.swift */; };
+		B73840B70665B23711E5726E /* NearbyTrustViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9569067E60187736C185D43F /* NearbyTrustViews.swift */; };
+		0D0D28F21B56F6C2348080CE /* NearbyRadarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C87BA2F145B7AC3E4277DF04 /* NearbyRadarView.swift */; };
+		E1B12814AEECAA7602B07C96 /* NearbyEmojiCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976BCEC0188699E3EE22602F /* NearbyEmojiCheckView.swift */; };
+		A73C57B798EAB9A9CCE703D4 /* NearbySetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AEF6841CC9EFF442FA11D7B /* NearbySetupView.swift */; };
+		E10B55CA7127E03401AAF890 /* NearbyListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6032B940F52EDD5C2057B5CA /* NearbyListView.swift */; };
+		96FD184CEAF7F21DB51882D9 /* NearbyPayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B11BE94EDF5C589B7D9289A /* NearbyPayView.swift */; };
+		3990B98A85FE9B6E70C70B4C /* NearbyStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 013CB9FB5043AE2A3289455B /* NearbyStatusView.swift */; };
+		A6599638884F259004B94D8F /* NearbyPaySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16FD35746A649D6E6C89DA5 /* NearbyPaySheet.swift */; };
+		61749CEB0CAD2AD7B318C8E1 /* NearbyReceiveViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7BA49C455B570C30CD434DA /* NearbyReceiveViews.swift */; };
+		5D18B734E28B7581F92F09C4 /* NearbyPaymentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9C8117BDD4596432151CF34 /* NearbyPaymentsView.swift */; };
+		F185FFB80CB1F30E09B7AA02 /* BitchatDefaultNamesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BCC306833B0848F814AE9E7 /* BitchatDefaultNamesTests.swift */; };
+		1269D4491ADDA6FADE76B2FE /* BitchatProtocolAndCryptoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B469A46EAFB1F2AC96595C16 /* BitchatProtocolAndCryptoTests.swift */; };
+		1F4D74A67F8432BB9FCECF5C /* RememberedPeerStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 248D7A06F55BC42513E5443A /* RememberedPeerStoreTests.swift */; };
+		76016BCC6A9737F7D634FB1F /* BitchatEndToEndSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 546B9FEFA075DC4B4B786B67 /* BitchatEndToEndSessionTests.swift */; };
+		AFB64AF703D89C1CF5AB612C /* NearbyPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB32FB2AECC09901D07F5AF0 /* NearbyPresentationTests.swift */; };
+		856C5FBC318B9A84C2B45EB3 /* NearbyEmojiCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABAD117993C5853BB2D5B9CF /* NearbyEmojiCodeTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -261,6 +310,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		AD5E00000000000000000005 /* CashuRequestInspectorTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CashuRequestInspectorTests.swift; path = CashuWalletTests/CashuRequestInspectorTests.swift; sourceTree = "<group>"; };
+		AD5E00000000000000000003 /* CashuRequestCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuRequestCatalogView.swift; sourceTree = "<group>"; };
+		AD5E00000000000000000001 /* CashuRequestInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuRequestInspector.swift; sourceTree = "<group>"; };
 		428000000000000000000002 /* NDEFTextRecordTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/NDEFTextRecordTests.swift; sourceTree = "<group>"; };
 		14B9795059FDE9BAEE232693 /* MintPickerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintPickerRow.swift; sourceTree = "<group>"; };
 		6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreStagedMintRow.swift; sourceTree = "<group>"; };
@@ -419,6 +471,7 @@
 		PK00000000000013 /* PrivateKeyEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateKeyEntry.swift; sourceTree = "<group>"; };
 		AC5100000000000000000002 /* ActionConfirmationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionConfirmationSheet.swift; sourceTree = "<group>"; };
 		DD00000000000020 /* ComponentCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentCatalogView.swift; sourceTree = "<group>"; };
+		9763CB63538DE1CE87E26FA1 /* NearbyCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyCatalogView.swift; sourceTree = "<group>"; };
 		EE00000000000012 /* WalletStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletStore.swift; sourceTree = "<group>"; };
 		EE00000000000013 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		EE00000000000014 /* TokenParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenParser.swift; sourceTree = "<group>"; };
@@ -495,6 +548,51 @@
 		85948366C3C542BC933C6CB2 /* WalletManager+SendRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WalletManager+SendRecovery.swift"; path = "CashuWallet/Core/Wallet/WalletManager+SendRecovery.swift"; sourceTree = "<group>"; };
 		47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PendingSendRecoveryView.swift; path = "CashuWallet/Views/Send/PendingSendRecoveryView.swift"; sourceTree = "<group>"; };
 		C68F59F7A7AB4D16BAC0CFDB /* PendingSendRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PendingSendRecoveryTests.swift; path = "CashuWalletTests/PendingSendRecoveryTests.swift"; sourceTree = "<group>"; };
+		BC7FCA44E501A846950D4A42 /* BitchatHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatHex.swift; sourceTree = "<group>"; };
+		9439F91C1A3D1FB4683FC7B9 /* BitchatPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatPacket.swift; sourceTree = "<group>"; };
+		ADA051FB7BF32F37FC426D83 /* BinaryProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BinaryProtocol.swift; sourceTree = "<group>"; };
+		9A90E665613B24A9E4468299 /* FragmentCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FragmentCodec.swift; sourceTree = "<group>"; };
+		00477228DA737AC4130F140E /* IdentityAnnouncement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityAnnouncement.swift; sourceTree = "<group>"; };
+		C70A9B53F21BD71095CF78A1 /* CashuWirePayloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWirePayloads.swift; sourceTree = "<group>"; };
+		D31678243349219A5F5F4F87 /* Nut18BitchatCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nut18BitchatCodec.swift; sourceTree = "<group>"; };
+		93421C71987E7019197EC907 /* BitchatDefaultNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatDefaultNames.swift; sourceTree = "<group>"; };
+		E56E4C15D0857CAD3600BF56 /* NearbyEmojiCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyEmojiCode.swift; sourceTree = "<group>"; };
+		96B2036E84FBB25BA5E47964 /* BitchatIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatIdentity.swift; sourceTree = "<group>"; };
+		780FCB715E7E85B9BDA01D98 /* NoiseXXHandshake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoiseXXHandshake.swift; sourceTree = "<group>"; };
+		7D8611FD87A4EE24614B4D36 /* NoiseSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoiseSessionManager.swift; sourceTree = "<group>"; };
+		63EBA2C3C843B8EA1D0A2499 /* RememberedPeerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RememberedPeerStore.swift; sourceTree = "<group>"; };
+		B6D2B54D911C484CEB33D973 /* BitchatBleConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatBleConstants.swift; sourceTree = "<group>"; };
+		73DD40DDA8A4D9F17C64C70A /* MeshTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshTransport.swift; sourceTree = "<group>"; };
+		FA08B953DCF3342CB3628F41 /* RetryingPacketSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetryingPacketSender.swift; sourceTree = "<group>"; };
+		AE7AEB2CC83E989731038EC6 /* CoreBluetoothMeshTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreBluetoothMeshTransport.swift; sourceTree = "<group>"; };
+		B52A42DB0C7989FC36BFC605 /* MeshPacketRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshPacketRouter.swift; sourceTree = "<group>"; };
+		8ADCDCE145ED284523FBF70E /* BitchatPayModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatPayModels.swift; sourceTree = "<group>"; };
+		5B2277E3CB51718C1CB4C7F6 /* BitchatReceiveSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatReceiveSession.swift; sourceTree = "<group>"; };
+		1D4ACE52B1D62B6B382DCA86 /* BitchatSendSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatSendSession.swift; sourceTree = "<group>"; };
+		FF6557F9278C79416038A942 /* BitchatBluetoothAvailability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatBluetoothAvailability.swift; sourceTree = "<group>"; };
+		10DD56453D5715D8FA19C35C /* BitchatReceiveTerms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatReceiveTerms.swift; sourceTree = "<group>"; };
+		F123836E1CBB140F81AA1566 /* WalletManager+Nearby.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+Nearby.swift"; sourceTree = "<group>"; };
+		82CF23364DFAB12EB1B6B059 /* BitchatPaymentCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatPaymentCoordinator.swift; sourceTree = "<group>"; };
+		55F6075BFF0B02511ADB16DE /* NearbyIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyIcon.swift; sourceTree = "<group>"; };
+		369854B6126FC66E630C315E /* NearbyCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyCopy.swift; sourceTree = "<group>"; };
+		42FC0A7FDC52609D38A08C91 /* NearbyPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPresentation.swift; sourceTree = "<group>"; };
+		A999E63C1FD1DB48EA6849EC /* NearbyNameField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyNameField.swift; sourceTree = "<group>"; };
+		9569067E60187736C185D43F /* NearbyTrustViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyTrustViews.swift; sourceTree = "<group>"; };
+		C87BA2F145B7AC3E4277DF04 /* NearbyRadarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyRadarView.swift; sourceTree = "<group>"; };
+		976BCEC0188699E3EE22602F /* NearbyEmojiCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyEmojiCheckView.swift; sourceTree = "<group>"; };
+		0AEF6841CC9EFF442FA11D7B /* NearbySetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbySetupView.swift; sourceTree = "<group>"; };
+		6032B940F52EDD5C2057B5CA /* NearbyListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyListView.swift; sourceTree = "<group>"; };
+		0B11BE94EDF5C589B7D9289A /* NearbyPayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPayView.swift; sourceTree = "<group>"; };
+		013CB9FB5043AE2A3289455B /* NearbyStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyStatusView.swift; sourceTree = "<group>"; };
+		A16FD35746A649D6E6C89DA5 /* NearbyPaySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPaySheet.swift; sourceTree = "<group>"; };
+		A7BA49C455B570C30CD434DA /* NearbyReceiveViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyReceiveViews.swift; sourceTree = "<group>"; };
+		B9C8117BDD4596432151CF34 /* NearbyPaymentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPaymentsView.swift; sourceTree = "<group>"; };
+		3BCC306833B0848F814AE9E7 /* BitchatDefaultNamesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatDefaultNamesTests.swift; sourceTree = "<group>"; };
+		B469A46EAFB1F2AC96595C16 /* BitchatProtocolAndCryptoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatProtocolAndCryptoTests.swift; sourceTree = "<group>"; };
+		248D7A06F55BC42513E5443A /* RememberedPeerStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RememberedPeerStoreTests.swift; sourceTree = "<group>"; };
+		546B9FEFA075DC4B4B786B67 /* BitchatEndToEndSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatEndToEndSessionTests.swift; sourceTree = "<group>"; };
+		FB32FB2AECC09901D07F5AF0 /* NearbyPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPresentationTests.swift; sourceTree = "<group>"; };
+		ABAD117993C5853BB2D5B9CF /* NearbyEmojiCodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyEmojiCodeTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -530,6 +628,7 @@
 		172BA94269E4241413C46309 /* CashuWalletTests */ = {
 			isa = PBXGroup;
 			children = (
+				03D544F8A3240A478911D900 /* Bitchat */,
 				C68F59F7A7AB4D16BAC0CFDB /* PendingSendRecoveryTests.swift */,
 				323A00000000000000000002 /* PriceServiceTests.swift */,
 				F1CF8C0C2E1379BCD23CF8C6 /* IntegrationTestBase.swift */,
@@ -566,6 +665,7 @@
 				C42200000000000000000002 /* NostrKeysTests.swift */,
 				C41000000000000000000004 /* nostr-inbox.json */,
 				C0A100000000000000000001 /* CashuRequestPaymentObservationTests.swift */,
+				AD5E00000000000000000005 /* CashuRequestInspectorTests.swift */,
 				T1B000000000000E /* CrashReportSanitizerTests.swift */,
 				T1B000000000000F /* HistorySearchTests.swift */,
 				AV00000000000012 /* AppVersionTests.swift */,
@@ -613,6 +713,7 @@
 		4100000000000001 /* CashuWallet */ = {
 			isa = PBXGroup;
 			children = (
+				C2EC69F96D0240DC57F0F769 /* BitchatPay */,
 				4200000000000001 /* App */,
 				4200000000000002 /* Core */,
 				4200000000000003 /* Models */,
@@ -646,6 +747,7 @@
 		4200000000000002 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				1544891597207A4646EF28E2 /* Bitchat */,
 				72AF0EF42FEF2300001AD6AC /* SentryService.swift */,
 				AA00000000000020 /* Protocols */,
 				AA00000000000021 /* Navigation */,
@@ -700,6 +802,7 @@
 		4200000000000004 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				5649ACC0C98B8EA96D36B80E /* Bitchat */,
 				4300000000000001 /* Main */,
 				4300000000000002 /* Receive */,
 				4300000000000003 /* Send */,
@@ -741,6 +844,7 @@
 				2100000000000009 /* ReceiveView.swift */,
 				210000000000000A /* ReceiveLightningView.swift */,
 				AC00000000000008 /* CashuRequestDetailView.swift */,
+				AD5E00000000000000000001 /* CashuRequestInspector.swift */,
 				AC0000000000000A /* CashuRequestMintPickerSheet.swift */,
 				AC0000000000000B /* CashuRequestAmountPickerSheet.swift */,
 				AC0000000000000D /* ReusableOfferDescriptionSheet.swift */,
@@ -785,6 +889,7 @@
 		4300000000000006 /* Settings */ = {
 			isa = PBXGroup;
 			children = (
+				B9C8117BDD4596432151CF34 /* NearbyPaymentsView.swift */,
 				210000000000000E /* SettingsView.swift */,
 				CC00000000000012 /* BackupSettingsSection.swift */,
 				EC7F477F6FD345FCB144F398 /* RecoverDepositView.swift */,
@@ -803,6 +908,8 @@
 			isa = PBXGroup;
 			children = (
 				DD00000000000020 /* ComponentCatalogView.swift */,
+				9763CB63538DE1CE87E26FA1 /* NearbyCatalogView.swift */,
+				AD5E00000000000000000003 /* CashuRequestCatalogView.swift */,
 			);
 			path = Debug;
 			sourceTree = "<group>";
@@ -1032,6 +1139,118 @@
 			path = Components;
 			sourceTree = "<group>";
 		};
+		C2EC69F96D0240DC57F0F769 /* BitchatPay */ = {
+			isa = PBXGroup;
+			children = (
+				D1C48BEA1D90FA121448596A /* BLE */,
+				BD830E3E24C4C3E179506F9A /* Crypto */,
+				BB2B07FAB7C7B6B9284672A3 /* Protocol */,
+				9E472855C14789E89492407A /* Session */,
+				A7F162DBE257F57E5FF2B2B4 /* Store */,
+			);
+			path = BitchatPay;
+			sourceTree = "<group>";
+		};
+		D1C48BEA1D90FA121448596A /* BLE */ = {
+			isa = PBXGroup;
+			children = (
+				B6D2B54D911C484CEB33D973 /* BitchatBleConstants.swift */,
+				73DD40DDA8A4D9F17C64C70A /* MeshTransport.swift */,
+				FA08B953DCF3342CB3628F41 /* RetryingPacketSender.swift */,
+				AE7AEB2CC83E989731038EC6 /* CoreBluetoothMeshTransport.swift */,
+				B52A42DB0C7989FC36BFC605 /* MeshPacketRouter.swift */,
+			);
+			path = BLE;
+			sourceTree = "<group>";
+		};
+		BD830E3E24C4C3E179506F9A /* Crypto */ = {
+			isa = PBXGroup;
+			children = (
+				93421C71987E7019197EC907 /* BitchatDefaultNames.swift */,
+				E56E4C15D0857CAD3600BF56 /* NearbyEmojiCode.swift */,
+				96B2036E84FBB25BA5E47964 /* BitchatIdentity.swift */,
+				780FCB715E7E85B9BDA01D98 /* NoiseXXHandshake.swift */,
+				7D8611FD87A4EE24614B4D36 /* NoiseSessionManager.swift */,
+			);
+			path = Crypto;
+			sourceTree = "<group>";
+		};
+		BB2B07FAB7C7B6B9284672A3 /* Protocol */ = {
+			isa = PBXGroup;
+			children = (
+				BC7FCA44E501A846950D4A42 /* BitchatHex.swift */,
+				9439F91C1A3D1FB4683FC7B9 /* BitchatPacket.swift */,
+				ADA051FB7BF32F37FC426D83 /* BinaryProtocol.swift */,
+				9A90E665613B24A9E4468299 /* FragmentCodec.swift */,
+				00477228DA737AC4130F140E /* IdentityAnnouncement.swift */,
+				C70A9B53F21BD71095CF78A1 /* CashuWirePayloads.swift */,
+				D31678243349219A5F5F4F87 /* Nut18BitchatCodec.swift */,
+			);
+			path = Protocol;
+			sourceTree = "<group>";
+		};
+		9E472855C14789E89492407A /* Session */ = {
+			isa = PBXGroup;
+			children = (
+				8ADCDCE145ED284523FBF70E /* BitchatPayModels.swift */,
+				5B2277E3CB51718C1CB4C7F6 /* BitchatReceiveSession.swift */,
+				1D4ACE52B1D62B6B382DCA86 /* BitchatSendSession.swift */,
+			);
+			path = Session;
+			sourceTree = "<group>";
+		};
+		A7F162DBE257F57E5FF2B2B4 /* Store */ = {
+			isa = PBXGroup;
+			children = (
+				63EBA2C3C843B8EA1D0A2499 /* RememberedPeerStore.swift */,
+			);
+			path = Store;
+			sourceTree = "<group>";
+		};
+		1544891597207A4646EF28E2 /* Bitchat */ = {
+			isa = PBXGroup;
+			children = (
+				FF6557F9278C79416038A942 /* BitchatBluetoothAvailability.swift */,
+				10DD56453D5715D8FA19C35C /* BitchatReceiveTerms.swift */,
+				F123836E1CBB140F81AA1566 /* WalletManager+Nearby.swift */,
+				82CF23364DFAB12EB1B6B059 /* BitchatPaymentCoordinator.swift */,
+			);
+			path = Bitchat;
+			sourceTree = "<group>";
+		};
+		5649ACC0C98B8EA96D36B80E /* Bitchat */ = {
+			isa = PBXGroup;
+			children = (
+				55F6075BFF0B02511ADB16DE /* NearbyIcon.swift */,
+				369854B6126FC66E630C315E /* NearbyCopy.swift */,
+				42FC0A7FDC52609D38A08C91 /* NearbyPresentation.swift */,
+				A999E63C1FD1DB48EA6849EC /* NearbyNameField.swift */,
+				9569067E60187736C185D43F /* NearbyTrustViews.swift */,
+				C87BA2F145B7AC3E4277DF04 /* NearbyRadarView.swift */,
+				976BCEC0188699E3EE22602F /* NearbyEmojiCheckView.swift */,
+				0AEF6841CC9EFF442FA11D7B /* NearbySetupView.swift */,
+				6032B940F52EDD5C2057B5CA /* NearbyListView.swift */,
+				0B11BE94EDF5C589B7D9289A /* NearbyPayView.swift */,
+				013CB9FB5043AE2A3289455B /* NearbyStatusView.swift */,
+				A16FD35746A649D6E6C89DA5 /* NearbyPaySheet.swift */,
+				A7BA49C455B570C30CD434DA /* NearbyReceiveViews.swift */,
+			);
+			path = Bitchat;
+			sourceTree = "<group>";
+		};
+		03D544F8A3240A478911D900 /* Bitchat */ = {
+			isa = PBXGroup;
+			children = (
+				3BCC306833B0848F814AE9E7 /* BitchatDefaultNamesTests.swift */,
+				B469A46EAFB1F2AC96595C16 /* BitchatProtocolAndCryptoTests.swift */,
+				248D7A06F55BC42513E5443A /* RememberedPeerStoreTests.swift */,
+				546B9FEFA075DC4B4B786B67 /* BitchatEndToEndSessionTests.swift */,
+				FB32FB2AECC09901D07F5AF0 /* NearbyPresentationTests.swift */,
+				ABAD117993C5853BB2D5B9CF /* NearbyEmojiCodeTests.swift */,
+			);
+			path = "CashuWalletTests/Bitchat";
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -1189,6 +1408,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F185FFB80CB1F30E09B7AA02 /* BitchatDefaultNamesTests.swift in Sources */,
+				1269D4491ADDA6FADE76B2FE /* BitchatProtocolAndCryptoTests.swift in Sources */,
+				1F4D74A67F8432BB9FCECF5C /* RememberedPeerStoreTests.swift in Sources */,
+				76016BCC6A9737F7D634FB1F /* BitchatEndToEndSessionTests.swift in Sources */,
+				AFB64AF703D89C1CF5AB612C /* NearbyPresentationTests.swift in Sources */,
+				856C5FBC318B9A84C2B45EB3 /* NearbyEmojiCodeTests.swift in Sources */,
 				B68EE599C9A64E3A9BDCB756 /* PendingSendRecoveryTests.swift in Sources */,
 				323A00000000000000000001 /* PriceServiceTests.swift in Sources */,
 				BF36C01CE0AB810E1B462448 /* IntegrationTestBase.swift in Sources */,
@@ -1224,6 +1449,7 @@
 				C41000000000000000000001 /* CDKCashuRequestInboxTests.swift in Sources */,
 				C42200000000000000000001 /* NostrKeysTests.swift in Sources */,
 				C0A100000000000000000002 /* CashuRequestPaymentObservationTests.swift in Sources */,
+				AD5E00000000000000000006 /* CashuRequestInspectorTests.swift in Sources */,
 				T2B000000000000E /* CrashReportSanitizerTests.swift in Sources */,
 				T2B000000000000F /* HistorySearchTests.swift in Sources */,
 				AV00000000000002 /* AppVersionTests.swift in Sources */,
@@ -1254,6 +1480,45 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				322D57EA00332D8E2D5B05C2 /* BitchatHex.swift in Sources */,
+				F0AA741A72CD8BE8E840B425 /* BitchatPacket.swift in Sources */,
+				8FB425072D3CDC3C285E15E0 /* BinaryProtocol.swift in Sources */,
+				D3B36398A0FCBB3D375163DE /* FragmentCodec.swift in Sources */,
+				8FEAD737B89AEB41C0973CE0 /* IdentityAnnouncement.swift in Sources */,
+				F34C067B3CE408E68D5815B2 /* CashuWirePayloads.swift in Sources */,
+				F029E7225E4FF671D04648A7 /* Nut18BitchatCodec.swift in Sources */,
+				366EFD7C4415970FEA8CBE54 /* BitchatDefaultNames.swift in Sources */,
+				8638B4B353D089C96D228708 /* NearbyEmojiCode.swift in Sources */,
+				64DD0F1D8180B92A808165F3 /* BitchatIdentity.swift in Sources */,
+				3868B0585DFD700D6111EBF4 /* NoiseXXHandshake.swift in Sources */,
+				5153C89141946CA7228C8B29 /* NoiseSessionManager.swift in Sources */,
+				1122FFBA4C624D841AF10C59 /* RememberedPeerStore.swift in Sources */,
+				4D4AF2F29E9E427DD3ED047D /* BitchatBleConstants.swift in Sources */,
+				451425F8FCC4DB17A1721966 /* MeshTransport.swift in Sources */,
+				B8D4A7EF4F74237A2F516100 /* RetryingPacketSender.swift in Sources */,
+				6372861F617AE81A71B26F93 /* CoreBluetoothMeshTransport.swift in Sources */,
+				B49C81E673B5BE45C80A0B5F /* MeshPacketRouter.swift in Sources */,
+				8A0445B35AEF82B21766B98B /* BitchatPayModels.swift in Sources */,
+				DAD352E9CF43FD3EC192BD76 /* BitchatReceiveSession.swift in Sources */,
+				3C7F4071CAD9DD0E41B727EE /* BitchatSendSession.swift in Sources */,
+				F43DB742CCB6150EDCF6BF9D /* BitchatBluetoothAvailability.swift in Sources */,
+				AD1FCB30525A47A3DE9EB8E6 /* BitchatReceiveTerms.swift in Sources */,
+				72F3576EF2A6422F09B5D1B8 /* WalletManager+Nearby.swift in Sources */,
+				CBA6E83AAC9913C515A8F708 /* BitchatPaymentCoordinator.swift in Sources */,
+				FE3C3E05DC1C96FABE8AFA9A /* NearbyIcon.swift in Sources */,
+				88433307061DE219EE2778B2 /* NearbyCopy.swift in Sources */,
+				BF8B89C8193727094E643793 /* NearbyPresentation.swift in Sources */,
+				BDB36A1B399EF6B1066209A7 /* NearbyNameField.swift in Sources */,
+				B73840B70665B23711E5726E /* NearbyTrustViews.swift in Sources */,
+				0D0D28F21B56F6C2348080CE /* NearbyRadarView.swift in Sources */,
+				E1B12814AEECAA7602B07C96 /* NearbyEmojiCheckView.swift in Sources */,
+				A73C57B798EAB9A9CCE703D4 /* NearbySetupView.swift in Sources */,
+				E10B55CA7127E03401AAF890 /* NearbyListView.swift in Sources */,
+				96FD184CEAF7F21DB51882D9 /* NearbyPayView.swift in Sources */,
+				3990B98A85FE9B6E70C70B4C /* NearbyStatusView.swift in Sources */,
+				A6599638884F259004B94D8F /* NearbyPaySheet.swift in Sources */,
+				61749CEB0CAD2AD7B318C8E1 /* NearbyReceiveViews.swift in Sources */,
+				5D18B734E28B7581F92F09C4 /* NearbyPaymentsView.swift in Sources */,
 				7BE613C981CB48E585C01B16 /* PendingSendRecoveryView.swift in Sources */,
 				E8BB72035E264FAC92F29D6D /* WalletManager+SendRecovery.swift in Sources */,
 				0AEC8ED59550495580115680 /* PendingSendRecovery.swift in Sources */,
@@ -1378,6 +1643,8 @@
 				PK00000000000003 /* PrivateKeyEntry.swift in Sources */,
 				AC5100000000000000000001 /* ActionConfirmationSheet.swift in Sources */,
 				DD00000000000021 /* ComponentCatalogView.swift in Sources */,
+				693D7F582CF45BC09A125F2E /* NearbyCatalogView.swift in Sources */,
+				AD5E00000000000000000004 /* CashuRequestCatalogView.swift in Sources */,
 				EE00000000000004 /* TokenParser.swift in Sources */,
 				EE00000000000005 /* AmountFormatter.swift in Sources */,
 				AV00000000000001 /* AppVersion.swift in Sources */,
@@ -1403,6 +1670,7 @@
 				AB0000000000000C /* NostrMintBackupService.swift in Sources */,
 				AB00000000000007 /* CashuRequestListener.swift in Sources */,
 				AB00000000000008 /* CashuRequestDetailView.swift in Sources */,
+				AD5E00000000000000000002 /* CashuRequestInspector.swift in Sources */,
 				AB0000000000000A /* CashuRequestMintPickerSheet.swift in Sources */,
 				AB0000000000000B /* CashuRequestAmountPickerSheet.swift in Sources */,
 				AB0000000000000D /* ReusableOfferDescriptionSheet.swift in Sources */,
@@ -1602,6 +1870,7 @@
 				INFOPLIST_FILE = CashuWallet/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Cashu;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Hold your iPhone near a payment terminal or NFC tag to send Cashu ecash.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Cashu Wallet uses Bluetooth to find and pay people nearby.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Camera is used to scan QR codes for receiving ecash tokens and Lightning invoices.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Cashu Wallet uses Face ID to unlock the app and protect your funds.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
@@ -1641,6 +1910,7 @@
 				INFOPLIST_FILE = CashuWallet/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Cashu;
 				INFOPLIST_KEY_NFCReaderUsageDescription = "Hold your iPhone near a payment terminal or NFC tag to send Cashu ecash.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Cashu Wallet uses Bluetooth to find and pay people nearby.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Camera is used to scan QR codes for receiving ecash tokens and Lightning invoices.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Cashu Wallet uses Face ID to unlock the app and protect your funds.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;

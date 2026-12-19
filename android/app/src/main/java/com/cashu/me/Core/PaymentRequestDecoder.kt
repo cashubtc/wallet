@@ -1,6 +1,8 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
+import com.cashu.me.bitchat.protocol.Nut18BitchatTransport
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.PaymentType as CdkPaymentType
 import org.cashudevkit.decodeInvoice
@@ -15,6 +17,7 @@ data class CashuPaymentRequestSummary(
     val unit: String? = null,
     val description: String? = null,
     val mints: List<String> = emptyList(),
+    val bitchatTransport: Nut18BitchatTransport? = null,
 ) {
     val isSatUnit: Boolean get() = unit?.lowercase() == null || unit.lowercase() == "sat"
 }
@@ -254,6 +257,7 @@ object PaymentRequestDecoder {
     fun cashuPaymentRequestSummary(raw: String): CashuPaymentRequestSummary? {
         val encoded = encodedCashuPaymentRequest(raw) ?: return null
         val cdkEncoded = cdkCompatibleCashuPaymentRequest(encoded) ?: encoded
+        val bitchatTransport = Nut18BitchatCodec.decodeRequest(encoded)?.bitchatTransport
         runCatching { decodePaymentRequest(cdkEncoded) }.getOrNull()?.let { request ->
             return CashuPaymentRequestSummary(
                 encoded = cdkEncoded,
@@ -261,9 +265,10 @@ object PaymentRequestDecoder {
                 unit = request.unit()?.toDomainUnit(),
                 description = request.description(),
                 mints = request.mints(),
+                bitchatTransport = bitchatTransport,
             )
         }
-        return legacyCreqASummary(cdkEncoded)
+        return legacyCreqASummary(cdkEncoded)?.copy(bitchatTransport = bitchatTransport)
     }
 
     private fun decodedLightningRequest(raw: String): PaymentRequestDecodeResult? {
@@ -398,15 +403,22 @@ object PaymentRequestDecoder {
     private class CborReader(private val bytes: ByteArray) {
         private var position = 0
 
-        fun readValue(): CborValue {
+        fun readValue(depth: Int = 0): CborValue {
+            require(depth <= MAX_CBOR_DEPTH) { "CBOR nesting depth exceeded." }
             val initial = readByte()
             val major = initial shr 5
             val additional = initial and 0x1F
             return when (major) {
-                0 -> CborValue.UInt(readLength(additional))
-                3 -> CborValue.Text(readBytes(readLength(additional).toInt()).toString(Charsets.UTF_8))
-                4 -> CborValue.Array(List(readLength(additional).toInt()) { readValue() })
-                5 -> CborValue.Map(List(readLength(additional).toInt()) { readValue() to readValue() })
+                0 -> CborValue.UInt(readNonNegativeLong(additional))
+                3 -> CborValue.Text(readBytes(readBoundedLength(additional)).toString(Charsets.UTF_8))
+                4 -> {
+                    val count = readBoundedCollectionLength(additional, minBytesPerItem = 1)
+                    CborValue.Array(List(count) { readValue(depth + 1) })
+                }
+                5 -> {
+                    val count = readBoundedCollectionLength(additional, minBytesPerItem = 2)
+                    CborValue.Map(List(count) { readValue(depth + 1) to readValue(depth + 1) })
+                }
                 7 -> when (additional) {
                     20 -> CborValue.Bool(false)
                     21 -> CborValue.Bool(true)
@@ -415,6 +427,29 @@ object PaymentRequestDecoder {
                 }
                 else -> error("Unsupported CBOR major type.")
             }
+        }
+
+        private fun readNonNegativeLong(additional: Int): Long {
+            val value = readLength(additional)
+            require(value >= 0L) { "CBOR integer exceeds Long.MAX_VALUE." }
+            return value
+        }
+
+        private fun readBoundedLength(additional: Int): Int {
+            val length = readNonNegativeLong(additional)
+            val remaining = (bytes.size - position).toLong()
+            require(length <= remaining && length <= Int.MAX_VALUE) { "CBOR length exceeds remaining bytes." }
+            return length.toInt()
+        }
+
+        private fun readBoundedCollectionLength(additional: Int, minBytesPerItem: Int): Int {
+            val count = readNonNegativeLong(additional)
+            val remaining = (bytes.size - position).toLong()
+            require(
+                count <= MAX_CBOR_COLLECTION_ITEMS &&
+                    count * minBytesPerItem <= remaining,
+            ) { "CBOR collection length exceeds limits." }
+            return count.toInt()
         }
 
         private fun readLength(additional: Int): Long = when {
@@ -434,6 +469,11 @@ object PaymentRequestDecoder {
         private fun readByte(): Int {
             require(position < bytes.size) { "Truncated CBOR payload." }
             return bytes[position++].toInt() and 0xFF
+        }
+
+        companion object {
+            private const val MAX_CBOR_DEPTH = 16
+            private const val MAX_CBOR_COLLECTION_ITEMS = 256L
         }
     }
 

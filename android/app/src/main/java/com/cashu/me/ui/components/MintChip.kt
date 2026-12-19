@@ -57,7 +57,7 @@ fun MintChip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MintChipIconGap),
             ) {
-                MintAvatar(mint = activeMint, size = MintChipAvatarSize)
+                MintAvatar(mint = activeMint, size = InlineAvatarSize)
                 Text(
                     text = activeMint.name,
                     style = MaterialTheme.typography.bodyMedium,
@@ -107,4 +107,3 @@ fun MintChip(
 private val MintChipMinHeight = 35.dp
 private val MintChipPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
 private val MintChipIconGap = 10.dp
-private val MintChipAvatarSize = 22.dp

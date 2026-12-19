@@ -181,6 +181,7 @@ fun CashuNavHost(
                 nostrService = container.nostrService,
                 cashuRequestStore = container.cashuRequestStore,
                 nfcReceiveCoordinator = container.nfcReceiveCoordinator,
+                bitchatPaymentCoordinator = container.bitchatPaymentCoordinator,
                 requestId = requestId,
                 onClose = { navController.popBackStack() },
                 onNfcSuccessDone = ::finishNfcReceive,
@@ -197,6 +198,8 @@ fun CashuNavHost(
                 onOpenBackupRestore = { navController.navigate(Routes.SETTINGS_BACKUP_RESTORE) },
                 onOpenAppLock = { navController.navigate(Routes.SETTINGS_APP_LOCK) },
                 onOpenContactless = { navController.navigate(Routes.SETTINGS_CONTACTLESS) },
+                onOpenNearby = { navController.navigate(Routes.SETTINGS_NEARBY) },
+                showsNearby = container.bitchatPaymentCoordinator.hasBleHardware(),
                 onOpenLightning = { navController.navigate(Routes.SETTINGS_LIGHTNING) },
                 onOpenLockedEcash = { navController.navigate(Routes.SETTINGS_P2PK) },
                 onOpenNostr = { navController.navigate(Routes.SETTINGS_NOSTR) },
@@ -246,6 +249,31 @@ fun CashuNavHost(
             com.cashu.me.ui.settings.ContactlessSettingsScreen(
                 appLockManager = container.appLockManager,
                 onClose = { navController.popBackStack() },
+            )
+        }
+        page(Routes.SETTINGS_NEARBY) {
+            com.cashu.me.ui.settings.NearbyPaymentsScreen(
+                coordinator = container.bitchatPaymentCoordinator,
+                onClose = { navController.popBackStack() },
+                onOpenReceiver = { key ->
+                    navController.navigate(
+                        Routes.SETTINGS_NEARBY_RECEIVER.replace(
+                            "{key}",
+                            URLEncoder.encode(key, StandardCharsets.UTF_8.name()),
+                        ),
+                    )
+                },
+            )
+        }
+        page(
+            route = Routes.SETTINGS_NEARBY_RECEIVER,
+            arguments = listOf(navArgument("key") { type = NavType.StringType }),
+        ) { entry ->
+            val key = URLDecoder.decode(entry.arguments?.getString("key").orEmpty(), StandardCharsets.UTF_8.name())
+            com.cashu.me.ui.settings.NearbyReceiverScreen(
+                coordinator = container.bitchatPaymentCoordinator,
+                noisePublicKeyHex = key,
+                onClose = { navController.popIfCurrent(entry) },
             )
         }
         page(Routes.SETTINGS_LIGHTNING) {
@@ -334,6 +362,7 @@ fun CashuNavHost(
                 settingsManager = container.settingsManager,
                 nostrService = container.nostrService,
                 nfcReceiveCoordinator = container.nfcReceiveCoordinator,
+                bitchatPaymentCoordinator = container.bitchatPaymentCoordinator,
                 cashuRequestStore = container.cashuRequestStore,
                 onClose = { receiptRequest = null },
                 asActivitySheet = true,

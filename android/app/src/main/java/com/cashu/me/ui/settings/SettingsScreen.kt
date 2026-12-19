@@ -1,5 +1,6 @@
 package com.cashu.me.ui.settings
 
+import com.cashu.me.ui.bitchat.NearbyIcon
 import com.cashu.me.ui.components.openExternal
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -80,6 +81,9 @@ fun SettingsScreen(
     onOpenLicenses: () -> Unit,
     contentPadding: PaddingValues,
     onOpenContactless: () -> Unit = {},
+    onOpenNearby: () -> Unit = {},
+    // Nearby needs Bluetooth LE; a phone without it has nothing to set.
+    showsNearby: Boolean = false,
 ) {
     val context = LocalContext.current
     val settings by settingsManager.state.collectAsState()
@@ -164,6 +168,11 @@ fun SettingsScreen(
             item("payments-header") { SectionHeader("Payments") }
             item("contactless") {
                 NavRow(title = "Contactless", leadingIcon = Icons.Outlined.Contactless, onClick = onOpenContactless)
+            }
+            if (showsNearby) {
+                item("nearby") {
+                    NavRow(title = "Nearby payments", leadingIcon = NearbyIcon, onClick = onOpenNearby)
+                }
             }
             item("lightning") {
                 NavRow(

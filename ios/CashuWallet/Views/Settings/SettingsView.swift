@@ -41,6 +41,9 @@ struct SettingsView: View {
                 }
 
                 sectionGroup(title: "Payments") {
+                    navRow(NearbyCopy.settingsTitle, icon: NearbyIcon.systemName) {
+                        NearbyPaymentsView()
+                    }
                     navRow("Contactless", icon: "wave.3.right") {
                         ContactlessSettingsView()
                     }

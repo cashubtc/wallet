@@ -234,3 +234,77 @@ Rules this generalizes to:
 
 Both platforms hold these strings in one place (`SeedEntryCopy` in
 `SeedWordEntry.kt` and `SeedWordEntry.swift`).
+
+## Cashu Request screen
+
+The request screen is two grouped lists under the QR: how to pay you (the
+Nearby row, and on Android the Tap row) and what you're asking for. Rows put
+the label above the value. A value that isn't set says what the payer may
+choose, never "None" or a dash. Supporting lines in these rows end without a
+full stop, like Send's method rows.
+
+| Where | String |
+| --- | --- |
+| Request rows | "Amount" / "{amount}" or "Any amount"; "Mint" / "{mint name}" or "Any mint"; "Unit" / "SAT"; "Description"; "Total received" (only once something arrived) |
+| Link under the rows | "Request details" |
+| Tap row (Android) | "Receive by tap" / one of: "Ask the sender to hold their phone near yours" (ready); "Add an amount to turn it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC settings); "Choose a default mint to use it". No row on a phone that can't receive by tap |
+
+The request's date is not on this screen; it lives in Request details.
+
+## Nearby (pay a phone close by)
+
+Nearby pays a Cashu Request on a phone a few metres away, over Bluetooth. The
+feature is "Nearby" everywhere a person reads it; the mesh underneath
+(Bitchat) and its cryptography (Noise, keys, hops) are never named. Each line
+must say something the layout cannot: the receiver's name, amount and trust
+are already on their row, so no caption repeats them.
+
+| Where | String |
+| --- | --- |
+| Send method row | "Nearby" / "Pay a phone close by" (TalkBack: "Nearby. Pay a phone close by") |
+| Sheet title | "Nearby" |
+| Your name | "You appear as" / "{your name}" / "Edit" |
+| List, nobody there | "Ask them to open a Cashu Request." |
+| Radar (TalkBack only) | "Looking for people nearby" / "1 person nearby" / "N people nearby" |
+| Row trust, remembered | check glyph (TalkBack: "Remembered") |
+| Row trust, impersonation | caution glyph + "Not the {saved name} you saved" |
+| Row being connected | spinner in the amount slot (TalkBack: "Connecting", tap to cancel) |
+| One phone (a card) | "{name}" + "Remembered" / "New" or the caution line; the amount or memo; "Pay {name}" (in progress while connecting) |
+| Emoji check, payer | "Check the emojis"; the four labels under the emojis; "{name} should show the same four."; "They match" / "They don't match" |
+| Emoji check, impersonation | "Not the {saved name} you saved" above the emojis |
+| Emoji check, receiver | "Check the emojis"; "{sender name} wants to pay you. They should see the same four." ("Someone" with no name); "They don't match"; then "Matched" |
+| Emoji check (TalkBack) | the four labels in code order, comma-separated: "Tennis, Pineapple, Snowman, Beer" |
+| Permission | "Allow Bluetooth" / "Find people nearby who are asking to be paid." |
+| Bluetooth off | "Bluetooth is off" / "Turn it on to find people nearby." |
+| Location off (Android 11 and older) | "Location is off" / "This phone needs it on to find people nearby." |
+| No Bluetooth LE | "Nearby isn't available" / "This phone can't use Bluetooth LE." |
+| Review, can't pay | "Can't pay this request" / the sat-only line; "No accepted mint" / "They only accept mints you haven't added."; "Not enough balance." / "This mint holds {balance}." |
+| Pay button | "Pay {amount}" |
+| Status | "Processing…"; "Payment sent"; "Payment sent" + "Not confirmed yet." (pending clock); "Couldn't connect" (caution); "Payment failed" + Try Again / Done |
+| Status, check stopped | "Stopped" + "Nothing was sent." (this phone said no) or "They said the emojis didn't match. Nothing was sent." + Try Again / Done |
+| Status, receiver declined | "Payment failed" + one of: "They're no longer asking for this payment." / "They're receiving another payment. Try again in a moment." / "Their wallet couldn't read the payment." / "The payment didn't match their request." / "Their wallet couldn't claim the payment." / "They couldn't accept the payment." |
+| Receiver row (Cashu Request) | "Visible nearby as" / "{your name}" / "Edit"; the whole row edits the name (TalkBack: "Visible nearby as {name}") |
+| Receiver row, payer connected | "{sender name} connected", or "Sender connected" with no name, takes the place of "Visible nearby as" while connected or paying; Edit fades out and the name can't be edited until the payer leaves (TalkBack appends it and announces it) |
+| Receiver row, setup | "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby" |
+| Receiver overlay | the NFC overlay's titles ("Payment Received!" …), no transport line |
+| Settings | "Nearby payments"; "Your name"; "Remembered receivers" / "People you remember when paying appear here."; "Details" › "Key"; receiver page "Name", "Their name", "Key", "Forget Receiver" |
+
+Rules this generalizes to:
+
+- **Name the feature by what it does for the person,** not by the protocol
+  that carries it.
+- **Check once, then trust.** The emoji check appears only for a receiver
+  this phone has not remembered (always for one borrowing a saved name), and
+  "They match" is what remembers it. Asking again for a remembered receiver
+  would teach people to tap through it. Compare pictures, not digits: four
+  emojis with their names read aloud across a counter, where six digits did
+  not.
+- **Trust is a glyph and, when it warns, words** — never a colour alone.
+- **Reuse the payment words.** Nearby's review and status say exactly what
+  Send's do; a person paying should not learn a second vocabulary.
+- **Peers send codes, never words.** A receiver's reply says why it declined
+  with a reason code; the sender's phone picks its own sentence. Text from
+  another device never reaches the screen.
+
+Android holds these strings in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`), and iOS holds them in `NearbyCopy` (`Views/Bitchat/NearbyCopy.swift`).
+
