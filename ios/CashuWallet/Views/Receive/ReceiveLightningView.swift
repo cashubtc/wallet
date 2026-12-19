@@ -977,7 +977,7 @@ struct ReceiveLightningView: View {
         PaymentStatusView(
             details: receiveSuccessRows(quote: quote),
             phase: .success,
-            successTitle: "Payment Received!",
+            successTitle: "Payment Received",
             onDone: {
                 if quote.paymentMethod == .bolt12 {
                     isPaid = false
@@ -1115,7 +1115,7 @@ struct ReceiveLightningView: View {
                 // Quiet intermediate — payment seen but not yet minted into the
                 // balance, so it fades in plainly: no scale, no bounce.
                 // Monochrome (not green): green is reserved for the final
-                // "Payment Received!" celebration below (DESIGN.md — retired the
+                // "Payment Received" celebration below (DESIGN.md — retired the
                 // small worded green success badge).
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)

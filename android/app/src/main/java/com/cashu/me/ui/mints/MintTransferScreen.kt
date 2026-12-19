@@ -103,7 +103,6 @@ import com.cashu.me.ui.components.numberPadFooterHeight
 import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.send.ConfirmGlyphSize
 import com.cashu.me.ui.send.ConfirmHeroMinHeight
-import com.cashu.me.ui.send.ConfirmTopFraction
 import com.cashu.me.ui.send.PaymentConfirmationAmount
 import com.cashu.me.ui.send.UnifiedSendAmountEntry
 import com.cashu.me.ui.testing.UiTestTags
@@ -122,6 +121,9 @@ import kotlinx.coroutines.launch
 import com.cashu.me.Core.FiatDecimals
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.cashu.me.ui.components.PayFlowTopSpacer
+import com.cashu.me.ui.components.LocalStatusDetailRows
+import androidx.compose.runtime.CompositionLocalProvider
 
 private enum class TransferStep { Entry, Review }
 
@@ -1009,7 +1011,7 @@ private fun ReviewFace(
                     .padding(bottom = CashuTheme.spacing.section),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
+                PayFlowTopSpacer(scaffoldHeight)
                 // The quote landing (or failing) fades the hero and rows in
                 // place, as on iOS. The state rides in the target so the
                 // outgoing face keeps its content while it fades. A plan
@@ -1073,22 +1075,26 @@ private fun ReviewFace(
                                     .fillMaxWidth()
                                     .padding(top = CashuTheme.spacing.snug),
                             ) {
-                                TransferDetailRow(label = "From", value = mintName(shownPlan.sourceMintUrl))
-                                TransferDetailRow(label = "To", value = mintName(shownPlan.destinationMintUrl))
-                                // Pending while the quote is asked for again;
-                                // the new values fade in where these were.
-                                TransferDetailRow(
-                                    label = "Network fee",
-                                    value = formatter.formatWalletSats(shownPlan.feeUpperBound, useBitcoinSymbol),
-                                    valueMonospaced = true,
-                                    loading = shown.pending,
-                                )
-                                TransferDetailRow(
-                                    label = "Total",
-                                    value = formatter.formatWalletSats(shownPlan.total, useBitcoinSymbol),
-                                    valueMonospaced = true,
-                                    loading = shown.pending,
-                                )
+                                // In the status screen's row style, as they
+                                // become its rows.
+                                CompositionLocalProvider(LocalStatusDetailRows provides true) {
+                                    TransferDetailRow(label = "From", value = mintName(shownPlan.sourceMintUrl))
+                                    TransferDetailRow(label = "To", value = mintName(shownPlan.destinationMintUrl))
+                                    // Pending while the quote is asked for again;
+                                    // the new values fade in where these were.
+                                    TransferDetailRow(
+                                        label = "Network fee",
+                                        value = formatter.formatWalletSats(shownPlan.feeUpperBound, useBitcoinSymbol),
+                                        valueMonospaced = true,
+                                        loading = shown.pending,
+                                    )
+                                    TransferDetailRow(
+                                        label = "Total",
+                                        value = formatter.formatWalletSats(shownPlan.total, useBitcoinSymbol),
+                                        valueMonospaced = true,
+                                        loading = shown.pending,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1232,7 +1238,7 @@ private fun StatusFace(
         // the mint the invoice needs yet.
         successActionLabel = "Pay invoice".takeIf { onPayInvoice != null },
         onSuccessAction = onPayInvoice.takeIf { outcome is MintTransferOutcome.Completed },
-        showRowsDuringProcessing = true,
+        rowsContinueFromReview = true,
         rows = plan?.let { shown ->
             {
                 // The review's rows, in its order and words, so nothing under

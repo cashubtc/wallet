@@ -81,7 +81,7 @@ struct ReceiveTokenDetailView: View {
 
     /// Drives the shared full-screen status view once the user taps Receive:
     /// nil = confirm screen, .processing = "Claiming…", .success = "Payment
-    /// Received!". A brief `.processing` beat lets the redeem read as an
+    /// Received". A brief `.processing` beat lets the redeem read as an
     /// action that happened rather than an instant jump. Mirrors the send/pay
     /// side (`SendView.paymentPhase`).
     @State private var phase: PaymentStatusView.Phase?
@@ -372,7 +372,7 @@ struct ReceiveTokenDetailView: View {
             details: successRows,
             phase: phase,
             processingTitle: "Claiming…",
-            successTitle: "Payment Received!",
+            successTitle: "Payment Received",
             failureTitle: "Couldn't Receive",
             onDone: { finish() },
             onRetry: { withAnimation(CashuMotion.reflow) { self.phase = nil } }   // back to the confirm screen

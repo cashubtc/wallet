@@ -23,6 +23,7 @@ struct ComponentCatalogView: View {
     enum Page {
         case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint, paymentFailed
         case sendRecovery(SendRecoveryCatalog.Variant)
+        case statusHost(StatusHostCatalog.Host, StatusHostCatalog.Face)
         case receiveEcash(CatalogData), receiveEcashRetry, transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab), tabsWorst
         case app(MainTabView.Tab, CatalogData), mintDetail(CatalogData), mintPicker(CatalogData), notices(CatalogData)
 
@@ -51,6 +52,10 @@ struct ComponentCatalogView: View {
             case "send-recovery-claimed": self = .sendRecovery(.claimed)
             case "send-recovery-returned": self = .sendRecovery(.returned)
             case "send-recovery-sheet": self = .sendRecovery(.sheet)
+            case "status-sheet": self = .statusHost(.sheet, .sent)
+            case "status-sheet-processing": self = .statusHost(.sheet, .processing)
+            case "status-sheet-failed": self = .statusHost(.sheet, .failed)
+            case "status-full": self = .statusHost(.full, .received)
             case "mint-detail": self = .mintDetail(.demo)
             case "mint-detail-worst": self = .mintDetail(.worst)
             case "mint-picker": self = .mintPicker(.demo)
@@ -77,7 +82,7 @@ struct ComponentCatalogView: View {
 
         var fillsScreen: Bool {
             switch self {
-            case .awaitingMint, .paymentFailed, .sendRecovery, .receiveEcash, .receiveEcashRetry, .tabs, .tabsWorst,
+            case .awaitingMint, .paymentFailed, .sendRecovery, .statusHost, .receiveEcash, .receiveEcashRetry, .tabs, .tabsWorst,
                  .app, .mintDetail, .mintPicker, .notices: return true
             default: return false
             }
@@ -131,6 +136,8 @@ struct ComponentCatalogView: View {
                 AwaitingMintCatalog(error: .compensated(operationID: "catalog-operation"))
             case .sendRecovery(let variant):
                 SendRecoveryCatalog(variant: variant)
+            case .statusHost(let host, let face):
+                StatusHostCatalog(host: host, face: face)
             }
             Spacer(minLength: 0)
         }
@@ -292,6 +299,74 @@ private struct MintTransferCatalog: View {
                 MintTransferView.catalogAmount = typedAmount
                 showsTransfer = true
             }
+    }
+}
+
+/// The status screen in the two hosts it lives in: a sheet under a title bar,
+/// and a full screen with only a close button. The icon and the amount should
+/// sit on the same line in both (`PayFlowAnchor`).
+struct StatusHostCatalog: View {
+    enum Host { case sheet, full }
+    enum Face { case sent, received, processing, failed }
+
+    let host: Host
+    let face: Face
+
+    var body: some View {
+        switch host {
+        case .sheet:
+            Color.clear
+                .sheet(isPresented: .constant(true)) {
+                    NavigationStack {
+                        status
+                            .navigationTitle("Send")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbarBackground(.hidden, for: .navigationBar)
+                    }
+                    .canvasSheetBackground()
+                }
+        case .full:
+            Color.clear
+                .fullScreenCover(isPresented: .constant(true)) {
+                    NavigationStack {
+                        status
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbarBackground(.hidden, for: .navigationBar)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    SheetCloseButton(action: {})
+                                }
+                            }
+                    }
+                }
+        }
+    }
+
+    private var status: some View {
+        PaymentStatusView(
+            details: face == .received
+                ? [
+                    .init(label: "Amount", isAmount: true, value: "2,100 sat"),
+                    .init(label: "Mint", value: "Testnut mint"),
+                ]
+                : [
+                    .init(label: "To", value: "Coffee Cart"),
+                    .init(label: "Amount", isAmount: true, value: "2,100 sat"),
+                    .init(label: "Mint", value: "Testnut mint"),
+                    .init(label: "Network fee", value: "2 sat"),
+                ],
+            phase: {
+                switch face {
+                case .sent, .received: return .success
+                case .processing: return .processing
+                case .failed: return .failure(message: "The mint couldn't pay this invoice. Your 2,100 sat is back in your wallet.")
+                }
+            }(),
+            successTitle: face == .received ? "Payment Received" : "Payment Sent",
+            fundsReturned: face == .failed,
+            onDone: {},
+            onRetry: {}
+        )
     }
 }
 

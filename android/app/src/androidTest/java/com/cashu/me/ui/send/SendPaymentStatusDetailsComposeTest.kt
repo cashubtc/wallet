@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
+import com.cashu.me.ui.components.statusSlotShowsAmount
 import com.cashu.me.ui.setCashuContent
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -62,18 +63,18 @@ class SendPaymentStatusDetailsComposeTest {
                         details = details,
                         formatter = AmountFormatter(Locale.US),
                         useBitcoinSymbol = false,
-                        showAmount = phase != PaymentStatusPhase.Success,
+                        showAmount = !statusSlotShowsAmount(phase),
                     )
                 },
-                showRowsDuringProcessing = true,
             )
         }
 
-        assertFactsDisplayed()
+        // While it runs and once it has gone, the amount sits under the title
+        // and the rows hold the rest, so landing moves nothing.
+        assertAmountInSlot()
         compose.runOnIdle { phase = PaymentStatusPhase.Success }
-        compose.onNodeWithContentDescription("Amount: 21 sat", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Amount").assertDoesNotExist()
-        compose.onNodeWithText("Up to 3 sat").assertIsDisplayed()
+        assertAmountInSlot()
+        // A failure says why under the title, and the amount joins the rows.
         compose.runOnIdle { phase = PaymentStatusPhase.Failure }
         assertFactsDisplayed()
     }
@@ -115,6 +116,13 @@ class SendPaymentStatusDetailsComposeTest {
 
         assertEquals(successGlyphTop, failureGlyphTop, 0.5f)
         assertEquals(successTitleTop, failureTitleTop, 0.5f)
+    }
+
+    private fun assertAmountInSlot() {
+        compose.onNodeWithContentDescription("Amount: 21 sat", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Amount").assertDoesNotExist()
+        compose.onNodeWithText("Method").assertIsDisplayed()
+        compose.onNodeWithText("Up to 3 sat").assertIsDisplayed()
     }
 
     private fun assertFactsDisplayed() {

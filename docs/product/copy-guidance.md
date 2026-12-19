@@ -66,12 +66,14 @@ Cashu Request payment, and NFC receive (Android-only surface).
 
 - **Meaning:** a celebration that funds just landed in the wallet. The user was
   waiting for this exact payment and watched the flow complete.
-- **Contract:** both platforms say **"Payment Received!"** (celebratory
-  exclamation). The rail is irrelevant — the detail rows (Amount, Mint) already
-  carry the specifics.
+- **Contract:** iOS says **"Payment Received"** and Android **"Payment
+  received"**, each platform's title casing. The green check is the
+  celebration; the title has no exclamation mark (2026-12-19), like every
+  other status title ("Payment Sent", "Payment Failed"). The rail is
+  irrelevant — the detail rows (Amount, Mint) already carry the specifics.
 - **Reference:** iOS `PaymentStatusView` call sites in `ReceiveLightningView`,
   `ReceiveTokenDetailView`, and `CashuRequestDetailView` all pass
-  `successTitle: "Payment Received!"`; Android `PaymentStatusScreen` terminals in
+  `successTitle: "Payment Received"`; Android `PaymentStatusScreen` terminals in
   `ReceiveLightningScreen`, `ReceiveTokenReview`, `CashuRequestDetailScreen`,
   and `NfcReceiveUi` use the same title.
 - **Not a transfer.** Moving ecash between two of the user's own mints ends on
@@ -143,7 +145,7 @@ indicator line, a home balance delta, a "N payments received" counter.
 
 - **Meaning:** "a payment just arrived" — enough to confirm the event at a
   glance; the terminal screen or History row is the durable record.
-- **Contract:** must name the receipt (e.g. "Payment Received!", "Received
+- **Contract:** must name the receipt (e.g. "Payment received", "Received
   21 sat", "Payment received — paying request…"). Celebration vs. neutral tone,
   capitalization, and punctuation are platform-native and may vary by surface.
 

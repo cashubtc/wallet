@@ -15,14 +15,29 @@ enum PaymentDetailLayout {
     case flow
     // Compact History sheets use their full width and roomier receipt rows.
     case history
+    // The status screen's rows, in the body style of its message, in the flow
+    // column. A review whose rows the status screen takes over in place
+    // (Transfer) uses it too.
+    case status
+}
+
+extension PaymentDetailLayout {
+    fileprivate var rowVerticalPadding: CGFloat {
+        switch self {
+        case .flow: return PaymentDetailMetrics.verticalPadding
+        case .history: return 12
+        // A body line and this padding make a 44pt row.
+        case .status: return 11
+        }
+    }
 }
 
 extension View {
     /// Shared receipt typography and spacing; interactive rows keep native touch targets.
     func paymentDetailRow(layout: PaymentDetailLayout = .flow, isInteractive: Bool = false) -> some View {
         self
-            .font(.footnote)
-            .padding(.vertical, layout == .history ? 12 : PaymentDetailMetrics.verticalPadding)
+            .font(layout == .status ? .body : .footnote)
+            .padding(.vertical, layout.rowVerticalPadding)
             .frame(minHeight: isInteractive || layout == .history ? PaymentDetailMetrics.minimumTouchHeight : nil)
             .paymentDetailColumn(layout: layout)
     }
@@ -126,6 +141,7 @@ struct PaymentDetailTextRow: View {
     /// unseen, under the status screen's mini spinner, so the row holds still
     /// and the new value replaces it in place.
     var isPending = false
+    var layout: PaymentDetailLayout = .flow
 
     var body: some View {
         PaymentDetailPair(label: label) {
@@ -140,7 +156,7 @@ struct PaymentDetailTextRow: View {
                     }
                 }
         }
-        .paymentDetailRow()
+        .paymentDetailRow(layout: layout)
         .accessibilityElement(children: .combine)
     }
 }

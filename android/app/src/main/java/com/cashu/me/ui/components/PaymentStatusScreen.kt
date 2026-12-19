@@ -68,14 +68,107 @@ import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
+import kotlin.math.roundToInt
 
 // Exact geometry shared with iOS PaymentStatusView / PayFlowScaffold.
 private val StatusIconSlotSize = 72.dp
 private val StatusGlyphSize = 64.dp
 private val StatusHeroMinHeight = 220.dp
-private val StatusDescriptionMinHeight = 44.dp
+// Room for the 64sp amount; a message of up to three lines fits in it too,
+// so the rows start on the same line whichever one is shown.
+private val StatusSlotMinHeight = 80.dp
 private val StatusDescriptionHorizontalPadding = 32.dp
-private const val StatusTopFraction = 0.16f
+
+/**
+ * Where a pay flow's hero starts, as a share of the window's height from its
+ * top (iOS `PayFlowAnchor.screenFraction`). It is where a sheet with a
+ * title put the hero when the inset was 16% of the space under the header, so
+ * sheets stay where they were and full screens move down to meet them: the
+ * status icon and the amount sit on one line in a sheet and full screen.
+ */
+internal const val PayFlowScreenAnchorFraction = 0.26f
+
+/**
+ * The older inset, a share of the face's own height, for a face that doesn't
+ * run to the bottom of the window, where the window's height says nothing
+ * about where it starts.
+ */
+internal const val PayFlowFallbackTopFraction = 0.16f
+
+private val PayFlowMinTopInset = 16.dp
+
+/**
+ * The space above a pay flow's hero, for a face [height] tall whose bottom
+ * edge sits [bottomGap] above the bottom of a window [windowHeight] tall (all
+ * in the same unit). The face then starts `windowHeight - height - bottomGap`
+ * from the window's top, and the hero at the screen anchor. A face that starts
+ * low in the window (a part-height sheet) keeps the older share of its own
+ * height.
+ */
+internal fun payFlowTopInset(height: Float, bottomGap: Float, windowHeight: Float, minInset: Float): Float {
+    val fallback = height * PayFlowFallbackTopFraction
+    if (windowHeight <= 0f) return fallback
+    val faceTop = windowHeight - height - bottomGap
+    if (faceTop < 0f || faceTop > windowHeight * 0.25f) return fallback
+    return maxOf(minInset, windowHeight * PayFlowScreenAnchorFraction - faceTop)
+}
+
+/**
+ * The space above a pay flow's hero (iOS `PayFlowScaffold`), for a face
+ * [containerHeight] tall. Measured in layout units only: the window's height,
+ * the face's height and the bottom insets its hosts already padded for (a
+ * sheet pads for the navigation bar, a full screen leaves it to the face).
+ * Never the face's position on screen, which follows a sheet as it slides or
+ * is dragged.
+ */
+@Composable
+internal fun PayFlowTopSpacer(containerHeight: Dp) {
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val density = LocalDensity.current
+    // Set when the modifier attaches, before the first measure, and read in
+    // measure only, so the first frame already has it.
+    val consumedBottom = remember { mutableIntStateOf(0) }
+    Spacer(
+        Modifier
+            .fillMaxWidth()
+            .onConsumedWindowInsetsChanged { consumed ->
+                consumedBottom.intValue = consumed.getBottom(density)
+            }
+            .layout { measurable, constraints ->
+                val inset = payFlowTopInset(
+                    height = containerHeight.toPx(),
+                    bottomGap = consumedBottom.intValue.toFloat(),
+                    windowHeight = windowHeight.toFloat(),
+                    minInset = PayFlowMinTopInset.toPx(),
+                ).roundToInt()
+                val placeable = measurable.measure(constraints.copy(minHeight = inset, maxHeight = inset))
+                layout(placeable.width, inset) { placeable.place(0, 0) }
+            },
+    )
+}
+
+/**
+ * Whether the slot under the status title holds the amount: while the
+ * payment runs (unless a [detail] line narrates it) and once it has gone
+ * through. A failure or a settlement still running puts its words there
+ * instead, so a caller lists the amount among its rows then.
+ */
+internal fun statusSlotShowsAmount(
+    phase: PaymentStatusPhase,
+    settlementPending: Boolean = false,
+    detail: String? = null,
+): Boolean = when (phase) {
+    PaymentStatusPhase.Processing -> detail == null
+    PaymentStatusPhase.Success -> !settlementPending
+    PaymentStatusPhase.Failure -> false
+}
 
 // Beat 1 of the staged celebration entrance: how long a mounted-at-success
 // terminal waits before the check materializes, so the parent swap's fade has
@@ -111,9 +204,16 @@ private fun statusGlyph(
  * beat — a single bounce and a blur-to-sharp materialize; nothing else
  * springs, and failure stays deliberately still.
  * Success/failure require an explicit Done tap; processing shows no actions.
- * Callers may pass [rows] (InspectorRow metadata — Amount/Fee/Mint, the iOS
- * payment detail rows). Set [showRowsDuringProcessing] when the row set must
- * stay anchored across processing, success, and failure.
+ *
+ * Every face is the same stack at the same place on the screen
+ * ([PayFlowTopSpacer]): the icon, the title, one slot of fixed height for the
+ * amount or the [detail] line, then the [rows] (InspectorRow metadata, the
+ * iOS payment detail rows). The amount ([successAmount]) and the rows are up
+ * from the first processing frame, so a payment landing changes only the icon
+ * and the title; see [statusSlotShowsAmount] for when the slot holds the
+ * amount. Two text styles: the title, and body for the line and every row.
+ * Set [rowsContinueFromReview] when the review before this face showed the
+ * same rows in the same place, so the face fades in without settling.
  */
 @Composable
 fun PaymentStatusScreen(
@@ -124,7 +224,7 @@ fun PaymentStatusScreen(
     doneLabel: String = "Done",
     onDone: (() -> Unit)? = null,
     rows: (@Composable ColumnScope.() -> Unit)? = null,
-    showRowsDuringProcessing: Boolean = false,
+    rowsContinueFromReview: Boolean = false,
     // The mint accepted the payment for asynchronous settlement (NUT-05) and
     // pays out in the background. The success face then must not claim
     // completion: the glyph becomes a pending clock instead of the green
@@ -230,10 +330,10 @@ fun PaymentStatusScreen(
                     // here buried the glyph beat under a double exposure.
                     Modifier
                 } else {
-                    // Rows shown while processing take over the same rows on
-                    // the face below at the same place, so the settle would
-                    // only slide them; that entrance is a fade alone.
-                    val settles = !reducedMotion && !showRowsDuringProcessing
+                    // Rows that take over the same rows on the review below at
+                    // the same place would only slide with the settle; that
+                    // entrance is a fade alone.
+                    val settles = !reducedMotion && !rowsContinueFromReview
                     Modifier.graphicsLayer {
                         alpha = entranceAlpha
                         scaleX = if (settles) entranceScale else 1f
@@ -261,7 +361,7 @@ fun PaymentStatusScreen(
                     // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
                     .padding(bottom = CashuTheme.spacing.section),
             ) {
-                Spacer(Modifier.height(scaffoldHeight * StatusTopFraction))
+                PayFlowTopSpacer(scaffoldHeight)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -418,15 +518,20 @@ fun PaymentStatusScreen(
                                     .padding(horizontal = CashuTheme.spacing.page),
                             )
                         }
+                        Spacer(Modifier.height(CashuTheme.spacing.snug))
                         AnimatedContent(
                             targetState = StatusSubline(
                                 amount = successAmount?.takeIf {
-                                    phase == PaymentStatusPhase.Success && !settlementPending && it.isNotBlank()
+                                    it.isNotBlank() && statusSlotShowsAmount(phase, settlementPending, detail)
                                 },
                                 processingDetail = detail.takeIf {
                                     fadesProcessingDetail && phase == PaymentStatusPhase.Processing
                                 },
                             ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = StatusSlotMinHeight),
+                            contentAlignment = Alignment.TopCenter,
                             transitionSpec = { fadeThrough().using(null) },
                             label = "payment-status-amount",
                         ) { subline ->
@@ -435,8 +540,6 @@ fun PaymentStatusScreen(
                             val shownDetail = subline.processingDetail ?: detail
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (amount != null) {
-                                    // iOS: 8pt under the title plus 16pt above the amount.
-                                    Spacer(Modifier.height(CashuTheme.spacing.section))
                                     AmountHero(
                                         parts = AmountParts.parse(amount),
                                         scale = AmountScale.Hero,
@@ -446,14 +549,13 @@ fun PaymentStatusScreen(
                                         modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
                                     )
                                 } else {
-                                    Spacer(Modifier.height(CashuTheme.spacing.snug))
                                     // No line limit: this is often a mint's own
                                     // sentence, and its end says what happened to
                                     // the money. The screen scrolls, so a long one
-                                    // pushes the rows down instead of being cut.
-                                    // A failure's message is selectable, so the
-                                    // mint's words can be copied into a support
-                                    // message.
+                                    // grows the slot and pushes the rows down
+                                    // instead of being cut. A failure's message is
+                                    // selectable, so the mint's words can be
+                                    // copied into a support message.
                                     Selectable(selectable = phase == PaymentStatusPhase.Failure) {
                                         Text(
                                             text = shownDetail ?: " ",
@@ -462,7 +564,6 @@ fun PaymentStatusScreen(
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .heightIn(min = StatusDescriptionMinHeight)
                                                 .padding(horizontal = StatusDescriptionHorizontalPadding)
                                                 .graphicsLayer { alpha = if (shownDetail == null) 0f else 1f },
                                         )
@@ -472,7 +573,9 @@ fun PaymentStatusScreen(
                         }
                     }
                 }
-                if (rows != null && (phase != PaymentStatusPhase.Processing || showRowsDuringProcessing)) {
+                // Up from the first processing frame, so nothing below the
+                // title moves when the payment lands.
+                if (rows != null) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
@@ -481,15 +584,18 @@ fun PaymentStatusScreen(
                             .fillMaxWidth()
                             .padding(top = CashuTheme.spacing.snug)
                             .graphicsLayer {
-                                alpha = if (showRowsDuringProcessing) 1f else terminalAlpha
-                                // Beat 3's settle-rise — opacity + 6dp only,
+                                // Beat 3 of a celebration mount: the receipt
+                                // settles in last, opacity + a 6dp rise only,
                                 // never blur: these rows are money values.
-                                if (mountedCelebrating && !showRowsDuringProcessing) {
+                                if (mountedCelebrating) {
+                                    alpha = terminalAlpha
                                     translationY = 6.dp.toPx() * (1f - terminalAlpha)
                                 }
                             },
                     ) {
-                        rows()
+                        CompositionLocalProvider(LocalStatusDetailRows provides true) {
+                            rows()
+                        }
                     }
                 }
             }

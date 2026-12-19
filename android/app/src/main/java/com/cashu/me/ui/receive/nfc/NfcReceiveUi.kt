@@ -326,7 +326,7 @@ internal fun NfcReceiveOverlayContent(
         },
         title = when (phase) {
             NfcReceivePhase.Connected, NfcReceivePhase.Receiving -> "Keep phones together"
-            NfcReceivePhase.Success -> "Payment Received!"
+            NfcReceivePhase.Success -> "Payment received"
             NfcReceivePhase.Failure -> "Payment failed"
             NfcReceivePhase.Validating -> "Checking payment"
             NfcReceivePhase.Redeeming -> "Securing ecash"

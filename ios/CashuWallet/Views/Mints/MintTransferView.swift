@@ -706,8 +706,8 @@ struct MintTransferView: View {
         VStack(spacing: 0) {
             mintRow(label: "From", mintURL: plan.sourceMintURL)
             mintRow(label: "To", mintURL: plan.destinationMintURL)
-            PaymentDetailTextRow(label: "Network fee", value: formatSats(plan.feeUpperBound), isPending: isRequoting)
-            PaymentDetailTextRow(label: "Total", value: formatSats(plan.total), isPending: isRequoting)
+            PaymentDetailTextRow(label: "Network fee", value: formatSats(plan.feeUpperBound), isPending: isRequoting, layout: .status)
+            PaymentDetailTextRow(label: "Total", value: formatSats(plan.total), isPending: isRequoting, layout: .status)
         }
         // The new quote's values replace the old in place.
         .contentTransition(.opacity)
@@ -723,7 +723,8 @@ struct MintTransferView: View {
                 .fontWeight(.regular)
                 .truncationMode(.middle)
         }
-        .paymentDetailRow()
+        // The status screen's rows, which take these over in place.
+        .paymentDetailRow(layout: .status)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(name)")
     }
@@ -834,7 +835,6 @@ struct MintTransferView: View {
             settlementPending: isSettling,
             settlementMessage: settlingMessage,
             processingMessage: stageMessage,
-            showsDetailsWhileProcessing: true,
             // Tonal like Continue and the commit.
             quietRetry: true,
             successCTA: pendingPayment.flatMap { payment in
@@ -869,8 +869,8 @@ struct MintTransferView: View {
             ]
         }
         // A receipt records what happened: the amount moves up into the hero
-        // (PaymentStatusView promotes the amount row and drops it from the
-        // list), the fee is the one paid, a zero fee is omitted, and the
+        // (PaymentStatusView puts the amount row in the slot under the title
+        // and drops it from the list), the fee is the one paid, a zero fee is omitted, and the
         // total leaves with the reserve it was counted from.
         var rows = [PaymentStatusView.DetailRow(label: "Amount", isAmount: true, value: formatSats(plan.amount)), from, to]
         if let feePaid {
