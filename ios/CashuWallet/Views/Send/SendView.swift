@@ -2395,12 +2395,12 @@ struct UnifiedSendView: View {
     }
 
     /// Shared mint detail row (used by both the melt and Cashu-request confirms):
-    /// a "From"/"Mint" label, the mint avatar + name, and a chevron when the mint
-    /// can be switched. Tapping a switchable row opens the mint picker.
+    /// a "From"/"Mint" label, the mint's name, and a chevron when the mint can be
+    /// switched. Tapping a switchable row opens the mint picker. No avatar: the
+    /// name says which mint, as on every other detail row (and on Android).
     @ViewBuilder
     private func mintDetailRow(label: String, mint: MintInfo, switchable: Bool) -> some View {
         let content = PaymentDetailPair(label: label) {
-            MintAvatarView(iconUrl: mint.iconUrl, name: mint.name, size: 22)
             Text(mint.name)
                 .fontWeight(.regular)
                 .foregroundStyle(.primary)
