@@ -59,22 +59,32 @@ import androidx.compose.runtime.setValue
 fun TransactionTechnicalDetailsSheet(
     transaction: WalletTransaction,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
     onDismissRequest: () -> Unit,
 ) {
     val walletState by walletManager.state.collectAsState()
     val current = walletState.transactions.firstOrNull { it.id == transaction.id } ?: transaction
     val uses24HourClock = DateDisplay.systemUses24HourClock
-    var sections by remember(current, uses24HourClock) { mutableStateOf(TransactionTechnicalDetails.sections(current)) }
-    LaunchedEffect(current, uses24HourClock) {
-        sections = walletManager.transactionTechnicalDetails(current)
+    var sections by remember(current, uses24HourClock, useBitcoinSymbol) {
+        mutableStateOf(TransactionTechnicalDetails.sections(current, useBitcoinSymbol = useBitcoinSymbol))
     }
-    TechnicalDetailsContent(sections, TransactionTechnicalDetails.explorerUrl(current, sections), walletManager, onDismissRequest)
+    LaunchedEffect(current, uses24HourClock, useBitcoinSymbol) {
+        sections = walletManager.transactionTechnicalDetails(current, useBitcoinSymbol)
+    }
+    TechnicalDetailsContent(
+        sections,
+        TransactionTechnicalDetails.explorerUrl(current, sections),
+        walletManager,
+        useBitcoinSymbol,
+        onDismissRequest,
+    )
 }
 
 @Composable
 fun RequestTechnicalDetailsSheet(
     request: CashuRequest,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
     onDismissRequest: () -> Unit,
 ) {
     val walletState by walletManager.state.collectAsState()
@@ -83,7 +93,15 @@ fun RequestTechnicalDetailsSheet(
     val payments = request.receivedPayments.mapIndexedNotNull { index, payment ->
         walletState.transactions.firstOrNull { it.id == payment.transactionId }?.let { index + 1 to it }
     }
-    TechnicalDetailsContent(TransactionTechnicalDetails.requestSections(request, quote), null, walletManager, onDismissRequest, payments, UiTestTags.RequestDetailsSheet)
+    TechnicalDetailsContent(
+        TransactionTechnicalDetails.requestSections(request, quote, useBitcoinSymbol),
+        null,
+        walletManager,
+        useBitcoinSymbol,
+        onDismissRequest,
+        payments,
+        UiTestTags.RequestDetailsSheet,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,6 +110,7 @@ private fun TechnicalDetailsContent(
     sections: List<TechnicalDetailSection>,
     explorerUrl: String?,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
     onDismissRequest: () -> Unit,
     payments: List<Pair<Int, WalletTransaction>> = emptyList(),
     testTag: String = UiTestTags.TransactionDetailsSheet,
@@ -197,7 +216,7 @@ private fun TechnicalDetailsContent(
         }
     }
     selectedPayment?.let { payment ->
-        TransactionTechnicalDetailsSheet(payment, walletManager, onDismissRequest = { selectedPayment = null })
+        TransactionTechnicalDetailsSheet(payment, walletManager, useBitcoinSymbol, onDismissRequest = { selectedPayment = null })
     }
 }
 

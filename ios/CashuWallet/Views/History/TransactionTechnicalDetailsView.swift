@@ -6,6 +6,7 @@ import SwiftUI
 struct TransactionTechnicalDetailsView: View {
     let transaction: WalletTransaction
     @EnvironmentObject private var walletManager: WalletManager
+    @ObservedObject private var settings = SettingsManager.shared
     @State private var quote = TransactionTechnicalDetails.QuoteSnapshot()
     @State private var loadedQuoteID: String?
 
@@ -14,7 +15,7 @@ struct TransactionTechnicalDetailsView: View {
     }
 
     var body: some View {
-        TechnicalDetailsContent(details: (loadedQuoteID == current.quoteId ? quote : .init()).details(for: current))
+        TechnicalDetailsContent(details: (loadedQuoteID == current.quoteId ? quote : .init()).details(for: current, useBitcoinSymbol: settings.useBitcoinSymbol))
             .task(id: TransactionTechnicalDetails(transaction: current)) {
                 let snapshot = await walletManager.transactionQuoteSnapshot(for: current)
                 guard !Task.isCancelled else { return }
@@ -27,6 +28,7 @@ struct TransactionTechnicalDetailsView: View {
 struct RequestTechnicalDetailsView: View {
     let request: CashuRequest
     @EnvironmentObject private var walletManager: WalletManager
+    @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var store = CashuRequestStore.shared
     @State private var quote: TransactionTechnicalDetails.MintQuoteSnapshot?
     @State private var loadedQuoteID: String?
@@ -41,7 +43,11 @@ struct RequestTechnicalDetailsView: View {
     }
 
     var body: some View {
-        TechnicalDetailsContent(details: TransactionTechnicalDetails(request: current, mintQuote: loadedQuoteID == current.quoteId ? quote : nil), payments: payments)
+        TechnicalDetailsContent(details: TransactionTechnicalDetails(
+            request: current,
+            mintQuote: loadedQuoteID == current.quoteId ? quote : nil,
+            useBitcoinSymbol: settings.useBitcoinSymbol
+        ), payments: payments)
             .task(id: current) {
                 let snapshot = await walletManager.requestQuoteSnapshot(for: current)
                 guard !Task.isCancelled else { return }
