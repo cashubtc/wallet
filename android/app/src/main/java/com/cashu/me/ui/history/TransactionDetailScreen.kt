@@ -414,6 +414,7 @@ fun TransactionReceiptSheet(
             TransactionTechnicalDetailsSheet(
                 transaction = current,
                 walletManager = walletManager,
+                useBitcoinSymbol = settings.useBitcoinSymbol,
                 onDismissRequest = { showTechnicalDetails = false },
             )
         }

@@ -242,9 +242,9 @@ final class TransactionTechnicalDetailsTests: XCTestCase {
             request: "lnbc1fixture", state: "Pending", paymentMethod: .bolt11,
             amount: 21, feeReserve: 2, expiry: 0, paymentProof: nil
         ))
-        XCTAssertEqual(row(cached.details(for: tx), "Status")?.value, "Pending")
+        XCTAssertEqual(row(cached.details(for: tx, useBitcoinSymbol: false), "Status")?.value, "Pending")
         tx.status = .completed; tx.preimage = proof; tx.fee = 2
-        let details = cached.details(for: tx)
+        let details = cached.details(for: tx, useBitcoinSymbol: false)
         XCTAssertEqual(row(details, "Status")?.value, "Completed")
         XCTAssertEqual(row(details, "Fee")?.value, "2 sat")
         XCTAssertEqual(row(details, "Payment Proof")?.fullValue, proof)
@@ -275,6 +275,33 @@ final class TransactionTechnicalDetailsTests: XCTestCase {
         XCTAssertTrue(details.copyAllText.contains("Transaction ID: payment-one"))
         XCTAssertTrue(details.copyAllText.contains("Transaction ID: payment-two"))
         XCTAssertNil(row(details, "Status"), "An offer is not a synthetic completed payment")
+    }
+
+    func testSatAmountsFollowTheBitcoinSymbolSetting() {
+        var tx = transaction(type: .outgoing)
+        tx.quoteId = "melt-quote"
+        tx.fee = 2
+        let quote = TransactionTechnicalDetails.MeltQuoteSnapshot(
+            request: "lnbc500n1pmeltinvoice", state: "Paid", paymentMethod: .bolt11,
+            amount: 21, feeReserve: 4, expiry: 0, paymentProof: nil
+        )
+
+        let symbol = TransactionTechnicalDetails(transaction: tx, meltQuote: quote, useBitcoinSymbol: true)
+        XCTAssertEqual(row(symbol, "Amount")?.value, "₿21")
+        XCTAssertEqual(row(symbol, "Fee")?.value, "₿2")
+        XCTAssertEqual(row(symbol, "Quote amount")?.value, "₿21")
+        XCTAssertEqual(row(symbol, "Fee reserve")?.value, "₿4")
+
+        let words = TransactionTechnicalDetails(transaction: tx, meltQuote: quote, useBitcoinSymbol: false)
+        XCTAssertEqual(row(words, "Amount")?.value, "21 sat")
+        XCTAssertEqual(row(words, "Fee reserve")?.value, "4 sat")
+
+        let request = CashuRequest(id: "creq", encoded: "creqAfixture", amount: 21,
+            mints: ["https://mint.example.com"], createdAt: date,
+            receivedPayments: [.init(transactionId: "payment-one", amount: 21, receivedAt: date)])
+        let requestDetails = TransactionTechnicalDetails(request: request, useBitcoinSymbol: true)
+        XCTAssertEqual(row(requestDetails, "Amount")?.value, "₿21")
+        XCTAssertEqual(row(requestDetails, "Total received")?.value, "₿21")
     }
 
     func testRequestWithoutStoredQuoteRetainsRequestAndPaymentReferences() {
