@@ -2364,7 +2364,7 @@ private fun ReceiveSuccessTerminal(
 ) {
     PaymentStatusScreen(
         phase = PaymentStatusPhase.Success,
-        title = "Payment Received!",
+        title = "Payment received",
         onDone = onDone,
         modifier = modifier,
         successAmount = info.amountLabel,

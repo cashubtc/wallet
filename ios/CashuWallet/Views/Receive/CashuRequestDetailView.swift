@@ -184,7 +184,7 @@ struct CashuRequestDetailView: View {
         PaymentStatusView(
             details: paymentSuccessRows,
             phase: .success,
-            successTitle: "Payment Received!",
+            successTitle: "Payment Received",
             onDone: {
                 if request?.reusable == true {
                     showPaymentSuccess = false

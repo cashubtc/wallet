@@ -240,10 +240,10 @@ class ActivityDetailJourneyTest {
         screenshot("request-after-currency-change")
         // A payment to the previous code must not trigger success on this sheet.
         compose.runOnIdle { store.attachPayment(original.id, "late", 10) }
-        compose.onNodeWithText("Payment Received!").assertDoesNotExist()
+        compose.onNodeWithText("Payment received").assertDoesNotExist()
         compose.onNodeWithText("Waiting for payment…").assertDoesNotExist()
         compose.runOnIdle { store.attachPayment(next.id, "new", 21) }
-        robot.awaitText("Payment Received!")
+        robot.awaitText("Payment received")
     }
 
     @Test fun pasteRemainsAvailableWithEmptyClipboard() {

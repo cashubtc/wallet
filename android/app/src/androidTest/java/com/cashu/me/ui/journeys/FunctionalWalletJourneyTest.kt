@@ -136,7 +136,7 @@ class FunctionalWalletJourneyTest {
             .awaitText("Receive Ecash")
             .awaitText("Nutshell UI Test Mint")
             .tapTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive")
-            .awaitText("Payment Received!")
+            .awaitText("Payment received")
             .awaitText("Nutshell UI Test Mint")
             .tapText("Done")
             .awaitTag(UiTestTags.WalletScreen)
@@ -205,7 +205,7 @@ class FunctionalWalletJourneyTest {
         robot.awaitTag(UiTestTags.ReceiveEcashDetail)
             .awaitText("You haven't used mint.minibits.cash before.", substring = true)
             .tapTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive")
-            .awaitText("Payment Received!")
+            .awaitText("Payment received")
             .tapText("Done")
             .awaitTag(UiTestTags.WalletScreen)
 
@@ -232,7 +232,7 @@ class FunctionalWalletJourneyTest {
             fake.markMintQuotePaid(checkNotNull(fake.latestMintQuoteId))
         }
 
-        robot.awaitText("Payment Received!", timeoutMillis = 20_000)
+        robot.awaitText("Payment received", timeoutMillis = 20_000)
             .tapText("Done")
             .awaitTag(UiTestTags.WalletScreen)
             .tapText("History")

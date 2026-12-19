@@ -263,7 +263,7 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["Paste from clipboard"])
         let receive = app.buttons["receive-token-confirm"]
         tapWhenReady(receive)
-        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Payment Received"].waitForExistence(timeout: 30))
         tapWhenReady(app.buttons["Done"])
         assertBalance("100")
     }
@@ -353,7 +353,7 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["1"])
         tapWhenReady(app.buttons["0"])
         tapWhenReady(app.buttons["receive-lightning-create-request"])
-        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["Payment Received"].waitForExistence(timeout: 45))
         tapWhenReady(app.buttons["Done"])
         openSendEcash()
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Unit:")).firstMatch)
@@ -381,7 +381,7 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["wallet-flow-receiveLightning"])
         for digit in sats { tapWhenReady(app.buttons[String(digit)]) }
         tapWhenReady(app.buttons["receive-lightning-create-request"])
-        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["Payment Received"].waitForExistence(timeout: 45))
         tapWhenReady(app.buttons["Done"])
         waitForMainTab()
     }

@@ -89,7 +89,7 @@ class AdvancedSettingsJourneyTest {
                 createdAtEpochSeconds = 0, paidAtEpochSeconds = null))
         }
         compose.waitUntil(10_000) { claimStarted.isCompleted }
-        compose.onNodeWithText("Payment Received!", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Payment received", useUnmergedTree = true).assertDoesNotExist()
         assertEquals(0L, app.container.walletManager.state.value.balance)
         compose.runOnIdle { creditReady.complete(Unit) }
         robot.awaitTag("lightning-address-payment-received")

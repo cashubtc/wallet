@@ -213,6 +213,13 @@ like a port, make the Android-native choice instead.
   cross-fades, and a terminal that shows its rows while processing
   (`showRowsDuringProcessing`) enters with the fade alone, without the 0.96
   settle, so those rows land where the review's were.)*
+  *(2026-12-19: every terminal shows its rows while processing now (see
+  DESIGN.md, "The status screen is one frame"), so the flag became
+  `rowsContinueFromReview`: it only says the review below had the same rows
+  in the same place, and keeps the entrance to the fade alone. The hero's
+  top is `PayFlowTopSpacer`, a share of the window's height less the face's
+  height and the bottom insets its host consumed (`onConsumedWindowInsetsChanged`),
+  read in measure; never `positionInWindow`, which follows a sheet as it slides.)*
 - **Numbers are quiet**: `AmountText` cross-fades the whole string on change
   (`Spring.StiffnessMedium`, no per-digit slide) — the same restrained
   transition every other amount swap uses (`AmountFlipDisplay`, `BalanceDisplay`).

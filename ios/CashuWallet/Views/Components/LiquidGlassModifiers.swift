@@ -513,7 +513,7 @@ enum SharedAxis {
     /// The same staged fades without the travel, for faces that replace each
     /// other in place: a status face and the confirm face it gives way to, or
     /// one status title and the next. Crossed, they shared a slot mid-swap
-    /// ("Processing…" over the amount, then over "Payment Sent!"). Nothing
+    /// ("Processing…" over the amount, then over "Payment Sent"). Nothing
     /// moves, so Reduce Motion keeps it.
     static let fadeThrough: AnyTransition = .asymmetric(insertion: fadeThroughIn, removal: fadeThroughOut)
 
@@ -993,7 +993,7 @@ enum ContentFitSheetMetrics {
         activeWindow?.safeAreaInsets.bottom ?? 0
     }
 
-    private static var activeWindow: UIWindow? {
+    static var activeWindow: UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         return scene?.keyWindow ?? scene?.windows.first

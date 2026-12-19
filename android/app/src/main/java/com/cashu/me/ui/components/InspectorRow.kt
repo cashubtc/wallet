@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -60,6 +61,17 @@ private val InspectorEditHintSize = 16.dp
 internal val PaymentDetailMaxWidth = 320.dp
 
 enum class InspectorRowStyle { Payment, History, Standard }
+
+/**
+ * True under the status screen's rows (PaymentStatusScreen provides it), and
+ * under a review whose rows the status screen takes over in place (Transfer).
+ * Payment rows there use the body style of the status screen's message, so
+ * the face keeps to two text styles (iOS `PaymentDetailLayout.status`).
+ */
+internal val LocalStatusDetailRows = staticCompositionLocalOf { false }
+
+// A bodyLarge line and this padding make a 44dp row, as iOS's status rows.
+private val StatusRowVerticalPadding = 10.dp
 
 internal fun Modifier.paymentDetailWidth(): Modifier = fillMaxWidth()
     .wrapContentWidth(Alignment.CenterHorizontally)
@@ -102,7 +114,12 @@ fun InspectorRow(
     // the two do not fit side by side, as the other styles always do.
     canStack: Boolean = style != InspectorRowStyle.Standard,
 ) {
-    val rowStyle = if (style == InspectorRowStyle.Standard) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
+    val statusRow = style == InspectorRowStyle.Payment && LocalStatusDetailRows.current
+    val rowStyle = if (style == InspectorRowStyle.Standard || statusRow) {
+        MaterialTheme.typography.bodyLarge
+    } else {
+        MaterialTheme.typography.bodyMedium
+    }
     val columnModifier = when (style) {
         InspectorRowStyle.Payment -> modifier.paymentDetailWidth()
         InspectorRowStyle.History -> modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -120,6 +137,7 @@ fun InspectorRow(
             value = value,
             rowStyle = rowStyle,
             style = style,
+            statusRow = statusRow,
             stacked = false,
             leadingIcon = leadingIcon,
             editable = editable,
@@ -159,6 +177,7 @@ fun InspectorRow(
             value = value,
             rowStyle = rowStyle,
             style = style,
+            statusRow = statusRow,
             stacked = stacked,
             leadingIcon = leadingIcon,
             editable = editable,
@@ -182,6 +201,7 @@ private fun InspectorRowContent(
     value: String,
     rowStyle: TextStyle,
     style: InspectorRowStyle,
+    statusRow: Boolean,
     stacked: Boolean,
     leadingIcon: ImageVector?,
     editable: Boolean,
@@ -208,7 +228,11 @@ private fun InspectorRowContent(
     Column(
         modifier = rowMod.padding(
             horizontal = CashuTheme.spacing.comfortable,
-            vertical = if (paymentDetails) CashuTheme.spacing.snug else CashuTheme.spacing.default,
+            vertical = when {
+                statusRow -> StatusRowVerticalPadding
+                paymentDetails -> CashuTheme.spacing.snug
+                else -> CashuTheme.spacing.default
+            },
         ),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
     ) {

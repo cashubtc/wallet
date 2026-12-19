@@ -157,6 +157,7 @@ import androidx.compose.ui.text.input.ImeAction
 import com.cashu.me.Core.FiatDecimals
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.cashu.me.ui.components.PayFlowTopSpacer
 
 private const val TYPE_DEBOUNCE_MS = 400L
 private const val CASHU_FEE_DEBOUNCE_MS = 250L
@@ -164,8 +165,7 @@ private const val CASHU_FEE_DEBOUNCE_MS = 250L
 // PaymentStatusScreen's scaffold metrics, mirrored so the confirm face's hero
 // band (amount / quote spinner / caution face) lands at the same Y as the
 // status terminal's glyph — the pay transition then keeps the spinner still
-// instead of jumping.
-internal const val ConfirmTopFraction = 0.16f
+// instead of jumping. Both start the hero with PayFlowTopSpacer.
 internal val ConfirmHeroMinHeight = 220.dp
 private val ConfirmGlyphSlotSize = 72.dp
 internal val ConfirmGlyphSize = 64.dp
@@ -1258,7 +1258,10 @@ private fun SendStatusTerminal(
     // where it resolves.
     val awaitingMint = failure?.awaitsMintConfirmation == true
     val viewHistory = onViewHistory?.takeIf { awaitingMint }
-    val successAmount = if (status is SendStatus.Sent && !settlementPending) {
+    // In the slot under the title while the payment runs and once it has
+    // gone through; the Amount row stands in for it otherwise.
+    val amountInSlot = status is SendStatus.Sending || (status is SendStatus.Sent && !settlementPending)
+    val successAmount = if (amountInSlot) {
         status.details.rows.firstOrNull { it.key == SendPaymentDetailKey.Amount }
             ?.takeIf { it.value is SendPaymentDetailValue.Sats || it.value is SendPaymentDetailValue.Text }
             ?.let { formatPaymentDetail(it, formatter, useBitcoinSymbol) }
@@ -1700,8 +1703,8 @@ private fun ConfirmFace(
     // landed quote the balance can't cover — share one recovery CTA (iOS
     // parity): re-fetching the same quote can never fix either.
     val shortfall = insufficient || (quoteFailed && quoteErrorInsufficient)
-    // Status-terminal skeleton (PaymentStatusScreen parity): fixed top
-    // fraction, a hero band that swaps amount / spinner / caution face in
+    // Status-terminal skeleton (PaymentStatusScreen parity): the hero at the
+    // screen anchor, a hero band that swaps amount / spinner / caution face in
     // place, details beneath, CTA pinned at the bottom. The From selector
     // floats over the anchored column (iOS topAccessory) so its presence
     // never shifts the hero; the pinned "To" row sits above this whole face.
@@ -1722,7 +1725,7 @@ private fun ConfirmFace(
                 .padding(bottom = CashuTheme.spacing.section),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-        Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
+        PayFlowTopSpacer(scaffoldHeight)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1981,7 +1984,7 @@ private fun AmountlessBlockedFace(
             ) {
                 // The confirm face's hero position, so the caution sits where
                 // a shortfall would.
-                Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
+                PayFlowTopSpacer(scaffoldHeight)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

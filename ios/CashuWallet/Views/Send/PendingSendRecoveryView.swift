@@ -396,7 +396,7 @@ struct PendingSendRecoveryView: View {
             )
             .frame(minHeight: 220, alignment: .top)
         } details: {
-            PaymentDetailTextRow(label: "Mint", value: mintName)
+            PaymentDetailTextRow(label: "Mint", value: mintName, layout: .status)
                 .padding(.horizontal, 24)
         } footer: {
             Button("Check Again") { Task { await resolve() } }
