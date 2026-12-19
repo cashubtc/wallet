@@ -432,7 +432,9 @@ like a port, make the Android-native choice instead.
     Bluetooth and Bluetooth off are segments too, a 40dp
     `BluetoothDisabled` badge and the unchanged line; the pills are gone.)*
   - *The radar is decoration.* At most 320dp: two hairline rings
-    (`Stroke.HairlineWidth`), your monogram (44dp) at the centre, and a
+    (`Stroke.HairlineWidth`), a dot marking you at the centre (a 12dp ink
+    dot in a 28dp halo of ink at 12%, since 2026-12-19; your monogram there
+    read as one more phone), and a
     52dp monogram with its name (`labelMedium`) per receiver, nearer the
     centre when its signal is strong (RSSI only). Angles are a pure
     function of the receivers: same-ring nodes keep 70° / 42° apart and an
@@ -443,6 +445,14 @@ like a port, make the Android-native choice instead.
     `CashuMotion.NearbySweepMs` (6 s) and each phone swells a little as it
     passes; both rest under reduced motion, and previews catch the sweep
     at one o'clock. TalkBack hears it once, as a count.
+    *(2026-12-19, same as iOS: the pass is a ping from
+    `BitchatPresentation.radarPing`, rising over about 67 ms instead of in
+    one frame and settling over about 1 s, a 6% swell plus a thin ring that
+    ripples out from the monogram. A phone that leaves fades and shrinks to
+    92%, the reverse of its arrival. Past four phones the monograms ease
+    down and the names fade instead of snapping. While a phone is
+    connecting the sweep fades out and the other phones step back to the
+    rows' `WaitingRowAlpha`.)*
   - *One phone is a card, several are rows.* A single receiver gets a
     `surfaceContainer` card: 48dp monogram, name in `titleLarge` with its
     trust glyph, "Remembered" / "New" or the caution line, the amount in

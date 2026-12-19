@@ -108,6 +108,29 @@ class BitchatPresentationTest {
     }
 
     @Test
+    fun `a radar ping rises over a few degrees, then settles and ends`() {
+        // The moment the sweep passes: nothing yet, so it never jumps in one frame.
+        assertEquals(RadarPing.None, BitchatPresentation.radarPing(0f))
+        // Fully risen at 4 degrees, already settling.
+        val risen = BitchatPresentation.radarPing(4f)
+        val left = 1f - 4f / 64f
+        assertEquals(left * left, risen.envelope, 1e-5f)
+        assertEquals(1f - left * left, risen.ring, 1e-5f)
+        // Over at the end of its window, and anywhere past it.
+        assertEquals(RadarPing.None, BitchatPresentation.radarPing(64f))
+        assertEquals(RadarPing.None, BitchatPresentation.radarPing(200f))
+        assertEquals(RadarPing.None, BitchatPresentation.radarPing(-1f))
+        // Never over full strength, and the ring only spreads outwards.
+        var lastRing = 0f
+        for (tenth in 0 until 640) {
+            val ping = BitchatPresentation.radarPing(tenth / 10f)
+            assertTrue(ping.envelope in 0f..1f)
+            assertTrue(ping.ring >= lastRing)
+            lastRing = ping.ring
+        }
+    }
+
+    @Test
     fun `trust is a glyph and words, never a colour`() {
         assertEquals(BitchatTrustMark.Remembered, BitchatPresentation.trustMark(PeerTrustState.Remembered(saved)))
         assertEquals(BitchatTrustMark.New, BitchatPresentation.trustMark(PeerTrustState.New))

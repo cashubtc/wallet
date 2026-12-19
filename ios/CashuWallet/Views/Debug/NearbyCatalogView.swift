@@ -10,6 +10,11 @@ import SwiftUI
 /// `check-receiver-matched`, `receive-card`, `receive-card-connected`,
 /// `stopped-local`, `stopped-peer`. The `-xxxl` and `-ax5` variants pin
 /// Dynamic Type to `.xxxLarge` and `.accessibility5`.
+///
+/// Scripts that play the discover face's changes on a timer, to watch the
+/// radar move: `discover-arrive-leave` (phones arrive one, then two more,
+/// and leave again), `discover-crowding` (a fifth phone comes and goes) and
+/// `discover-connecting` (connecting to Bakery, then cancelling).
 struct NearbyCatalogView: View {
     let variant: String
 
@@ -104,6 +109,8 @@ struct NearbyCatalogView: View {
                 onDone: {},
                 onRetry: {}
             )
+        case "discover-arrive-leave", "discover-crowding", "discover-connecting":
+            NearbyDiscoverScript(steps: Self.script(for: variant))
         default:
             NearbyListView(
                 state: BitchatSendState(phase: .scanning, localNickname: "Bright Falcon", nearbyRequests: discovered),
@@ -139,6 +146,49 @@ struct NearbyCatalogView: View {
             ]
         default:
             return [Self.request(name: "Bakery", trust: .new, amount: 2_100, memo: "Two croissants", rssi: -48)]
+        }
+    }
+
+    private static var bakery: NearbyPaymentRequest {
+        request(name: "Bakery", trust: .new, amount: 2_100, memo: "Two croissants", rssi: -48, peer: "a1")
+    }
+    private static var quietOtter: NearbyPaymentRequest {
+        request(name: "Quiet Otter", trust: .remembered(saved("Quiet Otter")), amount: nil, rssi: -70, peer: "b2")
+    }
+    private static var cornerShop: NearbyPaymentRequest {
+        request(name: "Corner Shop", trust: .new, amount: 500, rssi: -80, peer: "c3")
+    }
+    private static var flowerStall: NearbyPaymentRequest {
+        request(name: "Flower Stall", trust: .new, amount: 800, rssi: -55, peer: "d4")
+    }
+    private static var nightOwl: NearbyPaymentRequest {
+        request(name: "Night Owl", trust: .new, amount: 1_000, rssi: -85, peer: "e5")
+    }
+
+    /// A script's steps: how long after it starts each state lands.
+    private static func script(for variant: String) -> [(at: Double, state: BitchatSendState)] {
+        func scanning(_ requests: [NearbyPaymentRequest]) -> BitchatSendState {
+            BitchatSendState(phase: .scanning, localNickname: "Bright Falcon", nearbyRequests: requests)
+        }
+        switch variant {
+        case "discover-crowding":
+            let four = [bakery, quietOtter, cornerShop, flowerStall]
+            return [(0, scanning(four)), (2, scanning(four + [nightOwl])), (5, scanning(four))]
+        case "discover-connecting":
+            let three = [bakery, quietOtter, cornerShop]
+            var connecting = scanning(three)
+            connecting.phase = .handshaking
+            connecting.selectedRequest = bakery
+            return [(0, scanning(three)), (2, connecting), (6, scanning(three))]
+        default:
+            return [
+                (0, scanning([])),
+                (1.5, scanning([bakery])),
+                (4, scanning([bakery, quietOtter, cornerShop])),
+                (7, scanning([bakery, quietOtter])),
+                (9.5, scanning([bakery])),
+                (12, scanning([])),
+            ]
         }
     }
 
@@ -190,6 +240,37 @@ struct NearbyCatalogView: View {
             state.emojiIndexes = code
         }
         return state
+    }
+}
+
+/// Plays a discover script: each state lands at its time, with no animation
+/// of its own, so what moves is what the face itself animates.
+private struct NearbyDiscoverScript: View {
+    let steps: [(at: Double, state: BitchatSendState)]
+    @State private var state: BitchatSendState
+
+    init(steps: [(at: Double, state: BitchatSendState)]) {
+        self.steps = steps
+        _state = State(initialValue: steps.first?.state ?? BitchatSendState(phase: .scanning))
+    }
+
+    var body: some View {
+        NearbyListView(
+            state: state,
+            localName: "Bright Falcon",
+            useBitcoinSymbol: false,
+            onSelect: { _ in },
+            onCancelConnect: {},
+            onRename: { _ in }
+        )
+        .task {
+            let start = ContinuousClock.now
+            for step in steps.dropFirst() {
+                try? await Task.sleep(until: start + .milliseconds(Int(step.at * 1000)), clock: .continuous)
+                guard !Task.isCancelled else { return }
+                state = step.state
+            }
+        }
     }
 }
 #endif

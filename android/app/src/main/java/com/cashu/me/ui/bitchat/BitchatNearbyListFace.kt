@@ -49,8 +49,8 @@ import com.cashu.me.ui.theme.CashuTheme
 /** The connecting spinner: the amount line's height, so the row never moves. */
 private val ConnectingIndicatorSize = 24.dp
 
-/** Rows other than the one connecting fade back to this. */
-private const val WaitingRowAlpha = 0.38f
+/** Rows other than the one connecting fade back to this, and so do the radar's other phones. */
+internal const val WaitingRowAlpha = 0.38f
 
 /**
  * The discover face: who this phone appears as (with Edit), the radar with
@@ -90,7 +90,7 @@ internal fun BitchatNearbyListFace(
         item(key = "radar") {
             BitchatNearbyRadar(
                 requests = requests,
-                localName = state.localNickname,
+                connectingRequestId = connecting?.requestId,
                 modifier = Modifier.padding(horizontal = CashuTheme.spacing.page, vertical = CashuTheme.spacing.snug),
             )
         }
