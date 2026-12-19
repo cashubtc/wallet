@@ -592,7 +592,8 @@ final class ActivityDetailUITests: XCTestCase {
         let completed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Completed'"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 5), .completed)
         let fee = app.descendants(matching: .any).matching(identifier: "Fee").firstMatch
-        XCTAssertEqual(fee.value as? String, "2 sat")
+        // The sheet follows the ₿ setting, on by default.
+        XCTAssertEqual(fee.value as? String, "₿2")
         XCTAssertTrue(app.buttons["Payment Proof"].exists)
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "same-id-completed-details"; capture.lifetime = .keepAlways; add(capture)
