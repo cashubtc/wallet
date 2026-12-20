@@ -107,6 +107,8 @@ struct NearbyReceiveRow: View {
                     hint: model.setupTitle,
                     action: handleSetupTap
                 )
+                .accessibilityInputLabels([model.setupTitle, NearbyCopy.nearbyRowLabel])
+                .accessibilityIdentifier("bitchatNearbySetup")
                 .transition(.opacity)
             } else {
                 PaymentMetadataRow(
@@ -115,6 +117,13 @@ struct NearbyReceiveRow: View {
                     hint: NearbyCopy.editNameHint,
                     action: model.isEditable ? editName : nil
                 )
+                // Voice Control: "Tap Edit" works as it did beside the name.
+                .accessibilityInputLabels(
+                    model.isEditable
+                        ? [NearbyCopy.edit, NearbyCopy.editName, NearbyCopy.nearbyName]
+                        : [NearbyCopy.nearbyName]
+                )
+                .accessibilityIdentifier("bitchatEditName")
                 .transition(.opacity)
             }
         }
@@ -129,7 +138,6 @@ struct NearbyReceiveRow: View {
                 .presentationDetents([.height(220)])
                 .presentationDragIndicator(.visible)
         }
-        .accessibilityIdentifier("bitchatReceiveIndicator")
     }
 
     private func editName() {
