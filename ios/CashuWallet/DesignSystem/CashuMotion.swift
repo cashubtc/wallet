@@ -28,7 +28,11 @@ enum CashuMotion {
     // MARK: Entrances and reflows
 
     /// A face, row or block arriving, or content reflowing around it.
-    static let reflow: Animation = .smooth(duration: 0.3)
+    static let reflow: Animation = .smooth(duration: reflowDuration)
+
+    /// `reflow`'s length, for a fade drawn by hand on a frame clock (the
+    /// Nearby radar's sweep) so it keeps time with the page around it.
+    static let reflowDuration: TimeInterval = 0.3
 
     /// A content-fit sheet resizing across a step change.
     static func stepResize(duration: Double) -> Animation {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The discover face: "You appear as" over your name (with Edit), the radar
-/// with you at its centre, then what it found. One phone gets a prominent card
+/// with you as the dot at its centre, then what it found. One phone gets a prominent card
 /// with "Pay {name}"; several get the list, ordered as the session sorts them.
 /// While a phone is connecting its button or row holds a spinner and the
 /// others step back; tapping it again cancels.
@@ -14,9 +14,13 @@ struct NearbyListView: View {
     let onRename: (String) -> Void
 
     @State private var showNameSheet = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let connecting = state.phase == .handshaking ? state.selectedRequest : nil
+        // Rows and the card come and go on the page's reflow; under Reduce
+        // Motion they only fade.
+        let motion = reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow
         // The phone being connected stays listed even if its advert lapses mid-handshake.
         let requests: [NearbyPaymentRequest] = {
             if let connecting, !state.nearbyRequests.contains(where: { $0.requestId == connecting.requestId }) {
@@ -40,9 +44,13 @@ struct NearbyListView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 4)
 
-                NearbyRadarView(requests: requests, localName: localName, scanning: true)
-                    .padding(.horizontal, 28)
-                    .padding(.vertical, 12)
+                NearbyRadarView(
+                    requests: requests,
+                    scanning: true,
+                    focusedRequestId: connecting?.requestId
+                )
+                .padding(.horizontal, 28)
+                .padding(.vertical, 12)
 
                 switch layout {
                 case .empty:
@@ -99,8 +107,8 @@ struct NearbyListView: View {
                 }
             }
             .padding(.bottom, 24)
-            .animation(CashuMotion.reflow, value: requests.map(\.requestId))
-            .animation(CashuMotion.reflow, value: layout)
+            .animation(motion, value: requests.map(\.requestId))
+            .animation(motion, value: layout)
         }
         .accessibilityIdentifier("bitchatNearbyList")
         .sheet(isPresented: $showNameSheet) {
@@ -263,6 +271,7 @@ private struct NearbyReceiverRow: View {
 
     var body: some View {
         let impersonated = NearbyPresentation.impersonatedName(for: request.trustState)
+        let remembered = NearbyPresentation.trustMark(for: request.trustState) == .remembered
         let memo = request.description?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanMemo = (memo?.isEmpty == false) ? memo : nil
         let stacked = dynamicTypeSize.isAccessibilitySize
@@ -284,14 +293,12 @@ private struct NearbyReceiverRow: View {
 
                     if let impersonated {
                         NearbyCautionLine(text: NearbyCopy.notTheSaved(impersonated), lineLimit: 1)
+                    } else if remembered {
+                        NearbyRowDetailLine(text: NearbyCopy.remembered)
                     }
 
                     if let cleanMemo {
-                        Text(cleanMemo)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        NearbyRowDetailLine(text: cleanMemo)
                     }
 
                     if stacked, let amountLabel {
@@ -331,16 +338,22 @@ private struct NearbyReceiverRow: View {
         .opacity(enabled ? 1 : Self.waitingRowAlpha)
         .animation(CashuMotion.flip, value: enabled)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(accessibilityValue(impersonated: impersonated))
+        .accessibilityValue(connecting ? NearbyCopy.connecting : "")
         .accessibilityHint(connecting ? NearbyCopy.cancelAction : NearbyCopy.payAction)
         .accessibilityIdentifier("bitchatReceiver")
     }
+}
 
-    private func accessibilityValue(impersonated: String?) -> String {
-        if connecting { return NearbyCopy.connecting }
-        if impersonated == nil, let words = NearbyPresentation.trustWords(for: request.trustState) {
-            return words
-        }
-        return ""
+/// A receiver row's second line, "Remembered" or the memo: one line in the
+/// memo's grey, cut at the end.
+private struct NearbyRowDetailLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 }

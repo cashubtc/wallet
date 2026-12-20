@@ -91,10 +91,15 @@ Verifying carries the four indexes and the sender's name when known.
 
 **Discover (payer).**
 - Top: "You appear as" over your name in a large title style, with Edit.
-- Radar: you at the centre as a monogram of your name, and other phones as
-  larger monogram circles with their names underneath. A slow sweep turns once
-  every 6 s, and each phone pulses softly as the sweep passes. Reduce Motion
-  hides the sweep and pulses.
+- Radar: you at the centre as a dot (your name is in the header, so the
+  centre never repeats a phone's initial), and other phones as monogram
+  circles with their names underneath. A slow sweep turns once every 6 s, and
+  each phone pings as the sweep passes: it swells 6% and a thin ring spreads
+  out from it. Phones arrive and leave with a fade from 92% size; past four
+  phones the names fade and the circles ease to the smaller size. While a
+  phone is connecting, the sweep fades out and the other phones dim to match
+  their rows. Reduce Motion hides the sweep and pings; on iPhone the rest
+  only fades.
 - One phone found: a prominent card under the radar (name, New / remembered /
   caution, what it is asking for) and a primary button **Pay {name}**.
 - Several phones: the list under the radar, ordered as before.

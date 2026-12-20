@@ -12,6 +12,7 @@ import com.cashu.me.bitchat.store.RememberedBitchatPeer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -105,6 +106,39 @@ class BitchatPresentationTest {
         assertTrue(outer.all { o -> inner.all { gap(o, it) >= BitchatPresentation.CrossRingGapDegrees - 0.001f } })
         for (i in outer.indices) for (j in outer.indices) if (i != j) assertTrue(gap(outer[i], outer[j]) >= 42f - 0.001f)
         assertEquals(all, BitchatPresentation.radarPlacements(busy.reversed()))
+    }
+
+    @Test
+    fun `a radar ping fades with the sweep and is gone once it has faded`() {
+        val full = BitchatPresentation.radarPing(20f)
+        val half = BitchatPresentation.radarPing(20f, strength = 0.5f)
+        assertEquals(full.envelope * 0.5f, half.envelope, 1e-5f)
+        // The ring keeps its place as it fades; only its strength drops.
+        assertEquals(full.ring, half.ring, 1e-5f)
+        assertSame(RadarPing.None, BitchatPresentation.radarPing(20f, strength = 0f))
+    }
+
+    @Test
+    fun `a radar ping rises over a few degrees, then settles and ends`() {
+        // The moment the sweep passes: nothing yet, so it never jumps in one frame.
+        assertEquals(RadarPing.None, BitchatPresentation.radarPing(0f))
+        // Fully risen at 4 degrees, already settling.
+        val risen = BitchatPresentation.radarPing(4f)
+        val left = 1f - 4f / 64f
+        assertEquals(left * left, risen.envelope, 1e-5f)
+        assertEquals(1f - left * left, risen.ring, 1e-5f)
+        // Over at the end of its window, and anywhere past it.
+        assertEquals(RadarPing.None, BitchatPresentation.radarPing(64f))
+        assertEquals(RadarPing.None, BitchatPresentation.radarPing(200f))
+        assertEquals(RadarPing.None, BitchatPresentation.radarPing(-1f))
+        // Never over full strength, and the ring only spreads outwards.
+        var lastRing = 0f
+        for (tenth in 0 until 640) {
+            val ping = BitchatPresentation.radarPing(tenth / 10f)
+            assertTrue(ping.envelope in 0f..1f)
+            assertTrue(ping.ring >= lastRing)
+            lastRing = ping.ring
+        }
     }
 
     @Test

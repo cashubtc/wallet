@@ -315,6 +315,48 @@ internal object BitchatPresentation {
     const val CrossRingGapDegrees = 48f
 
     private const val Epsilon = 0.001f
+
+    /**
+     * A phone's ping as the radar's sweep passes it, from [behindDegrees], how
+     * far the sweep's edge has gone past the phone clockwise (0 the moment it
+     * passes). The ping rises over the first [RadarPingRiseDegrees] (about
+     * 67 ms) instead of in one frame, then settles fast at first and slowly at
+     * the end over [RadarPingWindowDegrees] (about 1 s). iOS draws the same
+     * ping (`NearbyPresentation.radarPing`). [strength] scales the envelope as
+     * the sweep fades; outside the window, or at no strength, it is
+     * [RadarPing.None] and nothing is allocated.
+     */
+    fun radarPing(behindDegrees: Float, strength: Float = 1f): RadarPing {
+        if (behindDegrees.isNaN() || behindDegrees < 0f || behindDegrees >= RadarPingWindowDegrees) return RadarPing.None
+        if (strength <= 0f) return RadarPing.None
+        val rise = if (behindDegrees < RadarPingRiseDegrees) {
+            val left = 1f - behindDegrees / RadarPingRiseDegrees
+            1f - left * left
+        } else {
+            1f
+        }
+        val remaining = 1f - behindDegrees / RadarPingWindowDegrees
+        return RadarPing(envelope = rise * remaining * remaining * strength, ring = 1f - remaining * remaining)
+    }
+
+    /** How long a ping lasts, in degrees of the sweep's turn. */
+    const val RadarPingWindowDegrees = 64f
+
+    /** How long a ping takes to rise, in degrees of the sweep's turn. */
+    const val RadarPingRiseDegrees = 4f
 }
 
 internal data class RadarPlacement(val requestId: String, val ring: Int, val angleDegrees: Float)
+
+/**
+ * One phone's ping on the radar.
+ *
+ * @param envelope 0 to 1: how strongly the phone swells and how visible its
+ *   ripple ring is
+ * @param ring 0 to 1: how far the ripple ring has spread out from the monogram
+ */
+internal data class RadarPing(val envelope: Float, val ring: Float) {
+    companion object {
+        val None = RadarPing(envelope = 0f, ring = 0f)
+    }
+}

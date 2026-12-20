@@ -1,25 +1,17 @@
 import SwiftUI
 
-/// Trust beside a receiver's name, without colour: a small check in secondary
-/// ink for a remembered key, the caution glyph for a phone that borrows a
-/// saved receiver's name, and nothing for a new one.
+/// The caution glyph beside the name of a phone that borrows a saved
+/// receiver's name. Every other trust state shows in words instead
+/// ("Remembered" under the name), so a check never reads as "selected".
 struct NearbyTrustGlyph: View {
     let trust: PeerTrustState
 
     var body: some View {
-        switch NearbyPresentation.trustMark(for: trust) {
-        case .remembered:
-            Image(systemName: "checkmark")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        case .caution:
+        if NearbyPresentation.trustMark(for: trust) == .caution {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-        case .new:
-            EmptyView()
         }
     }
 }

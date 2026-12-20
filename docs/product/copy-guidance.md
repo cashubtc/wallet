@@ -266,7 +266,7 @@ are already on their row, so no caption repeats them.
 | Your name | "You appear as" / "{your name}" / "Edit" |
 | List, nobody there | "Ask them to open a Cashu Request." |
 | Radar (TalkBack only) | "Looking for people nearby" / "1 person nearby" / "N people nearby" |
-| Row trust, remembered | check glyph (TalkBack: "Remembered") |
+| Row trust, remembered | "Remembered" under the name, in the memo's grey; a memo goes on the line below it. A new phone shows nothing on its row |
 | Row trust, impersonation | caution glyph + "Not the {saved name} you saved" |
 | Row being connected | spinner in the amount slot (TalkBack: "Connecting", tap to cancel) |
 | One phone (a card) | "{name}" + "Remembered" / "New" or the caution line; the amount or memo; "Pay {name}" (in progress while connecting) |
