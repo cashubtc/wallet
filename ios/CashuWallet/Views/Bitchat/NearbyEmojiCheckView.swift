@@ -75,9 +75,10 @@ struct NearbyEmojiOrbit: View {
             // The payment status screen's success check, and its recipe: it
             // comes into focus as it scales in, then bounces. Mounted from the
             // start so the bounce fires on the change; Reduce Motion fades.
+            // Ink, not the payment green: nothing has been paid yet.
             Image(systemName: "checkmark.circle.fill")
                 .font(.statusGlyph)
-                .foregroundStyle(.green)
+                .foregroundStyle(.primary)
                 .symbolEffect(.bounce, value: reduceMotion ? false : showsCheck)
                 .opacity(showsCheck ? 1 : 0)
                 .scaleEffect(showsCheck || reduceMotion ? 1 : 0.92)

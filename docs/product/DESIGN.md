@@ -460,9 +460,11 @@ as a tinted background.
   default-mint indicator dot; the `checkmark.seal.fill` "N payments received"
   status and `checkmark.circle.fill` toast inside `CashuRequestDetailView`; the
   64pt `checkmark.circle.fill` success icon on `PaymentStatusView`; and the same
-  64pt completed check on the transaction detail sheet (`TransactionDetailView`);
-  and the Nearby emoji check's "Matched" check on both phones, which takes the
-  status screen's success check and its entrance (2026-12-19).
+  64pt completed check on the transaction detail sheet (`TransactionDetailView`).
+  The Nearby emoji check's "Matched" check takes the status screen's success
+  check and its entrance (2026-12-19) but **not its green**: nothing has been
+  paid yet, so it is drawn in ink (`.primary` on iOS, `onSurface` with the mark
+  cut out on Android, 2026-12-20).
   *As of 2026-07-05 the home received-delta beat is no longer green.* The leading
   directional arrow is always `.secondary` regardless of direction or state;
   only the received primary amount turns green on a ledger row.

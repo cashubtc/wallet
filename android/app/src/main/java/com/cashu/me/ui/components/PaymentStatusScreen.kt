@@ -40,7 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountParts
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
@@ -335,10 +338,7 @@ fun PaymentStatusScreen(
                                     )
                                     val glyphGrow by animateFloatAsState(
                                         targetValue = if (entered) 1f else 0.92f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.7f,
-                                            stiffness = Spring.StiffnessMediumLow,
-                                        ),
+                                        animationSpec = successGrowSpec(),
                                         label = "status-glyph-grow",
                                     )
                                     PaymentSuccessGlyph(
@@ -560,20 +560,27 @@ private data class StatusSubline(val amount: String?, val processingDetail: Stri
 private enum class StatusGlyphKind { Success, Failure, Pending }
 
 /**
- * The status screen's green success check at its size, shared with the
- * Nearby emoji check's "Matched" so both read as one success mark. [modifier]
- * follows the size, so a caller's entrance layers wrap the sized glyph. The
- * caller owns the entrance (fade, grow, bounce, blur).
+ * The status screen's success check at its size, shared with the Nearby emoji
+ * check's "Matched" so both are one mark. [modifier] follows the size, so a
+ * caller's entrance layers wrap the sized glyph. The caller owns the entrance
+ * (fade, grow, bounce, blur).
+ *
+ * A payment's check is green ([CashuTheme.colors.received]) with a white mark.
+ * Something done that moved no money (the emoji check) passes [ink]: the
+ * circle in `onSurface` with the mark cut out of it, as iOS draws
+ * `checkmark.circle.fill` in `.primary`, so it reads in light and dark alike.
  */
 @Composable
 internal fun PaymentSuccessGlyph(
     modifier: Modifier = Modifier,
     contentDescription: String = "Success",
+    ink: Boolean = false,
 ) {
     StatusCircleGlyph(
         kind = StatusGlyphKind.Success,
         contentDescription = contentDescription,
-        tint = CashuTheme.colors.received,
+        tint = if (ink) MaterialTheme.colorScheme.onSurface else CashuTheme.colors.received,
+        cutOutMark = ink,
         modifier = Modifier.size(StatusGlyphSize).then(modifier),
     )
 }
@@ -591,14 +598,26 @@ private fun StatusCircleGlyph(
     contentDescription: String,
     tint: Color,
     modifier: Modifier = Modifier,
+    // The mark cut out of the circle (the ground shows through) instead of
+    // drawn in white over it.
+    cutOutMark: Boolean = false,
 ) {
     Canvas(
-        modifier = modifier.semantics {
-            this.contentDescription = contentDescription
-        },
+        modifier = modifier
+            .then(
+                if (cutOutMark) {
+                    Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                } else {
+                    Modifier
+                },
+            )
+            .semantics {
+                this.contentDescription = contentDescription
+            },
     ) {
         drawCircle(color = tint)
         val strokeWidth = 6.dp.toPx()
+        val markBlend = if (cutOutMark) BlendMode.Clear else BlendMode.SrcOver
         when (kind) {
             StatusGlyphKind.Success -> {
                 drawLine(
@@ -607,6 +626,7 @@ private fun StatusCircleGlyph(
                     end = Offset(size.width * 0.44f, size.height * 0.67f),
                     strokeWidth = strokeWidth,
                     cap = StrokeCap.Round,
+                    blendMode = markBlend,
                 )
                 drawLine(
                     color = Color.White,
@@ -614,6 +634,7 @@ private fun StatusCircleGlyph(
                     end = Offset(size.width * 0.72f, size.height * 0.34f),
                     strokeWidth = strokeWidth,
                     cap = StrokeCap.Round,
+                    blendMode = markBlend,
                 )
             }
             StatusGlyphKind.Failure -> {

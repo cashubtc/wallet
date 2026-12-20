@@ -3,8 +3,6 @@ package com.cashu.me.ui.receive
 import com.cashu.me.Models.MintUrlIdentity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -74,6 +72,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.statusSwap
 import kotlinx.coroutines.CancellationException
@@ -1882,10 +1881,7 @@ private fun MintQuoteSettlementStatus(
             if (arrives) {
                 (
                     fadeIn(tween(CashuMotion.StatusFadeInMs)) + scaleIn(
-                        animationSpec = spring(
-                            dampingRatio = 0.7f,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
+                        animationSpec = successGrowSpec(),
                         initialScale = 0.9f,
                     )
                     ) togetherWith fadeOut(tween(CashuMotion.StatusFadeOutMs))

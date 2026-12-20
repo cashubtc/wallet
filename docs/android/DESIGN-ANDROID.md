@@ -501,10 +501,12 @@ like a port, make the Android-native choice instead.
     grid in code order (2×2, or one column when a label's longest word
     would not fit). TalkBack hears the four labels in order. The payer's
     `PrimaryButton` "They match" gathers the emojis into the status
-    screen's green success check (`PaymentSuccessGlyph`, with its entrance
-    and the `Confirm` haptic; 2026-12-19, it was an ink check before). The
-    title reads "Matched" and the prompt and both buttons fade out in place,
-    as on the receiver's side. It remembers the receiver under its
+    screen's success check (`PaymentSuccessGlyph(ink = true)`, with its
+    entrance on `successGrowSpec()` and the `Confirm` haptic; 2026-12-19). It
+    is drawn in ink, `onSurface` with the mark cut out, not the payment
+    green, since nothing has been paid yet (2026-12-20). The title reads
+    "Matched" and the prompt and both buttons fade out in place, as on the
+    receiver's side. It remembers the receiver under its
     advertised name, then moves on to the amount; "They don't match" (`GhostButton`) on either phone stops both,
     and the payer lands on "Stopped" / "Nothing was sent." A phone borrowing
     a saved receiver's name always checks, with the caution line above the

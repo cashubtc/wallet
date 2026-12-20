@@ -6,9 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -74,6 +72,7 @@ import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.materializeBlur
 import com.cashu.me.ui.components.rememberBounceScale
+import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.atSize
@@ -286,9 +285,10 @@ private fun EmojiTile(
 }
 
 /**
- * The check the emojis gather into: the payment status screen's green success
- * check, entering as it does there (fade and a springy grow from 0.9, one
- * bounce, blur to sharp). Reduced motion keeps the fade alone. Its box holds
+ * The check the emojis gather into: the payment status screen's success
+ * check, drawn in ink rather than the payment green since nothing has been
+ * paid yet, entering as it does there (fade and a [successGrowSpec] grow from
+ * 0.9, one bounce, blur to sharp). Reduced motion keeps the fade alone. Its box holds
  * the glyph's size whether or not it shows, so the layout never moves.
  */
 @Composable
@@ -304,7 +304,7 @@ private fun MatchedCheck(
                 fadeIn(tween(CashuMotion.StatusFadeInMs))
             } else {
                 fadeIn(tween(CashuMotion.StatusFadeInMs)) + scaleIn(
-                    animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = successGrowSpec(),
                     initialScale = 0.9f,
                 )
             },
@@ -317,6 +317,8 @@ private fun MatchedCheck(
             val still = LocalInspectionMode.current
             PaymentSuccessGlyph(
                 contentDescription = BitchatCopy.Matched,
+                // Ink, not the payment green: nothing has been paid yet.
+                ink = true,
                 modifier = Modifier
                     .graphicsLayer {
                         scaleX = bounce.value
