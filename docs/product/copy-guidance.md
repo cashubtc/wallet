@@ -6,26 +6,30 @@ but equivalent contexts must communicate the same meaning.
 
 ## Zero-fee wording by meaning
 
-"Free", "No fee", and "0 sat" are not interchangeable. Which one is correct
-depends on what the row means, not on which screen renders it. Three meanings
-exist; each has exactly one wording class per platform.
+"Free", "No fee", and "0 sat" are not interchangeable, and since 2026-12-20 a
+zero fee shows no row at all wherever it would have said one of them. Three
+meanings exist; each has exactly one wording class per platform.
 
-### 1. Prospective user charge — "you will be charged nothing"
+### 1. Prospective user charge: "you will be charged nothing"
 
 Context: a fee estimate or preview shown *before* the user commits (send/pay
-confirmation, scanned-invoice preview, receive-token review). The row tells
-the user what they will be charged; zero means "no charge applies".
+confirmation, scanned-request review, receive-token review). The row tells
+the user what they will be charged.
 
-Wording: a charge-absence phrase — **"No fee"** on both platforms. Never a
-bare numeric zero: "0 sat" reads as an accounting figure, not as a statement
-about the user's charge.
+Wording (2026-12-20): once the fee is known to be zero, **omit the fee row**,
+as receipts do. A row that says the user pays nothing is noise on a screen
+that is about the money they move. While the fee is still being worked out the
+row stays, with its spinner (iOS) or skeleton (Android): an unknown fee must
+never read as no fee, since Pay may be pressed before the estimate lands. When
+the estimate says zero the row closes in place (animated); a fee above zero
+fills it, and a fee that couldn't be found keeps it. Never "0 sat", "Free" or
+"No fee" as a fee value.
 
-- iOS: `SendView` and `ScannerWrapperView` fee rows (`FeeState.free` →
-  "No fee"); `ReceiveTokenDetailView` confirm fee row ("No fee" when the
-  previewed fee is zero).
-- Android: `CashuRequestFeeEstimate.NoFee` → "No fee";
-  `SendPaymentDetailRows` fee-detail rows with amount 0 → "No fee";
-  `TokenInspectorRows` fee preview → "No fee" when the previewed fee is zero.
+- iOS: `ReceiveTokenDetailView` review, the Cashu Request pay confirm and
+  status rows in `SendView` and `ScannerWrapperView`, and the Lightning pay
+  confirm's Network fee when the reserve is exactly zero.
+- Android: `ReceiveTokenReview`, `CashuRequestFeeEstimate` (no row for
+  `NoFee`), and the `SendPaymentDetailRows` fee rows with amount 0.
 
 ### 2. Accounting value — the fee actually paid was zero
 
@@ -237,19 +241,19 @@ Both platforms hold these strings in one place (`SeedEntryCopy` in
 
 ## Cashu Request screen
 
-The request screen is two grouped lists under the QR: how to pay you (the
-Nearby row, and on Android the Tap row) and what you're asking for. Rows put
-the label above the value. A value that isn't set says what the payer may
-choose, never "None" or a dash. Supporting lines in these rows end without a
-full stop, like Send's method rows.
+The request screen lists its facts under the QR in the app's shared detail
+rows, label on the left and value on the right, like every other request and
+receipt. A value that isn't set says what the payer may choose, never "None"
+or a dash. Status lines and pills end without a full stop, like Send's method
+rows.
 
 | Where | String |
 | --- | --- |
 | Request rows | "Amount" / "{amount}" or "Any amount"; "Mint" / "{mint name}" or "Any mint"; "Unit" / "SAT"; "Description"; "Total received" (only once something arrived) |
-| Link under the rows | "Request details" |
-| Tap row (Android) | "Receive by tap" / one of: "Ask the sender to hold their phone near yours" (ready); "Add an amount to turn it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC settings); "Choose a default mint to use it". No row on a phone that can't receive by tap |
+| Last row | "Details", opening the Details sheet |
+| Tap pill (Android) | one of: "Ask the sender to hold their phone near yours" (ready); "Add an amount to turn it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC settings); "Choose a default mint to use it". No pill on a phone that can't receive by tap |
 
-The request's date is not on this screen; it lives in Request details.
+The request's date is not on this screen; it lives in the Details sheet.
 
 ## Nearby (pay a phone close by)
 
@@ -270,7 +274,7 @@ are already on their row, so no caption repeats them.
 | Row trust, impersonation | caution glyph + "Not the {saved name} you saved" |
 | Row being connected | spinner in the amount slot (TalkBack: "Connecting", tap to cancel) |
 | One phone (a card) | "{name}" + "Remembered" / "New" or the caution line; the amount or memo; "Pay {name}" (in progress while connecting) |
-| Emoji check, payer | "Check the emojis"; the four labels under the emojis; "{name} should show the same four."; "They match" / "They don't match" |
+| Emoji check, payer | "Check the emojis"; the four labels under the emojis; "{name} should show the same four."; "They match" / "They don't match"; then "Matched", with the buttons and the line faded out |
 | Emoji check, impersonation | "Not the {saved name} you saved" above the emojis |
 | Emoji check, receiver | "Check the emojis"; "{sender name} wants to pay you. They should see the same four." ("Someone" with no name); "They don't match"; then "Matched" |
 | Emoji check (TalkBack) | the four labels in code order, comma-separated: "Tennis, Pineapple, Snowman, Beer" |
@@ -283,9 +287,10 @@ are already on their row, so no caption repeats them.
 | Status | "Processing…"; "Payment sent"; "Payment sent" + "Not confirmed yet." (pending clock); "Couldn't connect" (caution); "Payment failed" + Try Again / Done |
 | Status, check stopped | "Stopped" + "Nothing was sent." (this phone said no) or "They said the emojis didn't match. Nothing was sent." + Try Again / Done |
 | Status, receiver declined | "Payment failed" + one of: "They're no longer asking for this payment." / "They're receiving another payment. Try again in a moment." / "Their wallet couldn't read the payment." / "The payment didn't match their request." / "Their wallet couldn't claim the payment." / "They couldn't accept the payment." |
-| Receiver row (Cashu Request) | "Visible nearby as" / "{your name}" / "Edit"; the whole row edits the name (TalkBack: "Visible nearby as {name}") |
-| Receiver row, payer connected | "{sender name} connected", or "Sender connected" with no name, takes the place of "Visible nearby as" while connected or paying; Edit fades out and the name can't be edited until the payer leaves (TalkBack appends it and announces it) |
-| Receiver row, setup | "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby" |
+| Receiver status line (Cashu Request) | "Visible nearby" beside the breathing dot |
+| Receiver status line, payer connected | "{sender name} connected", or "Sender connected" with no name, takes the line's place while connected or paying, and is announced |
+| Receiver name row | "Nearby name" / "{your name}", with the pencil; the pencil goes and the name can't be edited while a payer is connected |
+| Receiver row, setup | "Nearby" / "Allow Bluetooth" or "Turn on Bluetooth" (VoiceOver and TalkBack hint: "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby") |
 | Receiver overlay | the NFC overlay's titles ("Payment Received!" …), no transport line |
 | Settings | "Nearby payments"; "Your name"; "Remembered receivers" / "People you remember when paying appear here."; "Details" › "Key"; receiver page "Name", "Their name", "Key", "Forget Receiver" |
 

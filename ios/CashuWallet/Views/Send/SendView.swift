@@ -699,9 +699,9 @@ struct SendView: View {
                         }
                     }
 
-                    // Detail rows on canvas — same pattern as the Lightning
-                    // Invoice screen.
-                    VStack(spacing: 0) {
+                    // Detail rows in their grouped box — same pattern as the
+                    // Lightning Invoice screen.
+                    DetailRowGroup {
                         // Sender's send fee — zero unless the send needed a
                         // change swap. The receiver's redeem fee is shown on
                         // their side, so a "0 sat" row here only misleads.
@@ -721,7 +721,6 @@ struct SendView: View {
                         }
                     }
                     .padding(.top, 8)
-                    .padding(.horizontal, 4)
                 }
                 .padding(.horizontal)
             }
@@ -2293,14 +2292,16 @@ struct UnifiedSendView: View {
                 }
             } details: {
                 if let quote = meltQuote, shortQuote == nil {
-                    meltConfirmRows(quote)
+                    VStack(spacing: 0) {
+                        meltConfirmRows(quote)
 
-                    // Post-payment-failure context (Try Again returns here with
-                    // the quote intact) — the hero stays the amount, so the
-                    // message rides inline under the rows.
-                    DetailNotes {
-                        if let errorMessage {
-                            errorNotice(errorMessage)
+                        // Post-payment-failure context (Try Again returns here with
+                        // the quote intact) — the hero stays the amount, so the
+                        // message rides inline under the rows.
+                        DetailNotes {
+                            if let errorMessage {
+                                errorNotice(errorMessage)
+                            }
                         }
                     }
                     .padding(.horizontal)
@@ -2374,33 +2375,35 @@ struct UnifiedSendView: View {
     /// balance — equal-weight details beneath the amount. The address is not
     /// repeated here: the pinned To row above already shows it. Rendered only
     /// once the quote has landed; the in-flight state is the hero spinner,
-    /// never skeleton rows.
+    /// never skeleton rows. A quote's fee is a bound, so its row always shows;
+    /// only a fee known to be zero leaves it out.
     private func meltConfirmRows(_ quote: MeltQuoteInfo) -> some View {
         let summary = MeltPaymentSummary(quote: quote)
-        return VStack(spacing: 0) {
+        return DetailRowGroup {
             if let explanation = activeRouteExplanation {
                 CashuRequestRouteExplanationRow(explanation: explanation)
             }
-            PaymentDetailTextRow(
-                label: "Network fee",
-                value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
-            )
+            if !summary.isFree {
+                PaymentDetailTextRow(
+                    label: "Network fee",
+                    value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
+                )
+            }
             PaymentDetailTextRow(
                 label: summary.totalLabel,
                 value: summary.totalText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
             )
         }
         .padding(.top, 16)
-        .padding(.horizontal)
     }
 
     /// Shared mint detail row (used by both the melt and Cashu-request confirms):
-    /// a "From"/"Mint" label, the mint avatar + name, and a chevron when the mint
-    /// can be switched. Tapping a switchable row opens the mint picker.
+    /// a "From"/"Mint" label, the mint's name, and a chevron when the mint can be
+    /// switched. Tapping a switchable row opens the mint picker. No avatar: the
+    /// name says which mint, as on every other detail row (and on Android).
     @ViewBuilder
     private func mintDetailRow(label: String, mint: MintInfo, switchable: Bool) -> some View {
         let content = PaymentDetailPair(label: label) {
-            MintAvatarView(iconUrl: mint.iconUrl, name: mint.name, size: 22)
             Text(mint.name)
                 .fontWeight(.regular)
                 .foregroundStyle(.primary)
@@ -2420,7 +2423,7 @@ struct UnifiedSendView: View {
             }) {
                 content.contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.detailRow)
             .accessibilityLabel("Pay from \(mint.name)")
             .accessibilityHint("Double-tap to choose a different mint")
         } else {
@@ -2479,10 +2482,13 @@ struct UnifiedSendView: View {
                         value: explanation.localizedValue
                     ))
                 }
-                rows.append(.init(
-                    label: "Network fee",
-                    value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
-                ))
+                // A payment that cost nothing has no fee row.
+                if !summary.isFree {
+                    rows.append(.init(
+                        label: "Network fee",
+                        value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
+                    ))
+                }
                 rows.append(.init(
                     label: summary.totalLabel,
                     value: summary.totalText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
@@ -2500,9 +2506,10 @@ struct UnifiedSendView: View {
                 ))
             }
         case .cashuRequest(let creq):
-            // Fixed slot order (matches CashuPaymentRequestPayView) so late-resolving
-            // values (the fee, or the mint in the acquire path) fill their reserved slot
-            // in place instead of inserting mid-list and shoving the rows below down.
+            // Fixed slot order (matches CashuPaymentRequestPayView) so a late-resolving
+            // value (the mint in the acquire path) fills its reserved slot in place
+            // instead of inserting mid-list and shoving the rows below down. A
+            // payment that cost nothing has no Fees row.
             let amount = paidTopUp?.amount ?? paymentAmountForCreq
             rows.append(.init(
                 label: "Amount",
@@ -2519,7 +2526,9 @@ struct UnifiedSendView: View {
                     value: explanation.localizedValue
                 ))
             }
-            rows.append(creqStatusFeeRow)
+            if let feeRow = creqStatusFeeRow {
+                rows.append(feeRow)
+            }
             if let memo = creq.description?.trimmingCharacters(in: .whitespacesAndNewlines), !memo.isEmpty {
                 rows.append(.init(label: "Memo", value: memo))
             }
@@ -2824,21 +2833,26 @@ struct UnifiedSendView: View {
                 confirmMintSelector(mint: creqTopMint(creq))
             }
         } details: {
-            creqRequestDetails(creq)
+            VStack(spacing: 0) {
+                creqRequestDetails(creq)
 
-            DetailNotes {
-                if !creq.isSatUnit {
-                    InlineNotice(
-                        message: SendPaymentCopy.unsupportedCashuRequestUnit,
-                        severity: .caution
-                    )
-                }
+                DetailNotes {
+                    if !creq.isSatUnit {
+                        InlineNotice(
+                            message: SendPaymentCopy.unsupportedCashuRequestUnit,
+                            severity: .caution
+                        )
+                    }
 
-                if let errorMessage {
-                    errorNotice(errorMessage)
+                    if let errorMessage {
+                        errorNotice(errorMessage)
+                    }
                 }
             }
             .padding(.horizontal)
+            // A fee that turns out to be zero closes its row, and the notes
+            // under the box move with it.
+            .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: creqShowsFeesRow)
         } footer: {
             Button(action: payCreq) {
                 Text(creqPayButtonTitle)
@@ -3139,16 +3153,19 @@ struct UnifiedSendView: View {
         return .init(label: "Mint", value: "", isPending: true)
     }
 
-    /// The swap fee as a status detail row, always present so its slot is reserved.
-    /// Mirrors `creqFeeValueText`: a spinner while the fee computes, then the value.
-    /// A payment that funded its mint first shows that transfer's fee once it is
-    /// known; an external top-up was paid from another wallet, whose fee this
-    /// wallet never sees.
-    private var creqStatusFeeRow: PaymentStatusView.DetailRow {
+    /// The swap fee as a status detail row. Nil once the payment is known to
+    /// cost nothing; a spinner while the estimate is still being worked out, so
+    /// an unknown fee never reads as no fee. A payment that funded its mint first
+    /// shows that transfer's fee once it is known, with a spinner while the
+    /// transfer runs, since a Lightning transfer nearly always costs something;
+    /// an external top-up was paid from another wallet, whose fee this wallet
+    /// never sees.
+    private var creqStatusFeeRow: PaymentStatusView.DetailRow? {
         if paidTopUp != nil {
             return .init(label: "Fees", value: "Unavailable")
         }
         if let fundingFee {
+            if fundingFee.isFree { return nil }
             guard let text = fundingFee.text(format: {
                 AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
             }) else {
@@ -3160,7 +3177,7 @@ struct UnifiedSendView: View {
         case .loading:
             return .init(label: "Fees", value: "", isPending: true)
         case .free:
-            return .init(label: "Fees", value: "No fee")
+            return nil
         case .amount(let fee):
             return .init(
                 label: "Fees",
@@ -3204,11 +3221,12 @@ struct UnifiedSendView: View {
 
     /// Detail rows beneath the amount: the memo and the live fee. The source mint now
     /// lives in the top header pill for the payable states; only the acquire/unavailable
-    /// states (no held mint) keep their actionable mint row here.
+    /// states (no held mint) keep their actionable mint row here. The fee's row
+    /// comes and goes with `creqShowsFeesRow`.
     @ViewBuilder
     private func creqRequestDetails(_ creq: CashuPaymentRequestSummary) -> some View {
         if creq.isSatUnit {
-            VStack(spacing: 0) {
+            DetailRowGroup {
                 if creqTopMint(creq) == nil {
                     creqMintRow(creq)
                 }
@@ -3218,10 +3236,11 @@ struct UnifiedSendView: View {
                 if let memo = creqMemo(creq) {
                     PaymentDetailTextRow(label: "Memo", value: memo)
                 }
-                creqFeesRow
+                if creqShowsFeesRow {
+                    creqFeesRow
+                }
             }
             .padding(.top, 16)
-            .padding(.horizontal)
         }
     }
 
@@ -3281,6 +3300,17 @@ struct UnifiedSendView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// The Fees row is left out only once the payment is known to cost
+    /// nothing. While the fee is still being worked out the row holds a
+    /// spinner, so an unknown fee never reads as no fee.
+    private var creqShowsFeesRow: Bool {
+        if needsAcquire { return true }
+        switch feeState {
+        case .free: return false
+        case .loading, .amount, .idle, .unavailable: return true
+        }
+    }
+
     private var creqFeesRow: some View {
         PaymentDetailPair(label: "Fees") {
             creqFeeValueText
@@ -3297,15 +3327,16 @@ struct UnifiedSendView: View {
             Text("Network fee").fontWeight(.regular).foregroundStyle(.secondary)
         } else {
             switch feeState {
-            case .loading:
-                ProgressView().controlSize(.mini)
-            case .free:
-                Text("No fee").fontWeight(.regular)
             case .amount(let fee):
                 Text(AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol))
                     .fontWeight(.regular)
             case .idle, .unavailable:
                 Text("—").foregroundStyle(.secondary)
+            case .loading:
+                ProgressView().controlSize(.mini)
+            case .free:
+                // No row (`creqShowsFeesRow`).
+                EmptyView()
             }
         }
     }

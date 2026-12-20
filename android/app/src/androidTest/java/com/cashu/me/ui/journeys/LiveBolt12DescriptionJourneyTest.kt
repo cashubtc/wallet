@@ -3,6 +3,7 @@ package com.cashu.me.ui.journeys
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -71,7 +72,8 @@ class LiveBolt12DescriptionJourneyTest {
         openOffer()
         assertEquals("Clearing must survive reopening", cleared, copiedOffer())
 
-        robot.tapText("Amount").tapDescription("2").tapDescription("1").tapText("Done")
+        // An amountless offer's Amount row is the action that sets one.
+        robot.tapText("Set an amount").tapDescription("2").tapDescription("1").tapText("Done")
         compose.waitUntil(30_000) { launched!!.container.cashuRequestStore.state.value.currentRequest?.amount == 21L }
         assertEquals(21_000uL, decodeInvoice(copiedOffer()).amountMsat)
         editDescription("Fixed amount coffee")
@@ -88,16 +90,25 @@ class LiveBolt12DescriptionJourneyTest {
             .tapText("Bitcoin")
             .tapDescription("Receive method: Lightning invoice, One-time, instant")
             .tapText("Reusable invoice")
-            .awaitText("Description", timeoutMillis = 30_000)
+            .awaitText("Copy invoice", timeoutMillis = 30_000)
     }
 
+    /** The Description row: its label once one is set, else the action that adds one. */
+    private fun descriptionRowText(): String =
+        if (compose.onAllNodesWithText("Description", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+            "Description"
+        } else {
+            "Add a description"
+        }
+
     private fun editDescription(value: String) {
-        compose.onNodeWithText("Description", useUnmergedTree = true).performScrollTo()
-        robot.tapText("Description").replaceTextInTag("reusable-description-field", value)
+        val row = descriptionRowText()
+        compose.onNodeWithText(row, useUnmergedTree = true).performScrollTo()
+        robot.tapText(row).replaceTextInTag("reusable-description-field", value)
             .tapTag("reusable-description-save")
             .assertTagDoesNotExist("reusable-description-field")
         // A remint keeps the old QR visible until its replacement is ready.
-        robot.awaitText(value.trim().replace("\n", " ").ifEmpty { "None" }, timeoutMillis = 30_000)
+        robot.awaitText(value.trim().replace("\n", " ").ifEmpty { "Add a description" }, timeoutMillis = 30_000)
     }
 
     private fun copiedOffer(): String {

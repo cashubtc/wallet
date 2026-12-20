@@ -34,7 +34,16 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertEqual(row(.amount, in: built)?.value, "Any amount")
         XCTAssertEqual(row(.amount, in: built)?.amount, 0, "Any amount stays a money row so the digits roll in")
         XCTAssertEqual(row(.mint, in: built)?.value, "Testnut")
+        XCTAssertNil(row(.mint, in: built)?.actionLabel, "A chosen mint reads as its name")
         XCTAssertEqual(row(.unit, in: built)?.value, "SAT")
+        XCTAssertNil(row(.unit, in: built)?.actionLabel)
+    }
+
+    func testUnsetEditableAmountReadsAsItsAction() {
+        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]))
+
+        XCTAssertEqual(row(.amount, in: built)?.actionLabel, "Set an amount")
+        XCTAssertEqual(row(.amount, in: built)?.isEditable, true)
     }
 
     func testFixedAmountIsFormattedAndCarriesItsValue() {
@@ -42,18 +51,32 @@ final class CashuRequestInspectorTests: XCTestCase {
 
         XCTAssertEqual(row(.amount, in: built)?.value, "21 sat")
         XCTAssertEqual(row(.amount, in: built)?.amount, 21)
+        XCTAssertNil(row(.amount, in: built)?.actionLabel, "A set amount reads as label and value")
     }
 
     func testZeroAmountReadsAsAnyAmount() {
         let built = rows(CashuRequest(encoded: "creqA", amount: 0, mints: [testnut]))
 
         XCTAssertEqual(row(.amount, in: built)?.value, "Any amount")
+        XCTAssertEqual(row(.amount, in: built)?.actionLabel, "Set an amount")
     }
 
     func testRequestWithoutMintReadsAnyMint() {
         let built = rows(CashuRequest(encoded: "creqA"))
 
         XCTAssertEqual(row(.mint, in: built)?.value, "Any mint")
+        XCTAssertEqual(row(.mint, in: built)?.actionLabel, "Choose a mint")
+    }
+
+    func testReadOnlyRowsKeepAnyAmountAndAnyMintAsValues() {
+        let arriving = rows(CashuRequest(encoded: "creqA"), transferActive: true)
+        XCTAssertEqual(row(.amount, in: arriving)?.value, "Any amount")
+        XCTAssertEqual(row(.mint, in: arriving)?.value, "Any mint")
+        XCTAssertTrue(arriving.allSatisfy { $0.actionLabel == nil }, "A row that can't be tapped is no action")
+
+        let offer = rows(CashuRequest(encoded: "lno1", rail: .bolt12, quoteId: "q"))
+        XCTAssertEqual(row(.amount, in: offer)?.value, "Any amount")
+        XCTAssertTrue(offer.allSatisfy { $0.actionLabel == nil })
     }
 
     func testUnknownMintFallsBackToItsHost() {
@@ -134,7 +157,7 @@ final class CashuRequestInspectorTests: XCTestCase {
         return NearbyReceiveRowModel.make(offered: offered, state: state, fallbackName: "Saved Name")
     }
 
-    func testNoNearbySectionWhenNotOfferedOrNotVisible() {
+    func testNoNearbyWhenNotOfferedOrNotVisible() {
         XCTAssertNil(nearby(.broadcasting, offered: false))
         XCTAssertNil(nearby(.inactive))
         XCTAssertNil(nearby(.unavailable))
@@ -148,8 +171,6 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertEqual(model.name, "Bright Falcon")
         XCTAssertTrue(model.breathes)
         XCTAssertTrue(model.isEditable)
-        XCTAssertEqual(model.accessibilityLabel, "Visible nearby as Bright Falcon")
-        XCTAssertEqual(model.accessibilityValue, "")
     }
 
     func testSessionWithoutANameUsesTheSavedOne() throws {
@@ -163,7 +184,6 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertEqual(model.overline, "Quiet Otter connected")
         XCTAssertFalse(model.breathes)
         XCTAssertFalse(model.isEditable)
-        XCTAssertEqual(model.accessibilityValue, "Quiet Otter connected")
         XCTAssertEqual(try XCTUnwrap(nearby(.verifying, sender: "Quiet Otter")).face, .connected)
     }
 
@@ -179,7 +199,6 @@ final class CashuRequestInspectorTests: XCTestCase {
         let permission = try XCTUnwrap(nearby(.permissionRequired))
         XCTAssertTrue(permission.isSetup)
         XCTAssertEqual(permission.setupTitle, "Allow Bluetooth for Nearby")
-        XCTAssertEqual(permission.accessibilityLabel, "Allow Bluetooth for Nearby")
 
         let off = try XCTUnwrap(nearby(.bluetoothOff))
         XCTAssertTrue(off.isSetup)

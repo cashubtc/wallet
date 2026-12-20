@@ -5,58 +5,34 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -72,14 +48,10 @@ import com.cashu.me.ui.components.CashuModalBottomSheet
 import com.cashu.me.ui.components.CompactSheetContent
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
-import com.cashu.me.ui.components.SegmentItem
-import com.cashu.me.ui.components.morphBlur
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.receive.CashuRequestReceiptRows
 import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.quietFade
-import com.cashu.me.ui.theme.quietSizeSpec
 import com.cashu.me.ui.theme.quietSpec
 
 /** A payment is arriving: the request must hold still and the screen must not be left. */
@@ -158,7 +130,7 @@ fun BitchatReceiveLifecycle(
     }
 }
 
-/** What Nearby's segment on a Cashu Request does when pressed, in each of its looks. */
+/** What Nearby's row on a Cashu Request does when pressed, in each of its looks. */
 @Immutable
 internal class NearbyReceiveActions(
     val onEditName: () -> Unit = {},
@@ -203,20 +175,20 @@ internal fun rememberNearbyReceiveActions(
     }
 }
 
-/** What Nearby's segment on a Cashu Request shows. [Hidden] draws nothing (no BLE, or not offered). */
+/** What Nearby shows on a Cashu Request. [Hidden] draws nothing (no BLE, or not offered). */
 internal enum class NearbyReceiveLook { Visible, NeedsPermission, BluetoothOff, Hidden }
 
 /**
- * The segment's look for this receive state. Null for
+ * Nearby's look for this receive state. Null for
  * [BitchatReceivePhase.Inactive], the gap between two sessions (the request
- * was just edited, or the app went to the background): the segment keeps
- * what it showed.
+ * was just edited, or the app went to the background): the page keeps what
+ * it showed.
  */
 internal fun BitchatReceiveState.nearbyReceiveLook(): NearbyReceiveLook? = when (phase) {
     BitchatReceivePhase.Broadcasting,
     BitchatReceivePhase.Verifying,
     BitchatReceivePhase.Connected,
-    // Under the overlay; keep the calm segment rather than collapsing.
+    // Under the overlay; keep the calm look rather than collapsing.
     BitchatReceivePhase.Receiving,
     BitchatReceivePhase.Validating,
     BitchatReceivePhase.Redeeming,
@@ -230,7 +202,7 @@ internal fun BitchatReceiveState.nearbyReceiveLook(): NearbyReceiveLook? = when 
 }
 
 /**
- * The segment's look for [state], keeping its last look between two sessions
+ * Nearby's look for [state], keeping its last look between two sessions
  * and starting hidden until the first one has said what this phone can do.
  * [NearbyReceiveLook.Hidden] when Nearby isn't [offered].
  */
@@ -243,8 +215,8 @@ internal fun rememberNearbyReceiveLook(state: BitchatReceiveState, offered: Bool
 }
 
 /**
- * The line over the receiver's name while a payer is connected or its
- * payment is in progress, in place of "Visible nearby as"; null otherwise
+ * The status line under the QR while a payer is connected or its payment is
+ * in progress, in place of "Visible nearby"; null otherwise
  * (the emoji check has its own screen, and the outcome its own overlay).
  */
 internal fun BitchatReceiveState.connectedLine(): String? = when (phase) {
@@ -255,162 +227,6 @@ internal fun BitchatReceiveState.connectedLine(): String? = when (phase) {
     BitchatReceivePhase.Converting -> BitchatCopy.connected(senderNickname)
     else -> null
 }
-
-/** What TalkBack hears for the segment in each look. */
-internal fun BitchatReceiveState.nearbyReceiveDescription(look: NearbyReceiveLook): String = when (look) {
-    NearbyReceiveLook.Visible ->
-        listOfNotNull("${BitchatCopy.VisibleNearbyAs} $localNickname", connectedLine()).joinToString(". ")
-    NearbyReceiveLook.NeedsPermission -> BitchatCopy.AllowBluetooth
-    NearbyReceiveLook.BluetoothOff -> BitchatCopy.TurnOnBluetooth
-    NearbyReceiveLook.Hidden -> ""
-}
-
-/**
- * Nearby on a Cashu Request, a segment of the "how to pay you" group. Visible,
- * it is the receiver's lockup: a breathing dot and "Visible nearby as" (or
- * "{sender} connected" while a payer is on the line, cross-fading in place)
- * over this phone's name, with Edit at the end; the whole segment opens the
- * name sheet. Without Bluetooth it says what is missing in the same words as
- * the old setup pills, and the whole segment fixes it. While closing it keeps
- * the last look it showed. Monochrome: being visible is not a payment state.
- */
-@Composable
-internal fun NearbyReceiveSegment(
-    state: BitchatReceiveState,
-    look: NearbyReceiveLook,
-    shape: Shape,
-    actions: NearbyReceiveActions,
-    modifier: Modifier = Modifier,
-) {
-    val shown = remember { arrayOf(look) }
-    if (look != NearbyReceiveLook.Hidden) shown[0] = look
-    val current = shown[0]
-    SegmentItem(
-        shape = shape,
-        modifier = modifier.testTag("bitchatReceiveIndicator"),
-        onClick = when (current) {
-            // Renaming mid-payment would pull the name out from under the
-            // payer, so Edit rests while one is connected (as on iOS).
-            NearbyReceiveLook.Visible -> actions.onEditName.takeIf { state.connectedLine() == null }
-            NearbyReceiveLook.NeedsPermission -> actions.onEnableBluetooth
-            NearbyReceiveLook.BluetoothOff -> actions.onOpenBluetoothSettings
-            NearbyReceiveLook.Hidden -> null
-        },
-        onClickLabel = BitchatCopy.Edit.takeIf { current == NearbyReceiveLook.Visible && state.connectedLine() == null },
-    ) {
-        AnimatedContent(
-            targetState = current,
-            transitionSpec = { quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
-            label = "nearby-segment",
-        ) { kind ->
-            Box(modifier = morphBlur()) {
-                if (kind == NearbyReceiveLook.Visible) {
-                    NearbyVisibleContent(state)
-                } else {
-                    NearbySetupContent(
-                        text = state.nearbyReceiveDescription(kind).ifEmpty { BitchatCopy.AllowBluetooth },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NearbyVisibleContent(state: BitchatReceiveState) {
-    val connected = state.connectedLine()
-    val spoken = state.nearbyReceiveDescription(NearbyReceiveLook.Visible)
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                // One reading with the name first, announced when a payer
-                // connects (a polite live region), without stealing focus.
-                .clearAndSetSemantics {
-                    contentDescription = spoken
-                    liveRegion = LiveRegionMode.Polite
-                },
-        ) {
-            // The dot sits on the caption's first line, also when a long
-            // "{sender} connected" wraps at a large text size.
-            val captionLine = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
-            Row(verticalAlignment = Alignment.Top) {
-                Box(modifier = Modifier.height(captionLine), contentAlignment = Alignment.Center) { BreathingDot() }
-                Spacer(Modifier.width(CashuTheme.spacing.tight))
-                AnimatedContent(
-                    targetState = connected ?: BitchatCopy.VisibleNearbyAs,
-                    transitionSpec = { quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
-                    label = "nearby-overline",
-                ) { caption ->
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = morphBlur().then(
-                            if (connected != null) Modifier.testTag("bitchatReceiveConnected") else Modifier,
-                        ),
-                    )
-                }
-            }
-            NearbyName(state.localNickname)
-        }
-        // The segment is the button; this is its visible label, in a text
-        // button's type and ink, so Voice Access can still say "Edit". While a
-        // payer is connected it fades out but keeps its place, so nothing moves.
-        val editAlpha by animateFloatAsState(
-            targetValue = if (connected == null) 1f else 0f,
-            animationSpec = quietSpec(),
-            label = "nearby-edit",
-        )
-        Text(
-            text = BitchatCopy.Edit,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .padding(start = CashuTheme.spacing.default)
-                .graphicsLayer { alpha = editAlpha }
-                .testTag("bitchatEditName"),
-        )
-    }
-}
-
-/** Bluetooth missing: the glyph in a 40 dp badge, as the Tap segment beside it, and one line. */
-@Composable
-private fun NearbySetupContent(text: String) {
-    // The badge-to-text gap and the top alignment at large text are the Tap
-    // segment's (Material's list item), so the two lines start together.
-    val largeText = LocalDensity.current.fontScale > 1.3f
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = if (largeText) Alignment.Top else Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(NearbyBadgeSize)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.BluetoothDisabled,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(NearbyGlyphSize),
-            )
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-private val NearbyBadgeSize = 40.dp
-private val NearbyGlyphSize = 24.dp
 
 /**
  * The compact sheet Edit opens: just your name, the same field as in

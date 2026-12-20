@@ -1,11 +1,7 @@
 package com.cashu.me.ui.bitchat
 
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -21,7 +17,6 @@ import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
 import com.cashu.me.bitchat.store.RememberedBitchatPeer
-import com.cashu.me.ui.components.SegmentedGroup
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.LocalReducedMotion
 
@@ -251,50 +246,6 @@ private fun SheetPreview(
     )
 }
 
-/**
- * Nearby's segment on a Cashu Request in each of its looks, as it sits in the
- * "how to pay you" group: visible, then the two setup looks that stand in for
- * it when Bluetooth is missing. Each is its own one-segment group.
- */
-@Composable
-internal fun BitchatReceiveSegmentStack(modifier: Modifier = Modifier, name: String = BitchatSamples.LocalName) {
-    val base = BitchatSamples.Broadcasting.copy(localNickname = name)
-    Column(
-        modifier = modifier.fillMaxWidth().padding(CashuTheme.spacing.comfortable),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-    ) {
-        NearbySegmentAlone(base)
-        NearbySegmentAlone(base.copy(phase = BitchatReceivePhase.PermissionRequired))
-        NearbySegmentAlone(base.copy(phase = BitchatReceivePhase.BluetoothOff))
-    }
-}
-
-/**
- * The segment once a payer has connected: a remembered payer that announced
- * its name, then one whose name has not arrived yet.
- */
-@Composable
-internal fun BitchatReceiveConnectedStack(modifier: Modifier = Modifier) {
-    val connected = BitchatSamples.Broadcasting.copy(phase = BitchatReceivePhase.Connected)
-    Column(
-        modifier = modifier.fillMaxWidth().padding(CashuTheme.spacing.comfortable),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-    ) {
-        NearbySegmentAlone(connected.copy(senderNickname = "Brave Heron"))
-        NearbySegmentAlone(connected.copy(phase = BitchatReceivePhase.Receiving, senderNickname = null))
-    }
-}
-
-@Composable
-private fun NearbySegmentAlone(state: BitchatReceiveState) {
-    val look = state.nearbyReceiveLook() ?: NearbyReceiveLook.Hidden
-    SegmentedGroup {
-        segment(key = "nearby", visible = look != NearbyReceiveLook.Hidden) { shape ->
-            NearbyReceiveSegment(state = state, look = look, shape = shape, actions = NearbyReceiveActions())
-        }
-    }
-}
-
 /** The receiver's emoji check over its request, waiting or matched. */
 @Composable
 internal fun BitchatReceiveVerifyPreview(state: BitchatReceiveState = BitchatSamples.ReceiverVerifying, matched: Boolean = false) =
@@ -374,18 +325,6 @@ private fun PayAmountlessPreview() = SheetPreview(BitchatSamples.paying(BitchatS
 private fun SentUnconfirmedPreview() = SheetPreview(BitchatSamples.sent(receipt = false))
 
 // Receiver
-
-@Preview(name = "Receive segment", heightDp = 360)
-@Composable
-private fun CardPreview() = BitchatPreviewSurface { BitchatReceiveSegmentStack() }
-
-@Preview(name = "Receive segment · connected", heightDp = 280)
-@Composable
-private fun CardConnectedPreview() = BitchatPreviewSurface { BitchatReceiveConnectedStack() }
-
-@Preview(name = "Receive segment · dark", heightDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun CardDarkPreview() = BitchatPreviewSurface(dark = true) { BitchatReceiveSegmentStack() }
 
 @Preview(name = "Received overlay", heightDp = 800)
 @Composable

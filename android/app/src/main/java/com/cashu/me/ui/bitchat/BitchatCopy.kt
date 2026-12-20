@@ -120,17 +120,24 @@ internal object BitchatCopy {
     const val Mint = "Mint"
     const val Amount = "Amount"
 
-    // The receiver's card on a Cashu Request (the setup states keep a pill).
-    const val VisibleNearbyAs = "Visible nearby as"
+    // Nearby on a Cashu Request in the shared detail rows: a status line under
+    // the QR, then a row for your name (or what Bluetooth needs).
+    const val VisibleNearby = "Visible nearby"
 
     /**
-     * Under the receiver's name once a payer has connected: the only sign of
-     * a remembered payer, which skips the emoji check.
+     * The status line once a payer has connected, in place of "Visible
+     * nearby": the only sign of a remembered payer, which skips the emoji check.
      */
     fun connected(senderName: String?): String =
         "${senderName?.trim()?.takeIf { it.isNotEmpty() } ?: "Sender"} connected"
+
+    /** What the Bluetooth setup rows do, for TalkBack. */
     const val AllowBluetooth = "Allow Bluetooth for Nearby"
     const val TurnOnBluetooth = "Turn on Bluetooth for Nearby"
+    const val NearbyNameLabel = "Nearby name"
+    const val NearbyLabel = "Nearby"
+    const val AllowBluetoothValue = "Allow Bluetooth"
+    const val TurnOnBluetoothValue = "Turn on Bluetooth"
 
     // The receiver's overlay (titles shared with the NFC overlay).
     const val Receiving = "Receiving ecash"

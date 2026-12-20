@@ -3,8 +3,6 @@ package com.cashu.me.ui.receive
 import com.cashu.me.Models.MintUrlIdentity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -40,7 +38,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.QrCode
-import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.NPCService
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -75,6 +72,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.statusSwap
 import kotlinx.coroutines.CancellationException
@@ -163,6 +161,8 @@ import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.ui.components.paymentDetailWidth
+import com.cashu.me.ui.components.DetailRowGroup
+import com.cashu.me.ui.components.LocalInDetailRowGroup
 import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.TextButtonContext
@@ -1010,12 +1010,6 @@ fun ReceiveLightningScreen(
                             },
                         )
                     }
-                    // A reused address keeps the date it was made, the same
-                    // date its History row shows.
-                    val quoteCreatedAtMillis = remember(current.quote.id) {
-                        current.quote.updatedAtEpochSeconds.takeIf { it > 0 }?.times(1000)
-                            ?: System.currentTimeMillis()
-                    }
                     // On-chain: the block explorer is the only source of "in
                     // mempool" and confirmations before the mint credits the
                     // deposit (DESIGN.md → On-chain receive status). A new
@@ -1251,7 +1245,6 @@ fun ReceiveLightningScreen(
                         mintName = walletState.mints.firstOrNull { it.url == liveQuote.mintUrl }?.name
                             ?: liveQuote.mintUrl?.let { android.net.Uri.parse(it).host }
                             ?: activeMint?.name,
-                        createdAtEpochMillis = quoteIntent?.createdAtEpochMillis ?: quoteCreatedAtMillis,
                         descriptionLabel = quoteIntent?.displayDescription
                             ?: liveQuote.description,
                         errorText = errorText,
@@ -1582,7 +1575,6 @@ private fun DisplayFace(
     receivedAmountLabel: String?,
     settlementState: MintQuoteSettlementState?,
     mintName: String?,
-    createdAtEpochMillis: Long?,
     descriptionLabel: String?,
     errorText: String?,
     amountPrimary: AmountDisplayPrimary,
@@ -1717,7 +1709,7 @@ private fun DisplayFace(
             if (quote.paymentMethod == PaymentMethodKind.Bolt11 && settlementState == null && !isExpired) {
                 ExpiryCaption(expirySeconds = quote.expiryEpochSeconds, nowSeconds = nowSeconds)
             }
-            Column(modifier = Modifier.fillMaxWidth()) {
+            DetailRowGroup {
                 if (depositStatus != null) {
                     // An address that expired with nothing sent has no amount to
                     // show, so it keeps a Status row to say so.
@@ -1745,6 +1737,8 @@ private fun DisplayFace(
                 if (mintName != null) {
                     InspectorRow(label = "Mint", value = mintName)
                 }
+                // With nothing set, an editable Description or Amount is the
+                // action that sets it, as on the Cashu Request page.
                 if (isReusable && onEditReusableDescription != null) {
                     InspectorRow(
                         label = "Description",
@@ -1752,6 +1746,7 @@ private fun DisplayFace(
                         editable = true,
                         enabled = !creating,
                         onClick = onEditReusableDescription,
+                        unsetAction = AddDescriptionAction.takeIf { descriptionLabel.isNullOrBlank() },
                     )
                 } else if (!descriptionLabel.isNullOrBlank()) {
                     DescriptionDetailRow(descriptionLabel)
@@ -1764,14 +1759,12 @@ private fun DisplayFace(
                         editable = onEditReusableAmount != null,
                         enabled = !creating,
                         onClick = onEditReusableAmount,
+                        unsetAction = SetAmountAction.takeIf { amountLabel == null },
                     )
                     if (receivedAmountLabel != null) {
                         InspectorRow(label = "Total received", value = receivedAmountLabel,
                             valueMonospaced = true)
                     }
-                }
-                if (createdAtEpochMillis != null) {
-                    InspectorRow(label = "Created", value = formatReusableCreatedAt(createdAtEpochMillis))
                 }
                 if (onOpenExplorer != null) {
                     ExplorerLinkRow(label = explorerLabel, onClick = onOpenExplorer)
@@ -1780,7 +1773,7 @@ private fun DisplayFace(
                     com.cashu.me.ui.components.DisclosureRow(
                         label = "Details",
                         onClick = onDetails,
-                        modifier = Modifier.paymentDetailWidth().testTag(UiTestTags.HistoryTransactionDetails),
+                        modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
                     )
                 }
             }
@@ -1888,10 +1881,7 @@ private fun MintQuoteSettlementStatus(
             if (arrives) {
                 (
                     fadeIn(tween(CashuMotion.StatusFadeInMs)) + scaleIn(
-                        animationSpec = spring(
-                            dampingRatio = 0.7f,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
+                        animationSpec = successGrowSpec(),
                         initialScale = 0.9f,
                     )
                     ) togetherWith fadeOut(tween(CashuMotion.StatusFadeOutMs))
@@ -1990,9 +1980,11 @@ internal fun OnchainDepositStatusRow(
     val retry = onRetry.takeIf { status.needsAttention }
     val stacked = LocalDensity.current.fontScale > 1.3f
     val rowStyle = MaterialTheme.typography.bodyMedium
+    // In a DetailRowGroup it takes the group's measures, as the shared rows do.
+    val grouped = LocalInDetailRowGroup.current
     Column(
         modifier = Modifier
-            .paymentDetailWidth()
+            .then(if (grouped) Modifier.fillMaxWidth() else Modifier.paymentDetailWidth())
             .testTag(UiTestTags.ReceiveOnchainStatus)
             // Always the interactive height, so becoming a button never moves a row.
             .heightIn(min = 48.dp)
@@ -2005,7 +1997,10 @@ internal fun OnchainDepositStatusRow(
                 }
             }
             .then(if (retry != null) Modifier.clickable(onClick = retry) else Modifier)
-            .padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.snug),
+            .padding(
+                horizontal = CashuTheme.spacing.comfortable,
+                vertical = if (grouped) CashuTheme.spacing.default else CashuTheme.spacing.snug,
+            ),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
     ) {
         val label: @Composable () -> Unit = {
@@ -2073,7 +2068,8 @@ private fun retryGlyphInline(): Map<String, InlineTextContent> {
     )
 }
 
-private fun formatReusableCreatedAt(epochMillis: Long): String = DateDisplay().dateAndTime(epochMillis)
+/** The reusable invoice's Description row, while it can be changed and none is set. */
+private const val AddDescriptionAction = "Add a description"
 
 /** Amount-only edit sheet for a reusable BOLT12 offer (iOS
  *  `CashuRequestAmountPickerSheet` parity). Empty pad → "Any". */

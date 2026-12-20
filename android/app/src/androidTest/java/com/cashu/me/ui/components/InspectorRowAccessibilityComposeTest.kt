@@ -8,9 +8,15 @@ import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
@@ -74,6 +80,48 @@ class InspectorRowAccessibilityComposeTest {
                     .firstNotNullOfOrNull { it.config.getOrNull(SemanticsActions.OnClick) }
             }?.label
         assertNull(label)
+    }
+
+    /**
+     * An editable row with nothing set is one button named by its action: no
+     * label, no value, and no "Edit" from the pencil.
+     */
+    @Test
+    fun unsetEditableRowIsAButtonNamedByItsAction() {
+        var taps = 0
+        compose.setCashuContent {
+            InspectorRow(
+                label = "Amount",
+                value = "Any amount",
+                editable = true,
+                onClick = { taps++ },
+                unsetAction = "Set an amount",
+                modifier = Modifier.testTag("amountRow"),
+            )
+        }
+        val row = compose.onNodeWithTag("amountRow")
+        row.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        row.assert(hasText("Set an amount"))
+        row.assert(hasText("Any amount").not())
+        row.assert(hasText("Amount").not())
+        row.assert(hasContentDescription("Edit", substring = true).not())
+        row.performClick()
+        assertEquals(1, taps)
+    }
+
+    /** A row that can't be changed has no action to offer: it keeps its value. */
+    @Test
+    fun readOnlyRowIgnoresTheUnsetAction() {
+        compose.setCashuContent {
+            InspectorRow(
+                label = "Amount",
+                value = "Any amount",
+                unsetAction = "Set an amount",
+                modifier = Modifier.testTag("amountRow"),
+            )
+        }
+        compose.onNode(hasText("Any amount"), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("Set an amount"), useUnmergedTree = true).assertDoesNotExist()
     }
 
     /**

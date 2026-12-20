@@ -7,13 +7,13 @@ import org.junit.Test
 
 class TapReceiveLookTest {
     @Test
-    fun `each NFC phase maps to the Tap segment's look`() {
+    fun `each NFC phase maps to the Tap pill's look`() {
         assertEquals(TapReceiveLook.Hidden, NfcReceivePhase.Unavailable.tapReceiveLook())
         assertEquals(TapReceiveLook.NfcOff, NfcReceivePhase.Disabled.tapReceiveLook())
         assertEquals(TapReceiveLook.NeedsAmount, NfcReceivePhase.NeedsAmount.tapReceiveLook())
         assertEquals(TapReceiveLook.NeedsDefaultMint, NfcReceivePhase.NeedsDefaultMint.tapReceiveLook())
         assertEquals(TapReceiveLook.Ready, NfcReceivePhase.Waiting.tapReceiveLook())
-        // Between two sessions the segment keeps what it showed.
+        // Between two sessions the pill keeps what it showed.
         assertNull(NfcReceivePhase.Inactive.tapReceiveLook())
     }
 

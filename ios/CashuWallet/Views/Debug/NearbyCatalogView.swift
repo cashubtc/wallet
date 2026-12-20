@@ -48,21 +48,25 @@ struct NearbyCatalogView: View {
                         .aspectRatio(1, contentMode: .fit)
                         .frame(maxWidth: 260)
                         .overlay(Image(systemName: "qrcode").font(.statusGlyph).foregroundStyle(.secondary))
-                    InsetGroupedSection {
-                        NearbyReceiveRow(
-                            model: NearbyReceiveRowModel.make(
-                                offered: true,
-                                state: Self.receiveState(
-                                    phase: variant == "receive-card" ? .broadcasting : .connected,
-                                    sender: "Quiet Otter"
-                                ),
-                                fallbackName: "Bright Falcon"
-                            )!,
-                            permissionDenied: false,
-                            onWillEditName: {},
-                            onRename: { _ in },
-                            onPermissionAction: {}
-                        )
+                    let model = NearbyReceiveRowModel.make(
+                        offered: true,
+                        state: Self.receiveState(
+                            phase: variant == "receive-card" ? .broadcasting : .connected,
+                            sender: "Quiet Otter"
+                        ),
+                        fallbackName: "Bright Falcon"
+                    )!
+                    VStack(spacing: 6) {
+                        NearbyReceiveStatusLine(model: model)
+                        DetailRowGroup {
+                            NearbyReceiveRow(
+                                model: model,
+                                permissionDenied: false,
+                                onWillEditName: {},
+                                onRename: { _ in },
+                                onPermissionAction: {}
+                            )
+                        }
                     }
                 }
                 .padding(16)

@@ -236,6 +236,8 @@ internal fun AmountFace(
                 )
             }
             if (cashuRequestFeePresentation != null) {
+                // Amount-entry metadata over the keypad, not a run of detail
+                // rows, so it stays bare (iOS's scanner keypad does the same).
                 EstimatedCashuRequestFeeRow(cashuRequestFeePresentation)
                 Spacer(Modifier.height(CashuTheme.spacing.snug))
             }

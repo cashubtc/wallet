@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,7 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountParts
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
@@ -112,8 +113,9 @@ private fun statusGlyph(
  * springs, and failure stays deliberately still.
  * Success/failure require an explicit Done tap; processing shows no actions.
  * Callers may pass [rows] (InspectorRow metadata — Amount/Fee/Mint, the iOS
- * payment detail rows). Set [showRowsDuringProcessing] when the row set must
- * stay anchored across processing, success, and failure.
+ * payment detail rows), which sit in one [DetailRowGroup]: emit each row on
+ * its own. Set [showRowsDuringProcessing] when the row set must stay anchored
+ * across processing, success, and failure.
  */
 @Composable
 fun PaymentStatusScreen(
@@ -123,7 +125,7 @@ fun PaymentStatusScreen(
     modifier: Modifier = Modifier,
     doneLabel: String = "Done",
     onDone: (() -> Unit)? = null,
-    rows: (@Composable ColumnScope.() -> Unit)? = null,
+    rows: (@Composable () -> Unit)? = null,
     showRowsDuringProcessing: Boolean = false,
     // The mint accepted the payment for asynchronous settlement (NUT-05) and
     // pays out in the background. The success face then must not claim
@@ -336,18 +338,11 @@ fun PaymentStatusScreen(
                                     )
                                     val glyphGrow by animateFloatAsState(
                                         targetValue = if (entered) 1f else 0.92f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.7f,
-                                            stiffness = Spring.StiffnessMediumLow,
-                                        ),
+                                        animationSpec = successGrowSpec(),
                                         label = "status-glyph-grow",
                                     )
-                                    StatusCircleGlyph(
-                                        kind = StatusGlyphKind.Success,
-                                        contentDescription = "Success",
-                                        tint = CashuTheme.colors.received,
+                                    PaymentSuccessGlyph(
                                         modifier = Modifier
-                                            .size(StatusGlyphSize)
                                             .graphicsLayer {
                                                 val bounceScale = bounce.value
                                                 val grow = if (mountedCelebrating) glyphGrow else 1f
@@ -473,12 +468,9 @@ fun PaymentStatusScreen(
                     }
                 }
                 if (rows != null && (phase != PaymentStatusPhase.Processing || showRowsDuringProcessing)) {
-                    Column(
+                    DetailRowGroup(
                         modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
                             .padding(horizontal = CashuTheme.spacing.comfortable)
-                            .widthIn(max = PaymentDetailMaxWidth)
-                            .fillMaxWidth()
                             .padding(top = CashuTheme.spacing.snug)
                             .graphicsLayer {
                                 alpha = if (showRowsDuringProcessing) 1f else terminalAlpha
@@ -488,9 +480,8 @@ fun PaymentStatusScreen(
                                     translationY = 6.dp.toPx() * (1f - terminalAlpha)
                                 }
                             },
-                    ) {
-                        rows()
-                    }
+                        content = rows,
+                    )
                 }
             }
 
@@ -569,6 +560,32 @@ private data class StatusSubline(val amount: String?, val processingDetail: Stri
 private enum class StatusGlyphKind { Success, Failure, Pending }
 
 /**
+ * The status screen's success check at its size, shared with the Nearby emoji
+ * check's "Matched" so both are one mark. [modifier] follows the size, so a
+ * caller's entrance layers wrap the sized glyph. The caller owns the entrance
+ * (fade, grow, bounce, blur).
+ *
+ * A payment's check is green ([CashuTheme.colors.received]) with a white mark.
+ * Something done that moved no money (the emoji check) passes [ink]: the
+ * circle in `onSurface` with the mark cut out of it, as iOS draws
+ * `checkmark.circle.fill` in `.primary`, so it reads in light and dark alike.
+ */
+@Composable
+internal fun PaymentSuccessGlyph(
+    modifier: Modifier = Modifier,
+    contentDescription: String = "Success",
+    ink: Boolean = false,
+) {
+    StatusCircleGlyph(
+        kind = StatusGlyphKind.Success,
+        contentDescription = contentDescription,
+        tint = if (ink) MaterialTheme.colorScheme.onSurface else CashuTheme.colors.received,
+        cutOutMark = ink,
+        modifier = Modifier.size(StatusGlyphSize).then(modifier),
+    )
+}
+
+/**
  * SF Symbols-style filled status glyph. Compose's Material check/cancel/clock
  * vectors use square stroke ends, while iOS `checkmark.circle.fill`,
  * `xmark.circle.fill` and `clock.fill` use rounded caps. Drawing the strokes
@@ -581,14 +598,26 @@ private fun StatusCircleGlyph(
     contentDescription: String,
     tint: Color,
     modifier: Modifier = Modifier,
+    // The mark cut out of the circle (the ground shows through) instead of
+    // drawn in white over it.
+    cutOutMark: Boolean = false,
 ) {
     Canvas(
-        modifier = modifier.semantics {
-            this.contentDescription = contentDescription
-        },
+        modifier = modifier
+            .then(
+                if (cutOutMark) {
+                    Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                } else {
+                    Modifier
+                },
+            )
+            .semantics {
+                this.contentDescription = contentDescription
+            },
     ) {
         drawCircle(color = tint)
         val strokeWidth = 6.dp.toPx()
+        val markBlend = if (cutOutMark) BlendMode.Clear else BlendMode.SrcOver
         when (kind) {
             StatusGlyphKind.Success -> {
                 drawLine(
@@ -597,6 +626,7 @@ private fun StatusCircleGlyph(
                     end = Offset(size.width * 0.44f, size.height * 0.67f),
                     strokeWidth = strokeWidth,
                     cap = StrokeCap.Round,
+                    blendMode = markBlend,
                 )
                 drawLine(
                     color = Color.White,
@@ -604,6 +634,7 @@ private fun StatusCircleGlyph(
                     end = Offset(size.width * 0.72f, size.height * 0.34f),
                     strokeWidth = strokeWidth,
                     cap = StrokeCap.Round,
+                    blendMode = markBlend,
                 )
             }
             StatusGlyphKind.Failure -> {

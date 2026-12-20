@@ -61,7 +61,6 @@ import com.cashu.me.Core.PendingSend
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.displayMintUnitAmount
@@ -74,6 +73,7 @@ import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.NoticeSeverity
@@ -269,13 +269,6 @@ internal fun PendingSendRecoveryContent(
         reclaimed = reclaimed,
         amounts = amounts,
         mintName = mintDisplayName(recovery.mintUrl, walletState.mints),
-        // History holds the send under its operation ID, which is all that
-        // says when this ecash left.
-        sentLabel = { id ->
-            walletState.transactions.firstOrNull { it.sagaId == id }?.let {
-                DateDisplay().dateAndTime(it.dateEpochMillis)
-            }
-        },
         onCheck = { resolve() },
         onReclaim = { reclaimTarget = it },
         onDone = onDone,
@@ -339,7 +332,6 @@ internal fun PendingSendRecoveryLayout(
     notice: SendRecoveryNotice?,
     reclaimed: ReclaimedEcash?,
     mintName: String,
-    sentLabel: (String) -> String?,
     onCheck: () -> Unit,
     onReclaim: (PendingSend) -> Unit,
     onDone: () -> Unit,
@@ -372,7 +364,6 @@ internal fun PendingSendRecoveryLayout(
                     working = working,
                     notice = notice,
                     mintName = mintName,
-                    sentLabel = sentLabel,
                     onCheck = onCheck,
                     onReclaim = onReclaim,
                 )
@@ -421,7 +412,6 @@ private fun TokensFace(
     working: Boolean,
     notice: SendRecoveryNotice?,
     mintName: String,
-    sentLabel: (String) -> String?,
     onCheck: () -> Unit,
     onReclaim: (PendingSend) -> Unit,
 ) {
@@ -515,7 +505,6 @@ private fun TokensFace(
                                 send = send,
                                 amounts = amounts,
                                 qrSize = qrSize,
-                                sent = sentLabel(send.id),
                                 mintName = mintName,
                                 notice = notice.takeIf { send.id == shown?.id },
                                 onFactsMeasured = { if (send.id == shown?.id) factsHeight = it },
@@ -541,7 +530,6 @@ private fun TokensFace(
                         send = shown,
                         amounts = amounts,
                         qrSize = qrSize,
-                        sent = sentLabel(shown.id),
                         mintName = mintName,
                         notice = notice,
                         onFactsMeasured = { factsHeight = it },
@@ -622,7 +610,6 @@ private fun TokenBlock(
     send: PendingSend,
     amounts: SendRecoveryAmounts,
     qrSize: Dp,
-    sent: String?,
     mintName: String,
     notice: SendRecoveryNotice?,
     onFactsMeasured: (Int) -> Unit,
@@ -664,27 +651,26 @@ private fun TokenBlock(
                 )
             }
             Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (sent != null) {
-                    InspectorRow(label = "Date", value = sent)
-                }
-                InspectorRow(label = "Mint", value = mintName)
-                if (send.token != null) {
-                    // The receipts' way with an opaque value: the fixed short
-                    // cut, and a tap copies all of it.
-                    val copyToken = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") }
-                    InspectorRow(
-                        label = "Token",
-                        value = TransactionDisplay.middleTruncated(send.token),
-                        onClick = copyToken,
-                        trailingIcon = Icons.Outlined.ContentCopy,
-                        // One spoken element, read the way VoiceOver reads the
-                        // iOS row: its label and short value, then what a tap does.
-                        modifier = Modifier.clearAndSetSemantics {
-                            contentDescription = pendingTokenRowDescription(send.token)
-                            role = Role.Button
-                            onClick(label = PENDING_TOKEN_ROW_ACTION) { copyToken(); true }
-                        },
-                    )
+                DetailRowGroup {
+                    InspectorRow(label = "Mint", value = mintName)
+                    if (send.token != null) {
+                        // The receipts' way with an opaque value: the fixed short
+                        // cut, and a tap copies all of it.
+                        val copyToken = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") }
+                        InspectorRow(
+                            label = "Token",
+                            value = TransactionDisplay.middleTruncated(send.token),
+                            onClick = copyToken,
+                            trailingIcon = Icons.Outlined.ContentCopy,
+                            // One spoken element, read the way VoiceOver reads the
+                            // iOS row: its label and short value, then what a tap does.
+                            modifier = Modifier.clearAndSetSemantics {
+                                contentDescription = pendingTokenRowDescription(send.token)
+                                role = Role.Button
+                                onClick(label = PENDING_TOKEN_ROW_ACTION) { copyToken(); true }
+                            },
+                        )
+                    }
                 }
                 // A failed check or reclaim, after the rows it is about.
                 DetailNotes(
@@ -728,7 +714,7 @@ private fun UnconfirmedFace(
                 ) {
                     ConfirmCautionFace(message = "Couldn't confirm send", detail = detail)
                 }
-                Column(
+                DetailRowGroup(
                     modifier = Modifier
                         .padding(horizontal = CashuTheme.spacing.comfortable)
                         .padding(top = CashuTheme.spacing.snug),

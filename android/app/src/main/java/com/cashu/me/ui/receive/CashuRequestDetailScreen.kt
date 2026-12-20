@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -153,7 +152,7 @@ fun CashuRequestDetailScreen(
     val bitchatTransferActive = keepBitchatSessionMounted && bitchatState.phase.isBitchatTransferActive()
     val transferActive = nfcTransferActive || bitchatTransferActive
 
-    // What the "how to pay you" segments show. Each keeps its look across the
+    // What Nearby and the Tap pill show. Each keeps its look across the
     // gap between two sessions, so an edit or a trip to Settings doesn't
     // close and reopen it.
     val tapLook = rememberTapReceiveLook(
@@ -415,7 +414,7 @@ fun CashuRequestDetailScreen(
                                 amountEditable = amountEditable,
                                 mint = activeMintUrl?.let { url ->
                                     requestMint?.name ?: runCatching { URI(url).host }.getOrNull() ?: url
-                                } ?: AnyMintLabel,
+                                },
                                 mintEditable = requestEditable,
                                 unit = request.unit.uppercase().takeIf { request.isEcashRequest },
                                 unitEditable = unitEditable,
@@ -731,8 +730,9 @@ internal fun CashuRequestDetailTopBar(
     )
 }
 
+/** A request payment's receipt rows, one by one, for [PaymentStatusScreen]'s group. */
 @Composable
-internal fun ColumnScope.CashuRequestReceiptRows(
+internal fun CashuRequestReceiptRows(
     amountLabel: String?,
     mintName: String?,
 ) {

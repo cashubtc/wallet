@@ -88,8 +88,8 @@ object CashuMotion {
 fun <T> quietSpec(): FiniteAnimationSpec<T> = spring(stiffness = Spring.StiffnessMedium)
 
 /**
- * [quietSpec] for a block opening or closing its height in place (a list
- * segment arriving or leaving), with the size threshold so it settles on the
+ * [quietSpec] for a block opening or closing its height in place (a line
+ * arriving or leaving), with the size threshold so it settles on the
  * last pixel instead of creeping toward it.
  */
 fun quietSizeSpec(): FiniteAnimationSpec<IntSize> =
@@ -111,6 +111,16 @@ fun nearbySizeSpec(): FiniteAnimationSpec<IntSize> =
         stiffness = Spring.StiffnessMediumLow,
         visibilityThreshold = IntSize.VisibilityThreshold,
     )
+
+/**
+ * The success grow: a glyph or line that marks something done (the status
+ * screen's check, the Nearby check's "Matched", a payment detected, a balance
+ * delta) growing in from about 0.9 with one soft overshoot. Lower stiffness
+ * than [quietSpec] and a little bounce, so the arrival reads as an event.
+ * Retune the feel here, not at a call site.
+ */
+fun <T> successGrowSpec(): FiniteAnimationSpec<T> =
+    spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
 
 /** [quietSpec] as a ready-made `AnimatedContent` cross-fade (iOS `CashuMotion.crossFade`). */
 fun quietFade(): ContentTransform =

@@ -490,7 +490,9 @@ final class ActivityDetailUITests: XCTestCase {
             if !isRequest { XCTAssertTrue(app.staticTexts["Date"].exists) }
             if id.hasPrefix("cashu-request") {
                 XCTAssertTrue(app.buttons["New Request"].isHittable)
-                XCTAssertTrue(app.buttons["Amount"].isHittable)
+                // The fixtures ask for any amount, so the row reads as its action.
+                XCTAssertTrue(app.buttons["Set an amount"].isHittable)
+                XCTAssertFalse(app.staticTexts["Any amount"].exists)
             }
             if id == "reusable-invoice" || id == "cashu-request-received" || id == "cashu-request-usd" {
                 let total = app.descendants(matching: .any).matching(identifier: "Total received").firstMatch

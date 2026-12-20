@@ -7,8 +7,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,9 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,8 +67,12 @@ import com.cashu.me.bitchat.crypto.NearbyEmojiCode
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.PaymentSuccessGlyph
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.TextButtonContext
+import com.cashu.me.ui.components.materializeBlur
+import com.cashu.me.ui.components.rememberBounceScale
+import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.atSize
@@ -91,6 +94,12 @@ private const val EmojiLeading = 1.2f
 /** Room for a two-word label under each emoji on the circle. */
 private val EmojiTileWidth = 120.dp
 private val OrbitMaxSize = 360.dp
+
+/** The status screen's success glyph footprint (64dp in its 72dp slot). */
+private val MatchedCheckSize = 72.dp
+
+/** The gather runs this long before the check takes the emojis' place (iOS 280 ms). */
+private const val CheckAfterGatherMs = 280L
 
 /** How long the payer sees the emojis gather into the check before the amount. */
 private const val PayerGatherHoldMs = 650L
@@ -154,8 +163,15 @@ internal fun NearbyEmojiOrbit(
         animationSpec = if (reducedMotion) snap() else gatherSpec,
         label = "nearby-emoji-gather",
     )
+    // The check arrives once the emojis have mostly gathered, with the success
+    // haptic, as the payment status screen's check does. Mounted already
+    // matched (and in previews), it is simply there.
+    val checkShown = remember(code) { MutableTransitionState(matched) }
     LaunchedEffect(matched) {
-        if (matched && !still) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        if (!matched || checkShown.targetState) return@LaunchedEffect
+        if (!still && !reducedMotion) delay(CheckAfterGatherMs)
+        checkShown.targetState = true
+        if (!still) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
     }
 
     var turn by remember { mutableFloatStateOf(if (still || reducedMotion) 0f else BitchatPresentation.orbitAngleDegrees(System.currentTimeMillis())) }
@@ -189,14 +205,7 @@ internal fun NearbyEmojiOrbit(
                     },
                 )
             }
-            MatchedCheck(
-                modifier = Modifier.graphicsLayer {
-                    val shown = gather.coerceIn(0f, 1f)
-                    scaleX = 0.4f + 0.6f * shown
-                    scaleY = 0.4f + 0.6f * shown
-                    alpha = shown
-                },
-            )
+            MatchedCheck(visibleState = checkShown, reducedMotion = reducedMotion)
         },
     ) { measurables, constraints ->
         val side = constraints.maxWidth
@@ -275,15 +284,50 @@ private fun EmojiTile(
     }
 }
 
-/** The check the emojis gather into: ink, not a payment colour, since nothing has been paid. */
+/**
+ * The check the emojis gather into: the payment status screen's success
+ * check, drawn in ink rather than the payment green since nothing has been
+ * paid yet, entering as it does there (fade and a [successGrowSpec] grow from
+ * 0.9, one bounce, blur to sharp). Reduced motion keeps the fade alone. Its box holds
+ * the glyph's size whether or not it shows, so the layout never moves.
+ */
 @Composable
-private fun MatchedCheck(modifier: Modifier = Modifier) {
-    Icon(
-        imageVector = Icons.Rounded.Check,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.size(EmojiSize),
-    )
+private fun MatchedCheck(
+    visibleState: MutableTransitionState<Boolean>,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.size(MatchedCheckSize), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = if (reducedMotion) {
+                fadeIn(tween(CashuMotion.StatusFadeInMs))
+            } else {
+                fadeIn(tween(CashuMotion.StatusFadeInMs)) + scaleIn(
+                    animationSpec = successGrowSpec(),
+                    initialScale = 0.9f,
+                )
+            },
+            exit = fadeOut(tween(CashuMotion.StatusFadeOutMs)),
+            label = "nearby-matched-check",
+        ) {
+            val bounce = rememberBounceScale(trigger = Unit, bounceOnEntry = !visibleState.isIdle)
+            // Previews and screenshots never run the blur's clock, so they
+            // draw the check at rest: sharp, as a phone shows it once landed.
+            val still = LocalInspectionMode.current
+            PaymentSuccessGlyph(
+                contentDescription = BitchatCopy.Matched,
+                // Ink, not the payment green: nothing has been paid yet.
+                ink = true,
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = bounce.value
+                        scaleY = bounce.value
+                    }
+                    .then(if (still) Modifier else Modifier.materializeBlur()),
+            )
+        }
+    }
 }
 
 /**
@@ -313,6 +357,10 @@ internal fun BitchatVerifyFace(
         currentOnMatch()
     }
     val impersonated = BitchatPresentation.impersonatedName(request.trustState)
+    // Once matched, as on the receiver's face: the title reads "Matched" and
+    // the caution, the prompt and both buttons fade out in place, so nothing
+    // moves before the pay step takes the sheet.
+    val promptAlpha by animateFloatAsState(if (matched) 0f else 1f, quietSpec(), label = "nearby-payer-prompt")
     Column(modifier = modifier.fillMaxSize().testTag("bitchatVerify")) {
         Column(
             modifier = Modifier
@@ -324,11 +372,18 @@ internal fun BitchatVerifyFace(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(CashuTheme.spacing.snug))
-            CheckTitle(text = BitchatCopy.CheckTitle)
+            AnimatedContent(targetState = matched, transitionSpec = { quietFade() }, label = "nearby-payer-title") { done ->
+                CheckTitle(text = if (done) BitchatCopy.Matched else BitchatCopy.CheckTitle)
+            }
             impersonated?.let { saved ->
+                // Answered once matched: it fades with the prompt, keeping its
+                // place so nothing moves (iOS lets it go the same way).
                 CautionLine(
                     text = BitchatCopy.notTheSaved(saved),
-                    modifier = Modifier.padding(top = CashuTheme.spacing.snug),
+                    modifier = Modifier
+                        .padding(top = CashuTheme.spacing.snug)
+                        .graphicsLayer { alpha = promptAlpha }
+                        .then(if (matched) Modifier.clearAndSetSemantics { } else Modifier),
                 )
             }
             Spacer(Modifier.height(CashuTheme.spacing.default))
@@ -339,13 +394,16 @@ internal fun BitchatVerifyFace(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.graphicsLayer { alpha = promptAlpha },
             )
         }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = CashuTheme.spacing.comfortable)
-                .padding(bottom = CashuTheme.spacing.comfortable),
+                .padding(bottom = CashuTheme.spacing.comfortable)
+                .graphicsLayer { alpha = promptAlpha }
+                .then(if (matched) Modifier.clearAndSetSemantics { } else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
         ) {
@@ -427,7 +485,8 @@ internal fun BitchatReceiveVerifyContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = CashuTheme.spacing.comfortable)
-                .graphicsLayer { alpha = promptAlpha },
+                .graphicsLayer { alpha = promptAlpha }
+                .then(if (matched) Modifier.clearAndSetSemantics { } else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             GhostButton(

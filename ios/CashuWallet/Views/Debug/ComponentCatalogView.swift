@@ -270,7 +270,9 @@ private struct OnchainStatusCatalog: View {
     var body: some View {
         VStack(spacing: 16) {
             Text("On-chain status").font(.title)
-            OnchainDepositStatusRow(status: statuses[index], useBitcoinSymbol: true) { retries += 1 }
+            DetailRowGroup {
+                OnchainDepositStatusRow(status: statuses[index], useBitcoinSymbol: true) { retries += 1 }
+            }
             Button("Next status") { index = (index + 1) % statuses.count }
                 .accessibilityIdentifier("next-onchain-status")
             Text("Retries: \(retries)")

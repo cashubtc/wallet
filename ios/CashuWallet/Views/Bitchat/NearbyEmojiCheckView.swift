@@ -72,12 +72,18 @@ struct NearbyEmojiOrbit: View {
                     tiles
                 }
             }
-            if showsCheck {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.statusGlyph)
-                    .foregroundStyle(.primary)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
-            }
+            // The payment status screen's success check, and its recipe: it
+            // comes into focus as it scales in, then bounces. Mounted from the
+            // start so the bounce fires on the change; Reduce Motion fades.
+            // Ink, not the payment green: nothing has been paid yet.
+            Image(systemName: "checkmark.circle.fill")
+                .font(.statusGlyph)
+                .foregroundStyle(.primary)
+                .symbolEffect(.bounce, value: reduceMotion ? false : showsCheck)
+                .opacity(showsCheck ? 1 : 0)
+                .scaleEffect(showsCheck || reduceMotion ? 1 : 0.92)
+                .blur(radius: showsCheck || reduceMotion ? 0 : 4)
+                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
@@ -308,12 +314,14 @@ struct NearbyPayerEmojiCheckView: View {
     @State private var gathered = false
 
     var body: some View {
+        // Once matched it reads "Matched" and lets go of its buttons, as the
+        // receiver's check does, for the beat before the pay step takes over.
         NearbyEmojiCheckLayout(
-            title: NearbyCopy.checkTitle,
-            caution: NearbyPresentation.impersonatedName(for: offer.trustState).map(NearbyCopy.notTheSaved),
+            title: gathered ? NearbyCopy.matched : NearbyCopy.checkTitle,
+            caution: gathered ? nil : NearbyPresentation.impersonatedName(for: offer.trustState).map(NearbyCopy.notTheSaved),
             indexes: indexes,
             gathered: gathered,
-            message: NearbyCopy.checkPayerBody(offer.displayName)
+            message: gathered ? "" : NearbyCopy.checkPayerBody(offer.displayName)
         ) {
             Button {
                 guard !gathered else { return }
@@ -332,6 +340,8 @@ struct NearbyPayerEmojiCheckView: View {
             }
             .glassButton()
             .disabled(gathered)
+            .opacity(gathered ? 0 : 1)
+            .accessibilityHidden(gathered)
             .accessibilityIdentifier("nearbyEmojiMatch")
 
             Button {
@@ -343,8 +353,11 @@ struct NearbyPayerEmojiCheckView: View {
             }
             .flatSheetSecondaryButton()
             .disabled(gathered)
+            .opacity(gathered ? 0 : 1)
+            .accessibilityHidden(gathered)
             .accessibilityIdentifier("nearbyEmojiStop")
         }
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: gathered)
         .accessibilityIdentifier("nearbyPayerEmojiCheck")
     }
 }

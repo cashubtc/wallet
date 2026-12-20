@@ -15,7 +15,7 @@ import com.cashu.me.ui.theme.CashuTheme
 
 /**
  * Fictional Cashu Requests for previews and screenshot tests, one per state
- * of the page's two groups.
+ * of the page's Nearby and Tap lines and its rows.
  */
 internal object CashuRequestSamples {
     // A real-shaped NUT-18 request, so the QR has a realistic density.
@@ -66,7 +66,7 @@ internal object CashuRequestSamples {
 
     /**
      * A reusable invoice opened from History after two payments: no way to
-     * pay by tap or nearby (so no first group), a description, the total,
+     * pay by tap or nearby (so neither line), a description, the total,
      * and nothing to change.
      */
     val ReusableReceived = CashuRequestDetailModel(
@@ -84,6 +84,34 @@ internal object CashuRequestSamples {
             "turn on Listen for payment requests under Privacy in Settings.",
         description = "Coffee",
         regenerateError = "Your Nostr key isn't ready. Check it under Nostr in Settings, then try again.",
+    )
+
+    /**
+     * The worst case for the rows: a long Nearby name and a long payer's name
+     * connected, a long mint, a long description and a total, with Tap ready.
+     */
+    val LongNamesConnected = AnyAmount.copy(
+        tap = TapReceiveLook.Ready,
+        tapAction = TapAction.None,
+        nearbyState = Visible.copy(
+            localNickname = "The Extraordinarily Long Named Stall",
+            phase = BitchatReceivePhase.Connected,
+            senderNickname = "Bartholomew Featherstonehaugh",
+        ),
+        amount = "₿21,000",
+        mint = "mint.northwind-industries.example",
+        description = "Coffee tips for the stall by the station, thank you!",
+        totalReceived = "₿1,234,567",
+    )
+
+    /** Bluetooth off with a long mint: the setup row at large text. */
+    val LongNamesBluetoothOff = AnyAmount.copy(
+        nearby = NearbyReceiveLook.BluetoothOff,
+        nearbyState = Visible.copy(
+            localNickname = "The Extraordinarily Long Named Stall",
+            phase = BitchatReceivePhase.BluetoothOff,
+        ),
+        mint = "mint.northwind-industries.example",
     )
 }
 

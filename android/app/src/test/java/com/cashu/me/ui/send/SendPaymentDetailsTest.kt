@@ -12,6 +12,7 @@ import com.cashu.me.Models.MeltSettlement
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.PaymentMethodKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -337,6 +338,26 @@ class SendPaymentDetailsTest {
             assertEquals(SendPaymentDetailValue.Sats(21 + fee), settled.value(SendPaymentDetailKey.Total))
             assertEquals("Total", settled.rows.first { it.key == SendPaymentDetailKey.Total }.label)
         }
+    }
+
+    @Test
+    fun onlyAFeeKnownToBeZeroIsLeftOut() {
+        fun row(key: SendPaymentDetailKey, value: SendPaymentDetailValue) =
+            SendPaymentDetailRow(key, "Fee", value).isZeroFee
+        // Settled at zero, or a Cashu Request input fee of zero: no row.
+        assertTrue(row(SendPaymentDetailKey.NetworkFee, SendPaymentDetailValue.Sats(0)))
+        assertTrue(row(SendPaymentDetailKey.InputFee, SendPaymentDetailValue.Sats(0)))
+        // A bound, a fee still pending or unavailable, or a real fee keeps its row.
+        assertFalse(row(SendPaymentDetailKey.NetworkFee, SendPaymentDetailValue.Sats(0, isUpperBound = true)))
+        assertFalse(row(SendPaymentDetailKey.NetworkFee, SendPaymentDetailValue.Pending))
+        assertFalse(row(SendPaymentDetailKey.NetworkFee, SendPaymentDetailValue.Unavailable))
+        assertFalse(row(SendPaymentDetailKey.InputFee, SendPaymentDetailValue.Sats(2)))
+        // Only fee rows: a zero amount is not a fee.
+        assertFalse(row(SendPaymentDetailKey.Amount, SendPaymentDetailValue.Sats(0)))
+        // A melt that settles with no fee keeps the row in its facts; the screen leaves it out.
+        val settled = meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, feePaid = 0))
+        assertTrue(settled.rows.single { it.key == SendPaymentDetailKey.NetworkFee }.isZeroFee)
+        assertFalse(meltDetails().rows.single { it.key == SendPaymentDetailKey.NetworkFee }.isZeroFee)
     }
 
     @Test

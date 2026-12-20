@@ -2,80 +2,182 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var compactPaymentDetails = false
+    /// Set by `DetailRowGroup`: the row sits in the grouped box, so it fills
+    /// the box and takes the box's row measures.
+    @Entry var inDetailRowGroup = false
 }
 
 enum PaymentDetailMetrics {
-    static let maxWidth: CGFloat = 320
+    /// The widest the box of rows, and the notes under it, run: iPad and
+    /// landscape. On a phone the box spans the screen's content width.
+    static let maxWidth: CGFloat = 560
+    /// Where a row's text starts and ends inside the box, and where the
+    /// hairline between two rows starts.
     static let horizontalPadding: CGFloat = 16
-    static let verticalPadding: CGFloat = 8
+    static let verticalPadding: CGFloat = 12
     static let minimumTouchHeight: CGFloat = 44
-}
+    /// A row outside the box (the keypad's fee line) keeps the narrower
+    /// column and tighter padding it had before the box.
+    static let looseMaxWidth: CGFloat = 320
+    static let looseVerticalPadding: CGFloat = 8
 
-enum PaymentDetailLayout {
-    case flow
-    // Compact History sheets use their full width and roomier receipt rows.
-    case history
+    /// The system's grouped-section corner: rounder from iOS 26.
+    static var cornerRadius: CGFloat {
+        if #available(iOS 26, *) { return 26 }
+        return 10
+    }
+
+    static var groupShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
 }
 
 extension View {
-    /// Shared receipt typography and spacing; interactive rows keep native touch targets.
-    func paymentDetailRow(layout: PaymentDetailLayout = .flow, isInteractive: Bool = false) -> some View {
-        self
-            .font(.footnote)
-            .padding(.vertical, layout == .history ? 12 : PaymentDetailMetrics.verticalPadding)
-            .frame(minHeight: isInteractive || layout == .history ? PaymentDetailMetrics.minimumTouchHeight : nil)
-            .paymentDetailColumn(layout: layout)
+    /// Shared receipt typography and spacing. In the box every row has the
+    /// same padding and a native touch height; outside it only a row that
+    /// can be tapped keeps the touch height.
+    func paymentDetailRow(isInteractive: Bool = false) -> some View {
+        modifier(PaymentDetailRowModifier(isInteractive: isInteractive))
     }
 
-    /// The detail rows' column: their width and centring, with the text inset
-    /// so it starts where a row's label does.
-    func paymentDetailColumn(layout: PaymentDetailLayout = .flow) -> some View {
+    /// The detail rows' column: the box's width and centring, with the text
+    /// inset so it starts where a row's label does. Notes under the box use
+    /// it, so their words line up with the rows'.
+    func paymentDetailColumn() -> some View {
         self
-            .padding(.horizontal, layout == .history ? 4 : PaymentDetailMetrics.horizontalPadding)
-            .frame(maxWidth: layout == .history ? .infinity : PaymentDetailMetrics.maxWidth)
+            .padding(.horizontal, PaymentDetailMetrics.horizontalPadding)
+            .frame(maxWidth: PaymentDetailMetrics.maxWidth)
             .frame(maxWidth: .infinity)
     }
 }
 
+private struct PaymentDetailRowModifier: ViewModifier {
+    let isInteractive: Bool
+    @Environment(\.inDetailRowGroup) private var inGroup
+
+    func body(content: Content) -> some View {
+        content
+            .font(.footnote)
+            .padding(.vertical, inGroup ? PaymentDetailMetrics.verticalPadding : PaymentDetailMetrics.looseVerticalPadding)
+            .frame(minHeight: inGroup || isInteractive ? PaymentDetailMetrics.minimumTouchHeight : nil)
+            .padding(.horizontal, PaymentDetailMetrics.horizontalPadding)
+            .frame(maxWidth: inGroup ? .infinity : PaymentDetailMetrics.looseMaxWidth)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// A screen's detail rows in one rounded box on a system fill, the way
+/// Settings groups its rows, with a hairline between rows. Each row must be
+/// its own subview here (a row built inside a helper `VStack` would get no
+/// hairlines), and with no rows it draws nothing.
+///
+/// Give it the screen's content width, the same side margin as the
+/// full-width buttons; it stops at 560 pt and centres on wider windows.
+///
+///     DetailRowGroup {
+///         PaymentDetailTextRow(label: "Network fee", value: fee)
+///         PaymentDetailTextRow(label: "Total", value: total)
+///     }
+struct DetailRowGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Group(subviews: content) { rows in
+            if !rows.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        // The hairline rides on the row below it, so a row
+                        // that comes or goes carries its own.
+                        row.overlay(alignment: .top) {
+                            DetailRowSeparator().opacity(index == 0 ? 0 : 1)
+                        }
+                        // A row that swaps its face (a pencil arriving) while
+                        // the page moves: the new face rides with the row
+                        // instead of landing where the row will end up.
+                        .geometryGroup()
+                    }
+                }
+                // Likewise a row arriving rides with the box as it moves.
+                .geometryGroup()
+                .frame(maxWidth: .infinity)
+                // A translucent fill, so the box reads on the canvas and on
+                // the compact sheet's tinted surface alike.
+                .background(Color(.tertiarySystemFill), in: PaymentDetailMetrics.groupShape)
+                // A row's pressed grey, and a row opening or closing, stop at
+                // the box's edge.
+                .clipShape(PaymentDetailMetrics.groupShape)
+                .frame(maxWidth: PaymentDetailMetrics.maxWidth)
+                .frame(maxWidth: .infinity)
+                .transition(.opacity)
+            }
+        }
+        .environment(\.inDetailRowGroup, true)
+    }
+}
+
+/// The hairline between two rows of the box: from the text's leading edge
+/// to the box's trailing edge, as Settings draws it.
+private struct DetailRowSeparator: View {
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Rectangle()
+            .fill(Color(.separator))
+            .frame(height: 1 / displayScale)
+            .padding(.leading, PaymentDetailMetrics.horizontalPadding)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A tappable detail row's native cell highlight: the row turns the cell
+/// selection grey while pressed.
+struct DetailRowButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color(.systemGray4).opacity(configuration.isPressed ? 1 : 0))
+            .animation(
+                reduceMotion ? nil : CashuMotion.press(isPressed: configuration.isPressed),
+                value: configuration.isPressed
+            )
+    }
+}
+
+extension ButtonStyle where Self == DetailRowButtonStyle {
+    static var detailRow: DetailRowButtonStyle { .init() }
+}
+
 /// The notes that follow a screen's detail rows: New mint, a failed payment, a
 /// fee that changed. Each is an `InlineNotice` in the rows' column and type,
-/// its text lined up with the row labels, with no glyph, under one hairline.
-/// A note under a field or an amount keeps the notice's own look.
+/// its text lined up with the row text inside the box, with no glyph, under
+/// the box like a section footer. A note under a field or an amount keeps the
+/// notice's own look.
 ///
-/// Place it right after the rows, with the same outer inset as them. With no
-/// notes it draws nothing, hairline included.
+/// Place it right after the `DetailRowGroup`, with the same outer inset as it.
+/// With no notes it draws nothing.
 ///
 ///     DetailNotes {
 ///         if isNewMint { InlineNotice(message: …, title: "New mint", severity: .caution) }
 ///         if let error { InlineNotice(message: error, severity: .error) }
 ///     }
 struct DetailNotes<Content: View>: View {
-    var layout: PaymentDetailLayout = .flow
     @ViewBuilder var content: Content
 
-    /// Above the hairline: with the last row's own padding, the gap a row
-    /// group leaves.
-    static var ruleTopGap: CGFloat { 8 }
-
-    /// Space above the note at `index`: under the hairline, then between notes.
+    /// Space above the note at `index`: under the box, then between notes.
     static func gap(beforeNoteAt index: Int) -> CGFloat {
-        index == 0 ? 10 : 12
+        index == 0 ? 8 : 12
     }
 
     var body: some View {
         Group(subviews: content) { notes in
             if !notes.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    Rectangle()
-                        .fill(Color(.separator))
-                        .frame(height: 0.5)
-                        .accessibilityHidden(true)
                     ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
                         note.padding(.top, Self.gap(beforeNoteAt: index))
                     }
                 }
-                .paymentDetailColumn(layout: layout)
-                .padding(.top, Self.ruleTopGap)
+                .paymentDetailColumn()
                 .transition(.opacity)
             }
         }
@@ -149,17 +251,29 @@ struct PaymentDetailTextRow: View {
 struct PaymentMetadataRow: View {
     let label: String
     let value: String
-    var layout: PaymentDetailLayout = .flow
     var symbol = "pencil"
     var hint: String? = nil
+    /// What an editable row with nothing set says instead of its label and
+    /// value ("Set an amount"): one line where the label sits, in the primary
+    /// colour, so the row reads as something to do. Ignored on a row with no
+    /// action, which keeps its label and value.
+    var actionLabel: String? = nil
+    /// The money behind a money row's value, so its digits roll when it
+    /// changes (a request's amount, its total received).
+    var amount: UInt64? = nil
     var action: (() -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The action label, on a row that can be tapped.
+    private var prompt: String? { action == nil ? nil : actionLabel }
 
     var body: some View {
         if let action {
             Button(action: action) { row }
-                .buttonStyle(.plain)
-                .accessibilityLabel(label)
-                .accessibilityValue(value)
+                .buttonStyle(.detailRow)
+                // A prompt is the button's whole name: there is no value to read.
+                .accessibilityLabel(prompt ?? label)
+                .accessibilityValue(prompt == nil ? value : "")
                 .accessibilityHint(hint ?? "Edits the \(label.lowercased())")
         } else {
             row
@@ -170,21 +284,39 @@ struct PaymentMetadataRow: View {
     }
 
     private var row: some View {
-        PaymentDetailPair(label: label) {
-            Text(value).fontWeight(.regular).truncationMode(.middle)
-                .textSelection(.enabled)
-            if action != nil {
-                Image(systemName: symbol)
-                    .font(.footnote).foregroundStyle(.tertiary).padding(.leading, 4)
+        Group {
+            if let prompt {
+                // The pencil trails the row as it trails a value, and at
+                // accessibility sizes follows the words, as it follows a value
+                // stacked under its label.
+                HStack(alignment: .firstTextBaseline) {
+                    Text(prompt).foregroundStyle(.primary)
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 16) }
+                    glyph
+                    if dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                }
+            } else {
+                PaymentDetailPair(label: label) {
+                    Text(value).fontWeight(.regular).truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .rollsDigits(of: amount.map(Double.init))
+                    if action != nil {
+                        glyph
+                    }
+                }
             }
         }
-        .paymentDetailRow(layout: layout, isInteractive: action != nil)
+        .paymentDetailRow(isInteractive: action != nil)
         .contentShape(Rectangle())
+    }
+
+    private var glyph: some View {
+        Image(systemName: symbol)
+            .font(.footnote).foregroundStyle(.tertiary).padding(.leading, 4)
     }
 }
 
 struct PaymentDetailsButton: View {
-    var layout: PaymentDetailLayout = .flow
     let action: () -> Void
 
     var body: some View {
@@ -194,10 +326,10 @@ struct PaymentDetailsButton: View {
                 Spacer(minLength: 16)
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }
-            .paymentDetailRow(layout: layout, isInteractive: true)
+            .paymentDetailRow(isInteractive: true)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.detailRow)
         .accessibilityHint("Shows quote, request and proof identifiers")
         .accessibilityIdentifier("cashu.history.details")
     }
@@ -206,7 +338,6 @@ struct PaymentDetailsButton: View {
 struct PaymentExplorerLink: View {
     let label: String
     let url: URL
-    var layout: PaymentDetailLayout = .flow
 
     var body: some View {
         Link(destination: url) {
@@ -216,10 +347,10 @@ struct PaymentExplorerLink: View {
                 Image(systemName: "arrow.up.right")
                     .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            .paymentDetailRow(layout: layout, isInteractive: true)
+            .paymentDetailRow(isInteractive: true)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.detailRow)
         .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
         .accessibilityHint("Opens the block explorer in your browser")
     }
