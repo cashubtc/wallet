@@ -145,7 +145,8 @@ class ActivityDetailJourneyTest {
         assertEquals(original.memo, updated.memo)
         assertEquals(original.mints, updated.mints)
         assertEquals(1, fixture.container.cashuRequestStore.state.value.requests.size)
-        compose.onNodeWithText("Amount").performScrollTo().performClick()
+        // The fixture takes any amount, so its Amount row reads as the action.
+        compose.onNodeWithText("Set an amount").performScrollTo().performClick()
         robot.awaitText("Done").pressSystemBack().awaitText("New Request")
         robot.pressSystemBack().awaitTag(UiTestTags.HistoryScreen)
     }
