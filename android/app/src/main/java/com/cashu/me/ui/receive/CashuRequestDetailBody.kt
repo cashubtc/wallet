@@ -1,7 +1,10 @@
 package com.cashu.me.ui.receive
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -135,7 +138,7 @@ internal class CashuRequestDetailActions(
  * Details opens the technical sheet, a failed New Request says so after the
  * rows, and Copy / New Request stay pinned below.
  *
- * Lines that come or go open and close in place on the quiet spring. [animate]
+ * Lines and rows that come or go open and close in place on the quiet spring. [animate]
  * false (while the page is still arriving) lands changes without motion.
  */
 @Composable
@@ -175,7 +178,7 @@ internal fun CashuRequestDetailBody(
                 DeliveryNotice(model = model, animate = animate)
                 NearbyStatusLine(model = model, animate = animate)
                 TapPill(model = model, actions = actions, animate = animate)
-                RequestRows(model = model, actions = actions)
+                RequestRows(model = model, actions = actions, animate = animate)
                 // New Request failed: after the rows, by the actions (iOS places it the same).
                 DetailNotes(
                     notes = listOfNotNull(
@@ -355,39 +358,60 @@ private fun DeliveryNotice(model: CashuRequestDetailModel, animate: Boolean) {
  * then Details. A pencil marks what can be changed. An Amount or Mint that can
  * be changed and is not set is the action that sets it ("Set an amount",
  * "Choose a mint"); while it can't be changed it reads "Any amount" or "Any mint".
+ *
+ * A row that comes or goes (Nearby, Unit, Description, Total received) opens
+ * and closes in place with [QuietReveal], its hairline fading with it, as iOS
+ * reveals its rows; a closing row keeps showing what it said. An Amount or
+ * Mint trading its action for a value cross-fades in place. [animate] false
+ * (the page still arriving) lands all of it without motion.
  */
 @Composable
-private fun RequestRows(model: CashuRequestDetailModel, actions: CashuRequestDetailActions) {
+private fun RequestRows(
+    model: CashuRequestDetailModel,
+    actions: CashuRequestDetailActions,
+    animate: Boolean,
+) {
+    val unit = rememberLastNonNull(model.unit)
+    val description = rememberLastNonNull(model.description)
+    val total = rememberLastNonNull(model.totalReceived)
     DetailRowGroup {
-        NearbyRow(model = model, actions = actions.nearby)
-        InspectorRow(
-            label = "Amount",
-            value = model.amount ?: AnyAmountLabel,
-            valueMonospaced = model.amount != null,
-            editable = model.amountEditable,
-            onClick = actions.onEditAmount.takeIf { model.amountEditable },
-            unsetAction = SetAmountAction.takeIf { model.amount == null },
-        )
-        InspectorRow(
-            label = "Mint",
-            value = model.mint ?: AnyMintLabel,
-            editable = model.mintEditable,
-            onClick = actions.onEditMint.takeIf { model.mintEditable },
-            unsetAction = ChooseMintAction.takeIf { model.mint == null },
-        )
-        model.unit?.let { unit ->
+        QuietReveal(visible = model.nearby != NearbyReceiveLook.Hidden, animate = animate) {
+            NearbyRow(model = model, actions = actions.nearby, animate = animate)
+        }
+        SwapsInPlace(target = model.amount == null, animate = animate, label = "creq-amount-row") { unset ->
+            InspectorRow(
+                label = "Amount",
+                value = model.amount ?: AnyAmountLabel,
+                valueMonospaced = model.amount != null,
+                editable = model.amountEditable,
+                onClick = actions.onEditAmount.takeIf { model.amountEditable },
+                unsetAction = SetAmountAction.takeIf { unset },
+            )
+        }
+        SwapsInPlace(target = model.mint == null, animate = animate, label = "creq-mint-row") { unset ->
+            InspectorRow(
+                label = "Mint",
+                value = model.mint ?: AnyMintLabel,
+                editable = model.mintEditable,
+                onClick = actions.onEditMint.takeIf { model.mintEditable },
+                unsetAction = ChooseMintAction.takeIf { unset },
+            )
+        }
+        QuietReveal(visible = model.unit != null, animate = animate) {
             InspectorRow(
                 label = "Unit",
-                value = unit,
+                value = unit.orEmpty(),
                 editable = model.unitEditable,
                 onClick = actions.onEditUnit.takeIf { model.unitEditable },
             )
         }
-        model.description?.let { DescriptionDetailRow(it) }
-        model.totalReceived?.let { total ->
+        QuietReveal(visible = model.description != null, animate = animate) {
+            DescriptionDetailRow(description.orEmpty())
+        }
+        QuietReveal(visible = model.totalReceived != null, animate = animate) {
             InspectorRow(
                 label = "Total received",
-                value = total,
+                value = total.orEmpty(),
                 valueMonospaced = true,
             )
         }
@@ -402,13 +426,46 @@ private fun RequestRows(model: CashuRequestDetailModel, actions: CashuRequestDet
 }
 
 /**
- * Nearby's row. Visible, it is your name as payers see it, with the pencil
- * (Edit rests while a payer is connected, as on iOS). Without Bluetooth it
- * says what is missing and the row fixes it.
+ * One row whose face changes in place: the old face fades out as the new one
+ * fades in, the row easing to the new height on the quiet spring.
  */
 @Composable
-private fun NearbyRow(model: CashuRequestDetailModel, actions: NearbyReceiveActions) {
-    when (model.nearby) {
+private fun <T> SwapsInPlace(
+    target: T,
+    animate: Boolean,
+    label: String,
+    content: @Composable (T) -> Unit,
+) {
+    AnimatedContent(
+        targetState = target,
+        transitionSpec = {
+            if (animate) {
+                quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() }
+            } else {
+                (EnterTransition.None togetherWith ExitTransition.None) using null
+            }
+        },
+        label = label,
+    ) { face -> content(face) }
+}
+
+/**
+ * Nearby's row. Visible, it is your name as payers see it, with the pencil
+ * (Edit rests while a payer is connected, as on iOS). Without Bluetooth it
+ * says what is missing and the row fixes it. The faces trade places in one
+ * spot; a closing row keeps the face it had.
+ */
+@Composable
+private fun NearbyRow(model: CashuRequestDetailModel, actions: NearbyReceiveActions, animate: Boolean) {
+    val look = rememberLastNonNull(model.nearby.takeIf { it != NearbyReceiveLook.Hidden }) ?: return
+    SwapsInPlace(target = look, animate = animate, label = "creq-nearby-row") { face ->
+        NearbyRowFace(look = face, model = model, actions = actions)
+    }
+}
+
+@Composable
+private fun NearbyRowFace(look: NearbyReceiveLook, model: CashuRequestDetailModel, actions: NearbyReceiveActions) {
+    when (look) {
         NearbyReceiveLook.Visible -> {
             val editable = model.nearbyState.connectedLine() == null
             InspectorRow(

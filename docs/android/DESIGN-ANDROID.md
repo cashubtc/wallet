@@ -551,9 +551,13 @@ like a port, make the Android-native choice instead.
     set, Total received when above zero, and Details, which opens the
     technical sheet. Created is only on that sheet.
   - *A failed New Request* is a `DetailNotes` note after the rows.
-  - *Motion, all from the existing vocabulary.* A line that comes or goes
-    is `QuietReveal`: a fade plus expand or shrink from the top on the
-    quiet spring (`quietSpec()`, `quietSizeSpec()`). Text that changes in
+  - *Motion, all from the existing vocabulary.* A line or row that comes
+    or goes (the status line, the Tap pill, the Nearby, Unit, Description
+    and Total received rows) is `QuietReveal`: a fade plus expand or shrink
+    from the top on the quiet spring (`quietSpec()`, `quietSizeSpec()`); in
+    the box its hairline fades with its height. A row that trades faces
+    (Nearby's setup prompt and name, Amount's "Set an amount" and its value)
+    cross-fades in place with `quietFade()`. Text that changes in
     place is an `AnimatedContent` with `quietFade()` and `morphBlur()`; the
     QR cross-fades on New Request. Looks are held across the coordinators'
     Inactive pause (an edit, a resume), and anything that settles in the
