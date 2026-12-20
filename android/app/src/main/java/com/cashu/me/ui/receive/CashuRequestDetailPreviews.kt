@@ -85,6 +85,34 @@ internal object CashuRequestSamples {
         description = "Coffee",
         regenerateError = "Your Nostr key isn't ready. Check it under Nostr in Settings, then try again.",
     )
+
+    /**
+     * The worst case for the rows: a long Nearby name and a long payer's name
+     * connected, a long mint, a long description and a total, with Tap ready.
+     */
+    val LongNamesConnected = AnyAmount.copy(
+        tap = TapReceiveLook.Ready,
+        tapAction = TapAction.None,
+        nearbyState = Visible.copy(
+            localNickname = "The Extraordinarily Long Named Stall",
+            phase = BitchatReceivePhase.Connected,
+            senderNickname = "Bartholomew Featherstonehaugh",
+        ),
+        amount = "₿21,000",
+        mint = "mint.northwind-industries.example",
+        description = "Coffee tips for the stall by the station, thank you!",
+        totalReceived = "₿1,234,567",
+    )
+
+    /** Bluetooth off with a long mint: the setup row at large text. */
+    val LongNamesBluetoothOff = AnyAmount.copy(
+        nearby = NearbyReceiveLook.BluetoothOff,
+        nearbyState = Visible.copy(
+            localNickname = "The Extraordinarily Long Named Stall",
+            phase = BitchatReceivePhase.BluetoothOff,
+        ),
+        mint = "mint.northwind-industries.example",
+    )
 }
 
 /** The page as it opens from Receive: the top bar over [CashuRequestDetailBody]. */

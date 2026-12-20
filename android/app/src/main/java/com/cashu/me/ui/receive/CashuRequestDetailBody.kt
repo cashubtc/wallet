@@ -47,6 +47,7 @@ import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNoteText
 import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.DetailRowGroup
+import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentDetailContent
@@ -415,11 +416,11 @@ private fun RequestRows(
                 valueMonospaced = true,
             )
         }
-        InspectorRow(
+        // One line at every text size, as on the other request pages: an
+        // InspectorRow with no value stacked its chevron under the label.
+        DisclosureRow(
             label = "Details",
-            value = "",
             onClick = actions.onOpenDetails,
-            trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
         )
     }
