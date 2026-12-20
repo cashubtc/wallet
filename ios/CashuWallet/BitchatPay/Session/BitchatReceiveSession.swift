@@ -265,28 +265,10 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     }
 
     func onNoiseEstablished(peerId: String, remoteStaticPublicKey: Data) {
-        let reqOpt = lock.withLock { () -> ActiveRequest? in
-            guard armed, !processing else { return nil }
-            return activeRequest
-        }
-        guard let req = reqOpt else { return }
-
-        // Proactively send authenticated offer as soon as Noise XX establishes.
-        sendAuthenticatedOffer(peerId: peerId, req: req)
-
-        let senderHex = BitchatHex.encode(remoteStaticPublicKey)
-        let senderNick = announcedNickname(peerId: peerId, noiseStaticPublicKey: remoteStaticPublicKey)
-        updateState { current in
-            guard current.phase == .broadcasting || current.phase == .connected else { return }
-            if current.senderPeerId?.caseInsensitiveCompare(peerId) != .orderedSame {
-                current.verificationMatched = false
-            }
-            current.phase = .connected
-            current.message = "Sender connected"
-            current.senderPeerId = peerId
-            current.senderNoisePublicKeyHex = senderHex
-            current.senderNickname = senderNick
-        }
+        // Do not mark .connected or leak an offer on bare Noise mesh establishment:
+        // non-Cashu Bitchat chat peers routinely complete Noise XX handshakes
+        // over BLE without ever intending to pay this request. Wait for an
+        // explicit .cashuPaymentSelect targeting our active requestId.
     }
 
     func onPeerAnnounced(_ peer: VerifiedPeerInfo) {
@@ -305,12 +287,14 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
 
     func onPeerLeft(peerId: String) {
         let shouldDrop = lock.withLock { () -> Bool in
-            guard !processing,
-                  let current = verifyingPeerId,
-                  current.caseInsensitiveCompare(peerId) == .orderedSame
-            else { return false }
-            verifyingPeerId = nil
-            return true
+            guard !processing else { return false }
+            if let current = verifyingPeerId,
+               current.caseInsensitiveCompare(peerId) == .orderedSame {
+                verifyingPeerId = nil
+                return true
+            }
+            return _state.phase == .connected &&
+                _state.senderPeerId?.caseInsensitiveCompare(peerId) == .orderedSame
         }
         if shouldDrop {
             returnToBroadcastingAfterCheck()
@@ -324,9 +308,22 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         switch payload.type {
         case .cashuPaymentSelect:
             guard let select = CashuPaymentSelectPayload.decode(payload.body) else { return }
-            let isArmed = lock.withLock { armed }
-            if select.requestId == req.requestId && isArmed {
+            let canAccept = lock.withLock { armed && !processing }
+            if select.requestId == req.requestId && canAccept {
                 sendAuthenticatedOffer(peerId: peerId, req: req)
+                let senderHex = BitchatHex.encode(remoteStaticPublicKey)
+                let senderNick = announcedNickname(peerId: peerId, noiseStaticPublicKey: remoteStaticPublicKey)
+                updateState { current in
+                    guard current.phase == .broadcasting || current.phase == .connected else { return }
+                    if current.senderPeerId?.caseInsensitiveCompare(peerId) != .orderedSame {
+                        current.verificationMatched = false
+                    }
+                    current.phase = .connected
+                    current.message = "Sender connected"
+                    current.senderPeerId = peerId
+                    current.senderNoisePublicKeyHex = senderHex
+                    current.senderNickname = senderNick
+                }
             } else {
                 sendReceiptRedundantly(
                     peerId: peerId,

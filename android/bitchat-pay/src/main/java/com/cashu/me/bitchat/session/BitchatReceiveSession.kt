@@ -111,37 +111,24 @@ class BitchatReceiveSession(
             }
 
             override fun onNoiseEstablished(peerId: String, remoteStaticPublicKey: ByteArray) {
-                val req = activeRequest ?: return
-                if (!armed || processing) return
-                // Proactively send authenticated offer as soon as Noise XX establishes.
-                sendAuthenticatedOffer(peerId, req)
-                if (!processing) {
-                    val senderHex = BitchatHex.encode(remoteStaticPublicKey)
-                    val senderNickname = announcedNickname(peerId, remoteStaticPublicKey)
-                    mutableState.update { current ->
-                        if (current.phase == BitchatReceivePhase.Broadcasting ||
-                            current.phase == BitchatReceivePhase.Connected
-                        ) {
-                            current.copy(
-                                phase = BitchatReceivePhase.Connected,
-                                message = "Sender connected",
-                                senderPeerId = peerId,
-                                senderNoisePublicKeyHex = senderHex,
-                                senderNickname = senderNickname,
-                            )
-                        } else {
-                            current
-                        }
-                    }
-                }
+                // Do not mark Connected or leak an offer on bare Noise mesh establishment:
+                // non-Cashu Bitchat chat peers routinely complete Noise XX handshakes
+                // over BLE without ever intending to pay this request. Wait for an
+                // explicit CASHU_PAYMENT_SELECT targeting our active requestId.
             }
 
             override fun onPeerLeft(peerId: String) {
                 val req = activeRequest ?: return
                 if (processing) return
                 val wasChecking = verifyingPeerId?.equals(peerId, ignoreCase = true) == true
+                val wasConnectedSender = mutableState.value.let {
+                    it.phase == BitchatReceivePhase.Connected &&
+                        it.senderPeerId?.equals(peerId, ignoreCase = true) == true
+                }
                 if (wasChecking) {
                     endVerifyTracking()
+                    backToBroadcasting(req)
+                } else if (wasConnectedSender) {
                     backToBroadcasting(req)
                 }
             }
@@ -371,8 +358,27 @@ class BitchatReceiveSession(
         when (payload.type) {
             NoisePayloadType.CASHU_PAYMENT_SELECT -> {
                 val select = CashuPaymentSelectPayload.decode(payload.body) ?: return
-                if (select.requestId == req.requestId && armed) {
+                if (select.requestId == req.requestId && armed && !processing) {
                     sendAuthenticatedOffer(peerId, req)
+                    val senderHex = BitchatHex.encode(remoteStaticPublicKey)
+                    val senderNickname = announcedNickname(peerId, remoteStaticPublicKey)
+                    mutableState.update { current ->
+                        if (current.phase == BitchatReceivePhase.Broadcasting ||
+                            current.phase == BitchatReceivePhase.Connected
+                        ) {
+                            val samePeer = current.senderPeerId?.equals(peerId, ignoreCase = true) == true
+                            current.copy(
+                                phase = BitchatReceivePhase.Connected,
+                                message = "Sender connected",
+                                senderPeerId = peerId,
+                                senderNoisePublicKeyHex = senderHex,
+                                senderNickname = senderNickname,
+                                matched = if (samePeer) current.matched else false,
+                            )
+                        } else {
+                            current
+                        }
+                    }
                 } else {
                     sendReceiptRedundantly(
                         peerId = peerId,

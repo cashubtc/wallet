@@ -10,6 +10,8 @@ import com.cashu.me.bitchat.protocol.BinaryProtocol
 import com.cashu.me.bitchat.protocol.BitchatPacket
 import com.cashu.me.bitchat.protocol.CashuPaymentRequestBroadcast
 import com.cashu.me.bitchat.protocol.MessageType
+import com.cashu.me.bitchat.protocol.NoisePayload
+import com.cashu.me.bitchat.protocol.NoisePayloadType
 import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
 import com.cashu.me.bitchat.protocol.SpecialRecipients
 import com.cashu.me.bitchat.session.BitchatReceivePhase
@@ -1016,6 +1018,70 @@ class BitchatEndToEndSessionTest {
         assertEquals(listOf(token), phones.receivedTokens.toList())
         assertTrue(send.state.value.receiptAcknowledged)
         phones.stop()
+    }
+
+    @Test
+    fun `non-Cashu Bitchat peer establishing Noise does not flip receiver to Connected or receive an offer`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val chatPeerId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val chatTransport = FakeMeshTransport()
+        receiverTransport.connectTo(chatTransport, rssi = -50)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ) = TokenSettlementResult.Accepted(10L, "sat", null, "https://testnut.cashu.space", "tx-coexist")
+            },
+            controlRetryDelayMs = 40L,
+            dispatcher = Dispatchers.Default,
+        )
+        val receivedPayloads = CopyOnWriteArrayList<NoisePayload>()
+        val chatRouter = MeshPacketRouter(
+            identity = chatPeerId,
+            transport = chatTransport,
+            callbacks = object : MeshRouterCallbacks {
+                override fun onNoisePayloadReceived(
+                    peerId: String,
+                    remoteStaticPublicKey: ByteArray,
+                    payload: NoisePayload,
+                ) {
+                    receivedPayloads.add(payload)
+                }
+            },
+        )
+
+        val requestId = "req-mesh-coexist"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = requestId,
+            amount = 10L,
+            unit = "sat",
+            mints = listOf("https://testnut.cashu.space"),
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        assertTrue(receiveSession.start(requestId, creq, unit = "sat", nickname = "Calm Orchid"))
+        assertTrue(chatRouter.start())
+        chatRouter.setNickname("chat-node")
+        chatRouter.broadcastAnnounce()
+        delay(80)
+
+        chatRouter.initiateNoiseHandshake(receiverId.peerId)
+        waitUntil(2_000) { chatRouter.hasEstablishedNoise(receiverId.peerId) }
+        delay(200)
+
+        assertEquals(BitchatReceivePhase.Broadcasting, receiveSession.state.value.phase)
+        assertNull(receiveSession.state.value.senderPeerId)
+        assertNull(receiveSession.state.value.senderNickname)
+        assertTrue(receivedPayloads.none { it.type == NoisePayloadType.CASHU_PAYMENT_OFFER })
+
+        chatRouter.stop()
+        receiveSession.stop()
     }
 
     private suspend fun waitUntil(timeoutMs: Long, predicate: () -> Boolean) {

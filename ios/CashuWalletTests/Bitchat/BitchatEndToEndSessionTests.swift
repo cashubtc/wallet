@@ -813,6 +813,66 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         XCTAssertTrue(session.currentState.nearbyRequests.contains(where: { $0.requestId == "req-max-exp" }))
     }
 
+    func testNonCashuBitchatPeerEstablishingNoiseDoesNotMarkReceiverConnected() async throws {
+        let receiverId = BitchatIdentity.generateRandom()
+        let chatPeerId = BitchatIdentity.generateRandom()
+        let receiverTransport = FakeMeshTransport(frameLimit: 182)
+        let chatTransport = FakeMeshTransport(frameLimit: 182)
+        FakeMeshTransport.connect(receiverTransport, chatTransport, rssi: -50)
+
+        let receive = BitchatReceiveSession(
+            identity: receiverId,
+            transport: receiverTransport,
+            settlementHandler: StubSettlementHandler(
+                result: .accepted(
+                    amountReceived: 10,
+                    unit: "sat",
+                    sourceMint: "https://mint.example",
+                    settlementMint: "https://mint.example",
+                    transactionId: "tx-coexist"
+                )
+            ),
+            controlRetryDelayMs: 40
+        )
+        final class ChatPeerObserver: MeshRouterCallbacks, @unchecked Sendable {
+            private let lock = NSLock()
+            private var _payloads: [BitchatNoisePayload] = []
+            var payloads: [BitchatNoisePayload] { lock.withLock { _payloads } }
+            func onNoisePayloadReceived(peerId: String, remoteStaticPublicKey: Data, payload: BitchatNoisePayload) {
+                lock.withLock { _payloads.append(payload) }
+            }
+        }
+        let observer = ChatPeerObserver()
+        let chatRouter = MeshPacketRouter(identity: chatPeerId, transport: chatTransport, callbacks: observer)
+        defer {
+            chatRouter.stop()
+            receive.stop()
+        }
+
+        let creq = Nut18BitchatCodec.buildRequest(
+            id: "req-mesh-coexist",
+            amount: 10,
+            unit: "sat",
+            mints: ["https://mint.example"],
+            noisePublicKeyHex: receiverId.noisePublicKeyHex,
+            signingPublicKeyHex: receiverId.signingPublicKeyHex
+        )
+        XCTAssertTrue(receive.start(requestId: "req-mesh-coexist", encodedRequest: creq, unit: "sat", nickname: "Calm Orchid"))
+        XCTAssertTrue(chatRouter.start())
+        chatRouter.setNickname("chat-node")
+        chatRouter.broadcastAnnounce()
+        try await Task.sleep(nanoseconds: 80_000_000)
+
+        _ = try chatRouter.initiateNoiseHandshake(peerId: receiverId.peerId)
+        try await waitUntil(timeoutSeconds: 2.5) { chatRouter.hasEstablishedNoise(receiverId.peerId) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+
+        XCTAssertEqual(receive.currentState.phase, .broadcasting)
+        XCTAssertNil(receive.currentState.senderPeerId)
+        XCTAssertNil(receive.currentState.senderNickname)
+        XCTAssertFalse(observer.payloads.contains { $0.type == .cashuPaymentOffer })
+    }
+
     // MARK: - Pair fixture
 
     private final class PhaseLog<Phase: Equatable>: @unchecked Sendable {

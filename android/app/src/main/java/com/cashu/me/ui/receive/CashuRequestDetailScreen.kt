@@ -240,9 +240,16 @@ fun CashuRequestDetailScreen(
         mutableStateOf(request?.receivedPayments?.map { it.transactionId })
     }
     var successPaymentId by rememberSaveable(displayedRequestId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(displayedRequestId, request?.receivedPayments, successPaymentId) {
-        if (successPaymentId != null) return@LaunchedEffect
+    val nearbyOverlayOwnsReceipt = bitchatTransferActive || bitchatState.phase == BitchatReceivePhase.Success
+    LaunchedEffect(displayedRequestId, request?.receivedPayments, successPaymentId, nearbyOverlayOwnsReceipt) {
         val currentPayments = request?.receivedPayments ?: return@LaunchedEffect
+        if (nearbyOverlayOwnsReceipt) {
+            // The Nearby overlay is already showing this payment; advance our
+            // watermark without presenting a second receipt underneath it.
+            observedPaymentIds = currentPayments.map { it.transactionId }
+            return@LaunchedEffect
+        }
+        if (successPaymentId != null) return@LaunchedEffect
         newestUnseenPayment(observedPaymentIds, currentPayments)?.let { payment ->
             successPaymentId = payment.transactionId
         }
@@ -552,6 +559,8 @@ fun CashuRequestDetailScreen(
                             // single-use requests close like an NFC receipt.
                             onSuccessDone = {
                                 if (request?.isReusable == true) {
+                                    observedPaymentIds = request.receivedPayments.map { it.transactionId }
+                                    successPaymentId = null
                                     bitchatPaymentCoordinator.clearReceiveResult()
                                 } else {
                                     onNfcSuccessDone()
