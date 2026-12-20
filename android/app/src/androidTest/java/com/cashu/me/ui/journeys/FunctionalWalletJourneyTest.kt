@@ -88,7 +88,14 @@ class FunctionalWalletJourneyTest {
             .tapDescription("5")
             .tapTextWithinTag(UiTestTags.SendEcashScreen, "Send")
             .awaitText("Pending Ecash")
-            .awaitText("Nutshell UI Test Mint")
+        // The Mint row is the last in the box under the QR, below the fold on
+        // a small phone: bring it into view before asking for it on screen.
+        compose.waitUntil(WalletJourneyRobot.DefaultTimeout) {
+            compose.onAllNodes(hasText("Nutshell UI Test Mint"), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasText("Nutshell UI Test Mint"), useUnmergedTree = true).performScrollTo()
+        robot.awaitText("Nutshell UI Test Mint")
 
         assertEquals(474L, runBlocking { fake.totalBalance(FakeWalletGateway.TestMintUrl) })
         val sentTransaction = checkNotNull(
