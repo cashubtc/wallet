@@ -258,6 +258,9 @@ struct PaymentMetadataRow: View {
     /// colour, so the row reads as something to do. Ignored on a row with no
     /// action, which keeps its label and value.
     var actionLabel: String? = nil
+    /// The money behind a money row's value, so its digits roll when it
+    /// changes (a request's amount, its total received).
+    var amount: UInt64? = nil
     var action: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -296,6 +299,7 @@ struct PaymentMetadataRow: View {
                 PaymentDetailPair(label: label) {
                     Text(value).fontWeight(.regular).truncationMode(.middle)
                         .textSelection(.enabled)
+                        .rollsDigits(of: amount.map(Double.init))
                     if action != nil {
                         glyph
                     }

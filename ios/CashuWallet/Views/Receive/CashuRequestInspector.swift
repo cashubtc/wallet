@@ -13,15 +13,14 @@ struct CashuRequestInspectorRow: Equatable, Identifiable {
     let id: Field
     let label: String
     let value: String
-    /// The money behind a money row, so its digits roll when it changes. Zero
-    /// stands for "Any amount", which keeps the row on the same text view.
+    /// The money behind a money row, so its digits roll when it changes
+    /// (`PaymentMetadataRow.amount`). Zero stands for "Any amount", which keeps
+    /// the row on the same text view.
     var amount: UInt64? = nil
     var isEditable = false
     /// Set on an editable row with nothing chosen ("Set an amount", "Choose a
     /// mint"): the row reads as that action instead of its label and value.
     var actionLabel: String? = nil
-
-    var isMoney: Bool { amount != nil }
 
     /// What VoiceOver adds after the value on an editable row.
     var accessibilityHint: String? {
@@ -296,6 +295,7 @@ struct CashuRequestInspectorDetails: View {
                         value: row.value,
                         hint: row.accessibilityHint,
                         actionLabel: row.actionLabel,
+                        amount: row.amount,
                         action: row.isEditable ? { onEdit(row.id) } : nil
                     )
                     .transition(reveal)
