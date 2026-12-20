@@ -1,12 +1,10 @@
 import SwiftUI
 
 /// What Nearby needs before it can look: Bluetooth permission, Bluetooth
-/// switched on, or a device that has Bluetooth LE at all. The Cashu Request's
-/// field of dots, still and dim, with the radio-waves glyph at its centre:
-/// plain while Nearby is waiting to be allowed, struck through while
-/// Bluetooth is off or was refused; one title that says what Nearby does or
-/// what is missing; one line; one way forward, in the pay screens' quiet
-/// button.
+/// switched on, or a device that has Bluetooth LE at all. One glyph (radio
+/// waves, struck through once Nearby can't look without a trip to Settings),
+/// one title that says what Nearby does or what is missing, one line, one way
+/// forward.
 struct NearbySetupView: View {
     let phase: BitchatSendPhase
     let permissionDenied: Bool
@@ -15,21 +13,13 @@ struct NearbySetupView: View {
     let onOpenAppSettings: () -> Void
     let onCheckAgain: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
         VStack(spacing: 16) {
-            ZStack {
-                NearbyDotField(face: .off)
-                Image(systemName: iconName)
-                    .font(.title)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 56, height: 56)
-                    // The sheet's own surface, so the dots stop short of the symbol.
-                    .background(Circle().fill(CompactSheetPalette.sheet(for: colorScheme)))
-            }
-            .frame(height: NearbyReceiveRadar.fieldHeight)
-            .accessibilityHidden(true)
+            Image(systemName: iconName)
+                .font(.largeTitle)
+                .imageScale(.large)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
 
             VStack(spacing: 6) {
                 Text(title)
@@ -48,13 +38,13 @@ struct NearbySetupView: View {
                 Button(action: permissionDenied ? onOpenAppSettings : onAllowBluetooth) {
                     Text(permissionDenied ? NearbyCopy.openSettings : NearbyCopy.permissionAction)
                 }
-                .flatSheetSecondaryButton()
+                .glassButton()
                 .padding(.top, 8)
             } else if phase == .bluetoothOff {
                 Button(action: onOpenAppSettings) {
                     Text(NearbyCopy.openSettings)
                 }
-                .flatSheetSecondaryButton()
+                .glassButton()
                 .padding(.top, 8)
 
                 Button(NearbyCopy.checkAgain, action: onCheckAgain)
@@ -63,12 +53,12 @@ struct NearbySetupView: View {
                 Button(action: onCheckAgain) {
                     Text(NearbyCopy.tryAgain)
                 }
-                .flatSheetSecondaryButton()
+                .glassButton()
                 .padding(.top, 8)
             }
         }
         .padding(.horizontal, 20)
-        .padding(.top, 8)
+        .padding(.top, 16)
         .padding(.bottom, 28)
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("bitchatSetup")
@@ -98,4 +88,3 @@ struct NearbySetupView: View {
         }
     }
 }
-

@@ -114,13 +114,13 @@ connecting and on the later steps.
   pay screen right after it. The radar stays as it was.)*
 
 **Bluetooth setup (payer).** The sheet's first face while Nearby can't look
-yet: the Cashu Request's field of dots, still and dim, with radio waves at
-the centre (`antenna.radiowaves.left.and.right` on iOS, `Sensors` on Android),
-struck through once Bluetooth is off or was refused; a title that says what Nearby does or what is missing; one line; one
-quiet button. Not asked yet: "Pay people nearby", the button "Allow
-Bluetooth". Refused: "Bluetooth is off for Cashu" and "Open Settings", since
-the system won't ask again. Bluetooth off: "Bluetooth is off", "Open
-Settings" and "Check Again".
+yet: one large glyph, a title, one line and one button, as before; only the
+words changed. Not asked yet: radio waves, "Pay people nearby", the button
+"Allow Bluetooth". Refused (iOS): the waves struck through, "Bluetooth is off
+for Cashu" and "Open Settings", since the system won't ask again. Bluetooth
+off: "Bluetooth is off", "Open Settings" and "Check Again". Android keeps its
+Bluetooth glyphs and, as the system may still ask once more, "Allow
+Bluetooth" with an "Open Settings" link under it after a refusal.
 
 **Check the emojis (both phones).**
 - Four emojis at 96 pt/dp, each with its label under it, on a circle.
