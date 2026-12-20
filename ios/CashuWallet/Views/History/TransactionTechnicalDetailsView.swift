@@ -83,7 +83,7 @@ private struct TechnicalDetailsContent: View {
                     }
 
                     if !payments.isEmpty {
-                        VStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 0) {
                             sectionHeader("Payment details")
                             DetailRowGroup {
                                 ForEach(payments) { payment in
@@ -133,6 +133,7 @@ private struct TechnicalDetailsContent: View {
         SectionHeader(title: title)
             .padding(.horizontal, PaymentDetailMetrics.horizontalPadding)
             .padding(.bottom, 8)
+            .paymentDetailColumn()
             .accessibilityAddTraits(.isHeader)
     }
 

@@ -61,6 +61,8 @@ import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.quietSizeSpec
+import com.cashu.me.ui.theme.quietSpec
 
 /**
  * Settings › Nearby payments: the name nearby phones see, the receivers you
@@ -131,29 +133,31 @@ internal fun NearbyPaymentsContent(
             }
         }
 
-        Spacer(Modifier.height(CashuTheme.spacing.snug))
-        ListItem(
-            modifier = Modifier
-                .clickable { detailsOpen = !detailsOpen }
-                .semantics { stateDescription = if (detailsOpen) "Expanded" else "Collapsed" }
-                .testTag("nearbyDetails"),
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = { Text(BitchatCopy.Details) },
-            trailingContent = {
-                Icon(
-                    if (detailsOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-        )
-        AnimatedVisibility(
-            visible = detailsOpen,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
-        ) {
-            Column {
-                if (fingerprint.isNotBlank()) ValueRow(label = BitchatCopy.Key, value = fingerprint)
+        if (fingerprint.isNotBlank()) {
+            Spacer(Modifier.height(CashuTheme.spacing.snug))
+            ListItem(
+                modifier = Modifier
+                    .clickable { detailsOpen = !detailsOpen }
+                    .semantics { stateDescription = if (detailsOpen) "Expanded" else "Collapsed" }
+                    .testTag("nearbyDetails"),
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                headlineContent = { Text(BitchatCopy.Details) },
+                trailingContent = {
+                    Icon(
+                        if (detailsOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
+            AnimatedVisibility(
+                visible = detailsOpen,
+                enter = fadeIn(quietSpec()) + expandVertically(quietSizeSpec()),
+                exit = fadeOut(quietSpec()) + shrinkVertically(quietSizeSpec()),
+            ) {
+                Column {
+                    ValueRow(label = BitchatCopy.Key, value = fingerprint)
+                }
             }
         }
         Spacer(Modifier.height(CashuTheme.spacing.section))

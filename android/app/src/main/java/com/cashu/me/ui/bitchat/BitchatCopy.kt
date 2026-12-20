@@ -134,10 +134,12 @@ internal object BitchatCopy {
     /** What the Bluetooth setup rows do, for TalkBack. */
     const val AllowBluetooth = "Allow Bluetooth for Nearby"
     const val TurnOnBluetooth = "Turn on Bluetooth for Nearby"
+    const val TurnOnLocation = "Turn on Location for Nearby"
     const val NearbyNameLabel = "Nearby name"
     const val NearbyLabel = "Nearby"
     const val AllowBluetoothValue = "Allow Bluetooth"
     const val TurnOnBluetoothValue = "Turn on Bluetooth"
+    const val TurnOnLocationValue = "Turn on Location"
 
     // The receiver's overlay (titles shared with the NFC overlay).
     const val Receiving = "Receiving ecash"

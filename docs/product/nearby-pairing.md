@@ -46,9 +46,9 @@ receiver remembers nothing.
 - 4 × 8 bits = 32 bits. A phone in the middle runs two handshakes and would
   have to make both codes collide live, inside the handshake timeout.
 - The list lives in `NearbyEmojiCode` (Android `bitchat-pay/.../crypto/NearbyEmojiCode.kt`,
-  iOS `BitchatPay/Crypto/NearbyEmojiCode.swift`), generated from one source.
+  iOS `ios/CashuWallet/BitchatPay/Crypto/NearbyEmojiCode.swift`), generated from one source.
   Every entry is one code point from Emoji 5.0 or older (Android 8 draws it)
-  with emoji presentation by default, and has a unique one-word label.
+  with emoji presentation by default, and has a unique short label.
 
 Test vectors:
 
@@ -115,9 +115,12 @@ Verifying carries the four indexes and the sender's name when known.
 - Reduce Motion: a still 2×2 grid in code order.
 - Screen readers hear the four labels in order.
 
-**Receiver card (Cashu Request).** Replaces the pill: "Visible nearby as" over
-your name in a large style, with Edit, and a breathing dot while visible.
-Setup states (permission, Bluetooth off) keep their current wording.
+**Receiver status & row (Cashu Request).** A centred `"Visible nearby"` status
+line (with a breathing dot while visible, switching to `"{name} connected"` once
+a payer connects) over the shared detail rows, with `"Nearby name"` as the first
+row (tapping opens the name editor; disabled while connected). Setup states
+(permission, Bluetooth off, or Location off on older Android) sit in that row's
+place.
 
 ## Copy
 
@@ -131,7 +134,7 @@ Setup states (permission, Bluetooth off) keep their current wording.
 | Matched (receiver) | "Matched" |
 | Stopped by payer (payer's status) | "Stopped" / "Nothing was sent." |
 | Stopped by receiver (payer's status) | "Stopped" / "They said the emojis didn't match. Nothing was sent." |
-| Receiver card | "Visible nearby as" / "{name}" / "Edit" |
+| Receiver status & row | "Visible nearby" / "{name} connected" and row "Nearby name" / "{name}" |
 
 ## Emoji list (contract)
 

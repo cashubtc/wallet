@@ -2,7 +2,7 @@ package com.cashu.me.ui.send
 
 import com.cashu.me.ui.bitchat.BitchatCopy
 import com.cashu.me.ui.bitchat.NearbyIcon
-import com.cashu.me.ui.bitchat.rememberLastNonNull
+import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.Core.PendingSendRecovery
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -474,12 +474,20 @@ fun UnifiedSendScreen(
             if (route.mintUrls.isNotEmpty()) cashuTargetPickerOpen = true
             return
         }
+        val cashuFeeSats = when (val fee = displayedCashuRequestFeeEstimate) {
+            is CashuRequestFeeEstimate.NoFee -> 0L
+            is CashuRequestFeeEstimate.Amount -> fee.sats
+            else -> null
+        }
+        val cashuFeePending = displayedCashuRequestFeeEstimate is CashuRequestFeeEstimate.Loading
         var paymentDetails = buildSendPaymentDetails(
             rail = rail,
             cashuRoute = route,
             amountSats = confirmAmount,
             mint = activeMint,
             meltQuote = meltQuote,
+            cashuInputFeeSats = cashuFeeSats,
+            cashuInputFeePending = cashuFeePending,
             heldMints = walletState.mints,
         )
         // Paying through a mint the wallet adds on the way names it by the
@@ -1114,7 +1122,8 @@ fun UnifiedSendScreen(
                                             formatter = formatter,
                                             cashuRequestFeePresentation = (locked as? LockedRail.Creq)?.let {
                                                 displayedCashuRequestFeeEstimate.amountEntryPresentation(
-                                                    usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay,
+                                                    usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay ||
+                                                        cashuRoute is CashuPaymentRequestRoute.PayBolt11Fallback,
                                                 ) { fee ->
                                                     formatter.formatWalletSats(fee, settings.useBitcoinSymbol)
                                                 }
@@ -1678,7 +1687,8 @@ private fun ConfirmFace(
                             InspectorRow(label = "Memo", value = creqDescription)
                         }
                         val feePresentation = cashuRequestFeeEstimate.reviewPresentation(
-                            usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay,
+                            usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay ||
+                                cashuRoute is CashuPaymentRequestRoute.PayBolt11Fallback,
                         ) { fee ->
                             formatter.formatWalletSats(fee, useBitcoinSymbol)
                         }

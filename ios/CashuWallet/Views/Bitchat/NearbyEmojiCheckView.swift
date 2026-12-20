@@ -92,8 +92,8 @@ struct NearbyEmojiOrbit: View {
         )
         .accessibilityIdentifier("nearbyEmojiCode")
         .task(id: indexes) { await enter() }
-        .onChange(of: gathered) { _, isGathered in
-            guard isGathered else { return }
+        .task(id: gathered) {
+            guard gathered else { return }
             if reduceMotion {
                 withAnimation(CashuMotion.reducedFade) {
                     pulledIn = true
@@ -103,11 +103,10 @@ struct NearbyEmojiOrbit: View {
                 return
             }
             withAnimation(Self.gather) { pulledIn = true }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(280))
-                withAnimation(CashuMotion.celebration) { showsCheck = true }
-                HapticFeedback.notification(.success)
-            }
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled else { return }
+            withAnimation(CashuMotion.celebration) { showsCheck = true }
+            HapticFeedback.notification(.success)
         }
     }
 
@@ -165,10 +164,13 @@ struct NearbyEmojiOrbit: View {
             HapticFeedback.impact(.light)
             return
         }
+        guard !slots.isEmpty else { return }
         revealed = 0
-        for step in 1...max(slots.count, 1) {
-            try? await Task.sleep(nanoseconds: Self.entranceStepMs * 1_000_000)
-            if Task.isCancelled { return }
+        for step in 1...slots.count {
+            if step > 1 {
+                try? await Task.sleep(nanoseconds: Self.entranceStepMs * 1_000_000)
+                if Task.isCancelled { return }
+            }
             withAnimation(Self.entrance) { revealed = step }
             HapticFeedback.impact(.light)
         }
@@ -318,23 +320,14 @@ struct NearbyPayerEmojiCheckView: View {
         // receiver's check does, for the beat before the pay step takes over.
         NearbyEmojiCheckLayout(
             title: gathered ? NearbyCopy.matched : NearbyCopy.checkTitle,
-            caution: gathered ? nil : NearbyPresentation.impersonatedName(for: offer.trustState).map(NearbyCopy.notTheSaved),
+            caution: NearbyPresentation.impersonatedName(for: offer.trustState).map(NearbyCopy.notTheSaved),
             indexes: indexes,
             gathered: gathered,
-            message: gathered ? "" : NearbyCopy.checkPayerBody(offer.displayName)
+            message: NearbyCopy.checkPayerBody(offer.displayName)
         ) {
             Button {
                 guard !gathered else { return }
                 gathered = true
-                // Let the emojis gather into the check before the pay step
-                // takes the sheet; Reduce Motion has no gather to wait for.
-                let holdMs = reduceMotion
-                    ? NearbyPresentation.payerReducedGatherHoldMs
-                    : NearbyPresentation.payerGatherHoldMs
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(holdMs))
-                    onMatch()
-                }
             } label: {
                 Text(NearbyCopy.theyMatch)
             }
@@ -357,6 +350,15 @@ struct NearbyPayerEmojiCheckView: View {
             .accessibilityHidden(gathered)
             .accessibilityIdentifier("nearbyEmojiStop")
         }
+        .task(id: gathered) {
+            guard gathered else { return }
+            let holdMs = reduceMotion
+                ? NearbyPresentation.payerReducedGatherHoldMs
+                : NearbyPresentation.payerGatherHoldMs
+            try? await Task.sleep(for: .milliseconds(holdMs))
+            guard !Task.isCancelled else { return }
+            onMatch()
+        }
         .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: gathered)
         .accessibilityIdentifier("nearbyPayerEmojiCheck")
     }
@@ -370,13 +372,15 @@ struct NearbyReceiveEmojiCheckView: View {
     let matched: Bool
     let onStop: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         NearbyEmojiCheckLayout(
             title: matched ? NearbyCopy.matched : NearbyCopy.checkTitle,
             caution: nil,
             indexes: state.emojiIndexes,
             gathered: matched,
-            message: matched ? "" : NearbyCopy.checkReceiverBody(state.senderNickname)
+            message: NearbyCopy.checkReceiverBody(state.senderNickname)
         ) {
             Button {
                 HapticFeedback.selection()
@@ -390,6 +394,7 @@ struct NearbyReceiveEmojiCheckView: View {
             .accessibilityHidden(matched)
             .accessibilityIdentifier("nearbyReceiveEmojiStop")
         }
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: matched)
         .background(Color(.systemBackground).ignoresSafeArea())
         .accessibilityIdentifier("nearbyReceiveEmojiCheck")
     }
@@ -405,6 +410,8 @@ private struct NearbyEmojiCheckLayout<Actions: View>: View {
     let message: String
     @ViewBuilder let actions: () -> Actions
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -417,27 +424,26 @@ private struct NearbyEmojiCheckLayout<Actions: View>: View {
                         .accessibilityAddTraits(.isHeader)
 
                     if let caution {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.footnote)
-                                .foregroundStyle(ErrorSeverity.caution.noteForeground)
-                                .accessibilityHidden(true)
-                            NearbyCautionLine(text: caution)
-                        }
-                        .padding(.horizontal, 24)
+                        NearbyCautionLine(text: caution)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                            .opacity(gathered ? 0 : 1)
+                            .accessibilityHidden(gathered)
                     }
 
                     NearbyEmojiOrbit(indexes: indexes, gathered: gathered)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
 
-                    // Held even when empty, so "Matched" doesn't move the circle.
-                    Text(message.isEmpty ? " " : message)
+                    // Held in place while matched so the circle never shifts vertically.
+                    Text(message)
                         .cashuText(.body)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 32)
+                        .opacity(gathered ? 0 : 1)
+                        .accessibilityHidden(gathered)
                 }
                 .padding(.top, 8)
                 .frame(maxWidth: .infinity)
@@ -451,6 +457,7 @@ private struct NearbyEmojiCheckLayout<Actions: View>: View {
             .padding(.top, 12)
             .padding(.bottom, 16)
         }
-        .animation(CashuMotion.crossFade, value: title)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: title)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: gathered)
     }
 }

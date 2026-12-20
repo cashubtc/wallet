@@ -166,6 +166,30 @@ class SendPaymentDetailsTest {
     }
 
     @Test
+    fun pendingAndZeroCashuInputFeesMapCorrectly() {
+        val pendingDetails = buildSendPaymentDetails(
+            rail = cashuRail(),
+            cashuRoute = CashuPaymentRequestRoute.PayWithEcash(Mint, amountSats = 21),
+            amountSats = 21,
+            mint = Mint,
+            meltQuote = null,
+            cashuInputFeePending = true,
+        )
+        assertEquals(SendPaymentDetailValue.Pending, pendingDetails.value(SendPaymentDetailKey.InputFee))
+
+        val zeroDetails = buildSendPaymentDetails(
+            rail = cashuRail(),
+            cashuRoute = CashuPaymentRequestRoute.PayWithEcash(Mint, amountSats = 21),
+            amountSats = 21,
+            mint = Mint,
+            meltQuote = null,
+            cashuInputFeeSats = 0L,
+        )
+        assertEquals(SendPaymentDetailValue.Sats(0L), zeroDetails.value(SendPaymentDetailKey.InputFee))
+        assertTrue(zeroDetails.rows.first { it.key == SendPaymentDetailKey.InputFee }.isZeroFee)
+    }
+
+    @Test
     fun cashuLightningFallbackReservesFeeAndRouteRowsAcrossQuoteFailureAndSuccess() {
         val initial = buildSendPaymentDetails(
             rail = cashuRail(memo = "Dinner"),

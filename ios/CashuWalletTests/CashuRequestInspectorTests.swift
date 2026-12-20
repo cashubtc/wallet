@@ -167,7 +167,7 @@ final class CashuRequestInspectorTests: XCTestCase {
         let model = try XCTUnwrap(nearby(.broadcasting))
 
         XCTAssertEqual(model.face, .visible)
-        XCTAssertEqual(model.overline, "Visible nearby as")
+        XCTAssertEqual(model.overline, "Visible nearby")
         XCTAssertEqual(model.name, "Bright Falcon")
         XCTAssertTrue(model.breathes)
         XCTAssertTrue(model.isEditable)

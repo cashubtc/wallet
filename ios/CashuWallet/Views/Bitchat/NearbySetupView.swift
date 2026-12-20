@@ -47,6 +47,12 @@ struct NearbySetupView: View {
 
                 Button(NearbyCopy.checkAgain, action: onCheckAgain)
                     .textLinkButton()
+            } else if walletStarting {
+                Button(action: onCheckAgain) {
+                    Text(NearbyCopy.tryAgain)
+                }
+                .glassButton()
+                .padding(.top, 8)
             }
         }
         .padding(.horizontal, 20)

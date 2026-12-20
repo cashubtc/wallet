@@ -69,6 +69,7 @@ import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.PaymentSuccessGlyph
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.materializeBlur
 import com.cashu.me.ui.components.rememberBounceScale
@@ -188,7 +189,7 @@ internal fun NearbyEmojiOrbit(
             .wrapContentWidth(Alignment.CenterHorizontally)
             .widthIn(max = OrbitMaxSize)
             .fillMaxWidth()
-            .clearAndSetSemantics { contentDescription = description }
+            .clearAndSetSemantics { contentDescription = if (matched) BitchatCopy.Matched else description }
             .testTag("nearbyEmojiCode"),
         content = {
             emojis.forEachIndexed { index, emoji ->
@@ -394,7 +395,9 @@ internal fun BitchatVerifyFace(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.graphicsLayer { alpha = promptAlpha },
+                modifier = Modifier
+                    .graphicsLayer { alpha = promptAlpha }
+                    .then(if (matched) Modifier.clearAndSetSemantics { } else Modifier),
             )
         }
         Column(
@@ -478,7 +481,9 @@ internal fun BitchatReceiveVerifyContent(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.graphicsLayer { alpha = promptAlpha },
+                modifier = Modifier
+                    .graphicsLayer { alpha = promptAlpha }
+                    .then(if (matched) Modifier.clearAndSetSemantics { } else Modifier),
             )
         }
         Box(

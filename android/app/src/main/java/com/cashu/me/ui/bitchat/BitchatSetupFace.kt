@@ -85,6 +85,8 @@ internal fun BitchatSetupFace(
                 icon = Icons.Outlined.BluetoothDisabled,
                 title = BitchatCopy.UnavailableTitle,
                 supporting = if (walletStarting) BitchatCopy.WalletStarting else BitchatCopy.UnavailableBody,
+                actionLabel = if (walletStarting) BitchatCopy.TryAgain else null,
+                onAction = if (walletStarting) actions.onCheckAgain else null,
                 fillHeight = false,
                 size = EmptyStateSize.Section,
             )

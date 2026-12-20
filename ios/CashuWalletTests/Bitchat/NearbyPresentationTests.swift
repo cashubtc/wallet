@@ -69,12 +69,15 @@ final class NearbyPresentationTests: XCTestCase {
         XCTAssertEqual(NearbyCopy.checkPayerBody("Cafe"), "Cafe should show the same four.")
         XCTAssertEqual(NearbyCopy.checkReceiverBody("Alice"), "Alice wants to pay you. They should see the same four.")
         XCTAssertEqual(NearbyCopy.checkReceiverBody(nil), "Someone wants to pay you. They should see the same four.")
+        XCTAssertEqual(NearbyCopy.checkReceiverBody("   "), "Someone wants to pay you. They should see the same four.")
+        XCTAssertEqual(NearbyCopy.connected(senderName: "   "), "Sender connected")
         XCTAssertEqual(NearbyCopy.theyMatch, "They match")
         XCTAssertEqual(NearbyCopy.theyDontMatch, "They don't match")
         XCTAssertEqual(NearbyCopy.matched, "Matched")
         XCTAssertEqual(NearbyCopy.payName("Cafe"), "Pay Cafe")
         XCTAssertEqual(NearbyCopy.youAppearAs, "You appear as")
-        XCTAssertEqual(NearbyCopy.visibleNearbyAs, "Visible nearby as")
+        XCTAssertEqual(NearbyCopy.visibleNearby, "Visible nearby")
+        XCTAssertEqual(NearbyCopy.paymentSent, "Payment sent")
         XCTAssertEqual(NearbyCopy.edit, "Edit")
     }
 

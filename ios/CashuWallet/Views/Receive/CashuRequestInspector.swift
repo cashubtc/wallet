@@ -145,14 +145,15 @@ struct NearbyReceiveRowModel: Equatable {
     static func make(
         offered: Bool,
         state: BitchatReceiveState,
-        fallbackName: String
+        fallbackName: String,
+        previous: NearbyReceiveRowModel? = nil
     ) -> NearbyReceiveRowModel? {
         guard offered else { return nil }
         let live = state.localNickname.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = live.isEmpty ? fallbackName : live
         switch state.indicatorKind {
         case .advertising:
-            return .init(face: .visible, name: name, overline: NearbyCopy.visibleNearbyAs)
+            return .init(face: .visible, name: name, overline: NearbyCopy.visibleNearby)
         case .senderConnected:
             return .init(
                 face: .connected,
@@ -160,10 +161,13 @@ struct NearbyReceiveRowModel: Equatable {
                 overline: NearbyCopy.connected(senderName: state.senderNickname)
             )
         case .needsPermission:
-            return .init(face: .needsPermission, name: name, overline: NearbyCopy.visibleNearbyAs)
+            return .init(face: .needsPermission, name: name, overline: NearbyCopy.visibleNearby)
         case .bluetoothOff:
-            return .init(face: .bluetoothOff, name: name, overline: NearbyCopy.visibleNearbyAs)
+            return .init(face: .bluetoothOff, name: name, overline: NearbyCopy.visibleNearby)
         case .hidden:
+            if state.phase == .inactive, let previous {
+                return .init(face: previous.face, name: name, overline: previous.overline)
+            }
             return nil
         }
     }
@@ -290,15 +294,20 @@ struct CashuRequestInspectorDetails: View {
                 }
 
                 ForEach(rows) { row in
-                    PaymentMetadataRow(
-                        label: row.label,
-                        value: row.value,
-                        hint: row.accessibilityHint,
-                        actionLabel: row.actionLabel,
-                        amount: row.amount,
-                        action: row.isEditable ? { onEdit(row.id) } : nil
-                    )
-                    .transition(reveal)
+                    if row.id == .description {
+                        DescriptionDetailRow(description: row.value)
+                            .transition(reveal)
+                    } else {
+                        PaymentMetadataRow(
+                            label: row.label,
+                            value: row.value,
+                            hint: row.accessibilityHint,
+                            actionLabel: row.actionLabel,
+                            amount: row.amount,
+                            action: row.isEditable ? { onEdit(row.id) } : nil
+                        )
+                        .transition(reveal)
+                    }
                 }
 
                 PaymentDetailsButton(action: onDetails)

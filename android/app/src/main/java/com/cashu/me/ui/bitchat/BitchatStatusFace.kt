@@ -28,6 +28,7 @@ internal fun BitchatStatusFace(
     }
     val mintName = state.paidMintUrl?.let { mintDisplayName(it, context.mints) }
     val failed = state.phase == BitchatSendPhase.Failure
+    val settlementPending = BitchatPresentation.settlementPending(state)
     PaymentStatusScreen(
         modifier = Modifier.fillMaxSize().testTag("bitchatStatus"),
         phase = when (state.phase) {
@@ -37,7 +38,7 @@ internal fun BitchatStatusFace(
         },
         title = BitchatPresentation.statusTitle(state),
         detail = BitchatPresentation.statusDetail(state),
-        settlementPending = BitchatPresentation.settlementPending(state),
+        settlementPending = settlementPending,
         caution = BitchatPresentation.failedBeforeOffer(state),
         successAmount = amountLabel,
         doneLabel = if (failed) BitchatCopy.TryAgain else BitchatCopy.Done,
@@ -50,6 +51,9 @@ internal fun BitchatStatusFace(
         onFailureAlternative = actions.onClose.takeIf { failed },
         rows = if (state.phase == BitchatSendPhase.Success) {
             {
+                if (settlementPending) {
+                    amountLabel?.let { InspectorRow(label = BitchatCopy.Amount, value = it, valueMonospaced = true) }
+                }
                 receiver?.let { InspectorRow(label = BitchatCopy.To, value = it.displayName) }
                 mintName?.let { InspectorRow(label = BitchatCopy.Mint, value = it) }
             }

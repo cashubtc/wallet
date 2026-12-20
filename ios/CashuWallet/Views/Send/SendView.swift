@@ -3203,8 +3203,10 @@ struct UnifiedSendView: View {
                 label: "Fees",
                 value: AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol)
             )
-        case .idle, .unavailable:
+        case .idle:
             return .init(label: "Fees", value: "—")
+        case .unavailable:
+            return .init(label: "Fees", value: "Unavailable")
         }
     }
 
@@ -3350,8 +3352,10 @@ struct UnifiedSendView: View {
             case .amount(let fee):
                 Text(AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol))
                     .fontWeight(.regular)
-            case .idle, .unavailable:
+            case .idle:
                 Text("—").foregroundStyle(.secondary)
+            case .unavailable:
+                Text("Unavailable").foregroundStyle(.secondary)
             case .loading:
                 ProgressView().controlSize(.mini)
             case .free:

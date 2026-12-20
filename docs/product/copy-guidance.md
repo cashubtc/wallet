@@ -249,7 +249,7 @@ rows.
 
 | Where | String |
 | --- | --- |
-| Request rows | "Amount" / "{amount}" or "Any amount"; "Mint" / "{mint name}" or "Any mint"; "Unit" / "SAT"; "Description"; "Total received" (only once something arrived) |
+| Request rows | "Amount" / "{amount}" or "Set an amount" (read-only: "Any amount"); "Mint" / "{mint name}" or "Choose a mint" (read-only: "Any mint"); "Unit" / "SAT"; "Description"; "Total received" (only once something arrived) |
 | Last row | "Details", opening the Details sheet |
 | Tap pill (Android) | one of: "Ask the sender to hold their phone near yours" (ready); "Add an amount to turn it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC settings); "Choose a default mint to use it". No pill on a phone that can't receive by tap |
 

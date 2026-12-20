@@ -122,7 +122,7 @@ struct CashuRequestCatalogView: View {
                 NearbyReceiveRowModel(
                     face: $0,
                     name: "Bright Falcon",
-                    overline: $0 == .connected ? NearbyCopy.connected(senderName: "Quiet Otter") : NearbyCopy.visibleNearbyAs
+                    overline: $0 == .connected ? NearbyCopy.connected(senderName: "Quiet Otter") : NearbyCopy.visibleNearby
                 )
             }
         }

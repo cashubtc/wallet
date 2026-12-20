@@ -113,14 +113,13 @@ struct NearbyListView: View {
         .accessibilityIdentifier("bitchatNearbyList")
         .sheet(isPresented: $showNameSheet) {
             NearbyNameEditSheet(name: localName, onSave: onRename)
-                .presentationDetents([.height(220)])
+                .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
     }
 }
 
-/// "You appear as" / "Visible nearby as" over your name in a large title, with
-/// Edit beside it. Shared by the payer's discover face and the receiver's card.
+/// "You appear as" over your name in a large title, with Edit beside it.
 struct NearbyIdentityHeader<Leading: View>: View {
     let caption: String
     let name: String
@@ -161,6 +160,7 @@ struct NearbyIdentityHeader<Leading: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
+            .accessibilityInputLabels(onEdit == nil ? [] : [NearbyCopy.edit, NearbyCopy.editName])
             .accessibilityAddTraits(onEdit == nil ? [] : .isButton)
             .accessibilityAction {
                 onEdit?()
@@ -200,14 +200,14 @@ private struct NearbySingleReceiverCard: View {
         let cleanMemo = (memo?.isEmpty == false) ? memo : nil
         let isCaution = NearbyPresentation.trustMark(for: trust) == .caution
 
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 14) {
                 MintAvatarView(iconUrl: nil, name: request.displayName, size: 48)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(request.displayName)
-                            .cashuText(.bodyEmphasis)
+                            .cashuText(.title3)
                             .foregroundStyle(.primary)
                             .lineLimit(2)
                         NearbyTrustGlyph(trust: trust)
@@ -220,17 +220,17 @@ private struct NearbySingleReceiverCard: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-
-                Spacer(minLength: 8)
-
-                if let amountLabel {
-                    Text(amountLabel)
-                        .cashuText(.amountRow)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
+
+            if let amountLabel {
+                Text(amountLabel)
+                    .cashuText(.amountCompact)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
 
             if let cleanMemo {
                 Text(cleanMemo)
@@ -266,6 +266,7 @@ private struct NearbyReceiverRow: View {
     let onTap: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let waitingRowAlpha: Double = 0.38
 
@@ -292,7 +293,7 @@ private struct NearbyReceiverRow: View {
                     }
 
                     if let impersonated {
-                        NearbyCautionLine(text: NearbyCopy.notTheSaved(impersonated), lineLimit: 1)
+                        NearbyCautionLine(text: NearbyCopy.notTheSaved(impersonated))
                     } else if remembered {
                         NearbyRowDetailLine(text: NearbyCopy.remembered)
                     }
@@ -306,6 +307,7 @@ private struct NearbyReceiverRow: View {
                             .cashuText(.amountRow)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                     }
                 }
 
@@ -318,6 +320,8 @@ private struct NearbyReceiverRow: View {
                                 .cashuText(.amountRow)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.5)
+                                .layoutPriority(1)
                                 .opacity(connecting ? 0 : 1)
                         }
                         if connecting {
@@ -336,7 +340,7 @@ private struct NearbyReceiverRow: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled ? 1 : Self.waitingRowAlpha)
-        .animation(CashuMotion.flip, value: enabled)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: enabled)
         .accessibilityElement(children: .combine)
         .accessibilityValue(connecting ? NearbyCopy.connecting : "")
         .accessibilityHint(connecting ? NearbyCopy.cancelAction : NearbyCopy.payAction)
@@ -351,7 +355,7 @@ private struct NearbyRowDetailLine: View {
 
     var body: some View {
         Text(text)
-            .font(.subheadline)
+            .cashuText(.callout)
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.tail)

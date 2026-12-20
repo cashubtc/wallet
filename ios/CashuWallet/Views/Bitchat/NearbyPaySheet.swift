@@ -119,6 +119,8 @@ struct NearbyPaySheet: View {
                         onDone: onClose,
                         onRetry: {
                             terminalState = nil
+                            draftOfferKey = nil
+                            lastOffer = nil
                             if coordinator.sendState.phase == .failure {
                                 coordinator.returnToNearbyList()
                             } else {
@@ -200,7 +202,7 @@ struct NearbyPaySheet: View {
     }
 
     private var leadingIconName: String {
-        face == .status ? "xmark" : "chevron.left"
+        "chevron.left"
     }
 
     private var leadingAccessibilityLabel: String {
@@ -225,6 +227,8 @@ struct NearbyPaySheet: View {
             if payStep == .confirm, let offer = currentOffer, offer.isAmountless, NearbyPresentation.isSat(offer.unit) {
                 payStep = .amount
             } else {
+                draftOfferKey = nil
+                lastOffer = nil
                 coordinator.returnToNearbyList()
             }
         case .status:

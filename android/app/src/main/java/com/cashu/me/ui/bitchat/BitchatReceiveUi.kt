@@ -1,6 +1,7 @@
 package com.cashu.me.ui.bitchat
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +25,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +41,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.cashu.me.Core.Bitchat.BitchatBleAvailability
 import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
 import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.Models.CashuRequest
@@ -149,10 +152,21 @@ internal fun rememberNearbyReceiveActions(
     onPermissionGranted: () -> Unit,
 ): NearbyReceiveActions {
     val context = LocalContext.current
+    val receiveState by coordinator.receiveState.collectAsState()
     var nameOpen by remember { mutableStateOf(false) }
+    var permissionDenied by remember { mutableStateOf(false) }
+    val blockNameEdit = receiveState.connectedLine() != null ||
+        receiveState.phase.isBitchatTransferActive() ||
+        receiveState.phase == BitchatReceivePhase.Verifying
+    LaunchedEffect(blockNameEdit) {
+        if (blockNameEdit) nameOpen = false
+    }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { onPermissionGranted() }
+    ) {
+        permissionDenied = !BitchatPermissions.hasAllPermissions(context)
+        onPermissionGranted()
+    }
     if (nameOpen) {
         val name by coordinator.localNickname.collectAsState()
         BitchatNameSheet(
@@ -161,22 +175,41 @@ internal fun rememberNearbyReceiveActions(
             onDismiss = { nameOpen = false },
         )
     }
-    return remember(coordinator, launcher, context) {
+    return remember(coordinator, launcher, context, permissionDenied) {
         NearbyReceiveActions(
             onEditName = {
                 coordinator.refreshIdentityMetadata()
                 nameOpen = true
             },
-            onEnableBluetooth = { launcher.launch(BitchatPermissions.requiredPermissions()) },
+            onEnableBluetooth = {
+                if (permissionDenied && !BitchatPermissions.hasAllPermissions(context)) {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
+                            ),
+                        )
+                    }
+                } else {
+                    launcher.launch(BitchatPermissions.requiredPermissions())
+                }
+            },
             onOpenBluetoothSettings = {
-                runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                val action = if (coordinator.bleAvailability() == BitchatBleAvailability.LocationOff) {
+                    Settings.ACTION_LOCATION_SOURCE_SETTINGS
+                } else {
+                    Settings.ACTION_BLUETOOTH_SETTINGS
+                }
+                runCatching { context.startActivity(Intent(action)) }
+                    .recoverCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
             },
         )
     }
 }
 
 /** What Nearby shows on a Cashu Request. [Hidden] draws nothing (no BLE, or not offered). */
-internal enum class NearbyReceiveLook { Visible, NeedsPermission, BluetoothOff, Hidden }
+internal enum class NearbyReceiveLook { Visible, NeedsPermission, BluetoothOff, LocationOff, Hidden }
 
 /**
  * Nearby's look for this receive state. Null for
@@ -184,7 +217,7 @@ internal enum class NearbyReceiveLook { Visible, NeedsPermission, BluetoothOff, 
  * was just edited, or the app went to the background): the page keeps what
  * it showed.
  */
-internal fun BitchatReceiveState.nearbyReceiveLook(): NearbyReceiveLook? = when (phase) {
+internal fun BitchatReceiveState.nearbyReceiveLook(locationOff: Boolean = false): NearbyReceiveLook? = when (phase) {
     BitchatReceivePhase.Broadcasting,
     BitchatReceivePhase.Verifying,
     BitchatReceivePhase.Connected,
@@ -196,7 +229,7 @@ internal fun BitchatReceiveState.nearbyReceiveLook(): NearbyReceiveLook? = when 
     BitchatReceivePhase.Success,
     BitchatReceivePhase.Failure -> NearbyReceiveLook.Visible
     BitchatReceivePhase.PermissionRequired -> NearbyReceiveLook.NeedsPermission
-    BitchatReceivePhase.BluetoothOff -> NearbyReceiveLook.BluetoothOff
+    BitchatReceivePhase.BluetoothOff -> if (locationOff) NearbyReceiveLook.LocationOff else NearbyReceiveLook.BluetoothOff
     BitchatReceivePhase.Unavailable -> NearbyReceiveLook.Hidden
     BitchatReceivePhase.Inactive -> null
 }
@@ -207,9 +240,13 @@ internal fun BitchatReceiveState.nearbyReceiveLook(): NearbyReceiveLook? = when 
  * [NearbyReceiveLook.Hidden] when Nearby isn't [offered].
  */
 @Composable
-internal fun rememberNearbyReceiveLook(state: BitchatReceiveState, offered: Boolean): NearbyReceiveLook {
+internal fun rememberNearbyReceiveLook(
+    state: BitchatReceiveState,
+    offered: Boolean,
+    locationOff: Boolean = false,
+): NearbyReceiveLook {
     val held = remember { arrayOfNulls<NearbyReceiveLook>(1) }
-    val look = state.nearbyReceiveLook() ?: held[0] ?: NearbyReceiveLook.Hidden
+    val look = state.nearbyReceiveLook(locationOff = locationOff) ?: held[0] ?: NearbyReceiveLook.Hidden
     held[0] = look
     return if (offered) look else NearbyReceiveLook.Hidden
 }

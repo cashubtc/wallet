@@ -563,7 +563,7 @@ like a port, make the Android-native choice instead.
     place is an `AnimatedContent` with `quietFade()` and `morphBlur()`; the
     QR cross-fades on New Request. Looks are held across the coordinators'
     Inactive pause (an edit, a resume), and anything that settles in the
-    first 300ms (`awaitSwapSettled()`) lands without motion, so the page
+    first 300ms (`rememberEntranceSettled()`, wrapping `awaitSwapSettled()`) lands without motion, so the page
     opens in place. No entrance stagger (retired, product DESIGN.md §6,
     item 1).
   - *Scroll.* At 200% text the page scrolls: `PaymentDetailContent`'s

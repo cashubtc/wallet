@@ -40,7 +40,7 @@ import com.cashu.me.ui.bitchat.BreathingDot
 import com.cashu.me.ui.bitchat.NearbyReceiveActions
 import com.cashu.me.ui.bitchat.NearbyReceiveLook
 import com.cashu.me.ui.bitchat.connectedLine
-import com.cashu.me.ui.bitchat.rememberLastNonNull
+import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.DetailActionFooter
 import com.cashu.me.ui.components.DetailNote
@@ -491,6 +491,13 @@ private fun NearbyRowFace(look: NearbyReceiveLook, model: CashuRequestDetailMode
             value = BitchatCopy.TurnOnBluetoothValue,
             onClick = actions.onOpenBluetoothSettings,
             onClickLabel = BitchatCopy.TurnOnBluetooth,
+            trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+        )
+        NearbyReceiveLook.LocationOff -> InspectorRow(
+            label = BitchatCopy.NearbyLabel,
+            value = BitchatCopy.TurnOnLocationValue,
+            onClick = actions.onOpenBluetoothSettings,
+            onClickLabel = BitchatCopy.TurnOnLocation,
             trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
         )
         NearbyReceiveLook.Hidden -> Unit

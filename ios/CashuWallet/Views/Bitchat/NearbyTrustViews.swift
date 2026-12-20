@@ -24,7 +24,7 @@ struct NearbyCautionLine: View {
 
     var body: some View {
         Text(text)
-            .font(.subheadline)
+            .cashuText(.callout)
             .foregroundStyle(ErrorSeverity.caution.noteForeground)
             .lineLimit(lineLimit)
             .fixedSize(horizontal: false, vertical: true)

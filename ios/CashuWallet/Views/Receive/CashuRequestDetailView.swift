@@ -36,6 +36,9 @@ struct CashuRequestDetailView: View {
     /// The receiver's "Matched" beat: the emoji check stays up briefly after
     /// the payer confirms, then the usual receive flow returns.
     @State private var nearbyMatchedShowing = false
+    /// Holds the last non-inactive Nearby row model across edit/resume gaps so
+    /// the row and QR don't collapse and jump (matching Android).
+    @State private var heldNearbyModel: NearbyReceiveRowModel?
 
     init(request: CashuRequest, onClose: (() -> Void)? = nil, showsNavigationHeader: Bool = true) {
         self._requestId = State(initialValue: request.id)
@@ -124,9 +127,20 @@ struct CashuRequestDetailView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .animation(CashuMotion.reflow, value: showPaymentSuccess)
-        .animation(CashuMotion.reflow, value: nearbyOverlayVisible)
-        .animation(CashuMotion.reflow, value: nearbyCheckVisible)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: showPaymentSuccess)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: nearbyOverlayVisible)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: nearbyCheckVisible)
+        .onChange(of: bitchatCoordinator.receiveState) { _, newState in
+            if let model = NearbyReceiveRowModel.make(
+                offered: request?.shouldOfferBitchatReceive ?? false,
+                state: newState,
+                fallbackName: bitchatCoordinator.localNickname
+            ) {
+                heldNearbyModel = model
+            } else if newState.phase != .inactive {
+                heldNearbyModel = nil
+            }
+        }
         .onChange(of: bitchatCoordinator.receiveState.phase) { oldPhase, newPhase in
             guard oldPhase == .verifying, newPhase == .connected,
                   bitchatCoordinator.receiveState.verificationMatched
@@ -135,12 +149,22 @@ struct CashuRequestDetailView: View {
                 return
             }
             nearbyMatchedShowing = true
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(NearbyPresentation.receiverMatchedHoldMs))
-                nearbyMatchedShowing = false
-            }
         }
-        .interactiveDismissDisabled(nearbyTransferActive)
+        .task(id: nearbyMatchedShowing) {
+            guard nearbyMatchedShowing else { return }
+            try? await Task.sleep(for: .milliseconds(NearbyPresentation.receiverMatchedHoldMs))
+            guard !Task.isCancelled else { return }
+            nearbyMatchedShowing = false
+        }
+        .onChange(of: nearbyCheckVisible || nearbyTransferActive) { _, active in
+            guard active else { return }
+            showMintPicker = false
+            showAmountPicker = false
+            showUnitPicker = false
+            showTechnicalDetails = false
+            showShareSheet = false
+        }
+        .interactiveDismissDisabled(nearbyTransferActive || nearbyCheckVisible)
         .onChange(of: showPaymentSuccess) { _, shown in
             if shown { returningFromPaymentSuccess = true }
         }
@@ -148,7 +172,7 @@ struct CashuRequestDetailView: View {
         .navigationBarBackButtonHidden(true)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            if showsNavigationHeader {
+            if showsNavigationHeader && !nearbyOverlayVisible && !nearbyCheckVisible && !showPaymentSuccess {
                 ToolbarItem(placement: .principal) {
                     Text(request?.displayTitle ?? "Cashu Request")
                         .font(.headline)
@@ -359,7 +383,8 @@ struct CashuRequestDetailView: View {
                 nearby: NearbyReceiveRowModel.make(
                     offered: request.shouldOfferBitchatReceive,
                     state: bitchatCoordinator.receiveState,
-                    fallbackName: bitchatCoordinator.localNickname
+                    fallbackName: bitchatCoordinator.localNickname,
+                    previous: heldNearbyModel
                 ),
                 nearbyPermissionDenied: bitchatCoordinator.permissionDenied,
                 onWillEditNearbyName: { bitchatCoordinator.refreshIdentityMetadata() },
@@ -454,6 +479,7 @@ struct CashuRequestDetailView: View {
     /// Amount/mint edits reuse the intent within one currency. Changing unit
     /// starts a new request while preserving the old code and its payments.
     private func regenerate(amount: UInt64?? = nil, unit: String? = nil, mints: [String]? = nil) {
+        guard !nearbyTransferActive else { return }
         HapticFeedback.selection()
         guard let existing = request else { return }
         let readiness = CashuRequestNostrReadiness.current()

@@ -86,6 +86,7 @@ import com.cashu.me.ui.receive.nfc.TapReceiveLook
 import com.cashu.me.ui.receive.nfc.openNfcSettings
 import com.cashu.me.ui.receive.nfc.rememberTapReceiveLook
 import com.cashu.me.ui.receive.nfc.NfcReceiveOverlay
+import com.cashu.me.Core.Bitchat.BitchatBleAvailability
 import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
 import com.cashu.me.Core.Bitchat.shouldOfferBitchatReceive
 import com.cashu.me.bitchat.session.BitchatReceivePhase
@@ -160,7 +161,12 @@ fun CashuRequestDetailScreen(
         offered = offerNfcReceive,
         hasAmount = request?.amount?.let { it > 0L } == true,
     )
-    val nearbyLook = rememberNearbyReceiveLook(bitchatState, offered = offerBitchatReceive)
+    val nearbyLook = rememberNearbyReceiveLook(
+        state = bitchatState,
+        offered = offerBitchatReceive,
+        locationOff = bitchatState.phase == BitchatReceivePhase.BluetoothOff &&
+            bitchatPaymentCoordinator.bleAvailability() == BitchatBleAvailability.LocationOff,
+    )
     val nearbyActions = rememberNearbyReceiveActions(
         coordinator = bitchatPaymentCoordinator,
         onPermissionGranted = {
@@ -542,8 +548,15 @@ fun CashuRequestDetailScreen(
                             successMintName = bitchatState.settlementMint?.let { url ->
                                 mintDisplayName(url, walletState.mints)
                             },
-                            // Same exit as an NFC receipt: leaving disposes the session.
-                            onSuccessDone = onNfcSuccessDone,
+                            // Reusable requests stay open after a Nearby receipt (matching iOS & Nostr);
+                            // single-use requests close like an NFC receipt.
+                            onSuccessDone = {
+                                if (request?.isReusable == true) {
+                                    bitchatPaymentCoordinator.clearReceiveResult()
+                                } else {
+                                    onNfcSuccessDone()
+                                }
+                            },
                         )
                     }
                 }

@@ -464,9 +464,8 @@ fun DescriptionDetailRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DescriptionReaderSheet(label: String, description: String, onDismiss: () -> Unit) {
-    ModalBottomSheet(
+    CashuModalBottomSheet(
         onDismissRequest = onDismiss,
-        scrimColor = CashuTheme.colors.sheetScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(

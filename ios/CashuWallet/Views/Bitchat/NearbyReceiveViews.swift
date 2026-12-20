@@ -133,9 +133,12 @@ struct NearbyReceiveRow: View {
             HapticFeedback.selection()
             AccessibilityNotification.Announcement(model.overline).post()
         }
+        .onChange(of: model.isEditable) { _, editable in
+            if !editable { showNameSheet = false }
+        }
         .sheet(isPresented: $showNameSheet) {
             NearbyNameEditSheet(name: model.name, onSave: onRename)
-                .presentationDetents([.height(220)])
+                .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
     }

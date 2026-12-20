@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +53,7 @@ import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.ui.components.SheetHeader
+import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.theme.fadeThrough
 import com.cashu.me.ui.theme.rememberReducedMotion
@@ -134,10 +136,13 @@ fun BitchatNearbySheet(
     val state = if (!liveIsTerminal && terminal != null) checkNotNull(terminal) else liveState
 
     var permissionDenied by remember { mutableStateOf(false) }
+    var availabilityRefreshCount by remember { mutableIntStateOf(0) }
+    var draftResetCount by rememberSaveable { mutableIntStateOf(0) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         permissionDenied = !BitchatPermissions.hasAllPermissions(context)
+        availabilityRefreshCount++
         coordinator.startScanning()
     }
 
@@ -146,8 +151,11 @@ fun BitchatNearbySheet(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 // Also re-checks after the permission dialog or Bluetooth settings.
-                Lifecycle.Event.ON_RESUME -> if (currentTerminal == null && !coordinator.isSending.value) {
-                    coordinator.startScanning()
+                Lifecycle.Event.ON_RESUME -> {
+                    availabilityRefreshCount++
+                    if (currentTerminal == null && !coordinator.isSending.value) {
+                        coordinator.startScanning()
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     // A send being prepared still needs its Noise session.
@@ -182,7 +190,7 @@ fun BitchatNearbySheet(
     BackHandler(enabled = locked) {}
 
     // Bluetooth reports "off" for a scan that Location blocks on older Android.
-    val availability = remember(state.phase) { coordinator.bleAvailability() }
+    val availability = remember(state.phase, availabilityRefreshCount) { coordinator.bleAvailability() }
     val locationOff = state.phase == BitchatSendPhase.BluetoothOff && availability == BitchatBleAvailability.LocationOff
 
     val payContext = BitchatPayContext(
@@ -202,6 +210,7 @@ fun BitchatNearbySheet(
         submitting = submitting,
         permissionDenied = permissionDenied,
         locationOff = locationOff,
+        draftResetKey = draftResetCount,
         actions = BitchatNearbyActions(
             onBack = onBack,
             onClose = onClose,
@@ -209,9 +218,15 @@ fun BitchatNearbySheet(
             onOpenBluetoothSettings = { context.openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) },
             onOpenLocationSettings = { context.openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
             onOpenAppSettings = { context.openAppDetailsSettings() },
-            onCheckAgain = { coordinator.startScanning() },
+            onCheckAgain = {
+                availabilityRefreshCount++
+                coordinator.startScanning()
+            },
             onSelect = coordinator::selectReceiver,
-            onReturnToList = coordinator::returnToNearbyList,
+            onReturnToList = {
+                draftResetCount++
+                coordinator.returnToNearbyList()
+            },
             onConfirmMatch = coordinator::confirmEmojiMatch,
             onStopCheck = coordinator::stopEmojiCheck,
             onEditName = {
@@ -222,6 +237,7 @@ fun BitchatNearbySheet(
             onFlipEntryPrimary = { settingsManager.setAmountDisplayPrimary(it.rawValue) },
             onRetry = {
                 terminal = null
+                draftResetCount++
                 if (coordinator.sendState.value.phase == BitchatSendPhase.Failure) {
                     coordinator.returnToNearbyList()
                 } else {
@@ -259,13 +275,14 @@ internal fun BitchatNearbyContent(
     initialPayStep: NearbyPayStep? = null,
     initialAmount: String = "",
     initiallyMatched: Boolean = false,
+    draftResetKey: Int = 0,
 ) {
     val face = BitchatPresentation.face(state.phase, submitting)
     val compact = BitchatPresentation.usesCompactSheet(state.phase)
-    val offer = rememberLastNonNull(state.confirmedOffer)
+    val offer = rememberLastNonNull(state.confirmedOffer, key = draftResetKey)
 
-    // The draft belongs to one receiver's key: connecting to another starts afresh.
-    var draft by rememberSaveable(offer?.requestId, offer?.noisePublicKeyHex, stateSaver = NearbyPayDraftSaver) {
+    // The draft belongs to one receiver's key and attempt: returning to the list or retrying starts afresh.
+    var draft by rememberSaveable(offer?.requestId, offer?.noisePublicKeyHex, draftResetKey, stateSaver = NearbyPayDraftSaver) {
         mutableStateOf(offer?.let { newDraft(it, initialPayStep, initialAmount) } ?: NearbyPayDraft(NearbyPayStep.Confirm))
     }
 
@@ -416,15 +433,6 @@ private val NearbyPayDraftSaver = Saver<NearbyPayDraft, List<Any?>>(
         )
     },
 )
-
-/** The last non-null value seen, so a face keeps its subject while it fades out. */
-@Composable
-internal fun <T : Any> rememberLastNonNull(value: T?): T? {
-    val holder = remember { arrayOfNulls<Any>(1) }
-    if (value != null) holder[0] = value
-    @Suppress("UNCHECKED_CAST")
-    return holder[0] as T?
-}
 
 private fun Context.openSettings(action: String) {
     runCatching { startActivity(Intent(action)) }

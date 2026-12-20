@@ -26,7 +26,7 @@ import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.ReceiveTokenPreview
 import com.cashu.me.Models.TokenInfo
-import com.cashu.me.ui.bitchat.rememberLastNonNull
+import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.PaymentStatusPhase
@@ -331,7 +331,7 @@ internal fun TokenInspectorRows(
             } else {
                 // The last fee shown, so a closing row keeps its words; a row
                 // that closes from loading keeps its skeleton.
-                val chargedFee = rememberLastNonNull(fee?.takeIf { it > 0L })
+                val chargedFee = rememberLastNonNull(fee?.takeIf { it > 0L }, key = info)
                 val loading = fee == null || chargedFee == null
                 QuietReveal(visible = fee == null || fee > 0L) {
                     InspectorRow(

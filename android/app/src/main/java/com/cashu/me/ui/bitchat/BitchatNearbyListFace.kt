@@ -209,6 +209,9 @@ internal fun BitchatSingleReceiverCard(
                 text = BitchatCopy.payName(request.displayName),
                 onClick = onPay,
                 loading = connecting,
+                clickableWhileLoading = true,
+                loadingStateDescription = BitchatCopy.Connecting,
+                loadingOnClickLabel = BitchatCopy.CancelAction,
                 modifier = Modifier.fillMaxWidth().testTag("bitchatPaySingle"),
             )
         }
@@ -282,7 +285,7 @@ internal fun BitchatReceiverRow(
             {
                 Column {
                     if (impersonated != null) {
-                        CautionLine(BitchatCopy.notTheSaved(impersonated), maxLines = 1)
+                        CautionLine(BitchatCopy.notTheSaved(impersonated))
                     } else if (remembered) {
                         ReceiverRowDetailLine(BitchatCopy.Remembered)
                     }

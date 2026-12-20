@@ -61,7 +61,9 @@ enum NearbyCopy {
     static let checkTitle = "Check the emojis"
     static func checkPayerBody(_ name: String) -> String { "\(name) should show the same four." }
     static func checkReceiverBody(_ senderName: String?) -> String {
-        "\(senderName ?? "Someone") wants to pay you. They should see the same four."
+        let trimmed = senderName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = (trimmed?.isEmpty == false) ? trimmed! : "Someone"
+        return "\(name) wants to pay you. They should see the same four."
     }
     static let theyMatch = "They match"
     static let theyDontMatch = "They don't match"
@@ -78,7 +80,7 @@ enum NearbyCopy {
     static let unsupportedUnit = "This wallet can only pay sat-denominated Cashu Requests."
     static let noAcceptedMint = "No accepted mint"
     static let noAcceptedMintDetail = "They only accept mints you haven't added."
-    static let notEnoughBalance = "Not enough balance."
+    static let notEnoughBalance = "Insufficient balance"
     static func mintHolds(_ balance: String) -> String { "This mint holds \(balance)." }
 
     static func recipient(name: String, trustWord: String?) -> String {
@@ -90,7 +92,7 @@ enum NearbyCopy {
 
     // Sender status.
     static let processing = "Processing…"
-    static let paymentSent = "Payment Sent!"
+    static let paymentSent = "Payment sent"
     static let notConfirmed = "Not confirmed yet."
     static let couldNotConnect = "Couldn't Connect"
     static let paymentFailed = "Payment Failed"
@@ -119,11 +121,14 @@ enum NearbyCopy {
     static let amount = "Amount"
 
     // Receiver card on Cashu Request.
-    static let visibleNearbyAs = "Visible nearby as"
     /// The Nearby row's VoiceOver label; who connected follows as its value.
     static let editName = "Edit name"
     static let editNameHint = "Edits the name people nearby see"
-    static func connected(senderName: String?) -> String { "\(senderName ?? "Sender") connected" }
+    static func connected(senderName: String?) -> String {
+        let trimmed = senderName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = (trimmed?.isEmpty == false) ? trimmed! : "Sender"
+        return "\(name) connected"
+    }
     static let allowBluetooth = "Allow Bluetooth for Nearby"
     static let turnOnBluetooth = "Turn on Bluetooth for Nearby"
     /// The status line under the QR while payers can see this phone.

@@ -68,3 +68,16 @@ fun rememberEntranceSettled(): Boolean {
     }
     return settled
 }
+
+/**
+ * Holds the last non-null [value] for [key] so an exiting [QuietReveal] or
+ * [androidx.compose.animation.AnimatedContent] keeps rendering its last
+ * content while closing out, without leaking stale state across [key] changes.
+ */
+@Composable
+fun <T> rememberLastNonNull(value: T?, key: Any? = Unit): T? {
+    val held = remember(key) { arrayOfNulls<Any>(1) }
+    if (value != null) held[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return value ?: held[0] as? T
+}

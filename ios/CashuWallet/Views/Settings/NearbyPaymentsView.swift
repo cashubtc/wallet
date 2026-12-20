@@ -4,6 +4,7 @@ import SwiftUI
 /// chose to remember, and (folded away) your own key.
 struct NearbyPaymentsView: View {
     @ObservedObject private var coordinator = BitchatPaymentCoordinator.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var detailsOpen = false
 
     var body: some View {
@@ -42,7 +43,7 @@ struct NearbyPaymentsView: View {
                                         .foregroundStyle(.tertiary)
                                         .accessibilityHidden(true)
                                 }
-                                .padding(.horizontal, 4)
+                                .padding(.horizontal, 8)
                                 .padding(.vertical, 12)
                                 .contentShape(Rectangle())
                             }
@@ -53,36 +54,36 @@ struct NearbyPaymentsView: View {
                     }
                 }
 
-                VStack(spacing: 0) {
-                    Button {
-                        HapticFeedback.selection()
-                        withAnimation(CashuMotion.flip) {
-                            detailsOpen.toggle()
+                if !coordinator.localShortFingerprint.isEmpty {
+                    VStack(spacing: 0) {
+                        Button {
+                            HapticFeedback.selection()
+                            withAnimation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip) {
+                                detailsOpen.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 14) {
+                                Text(NearbyCopy.details)
+                                    .cashuText(.body)
+                                    .foregroundStyle(.primary)
+
+                                Spacer(minLength: 8)
+
+                                Image(systemName: detailsOpen ? "chevron.up" : "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 14)
+                            .contentShape(Rectangle())
                         }
-                    } label: {
-                        HStack(spacing: 14) {
-                            Text(NearbyCopy.details)
-                                .font(.body)
-                                .foregroundStyle(.primary)
+                        .buttonStyle(.plain)
+                        .accessibilityValue(detailsOpen ? "Expanded" : "Collapsed")
+                        .accessibilityIdentifier("nearbyDetails")
 
-                            Spacer(minLength: 8)
-
-                            Image(systemName: detailsOpen ? "chevron.up" : "chevron.down")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 14)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(detailsOpen ? "Expanded" : "Collapsed")
-                    .accessibilityIdentifier("nearbyDetails")
-
-                    if detailsOpen {
-                        VStack(spacing: 0) {
-                            if !coordinator.localShortFingerprint.isEmpty {
+                        if detailsOpen {
+                            VStack(spacing: 0) {
                                 NearbySettingsValueRow(
                                     label: NearbyCopy.key,
                                     value: coordinator.localShortFingerprint,
@@ -90,11 +91,11 @@ struct NearbyPaymentsView: View {
                                     monospaced: true
                                 )
                             }
+                            .transition(.opacity)
                         }
-                        .transition(.opacity)
                     }
+                    .padding(.top, 12)
                 }
-                .padding(.top, 12)
             }
             .padding(.horizontal)
             .padding(.bottom, 32)
@@ -150,6 +151,14 @@ struct NearbyReceiverDetailView: View {
                                     monospaced: false
                                 )
                             }
+                            if !peer.shortFingerprint.isEmpty {
+                                NearbySettingsValueRow(
+                                    label: NearbyCopy.key,
+                                    value: peer.shortFingerprint,
+                                    spoken: peer.shortFingerprint,
+                                    monospaced: true
+                                )
+                            }
                         }
                         .padding(.top, 12)
 
@@ -187,23 +196,49 @@ private struct NearbySettingsValueRow: View {
     let spoken: String
     let monospaced: Bool
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        HStack(spacing: 12) {
-            Text(label)
-                .font(.body)
-                .foregroundStyle(.primary)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label)
+                        .cashuText(.body)
+                        .foregroundStyle(.primary)
 
-            Spacer(minLength: 8)
+                    valueText
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    Text(label)
+                        .cashuText(.body)
+                        .foregroundStyle(.primary)
 
-            Text(value)
-                .font(monospaced ? .system(.subheadline, design: .monospaced) : .subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                    Spacer(minLength: 8)
+
+                    valueText
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label), \(spoken)")
+    }
+
+    @ViewBuilder
+    private var valueText: some View {
+        if monospaced {
+            Text(value)
+                .cashuText(.monoBody)
+                .foregroundStyle(.secondary)
+        } else {
+            Text(value)
+                .cashuText(.callout)
+                .foregroundStyle(.secondary)
+        }
     }
 }

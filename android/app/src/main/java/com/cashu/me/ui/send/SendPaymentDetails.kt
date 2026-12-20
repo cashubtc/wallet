@@ -151,6 +151,7 @@ internal fun buildSendPaymentDetails(
     mint: MintInfo?,
     meltQuote: MeltQuoteInfo?,
     cashuInputFeeSats: Long? = null,
+    cashuInputFeePending: Boolean = false,
     heldMints: List<MintInfo> = emptyList(),
 ): SendPaymentDetails {
     val rows = when (rail) {
@@ -166,6 +167,7 @@ internal fun buildSendPaymentDetails(
             amountSats = amountSats,
             mint = mint,
             inputFeeSats = cashuInputFeeSats,
+            inputFeePending = cashuInputFeePending,
             heldMints = heldMints,
         )
     }
@@ -234,6 +236,7 @@ private fun buildCashuRequestDetails(
     amountSats: Long,
     mint: MintInfo?,
     inputFeeSats: Long?,
+    inputFeePending: Boolean,
     heldMints: List<MintInfo>,
 ): List<SendPaymentDetailRow> = buildList {
     add(textRow(SendPaymentDetailKey.Method, "Method", "Cashu Request"))
@@ -245,12 +248,11 @@ private fun buildCashuRequestDetails(
         SendPaymentDetailRow(
             key = if (networkRoute) SendPaymentDetailKey.NetworkFee else SendPaymentDetailKey.InputFee,
             label = if (networkRoute) "Network fee" else "Input fee",
-            value = if (networkRoute) {
-                SendPaymentDetailValue.Pending
-            } else {
-                inputFeeSats
-                    ?.let(SendPaymentDetailValue::Sats)
-                    ?: SendPaymentDetailValue.Unavailable
+            value = when {
+                networkRoute -> SendPaymentDetailValue.Pending
+                inputFeePending -> SendPaymentDetailValue.Pending
+                inputFeeSats != null -> SendPaymentDetailValue.Sats(inputFeeSats)
+                else -> SendPaymentDetailValue.Unavailable
             },
             valueMonospaced = true,
         ),
