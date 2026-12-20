@@ -238,6 +238,7 @@ internal fun BitchatReceiverRow(
         label = "nearby-row-alpha",
     )
     val impersonated = BitchatPresentation.impersonatedName(request.trustState)
+    val remembered = BitchatPresentation.trustMark(request.trustState) == BitchatTrustMark.Remembered
     val memo = request.description?.takeIf { it.isNotBlank() }
     // At large text the amount moves under the name (the ledger rows' rule),
     // so neither the name nor the amount is cut to a stub.
@@ -261,9 +262,6 @@ internal fun BitchatReceiverRow(
                 onClick = onClick,
             )
             .semantics {
-                BitchatPresentation.trustWords(request.trustState)
-                    ?.takeIf { impersonated == null }
-                    ?.let { stateDescription = it }
                 if (connecting) stateDescription = BitchatCopy.Connecting
             }
             .testTag("bitchatReceiver"),
@@ -281,19 +279,15 @@ internal fun BitchatReceiverRow(
                 BitchatTrustGlyph(request.trustState, Modifier.padding(start = CashuTheme.spacing.micro))
             }
         },
-        supportingContent = if (impersonated != null || memo != null || (stacked && amountLabel != null)) {
+        supportingContent = if (impersonated != null || remembered || memo != null || (stacked && amountLabel != null)) {
             {
                 Column {
-                    impersonated?.let { CautionLine(BitchatCopy.notTheSaved(it), maxLines = 1) }
-                    memo?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (impersonated != null) {
+                        CautionLine(BitchatCopy.notTheSaved(impersonated), maxLines = 1)
+                    } else if (remembered) {
+                        ReceiverRowDetailLine(BitchatCopy.Remembered)
                     }
+                    memo?.let { ReceiverRowDetailLine(it) }
                     if (stacked && amountLabel != null) amountText(Modifier)
                 }
             }
@@ -318,5 +312,17 @@ internal fun BitchatReceiverRow(
         } else {
             null
         },
+    )
+}
+
+/** A receiver row's second line, "Remembered" or the memo: one line in the memo's grey, cut at the end. */
+@Composable
+private fun ReceiverRowDetailLine(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }

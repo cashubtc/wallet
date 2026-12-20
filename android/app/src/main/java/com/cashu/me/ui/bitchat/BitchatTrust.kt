@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,27 +28,20 @@ import com.cashu.me.ui.theme.CashuTheme
 internal val TrustGlyphSize = 16.dp
 
 /**
- * Trust beside a receiver's name, without colour: a small check in secondary
- * ink for a remembered key, the caution glyph for a phone that borrows a
- * saved receiver's name, and nothing for a new one. TalkBack hears the
- * words from [BitchatPresentation.trustWords] on the row instead.
+ * The caution glyph beside the name of a phone that borrows a saved
+ * receiver's name. Every other trust state shows in words instead
+ * ("Remembered" under the name), so a check never reads as "selected".
+ * TalkBack hears the caution in words from the line under the name.
  */
 @Composable
 internal fun BitchatTrustGlyph(trust: PeerTrustState, modifier: Modifier = Modifier) {
-    when (BitchatPresentation.trustMark(trust)) {
-        BitchatTrustMark.Remembered -> Icon(
-            imageVector = Icons.Rounded.Check,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier.size(TrustGlyphSize),
-        )
-        BitchatTrustMark.Caution -> Icon(
+    if (BitchatPresentation.trustMark(trust) == BitchatTrustMark.Caution) {
+        Icon(
             imageVector = Icons.Rounded.Warning,
             contentDescription = null,
             tint = CashuTheme.colors.onPendingContainer,
             modifier = modifier.size(TrustGlyphSize),
         )
-        BitchatTrustMark.New -> Unit
     }
 }
 

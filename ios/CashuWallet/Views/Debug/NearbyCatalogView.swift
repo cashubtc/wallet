@@ -111,6 +111,13 @@ struct NearbyCatalogView: View {
             )
         case "discover-arrive-leave", "discover-crowding", "discover-connecting":
             NearbyDiscoverScript(steps: Self.script(for: variant))
+        case "recipient":
+            VStack {
+                NearbyRecipientView(offer: Self.coffeeCart)
+                    .padding(.horizontal, 16)
+                Spacer()
+            }
+            .padding(.top, 24)
         default:
             NearbyListView(
                 state: BitchatSendState(phase: .scanning, localNickname: "Bright Falcon", nearbyRequests: discovered),
@@ -135,6 +142,17 @@ struct NearbyCatalogView: View {
                 Self.request(name: "Quiet Otter", trust: .remembered(Self.saved("Quiet Otter")), amount: nil, rssi: -70, peer: "b2"),
                 Self.request(name: "Corner Shop", trust: .new, amount: 500, rssi: -80, peer: "c3"),
             ]
+        case "discover-trust":
+            // The Android list preview's phones: remembered with a memo, new,
+            // borrowing a saved name, and new with an open amount.
+            return [
+                Self.coffeeCart,
+                Self.request(name: "Market Stall", trust: .new, amount: 21, rssi: -78, peer: "b2"),
+                Self.request(name: "Coffee Cart", trust: .possibleImpersonation(conflictingLabel: "Coffee Cart"), amount: 5_000, rssi: -80, peer: "c3"),
+                Self.request(name: "Tip Jar", trust: .new, amount: nil, memo: "Thanks for the show", rssi: -60, peer: "d4"),
+            ]
+        case "discover-one-remembered":
+            return [Self.coffeeCart]
         case "discover-crowded":
             return [
                 Self.request(name: "Bakery", trust: .new, amount: 2_100, rssi: -48, peer: "a1"),
@@ -149,6 +167,9 @@ struct NearbyCatalogView: View {
         }
     }
 
+    private static var coffeeCart: NearbyPaymentRequest {
+        request(name: "Coffee Cart", trust: .remembered(saved("Coffee Cart")), amount: 2_100, memo: "Flat white", rssi: -52, peer: "a1")
+    }
     private static var bakery: NearbyPaymentRequest {
         request(name: "Bakery", trust: .new, amount: 2_100, memo: "Two croissants", rssi: -48, peer: "a1")
     }

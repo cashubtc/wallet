@@ -405,10 +405,12 @@ like a port, make the Android-native choice instead.
     shares no arcs with Tap's contactless glyph beside it. Bluetooth glyphs
     stay only where Bluetooth itself is the problem (Allow Bluetooth,
     Bluetooth off, unavailable).
-  - *Trust without colour.* A remembered receiver shows a small check in
-    secondary ink beside its saved name; a new one shows nothing; a phone
-    that uses a saved receiver's name with another key shows the caution
-    glyph (`onPendingContainer`) and says so in `cautionText`. No green or
+  - *Trust without colour.* A remembered receiver says "Remembered" under
+    its saved name in `onSurfaceVariant`, with any memo on the line below;
+    a new one shows nothing on its row; a phone that uses a saved
+    receiver's name with another key shows the caution glyph
+    (`onPendingContainer`) and says so in `cautionText`. Trust has no check
+    glyph, which would read as "selected" or "paid". No green or
     orange dots, no tinted names. Monograms come from `NameMonogram`, the
     mint avatar's grey disc.
   - *Who you are, first.* The sheet opens on "You appear as" over your
@@ -454,8 +456,9 @@ like a port, make the Android-native choice instead.
     connecting the sweep fades out and the other phones step back to the
     rows' `WaitingRowAlpha`.)*
   - *One phone is a card, several are rows.* A single receiver gets a
-    `surfaceContainer` card: 48dp monogram, name in `titleLarge` with its
-    trust glyph, "Remembered" / "New" or the caution line, the amount in
+    `surfaceContainer` card: 48dp monogram, name in `titleLarge` (with the
+    caution glyph when it borrows a saved name), "Remembered" / "New" or
+    the caution line, the amount in
     `amountCompact` (or just the memo when open), and a `PrimaryButton`
     "Pay {name}" that shows its loading state while connecting. Two or more
     are rows; connecting there is a `LoadingIndicator` in the tapped row's
