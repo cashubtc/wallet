@@ -78,6 +78,7 @@ final class RememberedPeerStore: @unchecked Sendable {
     private let persistence: RememberedPeerPersistence
     private let clockMs: @Sendable () -> Int64
     private let lock = NSLock()
+    private let persistenceLock = NSLock()
     private var peersByKey: [String: RememberedBitchatPeer] = [:]
 
     private let subject = CurrentValueSubject<[RememberedBitchatPeer], Never>([])
@@ -274,10 +275,13 @@ final class RememberedPeerStore: @unchecked Sendable {
     }
 
     private func publishAndPersist(_ snapshot: [RememberedBitchatPeer]) {
-        subject.send(snapshot)
-        if let data = try? JSONEncoder().encode(snapshot),
-           let json = String(data: data, encoding: .utf8) {
-            persistence.saveJson(json)
+        persistenceLock.withLock {
+            let latest = lock.withLock { sortedSnapshotLocked() }
+            subject.send(latest)
+            if let data = try? JSONEncoder().encode(latest),
+               let json = String(data: data, encoding: .utf8) {
+                persistence.saveJson(json)
+            }
         }
     }
 }

@@ -183,7 +183,11 @@ class MeshPacketRouter(
     fun sendNoisePayload(peerId: String, payload: NoisePayload): Boolean {
         val normalized = peerId.trim().lowercase()
         if (!noiseSessions.hasEstablishedSession(normalized)) return false
-        val encrypted = noiseSessions.encrypt(normalized, payload.encode())
+        val encrypted = try {
+            noiseSessions.encrypt(normalized, payload.encode())
+        } catch (_: IllegalStateException) {
+            return false
+        }
         val packet = BitchatPacket(
             version = 1u,
             type = MessageType.NOISE_ENCRYPTED.value,

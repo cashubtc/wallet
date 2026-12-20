@@ -38,6 +38,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -287,16 +288,22 @@ class AndroidBleMeshTransport(
         var minPayload = MeshTransport.DEFAULT_MAX_FRAME_BYTES
         clientLinksByAddress.values.forEach { link ->
             val mtu = link.negotiatedMtu ?: mtuByAddress[link.deviceAddress]
-            if (mtu != null && mtu > ATT_HEADER_OVERHEAD_BYTES) {
-                minPayload = minOf(minPayload, mtu - ATT_HEADER_OVERHEAD_BYTES)
+            val cap = if (mtu != null && mtu > ATT_HEADER_OVERHEAD_BYTES) {
+                mtu - ATT_HEADER_OVERHEAD_BYTES
+            } else {
+                CONSERVATIVE_UNNEGOTIATED_FRAME_BYTES
             }
+            minPayload = minOf(minPayload, cap)
         }
         serverLinksByAddress.values.forEach { link ->
             if (!link.subscribed) return@forEach
             val mtu = link.negotiatedMtu ?: mtuByAddress[link.device.address]
-            if (mtu != null && mtu > ATT_HEADER_OVERHEAD_BYTES) {
-                minPayload = minOf(minPayload, mtu - ATT_HEADER_OVERHEAD_BYTES)
+            val cap = if (mtu != null && mtu > ATT_HEADER_OVERHEAD_BYTES) {
+                mtu - ATT_HEADER_OVERHEAD_BYTES
+            } else {
+                CONSERVATIVE_UNNEGOTIATED_FRAME_BYTES
             }
+            minPayload = minOf(minPayload, cap)
         }
         return minPayload
     }
@@ -366,6 +373,7 @@ class AndroidBleMeshTransport(
                         }
                         BluetoothProfile.STATE_DISCONNECTED -> {
                             serverLinksByAddress.remove(address)?.let { old ->
+                                old.subscribed = false
                                 old.sendQueue.close()
                                 old.workerJob?.cancel()
                                 old.pendingNotify?.complete(BluetoothGatt.GATT_FAILURE)
@@ -526,20 +534,25 @@ class AndroidBleMeshTransport(
         }
     }
 
+    private val serverNotifyMutex = kotlinx.coroutines.sync.Mutex()
+
     private fun launchServerSendWorker(link: ServerLink): Job? = scope?.launch {
         for (payload in link.sendQueue) {
             if (!active) break
             if (!link.subscribed) continue
             val server = gattServer ?: break
             val char = serverCharacteristic ?: break
-            val gate = CompletableDeferred<Int>()
-            link.pendingNotify = gate
-            val dispatched = notifyCharacteristicCompat(server, link.device, char, payload)
-            if (dispatched) {
-                withTimeoutOrNull(SEND_OP_TIMEOUT_MS) { gate.await() }
+            serverNotifyMutex.withLock {
+                if (!active || !link.subscribed) return@withLock
+                val gate = CompletableDeferred<Int>()
+                link.pendingNotify = gate
+                val dispatched = notifyCharacteristicCompat(server, link.device, char, payload)
+                if (dispatched) {
+                    withTimeoutOrNull(SEND_OP_TIMEOUT_MS) { gate.await() }
+                }
+                link.pendingNotify = null
+                delay(12)
             }
-            link.pendingNotify = null
-            delay(12)
         }
     }
 
@@ -1107,6 +1120,7 @@ class AndroidBleMeshTransport(
     companion object {
         private const val TAG = "BitchatBleTransport"
         private const val ATT_HEADER_OVERHEAD_BYTES = 3
+        private const val CONSERVATIVE_UNNEGOTIATED_FRAME_BYTES = 182
         private const val MAX_TRACKED_ADDRESSES = 256
         private const val CHANNEL_CAPACITY = 128
         private const val SEND_OP_TIMEOUT_MS = 1_500L

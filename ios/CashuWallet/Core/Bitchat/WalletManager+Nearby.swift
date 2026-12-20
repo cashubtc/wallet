@@ -132,15 +132,17 @@ extension WalletManager {
             )
             let reserve = estimateMelt.feeReserve.value
             try? await database.removeMintQuote(quoteId: estimateQuote.id)
-            guard receiveFee + reserve <= maximumFee else {
+            let (totalEstimateFee, estimateOverflow) = receiveFee.addingReportingOverflow(reserve)
+            guard !estimateOverflow && totalEstimateFee <= maximumFee else {
                 throw NearbyForeignSettlementError.feeExceedsLimit
             }
 
             let minimumOverhead = max(UInt64(ceil(Double(gross) * 0.005)), 1)
-            guard received > reserve + minimumOverhead else {
+            let (requiredHeadroom, headroomOverflow) = reserve.addingReportingOverflow(minimumOverhead)
+            guard !headroomOverflow && received > requiredHeadroom else {
                 throw NearbyForeignSettlementError.tooSmallToConvert
             }
-            let targetAmount = received - reserve - minimumOverhead
+            let targetAmount = received - requiredHeadroom
 
             let targetQuote = try await targetWallet.mintQuote(
                 paymentMethod: .bolt11,
@@ -154,11 +156,16 @@ extension WalletManager {
                 options: nil,
                 extra: nil
             )
-            guard meltQuote.amount.value + meltQuote.feeReserve.value <= received else {
+            let (totalMeltNeeded, meltOverflow) = meltQuote.amount.value.addingReportingOverflow(meltQuote.feeReserve.value)
+            guard !meltOverflow && totalMeltNeeded <= received else {
                 throw NearbyForeignSettlementError.requiresMoreThanReceived
             }
 
             let prepared = try await sourceWallet.prepareMelt(quoteId: meltQuote.id)
+            guard maximumFee >= receiveFee else {
+                try? await prepared.cancel()
+                throw NearbyForeignSettlementError.feeExceedsLimit
+            }
             let feeBudget = min(received - meltQuote.amount.value, maximumFee - receiveFee)
             let reserveCost = meltQuote.feeReserve.value
             if reserveCost > feeBudget || prepared.inputFeeWithoutSwap().value > (feeBudget - reserveCost) {
@@ -198,10 +205,11 @@ extension WalletManager {
                 throw NearbyForeignSettlementError.missingTransactionRecord
             }
 
+            let (totalFeePaid, feePaidOverflow) = receiveFee.addingReportingOverflow(finalized.feePaid.value)
             return NearbyForeignSettlement(
                 amountReceived: credited,
                 transactionId: transactionId,
-                feePaid: receiveFee + finalized.feePaid.value,
+                feePaid: feePaidOverflow ? UInt64.max : totalFeePaid,
                 sourceMintURL: sourceMint,
                 settlementMintURL: targetMint
             )

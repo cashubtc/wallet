@@ -6,7 +6,7 @@ final class RetryingPacketSender: @unchecked Sendable {
     private let retryCount: Int
     private let retryDelayMs: Int64
     private let lock = NSLock()
-    private var tasks: [String: Task<Void, Never>] = [:]
+    private var tasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
 
     init(retryCount: Int = 2, retryDelayMs: Int64 = 350) {
         self.retryCount = retryCount
@@ -15,14 +15,19 @@ final class RetryingPacketSender: @unchecked Sendable {
 
     func scheduleRetries(key: String, sendRetry: @escaping @Sendable () -> Void) {
         let existing = lock.withLock { tasks.removeValue(forKey: key) }
-        existing?.cancel()
+        existing?.task.cancel()
         guard retryCount > 0 else { return }
 
         let delayNs = UInt64(max(retryDelayMs, 1)) * 1_000_000
         let count = retryCount
+        let tokenId = UUID()
         let task = Task.detached(priority: .utility) { [weak self] in
             defer {
-                self?.lock.withLock { _ = self?.tasks.removeValue(forKey: key) }
+                self?.lock.withLock {
+                    if self?.tasks[key]?.id == tokenId {
+                        self?.tasks.removeValue(forKey: key)
+                    }
+                }
             }
             for _ in 0..<count {
                 try? await Task.sleep(nanoseconds: delayNs)
@@ -30,12 +35,12 @@ final class RetryingPacketSender: @unchecked Sendable {
                 sendRetry()
             }
         }
-        lock.withLock { tasks[key] = task }
+        lock.withLock { tasks[key] = (tokenId, task) }
     }
 
     func cancelAll() {
         let running = lock.withLock { () -> [Task<Void, Never>] in
-            let all = Array(tasks.values)
+            let all = tasks.values.map(\.task)
             tasks.removeAll()
             return all
         }

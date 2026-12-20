@@ -321,7 +321,7 @@ class BitchatEndToEndSessionTest {
         rememberedStore.remember(
             noisePublicKeyHex = receiverId.noisePublicKeyHex,
             signingPublicKeyHex = receiverId.signingPublicKeyHex,
-            label = "Pixel 9",
+            label = "Cafe",
             lastSeenNickname = receiverId.defaultNickname,
         )
 
@@ -334,7 +334,7 @@ class BitchatEndToEndSessionTest {
             tokenRetryIntervalMs = 250L,
         )
 
-        sendSession.startScanning(nickname = "Pixel 6")
+        sendSession.startScanning(nickname = "Payer")
 
         // Stress-test 25 consecutive sends to an already-remembered peer on multi-threaded Dispatchers.Default.
         repeat(25) { idx ->

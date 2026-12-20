@@ -29,6 +29,8 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     private let clockMs: @Sendable () -> Int64
 
     private let lock = NSLock()
+    private let publishLock = NSLock()
+    private var _state: BitchatReceiveState
     private let stateSubject: CurrentValueSubject<BitchatReceiveState, Never>
 
     private var router: MeshPacketRouter!
@@ -53,7 +55,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     }
 
     var currentState: BitchatReceiveState {
-        lock.withLock { stateSubject.value }
+        lock.withLock { _state }
     }
 
     init(
@@ -70,13 +72,13 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         self.controlRetryDelayMs = controlRetryDelayMs
         self.verifyStaleTimeoutMs = verifyStaleTimeoutMs
         self.clockMs = clockMs
-        self.stateSubject = CurrentValueSubject(
-            BitchatReceiveState(
-                phase: .inactive,
-                localNickname: identity.defaultNickname,
-                shortFingerprint: identity.shortFingerprint
-            )
+        let initialState = BitchatReceiveState(
+            phase: .inactive,
+            localNickname: identity.defaultNickname,
+            shortFingerprint: identity.shortFingerprint
         )
+        self._state = initialState
+        self.stateSubject = CurrentValueSubject(initialState)
         self.router = MeshPacketRouter(
             identity: identity,
             transport: transport,
@@ -158,14 +160,17 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
             }
         }
 
-        if !isCurrentlyProcessing {
+        let keepsCheck = lock.withLock {
+            previous?.requestId == requestId && verifyingPeerId != nil && _state.phase == .verifying
+        }
+        if !isCurrentlyProcessing && !keepsCheck {
             clearVerification()
             setState(
                 BitchatReceiveState(
                     phase: .broadcasting,
                     message: "Visible nearby",
                     localNickname: cleanNick,
-                        shortFingerprint: identity.shortFingerprint,
+                    shortFingerprint: identity.shortFingerprint,
                     connectedPeers: transport.connectedLinkCount(),
                     unit: unit
                 )
@@ -287,12 +292,28 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     func onPeerAnnounced(_ peer: VerifiedPeerInfo) {
         // The sender's announcement can land after the handshake: name
         // the connected sender then, but only for the key it proved.
+        let trimmed = peer.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         updateState { current in
             guard current.phase == .connected || current.phase == .verifying,
                   current.senderPeerId == peer.peerId,
                   current.senderNoisePublicKeyHex?.caseInsensitiveCompare(peer.noisePublicKeyHex) == .orderedSame
             else { return }
-            current.senderNickname = peer.nickname
+            current.senderNickname = trimmed
+        }
+    }
+
+    func onPeerLeft(peerId: String) {
+        let shouldDrop = lock.withLock { () -> Bool in
+            guard !processing,
+                  let current = verifyingPeerId,
+                  current.caseInsensitiveCompare(peerId) == .orderedSame
+            else { return false }
+            verifyingPeerId = nil
+            return true
+        }
+        if shouldDrop {
+            returnToBroadcastingAfterCheck()
         }
     }
 
@@ -541,6 +562,11 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         let now = clockMs()
         let accepted = lock.withLock { () -> Bool in
             guard armed, !processing, !stoppedVerifyHashes.contains(handshakeHash) else { return false }
+            // Ignore a delayed/relayed STARTED from the peer that already matched.
+            if _state.phase == .connected && _state.verificationMatched &&
+                _state.senderPeerId?.caseInsensitiveCompare(peerId) == .orderedSame {
+                return false
+            }
             if let current = verifyingPeerId,
                current.caseInsensitiveCompare(peerId) != .orderedSame,
                now - lastVerifyStartedMs < verifyStaleTimeoutMs {
@@ -758,18 +784,20 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     }
 
     private func setState(_ newState: BitchatReceiveState) {
-        let published = lock.withLock { () -> BitchatReceiveState in
-            stateSubject.send(newState)
-            return newState
+        lock.withLock { _state = newState }
+        publishLock.withLock {
+            let snapshot = lock.withLock { _state }
+            stateSubject.send(snapshot)
         }
-        _ = published
     }
 
     private func updateState(_ mutate: (inout BitchatReceiveState) -> Void) {
         lock.withLock {
-            var current = stateSubject.value
-            mutate(&current)
-            stateSubject.send(current)
+            mutate(&_state)
+        }
+        publishLock.withLock {
+            let snapshot = lock.withLock { _state }
+            stateSubject.send(snapshot)
         }
     }
 }

@@ -100,10 +100,13 @@ class BitchatSendSession(
     @Volatile private var activeRequestId: String? = null
     @Volatile private var pendingOfferGate: CompletableDeferred<AuthenticatedOffer>? = null
     @Volatile private var pendingReceiptGate: CompletableDeferred<CashuPaymentReceiptPayload>? = null
+    private val verifyLock = Any()
     /** The receiver whose emojis are on screen, while [BitchatSendPhase.Verifying]. */
     @Volatile private var verifyingOffer: NearbyPaymentRequest? = null
     /** The key remembered by this session's [confirmMatch], until a payment starts. */
     @Volatile private var matchedNoiseKeyHex: String? = null
+    /** Remembered peers removed by [RememberedPeerStore.forgetNamesakes] during a match, restored on crossing STOPPED. */
+    private var forgottenNamesakesOnMatch: List<com.cashu.me.bitchat.store.RememberedBitchatPeer> = emptyList()
 
     private val router = MeshPacketRouter(
         identity = identity,
@@ -230,13 +233,26 @@ class BitchatSendSession(
         handshakeJob?.cancel()
         verifyJob?.cancel()
         verifyJob = null
-        verifyingOffer = null
-        matchedNoiseKeyHex = null
+        val abandoned = synchronized(verifyLock) {
+            val prev = verifyingOffer?.takeIf { mutableState.value.phase == BitchatSendPhase.Verifying }
+            verifyingOffer = null
+            matchedNoiseKeyHex = null
+            forgottenNamesakesOnMatch = emptyList()
+            prev
+        }
         // A check stopped a moment ago is still closing its session; a new
         // attempt starts from a fresh handshake, and so with fresh emojis.
         stopResetJobs.remove(selected.peerId.lowercase())?.let { pending ->
             pending.cancel()
             router.resetNoiseSession(selected.peerId)
+        }
+        if (abandoned != null) {
+            if (abandoned.peerId.equals(selected.peerId, ignoreCase = true)) {
+                runCatching { sendVerify(abandoned.peerId, abandoned.requestId, PaymentVerifyStatus.STOPPED) }
+                router.resetNoiseSession(abandoned.peerId)
+            } else {
+                sendStopThenReset(abandoned.peerId, abandoned.requestId)
+            }
         }
         activeHandshakePeerId = selected.peerId
         activeExpectedNoiseKeyHex = selected.noisePublicKeyHex
@@ -358,14 +374,29 @@ class BitchatSendSession(
      * the warning does not come back. Returns false when no check is showing.
      */
     fun confirmMatch(): Boolean {
-        val offer = verifyingOffer ?: return false
-        if (mutableState.value.phase != BitchatSendPhase.Verifying) return false
-        verifyingOffer = null
+        val offer = synchronized(verifyLock) {
+            val current = verifyingOffer ?: return false
+            if (mutableState.value.phase != BitchatSendPhase.Verifying) return false
+            verifyingOffer = null
+            matchedNoiseKeyHex = current.noisePublicKeyHex
+            forgottenNamesakesOnMatch = emptyList()
+            current
+        }
         verifyJob?.cancel()
         verifyJob = null
-        sendVerifyRedundantly(offer.peerId, offer.requestId, PaymentVerifyStatus.MATCHED)
 
         val wasImpersonation = offer.trustState is PeerTrustState.PossibleImpersonation
+        val removedNamesakes = if (wasImpersonation) {
+            val targetLower = offer.advertisedNickname.trim().lowercase()
+            val keyLower = offer.noisePublicKeyHex.lowercase()
+            rememberedPeers.peers.value.filter { peer ->
+                peer.noisePublicKeyHex.lowercase() != keyLower &&
+                    (peer.savedLabel.trim().lowercase() == targetLower ||
+                        peer.lastSeenNickname.trim().lowercase() == targetLower)
+            }
+        } else {
+            emptyList()
+        }
         rememberedPeers.remember(
             noisePublicKeyHex = offer.noisePublicKeyHex,
             signingPublicKeyHex = offer.signingPublicKeyHex,
@@ -375,7 +406,22 @@ class BitchatSendSession(
         if (wasImpersonation) {
             rememberedPeers.forgetNamesakes(offer.advertisedNickname, keepNoisePublicKeyHex = offer.noisePublicKeyHex)
         }
-        matchedNoiseKeyHex = offer.noisePublicKeyHex
+
+        // If a crossing STOPPED arrived while persistence ran, roll back and fail cleanly.
+        val stillMatched = synchronized(verifyLock) {
+            if (matchedNoiseKeyHex?.equals(offer.noisePublicKeyHex, ignoreCase = true) != true) {
+                false
+            } else {
+                forgottenNamesakesOnMatch = removedNamesakes
+                true
+            }
+        }
+        if (!stillMatched) {
+            rememberedPeers.forget(offer.noisePublicKeyHex)
+            restoreForgottenNamesakes(removedNamesakes)
+            return false
+        }
+
         val trusted = offer.copy(
             trustState = rememberedPeers.evaluateTrust(offer.noisePublicKeyHex, offer.advertisedNickname),
         )
@@ -397,7 +443,30 @@ class BitchatSendSession(
                 )
             }
         }
-        return moved
+        if (!moved) {
+            synchronized(verifyLock) {
+                if (matchedNoiseKeyHex?.equals(offer.noisePublicKeyHex, ignoreCase = true) == true) {
+                    matchedNoiseKeyHex = null
+                    forgottenNamesakesOnMatch = emptyList()
+                }
+            }
+            rememberedPeers.forget(offer.noisePublicKeyHex)
+            restoreForgottenNamesakes(removedNamesakes)
+            return false
+        }
+        sendVerifyRedundantly(offer.peerId, offer.requestId, PaymentVerifyStatus.MATCHED)
+        return true
+    }
+
+    private fun restoreForgottenNamesakes(peers: List<com.cashu.me.bitchat.store.RememberedBitchatPeer>) {
+        for (peer in peers) {
+            rememberedPeers.remember(
+                noisePublicKeyHex = peer.noisePublicKeyHex,
+                signingPublicKeyHex = peer.signingPublicKeyHex,
+                label = peer.savedLabel,
+                lastSeenNickname = peer.lastSeenNickname,
+            )
+        }
     }
 
     /**
@@ -406,8 +475,14 @@ class BitchatSendSession(
      * marked [NearbyCheckStop.Local]. Nothing is sent or saved.
      */
     fun stopVerification() {
-        val offer = verifyingOffer ?: return
-        if (mutableState.value.phase != BitchatSendPhase.Verifying) return
+        val offer = synchronized(verifyLock) {
+            val current = verifyingOffer ?: return
+            if (mutableState.value.phase != BitchatSendPhase.Verifying) return
+            verifyingOffer = null
+            matchedNoiseKeyHex = null
+            forgottenNamesakesOnMatch = emptyList()
+            current
+        }
         endCheck(offer, NearbyCheckStop.Local)
     }
 
@@ -723,7 +798,7 @@ class BitchatSendSession(
     ) {
         val broadcast = CashuPaymentRequestBroadcast.decode(payload) ?: return
         val now = clockMs()
-        if (broadcast.expiresAtEpochSec != null && broadcast.expiresAtEpochSec * 1000L < now) {
+        if (broadcast.expiresAtEpochSec != null && broadcast.expiresAtEpochSec < now / 1000L) {
             return
         }
         val decoded = Nut18BitchatCodec.decodeRequest(broadcast.encodedRequest) ?: return
@@ -898,34 +973,47 @@ class BitchatSendSession(
 
     /** The receiver said the emojis don't match. */
     private fun handleReceiverStopped(peerId: String) {
-        val phase = mutableState.value.phase
-        val checking = verifyingOffer?.takeIf { phase == BitchatSendPhase.Verifying }
+        val outcome = synchronized(verifyLock) {
+            val phase = mutableState.value.phase
+            val checking = verifyingOffer?.takeIf { phase == BitchatSendPhase.Verifying }
+            if (checking != null) {
+                if (!checking.peerId.equals(peerId, ignoreCase = true)) return
+                verifyingOffer = null
+                return@synchronized Triple(checking, null as String?, emptyList<com.cashu.me.bitchat.store.RememberedBitchatPeer>())
+            }
+            // A STOPPED that crossed the payer's own MATCHED (either mid-remember or once ReadyToConfirm).
+            val matchedKey = matchedNoiseKeyHex ?: return
+            if (phase != BitchatSendPhase.Verifying && phase != BitchatSendPhase.ReadyToConfirm) return
+            val selectedOrConfirmed = mutableState.value.confirmedOffer ?: mutableState.value.selectedRequest
+            if (selectedOrConfirmed != null && !selectedOrConfirmed.peerId.equals(peerId, ignoreCase = true)) return
+            matchedNoiseKeyHex = null
+            val toRestore = forgottenNamesakesOnMatch
+            forgottenNamesakesOnMatch = emptyList()
+            Triple(null as NearbyPaymentRequest?, matchedKey, toRestore)
+        }
+        val (checking, matchedKey, toRestore) = outcome
         if (checking != null) {
-            if (!checking.peerId.equals(peerId, ignoreCase = true)) return
             endCheck(checking, NearbyCheckStop.Peer)
             return
         }
-        // A STOPPED that crossed the payer's own MATCHED: the receiver's word
-        // stands, and the key remembered a moment ago is forgotten again.
-        val matchedKey = matchedNoiseKeyHex ?: return
-        val offer = mutableState.value.confirmedOffer ?: return
-        if (phase != BitchatSendPhase.ReadyToConfirm || !offer.noisePublicKeyHex.equals(matchedKey, ignoreCase = true)) return
-        matchedNoiseKeyHex = null
-        rememberedPeers.forget(matchedKey)
-        router.resetNoiseSession(peerId)
-        clearActive()
-        mutableState.update { current ->
-            if (current.phase != BitchatSendPhase.ReadyToConfirm) {
-                current
-            } else {
-                current.copy(
-                    phase = BitchatSendPhase.Failure,
-                    confirmedOffer = null,
-                    emojiCode = null,
-                    error = null,
-                    rejection = null,
-                    stoppedBy = NearbyCheckStop.Peer,
-                )
+        if (matchedKey != null) {
+            rememberedPeers.forget(matchedKey)
+            restoreForgottenNamesakes(toRestore)
+            router.resetNoiseSession(peerId)
+            clearActive()
+            mutableState.update { current ->
+                if (current.phase != BitchatSendPhase.Verifying && current.phase != BitchatSendPhase.ReadyToConfirm) {
+                    current
+                } else {
+                    current.copy(
+                        phase = BitchatSendPhase.Failure,
+                        confirmedOffer = null,
+                        emojiCode = null,
+                        error = null,
+                        rejection = null,
+                        stoppedBy = NearbyCheckStop.Peer,
+                    )
+                }
             }
         }
     }

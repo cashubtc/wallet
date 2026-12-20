@@ -28,7 +28,8 @@ internal class RetryingPacketSender(
     ) {
         jobs.remove(key)?.cancel()
         if (retryCount <= 0) return
-        val job = scope.launch {
+        lateinit var job: Job
+        job = scope.launch {
             try {
                 for (attempt in 0 until retryCount) {
                     delay(retryDelayMs)
@@ -36,7 +37,7 @@ internal class RetryingPacketSender(
                     sendRetry()
                 }
             } finally {
-                jobs.remove(key)
+                jobs.remove(key, job)
             }
         }
         jobs[key] = job

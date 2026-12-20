@@ -125,7 +125,7 @@ enum Nut18BitchatCodec {
         }()
 
         let description: String? = {
-            if case .text(let s) = map["d"] { return s }
+            if case .text(let s) = map["d"] { return sanitizeDescription(s) }
             return nil
         }()
 
@@ -392,5 +392,31 @@ enum Nut18BitchatCodec {
             pos += 1
             return b
         }
+    }
+
+    private static let maxDescriptionChars = 256
+
+    private static func sanitizeDescription(_ raw: String) -> String? {
+        var out = ""
+        out.reserveCapacity(min(raw.count, maxDescriptionChars))
+        var count = 0
+        for scalar in raw.unicodeScalars {
+            if count >= maxDescriptionChars { break }
+            let v = scalar.value
+            let isBidiControl = (0x202A...0x202E).contains(v) || (0x2066...0x2069).contains(v) || v == 0x200E || v == 0x200F
+            let isIsoControl = v < 0x20 || (0x7F...0x9F).contains(v)
+            if isBidiControl { continue }
+            if isIsoControl {
+                if v == 0x0A || v == 0x09 {
+                    out.append(" ")
+                    count += 1
+                }
+                continue
+            }
+            out.unicodeScalars.append(scalar)
+            count += 1
+        }
+        let trimmed = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }

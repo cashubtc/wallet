@@ -10,6 +10,7 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
     private var links: [String: (peer: FakeMeshTransport, remoteLinkId: String, rssi: Int)] = [:]
     private var started = false
     var dropNextSendCount = 0
+    var dropAllSends = false
     let frameLimit: Int
 
     init(frameLimit: Int = 182) {
@@ -48,6 +49,7 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
     func sendToAll(_ data: Data, excludeLinkId: String?) -> Bool {
         let targets = lock.withLock { () -> [(FakeMeshTransport, String, Int)] in
             guard started else { return [] }
+            if dropAllSends { return [] }
             if dropNextSendCount > 0 {
                 dropNextSendCount -= 1
                 return []
@@ -67,6 +69,7 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
     func sendToLink(_ linkId: String, data: Data) -> Bool {
         let target = lock.withLock { () -> (FakeMeshTransport, String, Int)? in
             guard started else { return nil }
+            if dropAllSends { return nil }
             if dropNextSendCount > 0 {
                 dropNextSendCount -= 1
                 return nil
@@ -699,11 +702,13 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .verifying }
         try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .verifying }
 
-        // Lose MATCHED and both of its retries: the receiver keeps showing the emojis.
-        pair.senderTransport.dropNextSendCount = 3
+        // Lose MATCHED and both of its retries deterministically regardless of
+        // any concurrent periodic announce or STARTED retry traffic.
+        pair.senderTransport.dropAllSends = true
         XCTAssertTrue(pair.send.confirmEmojiMatch())
-        try await Task.sleep(nanoseconds: 250_000_000)
+        try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(pair.receive.currentState.phase, .verifying)
+        pair.senderTransport.dropAllSends = false
 
         let ok = try await pair.send.deliverToken(
             token: "cashuB" + String(repeating: "t", count: 250),
@@ -745,6 +750,51 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         XCTAssertNil(pair.send.currentState.verificationStop)
         try await waitUntil(timeoutSeconds: 2.5) { pair.receive.currentState.phase == .broadcasting }
         XCTAssertTrue(pair.store.currentPeers.isEmpty)
+    }
+
+    func testExtremeBroadcastExpiryDoesNotCrashAndMalformedCreqIsRejected() throws {
+        // Malformed empty-map creqA ("creqAqA") without a bitchat transport must be rejected.
+        XCTAssertNil(PaymentRequestDecoder.cashuPaymentRequestSummary(from: "creqAqA"))
+
+        let senderId = BitchatIdentity.generateRandom()
+        let receiverId = BitchatIdentity.generateRandom()
+        let transport = FakeMeshTransport(frameLimit: 182)
+        let store = RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence())
+        let session = BitchatSendSession(
+            identity: senderId,
+            transport: transport,
+            rememberedPeers: store
+        )
+        defer { session.stop() }
+        XCTAssertTrue(session.startScanning(nickname: "Payer"))
+
+        let creq = Nut18BitchatCodec.buildRequest(
+            id: "req-max-exp",
+            amount: 10,
+            unit: "sat",
+            mints: ["https://mint.example"],
+            noisePublicKeyHex: receiverId.noisePublicKeyHex,
+            signingPublicKeyHex: receiverId.signingPublicKeyHex
+        )
+        let peer = VerifiedPeerInfo(
+            peerId: receiverId.peerId,
+            nickname: "Peer",
+            noisePublicKey: receiverId.noisePublicKey,
+            signingPublicKey: receiverId.signingPublicKey,
+            lastLinkId: "link-1",
+            rssi: -50,
+            hops: 0,
+            lastSeenMs: 1_000
+        )
+        let payload = try XCTUnwrap(
+            CashuPaymentRequestBroadcast(
+                requestId: "req-max-exp",
+                encodedRequest: creq,
+                expiresAtEpochSec: Int64.max
+            ).encode()
+        )
+        session.onCashuPaymentRequestBroadcast(peer: peer, payload: payload, hops: 0, rssi: -50)
+        XCTAssertTrue(session.currentState.nearbyRequests.contains(where: { $0.requestId == "req-max-exp" }))
     }
 
     // MARK: - Pair fixture

@@ -135,8 +135,10 @@ struct BitchatNotificationStreamAssembler {
 final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Sendable {
     private static let maxPeripheralLinks = 6
     private static let maxPendingWritesPerLink = 64
-    private static let maxPendingNotifications = 128
+    private static let maxPendingNotificationsPerCentral = 32
+    private static let maxInboundWriteBuffers = 16
     private static let maxInboundWriteBufferBytes = 65_536
+    private static let connectTimeoutSeconds: TimeInterval = 8.0
     private static let defaultSafeIOSFrameBytes = 182
     private static let maxSupportedFrameBytes = 509
 
@@ -199,11 +201,12 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
     // Central-role links (keyed by peripheral.identifier.uuidString)
     private var peripheralLinks: [String: PeripheralLink] = [:]
     private var connectingIds: Set<String> = []
+    private var connectTimeouts: [String: DispatchWorkItem] = [:]
     private var connectFailures: [String: (count: Int, nextAllowed: Date)] = [:]
 
     // Peripheral-role links (keyed by central.identifier.uuidString)
     private var subscribedCentrals: [String: CBCentral] = [:]
-    private var pendingNotifications: [PendingNotification] = []
+    private var pendingNotificationsByCentral: [String: [Data]] = [:]
     private var inboundWriteBuffers: [String: Data] = [:]
 
     // Atomic snapshots readable without blocking bleQueue
@@ -227,9 +230,11 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
             self.serviceAdded = false
             self.peripheralLinks.removeAll()
             self.connectingIds.removeAll()
+            self.connectTimeouts.values.forEach { $0.cancel() }
+            self.connectTimeouts.removeAll()
             self.connectFailures.removeAll()
             self.subscribedCentrals.removeAll()
-            self.pendingNotifications.removeAll()
+            self.pendingNotificationsByCentral.removeAll()
             self.inboundWriteBuffers.removeAll()
             self.updateCachedMetricsLocked()
 
@@ -243,7 +248,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
 
     func stop() {
         onBleQueue {
-            guard isActive else { return }
+            guard isActive || centralManager != nil || peripheralManager != nil else { return }
             isActive = false
 
             if let central = centralManager {
@@ -268,11 +273,13 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
             localCharacteristic = nil
             serviceAdded = false
 
+            connectTimeouts.values.forEach { $0.cancel() }
+            connectTimeouts.removeAll()
             peripheralLinks.removeAll()
             connectingIds.removeAll()
             connectFailures.removeAll()
             subscribedCentrals.removeAll()
-            pendingNotifications.removeAll()
+            pendingNotificationsByCentral.removeAll()
             inboundWriteBuffers.removeAll()
             updateCachedMetricsLocked()
         }
@@ -409,15 +416,19 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
               let characteristic = localCharacteristic
         else { return false }
 
-        if pendingNotifications.isEmpty {
+        let uuid = central.identifier.uuidString
+        guard subscribedCentrals[uuid] != nil else { return false }
+        var queue = pendingNotificationsByCentral[uuid] ?? []
+        if queue.isEmpty {
             if peripheral.updateValue(data, for: characteristic, onSubscribedCentrals: [central]) {
                 return true
             }
         }
-        if pendingNotifications.count >= Self.maxPendingNotifications {
-            pendingNotifications.removeFirst()
+        if queue.count >= Self.maxPendingNotificationsPerCentral {
+            queue.removeFirst()
         }
-        pendingNotifications.append(PendingNotification(data: data, central: central))
+        queue.append(data)
+        pendingNotificationsByCentral[uuid] = queue
         drainPendingNotificationsLocked()
         return true
     }
@@ -428,21 +439,30 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
               let characteristic = localCharacteristic
         else { return }
 
-        while !pendingNotifications.isEmpty {
-            let next = pendingNotifications[0]
-            guard subscribedCentrals[next.central.identifier.uuidString] != nil else {
-                pendingNotifications.removeFirst()
+        // Drain per central so one slow/blocked central never head-of-line blocks others.
+        let uuids = Array(pendingNotificationsByCentral.keys)
+        for uuid in uuids {
+            guard let central = subscribedCentrals[uuid] else {
+                pendingNotificationsByCentral.removeValue(forKey: uuid)
                 continue
             }
-            let sent = peripheral.updateValue(
-                next.data,
-                for: characteristic,
-                onSubscribedCentrals: [next.central]
-            )
-            if sent {
-                pendingNotifications.removeFirst()
+            var queue = pendingNotificationsByCentral[uuid] ?? []
+            while !queue.isEmpty {
+                let sent = peripheral.updateValue(
+                    queue[0],
+                    for: characteristic,
+                    onSubscribedCentrals: [central]
+                )
+                if sent {
+                    queue.removeFirst()
+                } else {
+                    break
+                }
+            }
+            if queue.isEmpty {
+                pendingNotificationsByCentral.removeValue(forKey: uuid)
             } else {
-                break
+                pendingNotificationsByCentral[uuid] = queue
             }
         }
     }
@@ -485,10 +505,17 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
     private func handleBluetoothPoweredOffLocked() {
         guard isActive else { return }
         isActive = false
+        centralManager?.delegate = nil
+        centralManager = nil
+        peripheralManager?.delegate = nil
+        peripheralManager = nil
+        connectTimeouts.values.forEach { $0.cancel() }
+        connectTimeouts.removeAll()
         peripheralLinks.removeAll()
         connectingIds.removeAll()
+        connectFailures.removeAll()
         subscribedCentrals.removeAll()
-        pendingNotifications.removeAll()
+        pendingNotificationsByCentral.removeAll()
         inboundWriteBuffers.removeAll()
         localCharacteristic = nil
         serviceAdded = false
@@ -558,6 +585,19 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
         if let rssiValue { link.rssi = rssiValue }
         peripheralLinks[uuid] = link
         connectingIds.insert(uuid)
+        connectTimeouts.removeValue(forKey: uuid)?.cancel()
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, self.isActive, self.connectingIds.contains(uuid) else { return }
+            self.connectingIds.remove(uuid)
+            self.connectTimeouts.removeValue(forKey: uuid)
+            if let stale = self.peripheralLinks.removeValue(forKey: uuid) {
+                self.centralManager?.cancelPeripheralConnection(stale.peripheral)
+            }
+            self.recordConnectFailureLocked(uuid: uuid)
+            self.updateCachedMetricsLocked()
+        }
+        connectTimeouts[uuid] = timeout
+        bleQueue.asyncAfter(deadline: .now() + Self.connectTimeoutSeconds, execute: timeout)
         peripheral.delegate = self
         central.connect(peripheral, options: nil)
     }
@@ -569,6 +609,7 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
         }
         let uuid = peripheral.identifier.uuidString
         connectingIds.remove(uuid)
+        connectTimeouts.removeValue(forKey: uuid)?.cancel()
         connectFailures.removeValue(forKey: uuid)
 
         let link = peripheralLinks[uuid] ?? PeripheralLink(peripheral: peripheral, rssi: nil)
@@ -585,6 +626,7 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         let uuid = peripheral.identifier.uuidString
         connectingIds.remove(uuid)
+        connectTimeouts.removeValue(forKey: uuid)?.cancel()
         peripheralLinks.removeValue(forKey: uuid)
         recordConnectFailureLocked(uuid: uuid)
         updateCachedMetricsLocked()
@@ -593,6 +635,7 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         let uuid = peripheral.identifier.uuidString
         connectingIds.remove(uuid)
+        connectTimeouts.removeValue(forKey: uuid)?.cancel()
         let wasReady = peripheralLinks.removeValue(forKey: uuid)?.isReady == true
         if error != nil {
             recordConnectFailureLocked(uuid: uuid)
@@ -630,7 +673,11 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        guard isActive, error == nil else { return }
+        guard isActive else { return }
+        if error != nil {
+            centralManager?.cancelPeripheralConnection(peripheral)
+            return
+        }
         guard let char = service.characteristics?.first(where: { $0.uuid == BitchatBleConstants.characteristicUUID }) else {
             centralManager?.cancelPeripheralConnection(peripheral)
             return
@@ -650,10 +697,14 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        guard isActive, error == nil else { return }
+        guard isActive else { return }
+        if error != nil || !characteristic.isNotifying {
+            centralManager?.cancelPeripheralConnection(peripheral)
+            return
+        }
         let uuid = peripheral.identifier.uuidString
         guard let link = peripheralLinks[uuid] else { return }
-        if characteristic.isNotifying && !link.isReady {
+        if !link.isReady {
             link.isReady = true
             updateCachedMetricsLocked()
             let rssi = link.rssi
@@ -736,7 +787,7 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
         let uuid = central.identifier.uuidString
         subscribedCentrals.removeValue(forKey: uuid)
         inboundWriteBuffers.removeValue(forKey: uuid)
-        pendingNotifications.removeAll { $0.central.identifier.uuidString == uuid }
+        pendingNotificationsByCentral.removeValue(forKey: uuid)
         updateCachedMetricsLocked()
         notifyListener { $0.onLinkClosed(linkId: "c:\(uuid)") }
 
@@ -761,12 +812,6 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
         for (centralUUID, group) in grouped {
             let sorted = group.sorted { $0.offset < $1.offset }
             guard let firstReq = sorted.first else { continue }
-
-            // Track the writing central so replies can reach it even if subscription raced.
-            if subscribedCentrals[centralUUID] == nil {
-                subscribedCentrals[centralUUID] = firstReq.central
-                updateCachedMetricsLocked()
-            }
 
             if sorted.count == 1 && firstReq.offset == 0, let raw = firstReq.value, !raw.isEmpty {
                 if BitchatBinaryProtocol.decode(raw) != nil {
@@ -806,6 +851,10 @@ extension CoreBluetoothMeshTransport: CBPeripheralManagerDelegate {
             } else if buffer.isEmpty {
                 inboundWriteBuffers.removeValue(forKey: centralUUID)
             } else {
+                if inboundWriteBuffers[centralUUID] == nil && inboundWriteBuffers.count >= Self.maxInboundWriteBuffers,
+                   let evictKey = inboundWriteBuffers.keys.first {
+                    inboundWriteBuffers.removeValue(forKey: evictKey)
+                }
                 inboundWriteBuffers[centralUUID] = buffer
             }
         }

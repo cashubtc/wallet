@@ -88,6 +88,9 @@ class BitchatReceiveSession(
 
     @Volatile private var activeRequest: ActiveRequest? = null
     @Volatile private var armed: Boolean = false
+    private val verifyLock = Any()
+    /** Sessions whose check this phone stopped: an in-flight STARTED on one must not re-open it. */
+    private val stoppedVerifyHashes = ArrayDeque<ByteArray>()
     /** The payer comparing emojis with this phone, while [BitchatReceivePhase.Verifying]. */
     @Volatile private var verifyingPeerId: String? = null
     @Volatile private var lastStartedAtMs: Long = 0L
@@ -130,6 +133,16 @@ class BitchatReceiveSession(
                             current
                         }
                     }
+                }
+            }
+
+            override fun onPeerLeft(peerId: String) {
+                val req = activeRequest ?: return
+                if (processing) return
+                val wasChecking = verifyingPeerId?.equals(peerId, ignoreCase = true) == true
+                if (wasChecking) {
+                    endVerifyTracking()
+                    backToBroadcasting(req)
                 }
             }
 
@@ -267,8 +280,15 @@ class BitchatReceiveSession(
         val req = activeRequest ?: return
         val peerId = verifyingPeerId ?: return
         if (mutableState.value.phase != BitchatReceivePhase.Verifying) return
+        val stoppedHash = router.handshakeHash(peerId)?.copyOf()
+        if (stoppedHash != null) {
+            synchronized(verifyLock) {
+                stoppedVerifyHashes.addLast(stoppedHash)
+                while (stoppedVerifyHashes.size > 8) stoppedVerifyHashes.removeFirst()
+            }
+        }
         endVerifyTracking()
-        sendStopThenReset(peerId, req.requestId)
+        sendStopThenReset(peerId, req.requestId, stoppedHash)
         backToBroadcasting(req)
     }
 
@@ -393,6 +413,11 @@ class BitchatReceiveSession(
         val fromCheckingPeer = checkingPeer != null && checkingPeer.equals(peerId, ignoreCase = true)
         when (verify.status) {
             PaymentVerifyStatus.STARTED -> {
+                val currentHash = router.handshakeHash(peerId)
+                val isStoppedSession = currentHash != null && synchronized(verifyLock) {
+                    stoppedVerifyHashes.any { it.contentEquals(currentHash) }
+                }
+                if (isStoppedSession) return
                 when {
                     current.phase == BitchatReceivePhase.Verifying && fromCheckingPeer -> {
                         lastStartedAtMs = clockMs()
@@ -511,7 +536,7 @@ class BitchatReceiveSession(
     }
 
     /** STOPPED goes out like a receipt, then the session is reset so it can't be reused. */
-    private fun sendStopThenReset(peerId: String, requestId: String) {
+    private fun sendStopThenReset(peerId: String, requestId: String, stoppedHash: ByteArray?) {
         val sessionScope = scope
         if (sessionScope == null) {
             runCatching { sendVerify(peerId, requestId, PaymentVerifyStatus.STOPPED) }
@@ -522,12 +547,19 @@ class BitchatReceiveSession(
             sendVerify(peerId, requestId, PaymentVerifyStatus.STOPPED)
             repeat(STOP_RETRIES) {
                 delay(controlRetryDelayMs)
+                if (stoppedHash != null && router.handshakeHash(peerId)?.contentEquals(stoppedHash) != true) {
+                    return@launch
+                }
                 sendVerify(peerId, requestId, PaymentVerifyStatus.STOPPED)
             }
-            // Unless that payer has already started over on a fresh handshake.
-            if (verifyingPeerId?.equals(peerId, ignoreCase = true) != true &&
-                mutableState.value.senderPeerId?.equals(peerId, ignoreCase = true) != true
-            ) {
+            // Drop the stopped session unless a fresh handshake already replaced it.
+            val sameSession = if (stoppedHash != null) {
+                router.handshakeHash(peerId)?.contentEquals(stoppedHash) == true
+            } else {
+                verifyingPeerId?.equals(peerId, ignoreCase = true) != true &&
+                    mutableState.value.senderPeerId?.equals(peerId, ignoreCase = true) != true
+            }
+            if (sameSession) {
                 router.resetNoiseSession(peerId)
             }
         }

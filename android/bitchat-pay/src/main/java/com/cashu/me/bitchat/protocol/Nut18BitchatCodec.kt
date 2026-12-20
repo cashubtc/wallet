@@ -109,6 +109,7 @@ object Nut18BitchatCodec {
         val unit = (map["u"] as? CborVal.Text)?.value
         val singleUse = (map["s"] as? CborVal.Bool)?.value
         val description = (map["d"] as? CborVal.Text)?.value
+            ?.let(::sanitizeDescription)
         val mints = (map["m"] as? CborVal.Array)?.items?.mapNotNull { (it as? CborVal.Text)?.value }.orEmpty()
 
         val bitchatTransport = (map["t"] as? CborVal.Array)?.items?.firstNotNullOfOrNull { item ->
@@ -294,5 +295,23 @@ object Nut18BitchatCodec {
             private const val MAX_CBOR_DEPTH = 16
             private const val MAX_CBOR_COLLECTION_ITEMS = 256L
         }
+    }
+
+    private const val MAX_DESCRIPTION_CHARS = 256
+
+    private fun sanitizeDescription(raw: String): String? {
+        val cleaned = buildString(minOf(raw.length, MAX_DESCRIPTION_CHARS)) {
+            var count = 0
+            for (ch in raw) {
+                if (count >= MAX_DESCRIPTION_CHARS) break
+                val code = ch.code
+                val isBidiControl = code in 0x202A..0x202E || code in 0x2066..0x2069 || code == 0x200E || code == 0x200F
+                if (Character.isISOControl(ch) && ch != '\n' && ch != '\t') continue
+                if (isBidiControl) continue
+                append(if (ch == '\n' || ch == '\t') ' ' else ch)
+                count++
+            }
+        }.trim()
+        return cleaned.ifEmpty { null }
     }
 }

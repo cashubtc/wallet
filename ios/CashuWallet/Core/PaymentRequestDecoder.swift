@@ -380,7 +380,7 @@ enum PaymentRequestDecoder {
                 bitchatTransport: bitchatDecoded?.bitchatTransport
             )
         }
-        guard let bitchatDecoded else { return nil }
+        guard let bitchatDecoded, bitchatDecoded.bitchatTransport != nil else { return nil }
         return CashuPaymentRequestSummary(
             encoded: encoded,
             amount: bitchatDecoded.amount.map { UInt64(max($0, 0)) },
