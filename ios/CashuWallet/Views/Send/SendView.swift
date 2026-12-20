@@ -2850,8 +2850,8 @@ struct UnifiedSendView: View {
                 }
             }
             .padding(.horizontal)
-            // A fee that turns out not to be zero fades in as the box opens
-            // for it, and the notes under the box move with it.
+            // A fee that turns out to be zero closes its row, and the notes
+            // under the box move with it.
             .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: creqShowsFeesRow)
         } footer: {
             Button(action: payCreq) {
@@ -3153,9 +3153,9 @@ struct UnifiedSendView: View {
         return .init(label: "Mint", value: "", isPending: true)
     }
 
-    /// The swap fee as a status detail row. Nil when the payment cost nothing,
-    /// and, as on the confirm, while the estimate is still being worked out:
-    /// nearly every mint charges none. A payment that funded its mint first
+    /// The swap fee as a status detail row. Nil once the payment is known to
+    /// cost nothing; a spinner while the estimate is still being worked out, so
+    /// an unknown fee never reads as no fee. A payment that funded its mint first
     /// shows that transfer's fee once it is known, with a spinner while the
     /// transfer runs, since a Lightning transfer nearly always costs something;
     /// an external top-up was paid from another wallet, whose fee this wallet
@@ -3174,7 +3174,9 @@ struct UnifiedSendView: View {
             return .init(label: "Fees", value: text)
         }
         switch feeState {
-        case .loading, .free:
+        case .loading:
+            return .init(label: "Fees", value: "", isPending: true)
+        case .free:
             return nil
         case .amount(let fee):
             return .init(
@@ -3298,14 +3300,14 @@ struct UnifiedSendView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The Fees row is left out when the payment costs nothing, and while the
-    /// fee is still being worked out: nearly every mint charges none, and a
-    /// spinner that then vanishes would move the page twice.
+    /// The Fees row is left out only once the payment is known to cost
+    /// nothing. While the fee is still being worked out the row holds a
+    /// spinner, so an unknown fee never reads as no fee.
     private var creqShowsFeesRow: Bool {
         if needsAcquire { return true }
         switch feeState {
-        case .loading, .free: return false
-        case .amount, .idle, .unavailable: return true
+        case .free: return false
+        case .loading, .amount, .idle, .unavailable: return true
         }
     }
 
@@ -3330,7 +3332,9 @@ struct UnifiedSendView: View {
                     .fontWeight(.regular)
             case .idle, .unavailable:
                 Text("—").foregroundStyle(.secondary)
-            case .loading, .free:
+            case .loading:
+                ProgressView().controlSize(.mini)
+            case .free:
                 // No row (`creqShowsFeesRow`).
                 EmptyView()
             }

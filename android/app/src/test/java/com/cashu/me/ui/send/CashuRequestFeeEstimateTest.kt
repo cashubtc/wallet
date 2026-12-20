@@ -64,15 +64,24 @@ class CashuRequestFeeEstimateTest {
     }
 
     @Test
-    fun reviewHasNoFeeRowForAZeroFeeOrWhileTheEstimateLoads() {
+    fun reviewHasNoFeeRowOnlyOnceTheFeeIsKnownToBeZero() {
         assertNull(
             CashuRequestFeeEstimate.NoFee(key).reviewPresentation(
                 usesNetworkRoute = false,
                 formatAmount = { "$it sat" },
             ),
         )
-        assertNull(
+        // An estimate still loading is not "no fee": its row shows the skeleton.
+        assertEquals(
+            CashuRequestFeePresentation(value = "", loading = true, valueMonospaced = true),
             CashuRequestFeeEstimate.Loading(key).reviewPresentation(
+                usesNetworkRoute = false,
+                formatAmount = { "$it sat" },
+            ),
+        )
+        assertEquals(
+            CashuRequestFeePresentation(value = "3 sat", valueMonospaced = true),
+            CashuRequestFeeEstimate.Amount(key, 3).reviewPresentation(
                 usesNetworkRoute = false,
                 formatAmount = { "$it sat" },
             ),

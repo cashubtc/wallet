@@ -370,7 +370,7 @@ fun UnifiedSendScreen(
     }
     // Render loading on the very first confirmation frame and whenever the
     // route changes; the effect below then fills in the keypad's reserved
-    // Estimated fee line, and opens the review's Fee row if there is a fee.
+    // Estimated fee line and the review's Fee row, which closes for no fee.
     val displayedCashuRequestFeeEstimate = cashuRequestFeeKey?.let { key ->
         cashuRequestFeeEstimate.takeIf { it.key == key }
             ?: CashuRequestFeeEstimate.Loading(key)
@@ -1676,8 +1676,8 @@ private fun ConfirmFace(
                         ) { fee ->
                             formatter.formatWalletSats(fee, useBitcoinSymbol)
                         }
-                        // No fee, or none known yet: no row. The last one shown
-                        // keeps its words while its row closes.
+                        // The skeleton while the estimate loads; a fee known to
+                        // be zero closes the row, keeping its last words as it goes.
                         val shownFee = rememberLastNonNull(feePresentation)
                         QuietReveal(visible = feePresentation != null) {
                             shownFee?.let { fee ->
@@ -1685,6 +1685,12 @@ private fun ConfirmFace(
                                     label = "Fee",
                                     value = fee.value,
                                     valueMonospaced = fee.valueMonospaced,
+                                    loading = fee.loading,
+                                    modifier = if (fee.loading) {
+                                        Modifier.semantics { stateDescription = "Loading" }
+                                    } else {
+                                        Modifier
+                                    },
                                 )
                             }
                         }

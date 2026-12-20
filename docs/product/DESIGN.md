@@ -319,10 +319,11 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   box and row measures; the receipts' old full-width spacing exception is gone
   (2026-12-19).
 - *A zero fee shows no row (2026-12-20).* Before paying or receiving as after
-  it, a fee of zero leaves the Fee row out rather than saying "No fee", and so
-  does a fee still being worked out; the row appears once a fee above zero is
-  known, or when the fee couldn't be found (`docs/product/copy-guidance.md`,
-  Zero-fee wording). A Lightning reserve shown as "Up to …" is an estimate and
+  it, a fee known to be zero leaves the Fee row out rather than saying "No
+  fee". A fee still being worked out keeps its row with a spinner (iOS) or
+  skeleton (Android), so it never reads as no fee; the row closes in place once
+  the fee is known to be zero, and stays for a fee above zero or one that
+  couldn't be found (`docs/product/copy-guidance.md`, Zero-fee wording). A Lightning reserve shown as "Up to …" is an estimate and
   keeps its row.
 - *Pending ecash (2026-11-26).* Ecash that left the wallet and has not been
   claimed holds back the next send or Cashu Request payment from the same mint,

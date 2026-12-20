@@ -150,13 +150,11 @@ struct ReceiveTokenDetailView: View {
     private var isSatUnit: Bool { tokenUnit.lowercased() == "sat" }
 
     /// Whether the first row is there: the Amount while the fee can't be
-    /// fetched, a fee the mint charges, or Fee unavailable. A fee of zero has no
-    /// row, and neither has a fee still loading: nearly every mint charges
-    /// none, and a spinner that then vanished would move the rows twice.
-    /// Receive waits for the answer either way.
+    /// fetched, the Fee's spinner while it loads, a fee the mint charges, or
+    /// Fee unavailable. Only a fee known to be zero has no row, so a fee not
+    /// yet known never reads as none. Receive waits for the answer either way.
     private var showsFeeSlot: Bool {
-        if feeFailure != nil { return true }
-        if isLoadingFee { return false }
+        if feeFailure != nil || isLoadingFee { return true }
         guard let receiveFee else { return true }
         return receiveFee > 0
     }
@@ -287,6 +285,14 @@ struct ReceiveTokenDetailView: View {
                             if feeFailure != nil {
                                 detailRow(label: "Amount", value: formatAmount(tokenAmount))
                                     .transition(feeWarningTransition)
+                            } else if isLoadingFee {
+                                PaymentDetailPair(label: "Fee") {
+                                    ProgressView().scaleEffect(0.8)
+                                }
+                                .paymentDetailRow()
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Fee")
+                                .accessibilityValue("Calculating")
                             } else if let receiveFee {
                                 detailRow(label: "Fee", value: formatFee(receiveFee))
                                     .transition(feeAnswerTransition)
@@ -553,10 +559,10 @@ struct ReceiveTokenDetailView: View {
         }
         switch outcome {
         case .success(let preview):
-            // A fee on the first load is a row arriving: it fades in while the
-            // rows below make room rather than pushing them down at once.
-            let arrival: Animation? = preview.fee > 0
-                ? (reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow) : nil
+            // The first load's answer lands in the Fee row's place: a fee
+            // replaces the spinner, and no fee closes the row while the rows
+            // below move up, rather than jumping at once.
+            let arrival: Animation? = reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow
             withAnimation(land ?? arrival) {
                 tokenAmount = preview.info.amount
                 tokenUnit = preview.info.unit
@@ -595,10 +601,10 @@ struct ReceiveTokenDetailView: View {
                     removal: .identity)
     }
 
-    /// The first row arriving or leaving as a whole. It arrives with the first
-    /// answer: a fee faded in as the rows below make room, a failure at once.
-    /// It leaves when a Retry finds no fee, fading out as the Amount does
-    /// while the rows below close the gap.
+    /// The first row arriving or leaving as a whole. It leaves when the fee
+    /// turns out to be zero, on the first load or after a Retry, fading out
+    /// while the rows below close the gap, and comes back when a Retry starts
+    /// loading again.
     private var feeSlotTransition: AnyTransition {
         .asymmetric(insertion: .opacity, removal: SharedAxis.fadeThroughOut)
     }

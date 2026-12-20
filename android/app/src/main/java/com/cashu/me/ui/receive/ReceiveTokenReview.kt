@@ -290,12 +290,11 @@ internal fun pendingReceiveTokenFrom(token: String, info: TokenInfo): PendingRec
 
 /**
  * Fee / Mint / P2PK / Memo inspector rows, in one grouped box, shared by the
- * sheet Review face and the full-screen detail page. The Fee row is there only
- * for a fee the mint charges: a zero fee has no row, and neither does a fee
- * still loading, since most mints charge none and a row that came and went
- * again would be noise. Receive waits for the fee either way. A fee that turns
- * out above zero opens its row in place. When the fee can't be had, an Amount
- * row takes its place.
+ * sheet Review face and the full-screen detail page. A null [fee] holds the
+ * Fee row's skeleton (iOS: its spinner), so a fee not yet known never reads as
+ * none; Receive waits for it. A fee known to be zero closes the row; one above
+ * zero fills it in place. When the fee can't be had, an Amount row takes its
+ * place.
  */
 @Composable
 internal fun TokenInspectorRows(
@@ -330,16 +329,20 @@ internal fun TokenInspectorRows(
                         else CurrencyAmount(info.amount, tokenCurrency).formatted(),
                 )
             } else {
-                // The last fee shown, so a closing row keeps its words.
+                // The last fee shown, so a closing row keeps its words; a row
+                // that closes from loading keeps its skeleton.
                 val chargedFee = rememberLastNonNull(fee?.takeIf { it > 0L })
-                QuietReveal(visible = fee != null && fee > 0L) {
-                    chargedFee?.let { shown ->
-                        InspectorRow(
-                            label = "Fee",
-                            value = if (isSatToken) formatter.formatWalletSats(shown, useBitcoinSymbol)
-                                else CurrencyAmount(shown, tokenCurrency).formatted(),
-                        )
-                    }
+                val loading = fee == null || chargedFee == null
+                QuietReveal(visible = fee == null || fee > 0L) {
+                    InspectorRow(
+                        label = "Fee",
+                        value = when {
+                            loading || chargedFee == null -> ""
+                            isSatToken -> formatter.formatWalletSats(chargedFee, useBitcoinSymbol)
+                            else -> CurrencyAmount(chargedFee, tokenCurrency).formatted()
+                        },
+                        loading = loading,
+                    )
                 }
             }
         }

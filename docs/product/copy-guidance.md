@@ -16,13 +16,14 @@ Context: a fee estimate or preview shown *before* the user commits (send/pay
 confirmation, scanned-request review, receive-token review). The row tells
 the user what they will be charged.
 
-Wording (2026-12-20): when the fee is zero, **omit the fee row**, as receipts
-do. A row that says the user pays nothing is noise on a screen that is about
-the money they move. While the fee is still being worked out there is no row
-either: most fees are zero, and a row that waits and then leaves moves the
-rows below it for nothing. A fee row appears only once a fee above zero is
-known, or when the fee couldn't be found and the user has to know. Never
-"0 sat", "Free" or "No fee" as a fee value.
+Wording (2026-12-20): once the fee is known to be zero, **omit the fee row**,
+as receipts do. A row that says the user pays nothing is noise on a screen
+that is about the money they move. While the fee is still being worked out the
+row stays, with its spinner (iOS) or skeleton (Android): an unknown fee must
+never read as no fee, since Pay may be pressed before the estimate lands. When
+the estimate says zero the row closes in place (animated); a fee above zero
+fills it, and a fee that couldn't be found keeps it. Never "0 sat", "Free" or
+"No fee" as a fee value.
 
 - iOS: `ReceiveTokenDetailView` review, the Cashu Request pay confirm and
   status rows in `SendView` and `ScannerWrapperView`, and the Lightning pay

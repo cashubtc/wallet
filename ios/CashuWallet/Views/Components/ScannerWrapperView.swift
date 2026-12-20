@@ -717,8 +717,8 @@ struct CashuPaymentRequestPayView: View {
                         }
                     }
                     .padding(.horizontal)
-                    // A fee that turns out not to be zero fades in as the box
-                    // opens for it, and the notes under the box move with it.
+                    // A fee that turns out to be zero closes its row, and the
+                    // notes under the box move with it.
                     .animation(
                         reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow,
                         value: request.amount != nil && showsFeesRow
@@ -1070,14 +1070,14 @@ struct CashuPaymentRequestPayView: View {
         }
     }
 
-    /// Whether the Fees row shows. Not when the payment costs nothing, and not
-    /// while the fee is still being worked out: nearly every mint charges none,
-    /// and a spinner that then vanishes would move the page twice.
+    /// Whether the Fees row shows. Not once the payment is known to cost
+    /// nothing. While the fee is still being worked out the row holds a
+    /// spinner, so an unknown fee never reads as no fee.
     private var showsFeesRow: Bool {
         if needsAcquire { return true }
         switch feeState {
-        case .loading, .free: return false
-        case .amount, .idle, .unavailable: return true
+        case .free: return false
+        case .loading, .amount, .idle, .unavailable: return true
         }
     }
 
@@ -1568,9 +1568,9 @@ struct CashuPaymentRequestPayView: View {
         return .init(label: "Mint", value: "", isPending: true)
     }
 
-    /// The swap fee as a detail row. Nil when the payment cost nothing, and, as on
-    /// the confirm (`showsFeesRow`), while the estimate is still being worked out:
-    /// nearly every mint charges none. A payment that funded its mint first shows
+    /// The swap fee as a detail row. Nil once the payment is known to cost
+    /// nothing, as on the confirm (`showsFeesRow`); a spinner while the estimate is
+    /// still being worked out. A payment that funded its mint first shows
     /// that transfer's fee once it is known, with a spinner while the transfer runs,
     /// since a Lightning transfer nearly always costs something; an external top-up
     /// was paid from another wallet, whose fee this wallet never sees.
@@ -1588,7 +1588,9 @@ struct CashuPaymentRequestPayView: View {
             return .init(label: "Fees", value: text)
         }
         switch feeState {
-        case .loading, .free:
+        case .loading:
+            return .init(label: "Fees", value: "", isPending: true)
+        case .free:
             return nil
         case .amount(let fee):
             return .init(
