@@ -512,6 +512,11 @@ like a port, make the Android-native choice instead.
 - **Keep the screen awake for an animated QR** (2026-12-10, both apps).
   While a QR is cycling through animated frames, `Modifier.keepScreenOn()`
   holds the screen on; brightness is left alone.
+- **QR codes use the shared rounded style** (2026-12-20, both apps).
+  `QrSymbolImage` (`Views/Components/QrSymbolStyle.kt`) draws ZXing's module
+  grid as one even-odd vector path: rounded-square modules, rounded finder
+  markers, square alignment markers, black on white. Geometry matches iOS
+  `QRCodeStyle.swift`; see DESIGN.md → QR codes.
 - **System bar icons follow what is under them.** The scanner is black in both
   themes, so it turns the status bar icons light while it is up and gives them
   back as it starts to leave.
@@ -577,6 +582,9 @@ contactless, onboarding. See git history for the parity passes.
 ## 4. Protected areas
 
 - QR pipeline internals (`Views/Components/QRCodeView.kt`,
-  `Core/AnimatedUrDecoder.kt`) are off-limits; style around them.
+  `Core/AnimatedUrDecoder.kt`) are off-limits; style around them. The module
+  drawing lives in `QrSymbolStyle.kt` and follows DESIGN.md → QR codes; any
+  change to it needs the scanner checks described in
+  `docs/product/qr-style-scan-compatibility.md`.
 - The Nostr/P2PK seed is `sha256(mnemonic utf8)` on both platforms — never
   change unilaterally.

@@ -53,6 +53,7 @@
 		110000000000000D /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210000000000000D /* HistoryView.swift */; };
 		110000000000000E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210000000000000E /* SettingsView.swift */; };
 		1100000000000010 /* QRCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000010 /* QRCodeView.swift */; };
+		239C97B050975F875F273774 /* QRCodeStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 018F261481B86A4E0E7E3393 /* QRCodeStyle.swift */; };
 		1100000000000012 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2100000000000012 /* Assets.xcassets */; };
 		11000000000000CC /* MintDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21000000000000CC /* MintDetailView.swift */; };
 		11000000000000CD /* MintDiscoverySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21000000000000CD /* MintDiscoverySheet.swift */; };
@@ -79,6 +80,7 @@
 		72AF0EF32FEF2165001AD6AC /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = AACC000000000002 /* Sentry */; };
 		72AF0EF52FEF2300001AD6AC /* SentryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72AF0EF42FEF2300001AD6AC /* SentryService.swift */; };
 		895DF0E82C16A824D02D7FCB /* QRContextAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC76C191800770CE8D66B4A0 /* QRContextAccessibilityTests.swift */; };
+		5E89E07D4BC5B35B415760B0 /* QRCodeStyleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E35939E799FD1EB19FE22F5 /* QRCodeStyleTests.swift */; };
 		927178DF5291C6C3273CCA86 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 460F5508C2B82DAECD0FEDDB /* Foundation.framework */; };
 		A2658AA9B592D1FED82159CB /* CashuTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 785807A525CF155CAD0F929D /* CashuTypography.swift */; };
 		AA00000000000002 /* CurrencyProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000012 /* CurrencyProtocol.swift */; };
@@ -309,6 +311,7 @@
 		210000000000000D /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		210000000000000E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		2100000000000010 /* QRCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeView.swift; sourceTree = "<group>"; };
+		018F261481B86A4E0E7E3393 /* QRCodeStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeStyle.swift; sourceTree = "<group>"; };
 		2100000000000012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		21000000000000CC /* MintDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintDetailView.swift; sourceTree = "<group>"; };
 		21000000000000CD /* MintDiscoverySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintDiscoverySheet.swift; sourceTree = "<group>"; };
@@ -441,6 +444,7 @@
 		F400000000000009 /* MintTransferRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintTransferRoute.swift; sourceTree = "<group>"; };
 		FB989C698CCB0CCD5FA8788D /* IntegrationTestConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = IntegrationTestConfig.swift; path = CashuWallet/Core/IntegrationTestConfig.swift; sourceTree = "<group>"; };
 		FC76C191800770CE8D66B4A0 /* QRContextAccessibilityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QRContextAccessibilityTests.swift; path = CashuWalletTests/QRContextAccessibilityTests.swift; sourceTree = "<group>"; };
+		4E35939E799FD1EB19FE22F5 /* QRCodeStyleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QRCodeStyleTests.swift; path = CashuWalletTests/QRCodeStyleTests.swift; sourceTree = "<group>"; };
 		T1A0000000000001 /* MainTabUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MainTabUITests.swift; path = CashuWalletUITests/MainTabUITests.swift; sourceTree = "<group>"; };
 		T1A0000000000002 /* ReceiveUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ReceiveUITests.swift; path = CashuWalletUITests/ReceiveUITests.swift; sourceTree = "<group>"; };
 		T1A0000000000003 /* SettingsUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsUITests.swift; path = CashuWalletUITests/SettingsUITests.swift; sourceTree = "<group>"; };
@@ -589,6 +593,7 @@
 				T1B0000000000012 /* AsciiFieldTerrainTests.swift */,
 				T1B0000000000013 /* AsciiFieldErosionTests.swift */,
 				FC76C191800770CE8D66B4A0 /* QRContextAccessibilityTests.swift */,
+				4E35939E799FD1EB19FE22F5 /* QRCodeStyleTests.swift */,
 			);
 			name = CashuWalletTests;
 			sourceTree = "<group>";
@@ -821,6 +826,7 @@
 				6A8EC9492F2580000058C21B /* TransactionIcon.swift */,
 				6A8EC9332F244BD80058C21B /* ScannerWrapperView.swift */,
 				2100000000000010 /* QRCodeView.swift */,
+				018F261481B86A4E0E7E3393 /* QRCodeStyle.swift */,
 				EA1850000000000000000002 /* PaymentDetailContent.swift */,
 				DD00000000000014 /* ErrorBannerView.swift */,
 				PK00000000000013 /* PrivateKeyEntry.swift */,
@@ -1247,6 +1253,7 @@
 				T2B0000000000012 /* AsciiFieldTerrainTests.swift in Sources */,
 				T2B0000000000013 /* AsciiFieldErosionTests.swift in Sources */,
 				895DF0E82C16A824D02D7FCB /* QRContextAccessibilityTests.swift in Sources */,
+				5E89E07D4BC5B35B415760B0 /* QRCodeStyleTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1332,6 +1339,7 @@
 				110000000000000D /* HistoryView.swift in Sources */,
 				110000000000000E /* SettingsView.swift in Sources */,
 				1100000000000010 /* QRCodeView.swift in Sources */,
+				239C97B050975F875F273774 /* QRCodeStyle.swift in Sources */,
 				EA1850000000000000000001 /* PaymentDetailContent.swift in Sources */,
 				6A8EC9482F2580000058C21B /* TransactionIcon.swift in Sources */,
 				6A8EC94A2F2590000058C21B /* PriceService.swift in Sources */,

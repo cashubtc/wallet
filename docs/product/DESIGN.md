@@ -1539,6 +1539,34 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   under one hairline: `DetailNotes` on both platforms. See The Aligned-Note
   Rule, §5. A notice under a field or an amount keeps the look above.)*
 
+### QR codes
+
+Every QR in both apps is drawn by one shared style: iOS `QRCodeStyle.swift`,
+Android `QrSymbolStyle.kt`, with the same geometry in module units.
+
+- **Data modules are rounded squares**: inset 0.07 on each side (0.86 wide),
+  corner radius 0.29.
+- **Finder markers (the three big corner squares) are rounded**: outer 7×7
+  ring at radius 2.2, its 5×5 gap at 1.3, the 3×3 centre at 0.9.
+- **Alignment markers stay standard squares**, never restyled. Restyled ones
+  made jsQR, a scanner common in web wallets, miss dotted codes even at full
+  size.
+- Black on white only, never inverted, with a one-module quiet zone inside the
+  white card's own padding. Drawn as a vector path, so it is sharp at any size
+  and for every animated (NUT-16) frame.
+- Encoding is unchanged: CoreImage at error correction M on iOS, ZXing at its
+  default L on Android.
+
+Why: the plain square modules looked generic. Rounded squares were chosen after
+real codes in six module styles, each with square and rounded finder markers,
+were scored by ten scanner engines (Apple Vision,
+Google ML Kit on a Pixel 6, ZXing, ZBar, WeChat, the browser engines) on clean
+and camera-like images. They scan as well as the old squares: within ±2 of
+144 tries on each platform. Rounded finder markers cost nothing outside
+OpenCV's built-in detector, which can't find them. Full results:
+[qr-style-scan-compatibility.md](qr-style-scan-compatibility.md).
+<!-- 2026-12-20: "The QR codes in our application are pretty basic and very boring"; after side-by-side previews and scanner scores: "Go with rounded squares and rounded markers" -->
+
 ### Signature: ActivityOrb
 
 `ios/CashuWallet/Views/Components/ActivityOrbView.swift` — a pulsing `circle.dotted`
