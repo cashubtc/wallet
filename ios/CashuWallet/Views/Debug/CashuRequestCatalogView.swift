@@ -8,7 +8,8 @@ import SwiftUI
 /// Variants: `any-nearby` (any amount, visible nearby), `amount-connected`
 /// (₿21, a payer connected), `no-nearby`, `permission`, `bluetooth-off`,
 /// `worst` (a long mint host and memo, a total, the delivery notice and a New
-/// Request error) and `cycle`, which steps through the page's changes every
+/// Request error) `name-sheet` and `mint-sheet` (the page under
+/// its Nearby name sheet or mint picker), and `cycle`, which steps through the page's changes every
 /// two seconds to watch them animate. A `-xxxl`, `-ax3` or `-ax5` suffix pins
 /// Dynamic Type.
 struct CashuRequestCatalogView: View {
@@ -36,6 +37,20 @@ struct CashuRequestCatalogView: View {
     private var page: some View {
         if base == "cycle" {
             CashuRequestCycleCatalog()
+        } else if base == "name-sheet" {
+            // The name sheet as `NearbyReceiveRow` presents it.
+            CashuRequestCatalogPage(fixture: Fixture.named("any-nearby"))
+                .sheet(isPresented: .constant(true)) {
+                    NearbyNameEditSheet(name: "Bright Falcon", onSave: { _ in })
+                }
+        } else if base == "mint-sheet" {
+            // The mint picker as `CashuRequestDetailView` presents it.
+            CashuRequestCatalogPage(fixture: Fixture.named("any-nearby"))
+                .sheet(isPresented: .constant(true)) {
+                    CashuRequestMintPickerSheet(currentMintUrl: nil, onSelect: { _ in })
+                        .presentationDetents([.medium])
+                        .presentationDragIndicator(.visible)
+                }
         } else {
             CashuRequestCatalogPage(fixture: Fixture.named(base))
         }

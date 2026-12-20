@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -87,7 +88,6 @@ internal class BitchatNearbyActions(
     val onReturnToList: () -> Unit = {},
     val onConfirmMatch: () -> Unit = {},
     val onStopCheck: () -> Unit = {},
-    val onEditName: () -> Unit = {},
     val onConfirm: (amountSats: Long, mintUrl: String) -> Unit = { _, _ -> },
     val onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit = {},
     val onRetry: () -> Unit = {},
@@ -122,7 +122,6 @@ fun BitchatNearbySheet(
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
     val formatter = remember { AmountFormatter() }
-    var nameOpen by remember { mutableStateOf(false) }
 
     // A receipt or failure outlives the BLE session it came from: leaving the
     // app releases the radio, and the outcome must still be on screen after.
@@ -229,10 +228,6 @@ fun BitchatNearbySheet(
             },
             onConfirmMatch = coordinator::confirmEmojiMatch,
             onStopCheck = coordinator::stopEmojiCheck,
-            onEditName = {
-                coordinator.refreshIdentityMetadata()
-                nameOpen = true
-            },
             onConfirm = { amount, mintUrl -> coordinator.submitSend(amount, mintUrl) },
             onFlipEntryPrimary = { settingsManager.setAmountDisplayPrimary(it.rawValue) },
             onRetry = {
@@ -246,15 +241,6 @@ fun BitchatNearbySheet(
             },
         ),
     )
-
-    if (nameOpen) {
-        val name by coordinator.localNickname.collectAsState()
-        BitchatNameSheet(
-            name = name,
-            onSave = coordinator::updateLocalNickname,
-            onDismiss = { nameOpen = false },
-        )
-    }
 }
 
 /**
@@ -354,18 +340,26 @@ internal fun BitchatNearbyContent(
             .then(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
             .testTag("bitchatSheet"),
     ) {
-        val backAction: (() -> Unit)? = when (face) {
-            BitchatFace.Setup -> actions.onBack
-            BitchatFace.Nearby -> if (connecting) actions.onReturnToList else actions.onBack
+        // The sheet's first faces close it: it took the Send sheet's place, so
+        // there is nothing to go back to, and X closes like Send Ecash's. The
+        // steps inside it (connecting, the check, paying) go back a step.
+        val closesSheet = face == BitchatFace.Setup || (face == BitchatFace.Nearby && !connecting)
+        val navigationAction: (() -> Unit)? = when (face) {
+            BitchatFace.Setup -> actions.onClose
+            BitchatFace.Nearby -> if (connecting) actions.onReturnToList else actions.onClose
             BitchatFace.Verify -> actions.onReturnToList
             BitchatFace.Pay -> ::payBack
             BitchatFace.Status -> null
         }
         SheetHeader(
             title = BitchatCopy.SheetTitle,
-            navigationIcon = Icons.AutoMirrored.Outlined.ArrowBack.takeIf { backAction != null },
-            navigationContentDescription = BitchatCopy.Back,
-            onNavigationClick = backAction,
+            navigationIcon = when {
+                navigationAction == null -> null
+                closesSheet -> Icons.Outlined.Close
+                else -> Icons.AutoMirrored.Outlined.ArrowBack
+            },
+            navigationContentDescription = if (closesSheet) BitchatCopy.Close else BitchatCopy.Back,
+            onNavigationClick = navigationAction,
         )
         AnimatedContent(
             targetState = face,

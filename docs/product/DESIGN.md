@@ -1463,16 +1463,26 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
 - **Delivery notice** (Nostr key unavailable): first, under the code it is
   about, in the detail rows' note style (`noticeFollowsDetailRows`): no glyph,
   the title in the caution ink, the message secondary.
-- **Nearby**, only when Nearby receive is offered and the phone can be seen:
-  a centred status line, the breathing dot and "Visible nearby", in footnote
-  secondary. Once a payer connects their name takes the line ("Quiet Otter
-  connected", or "Sender connected" with no name), the dot holds still, and
-  VoiceOver announces it. Then a "Nearby name" row with your name as payers
-  see it, which opens the name sheet; it loses its pencil while a payer is
-  connected, so the name can't change under them. Without permission or with
-  Bluetooth off the status line goes, and one "Nearby" row says "Allow
-  Bluetooth" or "Turn on Bluetooth" with a `chevron.right`, doing what the old
-  pill did.
+- **Nearby**, only when Nearby receive is offered: the radar
+  (`NearbyReceiveRadar`), an 84 pt field of dots 11 pt apart that fade
+  towards its edges, with your 44 pt monogram at the centre, and one centred
+  footnote line under it. Visible, two rings of full ink spread out from you
+  (each 2.6 s, half a period apart) and the line reads "Visible nearby as"
+  your name, the name in primary semibold. Once a payer connects the rings
+  stop, their name takes the line ("Quiet Otter connected", or "Sender
+  connected" with no name), and VoiceOver announces it. Then a "Nearby name"
+  row with your name as payers see it, which opens the name sheet; it loses
+  its pencil while a payer is connected, so the name can't change under them.
+  Without permission or with Bluetooth off the dots and your monogram dim and
+  hold still, the line reads "Nearby is off." and then the fix, underlined in
+  primary ("Allow Bluetooth", "Turn on Bluetooth", or "Open Settings" once
+  permission was refused), and the field and line are one button; the name
+  row goes. Under Reduce Motion the rings never run.
+  *(2026-12-20: replaces the status line and the setup row. A row whose value
+  read "Allow Bluetooth" looked like a permission already granted, and when
+  Bluetooth was missing the status line simply disappeared, so nothing said
+  Nearby was not working. The radar says the state in words and shows it in
+  the picture, after Cash App's Nearby payments.)*
 - **The request**: Amount (the amount, or "Set an amount" while any amount
   is accepted), Mint (its name, its host, or "Choose a mint" while any mint
   is), Unit, then Description and Total received when there

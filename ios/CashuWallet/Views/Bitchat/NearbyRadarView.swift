@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The picture on the discover face: you at the centre as a dot, like a map's
-/// "you are here" (your name is in the header above, so the centre never
+/// "you are here" (a dot, never a monogram, so the centre never
 /// repeats a phone's initial), two hairline rings around you, and a monogram
 /// for each phone asking to be paid with its name underneath, nearer the centre when its signal is
 /// strong. Each angle is a pure function of the peer, so a refresh never moves

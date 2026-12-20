@@ -4,7 +4,6 @@ import UIKit
 /// Pay a phone close by (Send's "Nearby" method), over the Bitchat BLE mesh.
 /// Hosted in the shell's flow sheet as `WalletSheet.nearbyPay`.
 struct NearbyPaySheet: View {
-    let onBack: () -> Void
     let onClose: () -> Void
 
     @EnvironmentObject private var walletManager: WalletManager
@@ -72,11 +71,9 @@ struct NearbyPaySheet: View {
                 case .nearby:
                     NearbyListView(
                         state: effectiveState,
-                        localName: localName,
                         useBitcoinSymbol: settings.useBitcoinSymbol,
                         onSelect: { coordinator.selectReceiver(requestId: $0) },
-                        onCancelConnect: { coordinator.returnToNearbyList() },
-                        onRename: { coordinator.updateLocalNickname($0) }
+                        onCancelConnect: { coordinator.returnToNearbyList() }
                     )
                     .transition(.opacity)
 
@@ -201,24 +198,35 @@ struct NearbyPaySheet: View {
         return live.isEmpty ? coordinator.localNickname : live
     }
 
+    /// The sheet's first faces close it: it took the Send sheet's place, so
+    /// there is nothing to go back to, and X closes like Send Ecash's. The
+    /// steps inside it (connecting, the check, paying) go back a step.
+    private var closesSheet: Bool {
+        switch face {
+        case .setup: return true
+        case .nearby: return effectiveState.phase != .handshaking
+        case .verify, .pay, .status: return false
+        }
+    }
+
     private var leadingIconName: String {
-        "chevron.left"
+        closesSheet ? "xmark" : "chevron.left"
     }
 
     private var leadingAccessibilityLabel: String {
-        NearbyCopy.back
+        closesSheet ? NearbyCopy.close : NearbyCopy.back
     }
 
     private func handleLeadingAction() {
         HapticFeedback.selection()
         switch face {
         case .setup:
-            onBack()
+            onClose()
         case .nearby:
             if effectiveState.phase == .handshaking {
                 coordinator.returnToNearbyList()
             } else {
-                onBack()
+                onClose()
             }
         case .verify:
             // Leaving the check is not a match: the receiver is told, nothing is saved.

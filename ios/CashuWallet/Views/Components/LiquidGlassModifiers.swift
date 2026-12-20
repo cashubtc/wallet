@@ -1103,15 +1103,18 @@ struct FullWidthCapsuleButtonStyle: ButtonStyle {
         let onInk = destructive ? Color.white : (colorScheme == .dark ? Color.black : Color.white)
         let solid = prominent || destructive || bottomSheetSurfaceStyle != .glass
 
+        let labelInk = isEnabled
+            ? (solid ? onInk : Color.primary)
+            : Color.primary.opacity(DisabledControlOpacity.content)
         let label = configuration.label
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 18)
-            .foregroundStyle(
-                isEnabled
-                    ? (solid ? onInk : Color.primary)
-                    : Color.primary.opacity(DisabledControlOpacity.content)
-            )
+            .foregroundStyle(labelInk)
+            // A spinner in the label (`LoadingButtonLabel`) takes its colour
+            // from the tint, not the foreground: without this it stays the
+            // system's light grey and vanishes into the white capsule in dark.
+            .tint(labelInk)
             .contentShape(Capsule())
 
         return Group {

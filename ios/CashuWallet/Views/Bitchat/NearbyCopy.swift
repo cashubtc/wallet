@@ -13,6 +13,7 @@ enum NearbyCopy {
     // The Nearby sheet.
     static let sheetTitle = "Nearby"
     static let back = "Back"
+    static let close = "Close"
     static let empty = "Ask them to open a Cashu Request."
 
     // Discover header: the name other phones see.
@@ -34,9 +35,14 @@ enum NearbyCopy {
     }
 
     // Setup faces.
-    static let permissionTitle = "Allow Bluetooth"
-    static let permissionBody = "Find people nearby who are asking to be paid."
+    /// What Nearby does, before it has ever asked: the button asks.
+    static let permissionTitle = "Pay people nearby"
+    static let permissionBody = "Use Bluetooth to find people next to you who are asking to be paid."
     static let permissionAction = "Allow Bluetooth"
+    /// Once permission was refused, iOS won't ask again: say so plainly.
+    static let permissionDeniedTitle = "Bluetooth is off for Cashu"
+    static let permissionDeniedBody = "Turn on Bluetooth for Cashu in Settings to find people nearby."
+    static let openSettings = "Open Settings"
     static let openAppSettings = "Open App Settings"
     static let bluetoothOffTitle = "Bluetooth is off"
     static let bluetoothOffBody = "Turn it on to find people nearby."
@@ -117,6 +123,10 @@ enum NearbyCopy {
     static let tryAgain = "Try Again"
     static let done = "Done"
     static let to = "To"
+    /// The discover face's To row for a receiver you remember.
+    static func rememberedName(_ name: String) -> String { "\(name), remembered" }
+    /// The discover face's Amount row when the request takes any amount.
+    static let anyAmount = "Any amount"
     static let mint = "Mint"
     static let amount = "Amount"
 
@@ -133,9 +143,18 @@ enum NearbyCopy {
     static let turnOnBluetooth = "Turn on Bluetooth for Nearby"
     /// The status line under the QR while payers can see this phone.
     static let visibleNearby = "Visible nearby"
+    /// The radar's line while payers can see this phone, before your name.
+    static let visibleNearbyAsPrefix = "Visible nearby as"
+    static func visibleNearbyAs(_ name: String) -> String { "\(visibleNearbyAsPrefix) \(name)" }
+    /// The radar's line while Bluetooth needs permission or is off, before
+    /// what tapping it does.
+    static let nearbyOff = "Nearby is off."
+    static let nearbyOffAccessibility = "Nearby is off"
+    /// The radar's action once Bluetooth has been refused.
+    static let openSettingsShort = "Open Settings"
     /// The detail row that holds the name payers see.
     static let nearbyName = "Nearby name"
-    /// The detail row's label while Bluetooth needs setting up.
+    /// What Voice Control can call the radar while Bluetooth needs setting up.
     static let nearbyRowLabel = "Nearby"
     static let allowBluetoothShort = "Allow Bluetooth"
     static let turnOnBluetoothShort = "Turn on Bluetooth"

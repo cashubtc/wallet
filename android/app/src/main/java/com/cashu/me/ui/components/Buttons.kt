@@ -48,6 +48,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
@@ -158,6 +159,9 @@ fun PrimaryButton(
     loadingStateDescription: String = "In progress",
     loadingOnClickLabel: String? = null,
     colors: ButtonColors? = null,
+    // A label that carries a name ("Pay {name}") stops at this many lines, so
+    // a long name at large text can't grow a pinned button over the page.
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val scaleState = rememberPressScale(interactionSource)
@@ -225,6 +229,8 @@ fun PrimaryButton(
                     .graphicsLayer { alpha = 0f }
                     .clearAndSetSemantics {},
                 style = CashuTheme.type.buttonLabel,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
             )
             // The spinner is a morph *target*, not a branch outside the
             // animation — a `if (loading)` wrapper around this AnimatedContent
@@ -273,6 +279,8 @@ fun PrimaryButton(
                         text = current,
                         modifier = morph,
                         style = CashuTheme.type.buttonLabel,
+                        maxLines = maxLines,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

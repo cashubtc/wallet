@@ -1,7 +1,7 @@
 import Foundation
 
-/// The single SF Symbol for Nearby wherever it appears: Send's method row,
-/// the receiver's pill on a Cashu Request, and Settings › Nearby payments.
+/// The single SF Symbol for Nearby wherever it appears: Send's method row
+/// and Settings › Nearby payments.
 ///
 /// `target` is the closest built-in match to Android's Material `Radar`
 /// (rings around a centre dot; SF Symbols has no radar). It names no

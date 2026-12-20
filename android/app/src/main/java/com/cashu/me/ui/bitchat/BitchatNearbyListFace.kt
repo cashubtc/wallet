@@ -1,29 +1,25 @@
 package com.cashu.me.ui.bitchat
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,11 +34,18 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.DetailRowGroup
+import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.LedgerLargeTextScale
 import com.cashu.me.ui.components.NameMonogram
+import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.RowAvatarSize
+import com.cashu.me.ui.send.PayReviewScaffold
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.nearbySizeSpec
 import com.cashu.me.ui.theme.nearbySpec
 
 /** The connecting spinner: the amount line's height, so the row never moves. */
@@ -52,11 +55,14 @@ private val ConnectingIndicatorSize = 24.dp
 internal const val WaitingRowAlpha = 0.38f
 
 /**
- * The discover face: who this phone appears as (with Edit), the radar with
- * you at its centre, then what was found. One phone gets a card of its own
- * with "Pay {name}"; several get the list, as before. While a phone is
- * connecting its button (or row) holds a spinner and the rest step back;
- * tapping it again (or Back) cancels.
+ * The discover face, in the pay screens' own layout ([PayReviewScaffold]):
+ * the radar as the hero, with you at the centre of its field of dots and a
+ * monogram for each phone asking to be paid; then the facts in the shared
+ * detail rows; then, when one phone is found, "Pay {name}" pinned at the
+ * bottom in the confirm step's quiet button. Several phones are rows to tap.
+ * While a phone
+ * is connecting its button (or row) holds a spinner and the rest step back;
+ * tapping it again (or Back) cancels. iOS draws the same (`NearbyListView`).
  */
 @Composable
 internal fun BitchatNearbyListFace(
@@ -70,155 +76,116 @@ internal fun BitchatNearbyListFace(
         if (connecting != null && listed.none { it.requestId == connecting.requestId }) listed + connecting else listed
     }
     val single = requests.singleOrNull()?.takeIf { BitchatPresentation.showsSingleCard(requests) }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("bitchatNearbyList"),
-        contentPadding = PaddingValues(bottom = CashuTheme.spacing.section),
-    ) {
-        item(key = "you") {
-            NearbyNameLockup(
-                caption = BitchatCopy.YouAppearAs,
-                name = state.localNickname,
-                onEdit = actions.onEditName,
-                modifier = Modifier.padding(
-                    start = CashuTheme.spacing.comfortable,
-                    end = CashuTheme.spacing.snug,
-                    bottom = CashuTheme.spacing.snug,
-                ),
-            )
-        }
-        item(key = "radar") {
-            BitchatNearbyRadar(
-                requests = requests,
-                connectingRequestId = connecting?.requestId,
-                modifier = Modifier.padding(horizontal = CashuTheme.spacing.page, vertical = CashuTheme.spacing.snug),
-            )
-        }
-        when {
-            requests.isEmpty() -> item(key = "empty") {
-                Text(
-                    text = BitchatCopy.Empty,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+    Box(modifier = Modifier.fillMaxSize().testTag("bitchatNearbyList")) {
+        PayReviewScaffold(
+            hero = {
+                BitchatNearbyRadar(
+                    requests = requests,
+                    connectingRequestId = connecting?.requestId,
+                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.default),
+                )
+            },
+            details = {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateItem()
-                        .padding(horizontal = CashuTheme.spacing.page, vertical = CashuTheme.spacing.default),
-                )
-            }
-            single != null -> item(key = "single-${single.requestId}") {
-                val isConnecting = connecting?.requestId == single.requestId
-                BitchatSingleReceiverCard(
-                    request = single,
-                    amountLabel = BitchatPresentation.amountLabel(single, context.formatter, context.useBitcoinSymbol),
-                    connecting = isConnecting,
-                    onPay = { if (isConnecting) actions.onReturnToList() else actions.onSelect(single.requestId) },
-                    modifier = Modifier
-                        .animateItem()
-                        .padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.snug),
-                )
-            }
-            else -> items(requests, key = { it.requestId }) { request ->
-                val isConnecting = connecting?.requestId == request.requestId
-                BitchatReceiverRow(
-                    request = request,
-                    amountLabel = BitchatPresentation.amountLabel(request, context.formatter, context.useBitcoinSymbol),
-                    connecting = isConnecting,
-                    enabled = connecting == null || isConnecting,
-                    onClick = {
-                        if (isConnecting) actions.onReturnToList() else actions.onSelect(request.requestId)
-                    },
-                    modifier = Modifier.animateItem(),
-                )
-            }
-        }
+                        .padding(top = CashuTheme.spacing.snug)
+                        .animateContentSize(nearbySizeSpec()),
+                ) {
+                    when {
+                        requests.isEmpty() -> Text(
+                            text = BitchatCopy.Empty,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = CashuTheme.spacing.default),
+                        )
+                        single != null -> BitchatSingleReceiverDetails(
+                            request = single,
+                            amountLabel = BitchatPresentation.amountLabel(single, context.formatter, context.useBitcoinSymbol),
+                        )
+                        else -> DetailRowGroup {
+                            requests.forEach { request ->
+                                key(request.requestId) {
+                                    val isConnecting = connecting?.requestId == request.requestId
+                                    BitchatReceiverRow(
+                                        request = request,
+                                        amountLabel = BitchatPresentation.amountLabel(
+                                            request,
+                                            context.formatter,
+                                            context.useBitcoinSymbol,
+                                        ),
+                                        connecting = isConnecting,
+                                        enabled = connecting == null || isConnecting,
+                                        onClick = {
+                                            if (isConnecting) actions.onReturnToList() else actions.onSelect(request.requestId)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            footer = {
+                if (single != null) {
+                    val isConnecting = connecting?.requestId == single.requestId
+                    // The confirm step's quiet filled Pay, with the spinner it needs while connecting.
+                    PrimaryButton(
+                        text = BitchatCopy.payName(single.displayName),
+                        onClick = { if (isConnecting) actions.onReturnToList() else actions.onSelect(single.requestId) },
+                        loading = isConnecting,
+                        clickableWhileLoading = true,
+                        loadingStateDescription = BitchatCopy.Connecting,
+                        loadingOnClickLabel = BitchatCopy.CancelAction,
+                        colors = ButtonDefaults.filledTonalButtonColors(),
+                        // The whole name is in the To row above.
+                        maxLines = 2,
+                        modifier = Modifier.testTag("bitchatPaySingle"),
+                    )
+                }
+            },
+        )
     }
 }
 
 /**
- * The one phone found, made prominent: its monogram, name and trust (New,
- * Remembered, or the caution in words), what it is asking for, and a
- * primary "Pay {name}". While it connects the button holds a spinner.
+ * The one phone found, in the shared detail rows: who it is ("Bakery,
+ * remembered" for a receiver you remember; a new one is checked by emoji
+ * next), what it asks for and its memo. A phone borrowing a saved receiver's
+ * name says so after the rows, in caution ink.
  */
 @Composable
-internal fun BitchatSingleReceiverCard(
+internal fun BitchatSingleReceiverDetails(
     request: NearbyPaymentRequest,
     amountLabel: String?,
-    connecting: Boolean,
-    onPay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val impersonated = BitchatPresentation.impersonatedName(request.trustState)
+    val remembered = BitchatPresentation.trustMark(request.trustState) == BitchatTrustMark.Remembered
     val memo = request.description?.takeIf { it.isNotBlank() }
-    Surface(
-        modifier = modifier.fillMaxWidth().testTag("bitchatSingleReceiver"),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(modifier = Modifier.padding(CashuTheme.spacing.comfortable)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.semantics(mergeDescendants = true) {},
-            ) {
-                NameMonogram(name = request.displayName, size = SingleCardAvatarSize)
-                Spacer(Modifier.width(CashuTheme.spacing.default))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = request.displayName,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        BitchatTrustGlyph(request.trustState, Modifier.padding(start = CashuTheme.spacing.micro))
-                    }
-                    if (impersonated != null) {
-                        CautionLine(BitchatCopy.notTheSaved(impersonated))
-                    } else {
-                        BitchatPresentation.trustLabel(request.trustState)?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-            if (amountLabel != null || memo != null) {
-                Spacer(Modifier.height(CashuTheme.spacing.default))
-                Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
-                    amountLabel?.let {
-                        Text(text = it, style = CashuTheme.type.amountCompact, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                    }
-                    memo?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(CashuTheme.spacing.comfortable))
-            PrimaryButton(
-                text = BitchatCopy.payName(request.displayName),
-                onClick = onPay,
-                loading = connecting,
-                clickableWhileLoading = true,
-                loadingStateDescription = BitchatCopy.Connecting,
-                loadingOnClickLabel = BitchatCopy.CancelAction,
-                modifier = Modifier.fillMaxWidth().testTag("bitchatPaySingle"),
+    Column(modifier = modifier.fillMaxWidth().testTag("bitchatSingleReceiver")) {
+        DetailRowGroup {
+            InspectorRow(
+                label = BitchatCopy.To,
+                value = if (remembered) BitchatCopy.rememberedName(request.displayName) else request.displayName,
             )
+            InspectorRow(
+                label = BitchatCopy.Amount,
+                value = amountLabel ?: BitchatCopy.AnyAmount,
+                valueMonospaced = amountLabel != null,
+            )
+            memo?.let { InspectorRow(label = BitchatCopy.Memo, value = it) }
         }
+        DetailNotes(
+            notes = listOfNotNull(
+                impersonated?.let { DetailNote(text = BitchatCopy.notTheSaved(it), severity = NoticeSeverity.Caution) },
+            ),
+        )
     }
 }
-
-private val SingleCardAvatarSize = 48.dp
 
 /**
  * One phone asking to be paid: monogram, name and trust, the memo if there

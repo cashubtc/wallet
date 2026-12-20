@@ -450,6 +450,14 @@ like a port, make the Android-native choice instead.
     request's rows, with the pencil while the name can change. Allow
     Bluetooth and Bluetooth off take that row's place; see "The Cashu
     Request uses the shared detail rows" below.)*
+    *(2026-12-20: the status line and the setup row become the radar,
+    `NearbyReceiveRadar`, as on iOS: a field of dots with your
+    `NameMonogram` at the centre and one `bodyMedium` line under it.
+    Visible, rings spread from you and the line reads "Visible nearby as"
+    your name; connected, the rings stop and "{sender name} connected" takes
+    the line; without Bluetooth (or Location) the field dims and holds
+    still, the line reads "Nearby is off." and the underlined fix, and the
+    field and line are one button. The name row shows only while visible.)*
   - *The radar is decoration.* At most 320dp: two hairline rings
     (`Stroke.HairlineWidth`), a dot marking you at the centre (a 12dp ink
     dot in a 28dp halo of ink at 12%, since 2026-12-19; your monogram there
@@ -544,10 +552,10 @@ like a port, make the Android-native choice instead.
     It is a button only when it can fix something. No HCE hides it; a
     transfer keeps the ready look under its overlay.
   - *The rows*, `InspectorRow` with the label on the left and the value on
-    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" (no pencil while a
-    payer is connected), or "Nearby" with "Allow Bluetooth" / "Turn on
-    Bluetooth" and a chevron while Bluetooth needs it (TalkBack hears "Allow
-    Bluetooth for Nearby" / "Turn on Bluetooth for Nearby"); Amount (the
+    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" while this phone is
+    visible (no pencil while a payer is connected; without Bluetooth the
+    radar above asks for it, and TalkBack hears "Allow Bluetooth for Nearby"
+    / "Turn on Bluetooth for Nearby" as its action); Amount (the
     amount, or "Set an amount"), Mint (or "Choose a mint"; "Any amount" and
     "Any mint" while the rows can't be edited), Unit, Description when
     set, Total received when above zero, and Details, which opens the

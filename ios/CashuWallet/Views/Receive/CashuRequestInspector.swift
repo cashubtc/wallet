@@ -117,13 +117,14 @@ enum CashuRequestInspectorRows {
 /// LE, not started), and then the page shows nothing for Nearby.
 struct NearbyReceiveRowModel: Equatable {
     enum Face: Equatable {
-        /// Visible to payers: the breathing dot, "Visible nearby", and a
-        /// name that can be edited.
+        /// Visible to payers: the radar's rings spread, "Visible nearby as"
+        /// your name, and a name that can be edited.
         case visible
-        /// A payer has connected: their name takes the status line, the dot
-        /// holds still and the name can't be edited.
+        /// A payer has connected: their name takes the radar's line, the
+        /// dots hold still and the name can't be edited.
         case connected
-        /// Bluetooth needs permission, or is off: the setup prompt.
+        /// Bluetooth needs permission, or is off: the radar is dim and asks
+        /// for it.
         case needsPermission
         case bluetoothOff
     }
@@ -273,22 +274,26 @@ struct CashuRequestInspectorDetails: View {
                 .transition(reveal)
             }
 
-            // "Visible nearby" over the box; the setup prompt has no line.
-            if let nearby, !nearby.isSetup {
-                NearbyReceiveStatusLine(model: nearby)
-                    .padding(.bottom, 6)
-                    .transition(reveal)
+            // Nearby's radar over the box: whether payers can see this phone,
+            // and the way to fix it when they can't.
+            if let nearby {
+                NearbyReceiveRadar(
+                    model: nearby,
+                    permissionDenied: nearbyPermissionDenied,
+                    onPermissionAction: onNearbyPermission
+                )
+                .padding(.bottom, 12)
+                .transition(reveal)
             }
 
-            // One box: Nearby's row first, then the request's facts and Details.
+            // One box: Nearby's name first while payers can see it, then the
+            // request's facts and Details.
             DetailRowGroup {
-                if let nearby {
+                if let nearby, !nearby.isSetup {
                     NearbyReceiveRow(
                         model: nearby,
-                        permissionDenied: nearbyPermissionDenied,
                         onWillEditName: onWillEditNearbyName,
-                        onRename: onRenameNearby,
-                        onPermissionAction: onNearbyPermission
+                        onRename: onRenameNearby
                     )
                     .transition(reveal)
                 }

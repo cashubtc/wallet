@@ -40,7 +40,35 @@ struct NearbyCatalogView: View {
                 matched: variant == "check-receiver-matched",
                 onStop: {}
             )
-        case "receive-card", "receive-card-connected":
+        case "setup-permission", "setup-denied", "setup-off":
+            // The pay sheet's first face, sized and surfaced as `NearbyPaySheet`
+            // shows it over the wallet.
+            Color(.systemBackground)
+                .ignoresSafeArea()
+                .sheet(isPresented: .constant(true)) {
+                    NavigationStack {
+                        NearbySetupView(
+                            phase: variant == "setup-off" ? .bluetoothOff : .permissionRequired,
+                            permissionDenied: variant == "setup-denied",
+                            walletStarting: false,
+                            onAllowBluetooth: {},
+                            onOpenAppSettings: {},
+                            onCheckAgain: {}
+                        )
+                        .navigationTitle(NearbyCopy.sheetTitle)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Image(systemName: "xmark").toolbarIconTapTarget()
+                            }
+                        }
+                    }
+                    .presentationDetents([.height(variant == "setup-off" ? 420 : 380)])
+                    .presentationDragIndicator(.visible)
+                    .walletSheetSurface(fillsScreen: false)
+                }
+        case "receive-card", "receive-card-connected", "receive-card-off":
             ScrollView {
                 VStack(spacing: 16) {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -51,21 +79,18 @@ struct NearbyCatalogView: View {
                     let model = NearbyReceiveRowModel.make(
                         offered: true,
                         state: Self.receiveState(
-                            phase: variant == "receive-card" ? .broadcasting : .connected,
+                            phase: variant == "receive-card" ? .broadcasting
+                                : variant == "receive-card-off" ? .permissionRequired : .connected,
                             sender: "Quiet Otter"
                         ),
                         fallbackName: "Bright Falcon"
                     )!
-                    VStack(spacing: 6) {
-                        NearbyReceiveStatusLine(model: model)
-                        DetailRowGroup {
-                            NearbyReceiveRow(
-                                model: model,
-                                permissionDenied: false,
-                                onWillEditName: {},
-                                onRename: { _ in },
-                                onPermissionAction: {}
-                            )
+                    VStack(spacing: 12) {
+                        NearbyReceiveRadar(model: model, permissionDenied: false, onPermissionAction: {})
+                        if !model.isSetup {
+                            DetailRowGroup {
+                                NearbyReceiveRow(model: model, onWillEditName: {}, onRename: { _ in })
+                            }
                         }
                     }
                 }
@@ -79,12 +104,20 @@ struct NearbyCatalogView: View {
                     .toolbarBackground(.hidden, for: .navigationBar)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
-                            Image(systemName: variant.hasPrefix("stopped") ? "xmark" : "chevron.left")
+                            Image(systemName: closesSheet ? "xmark" : "chevron.left")
                                 .toolbarIconTapTarget()
                         }
                     }
             }
+            // The pay sheet's own surface (`walletSheetSurface`), as on the phone.
+            .environment(\.bottomSheetSurfaceStyle, .compact)
         }
+    }
+
+    /// The discover face closes the sheet with X, as `NearbyPaySheet` does;
+    /// connecting and the later steps go back.
+    private var closesSheet: Bool {
+        variant.hasPrefix("stopped") || (variant.hasPrefix("discover") && !variant.contains("connecting"))
     }
 
     @ViewBuilder
@@ -115,6 +148,20 @@ struct NearbyCatalogView: View {
             )
         case "discover-arrive-leave", "discover-crowding", "discover-connecting":
             NearbyDiscoverScript(steps: Self.script(for: variant))
+        case "discover-single-connecting":
+            // One phone, its Pay button connecting, on the Nearby sheet's
+            // own surface (`walletSheetSurface`), where the button is solid.
+            NearbyListView(
+                state: {
+                    var state = BitchatSendState(phase: .handshaking, localNickname: "Bright Falcon", nearbyRequests: [Self.bakery])
+                    state.selectedRequest = Self.bakery
+                    return state
+                }(),
+                useBitcoinSymbol: false,
+                onSelect: { _ in },
+                onCancelConnect: {}
+            )
+            .environment(\.bottomSheetSurfaceStyle, .compact)
         case "recipient":
             VStack {
                 NearbyRecipientView(offer: Self.coffeeCart)
@@ -125,11 +172,9 @@ struct NearbyCatalogView: View {
         default:
             NearbyListView(
                 state: BitchatSendState(phase: .scanning, localNickname: "Bright Falcon", nearbyRequests: discovered),
-                localName: "Bright Falcon",
                 useBitcoinSymbol: false,
                 onSelect: { _ in },
-                onCancelConnect: {},
-                onRename: { _ in }
+                onCancelConnect: {}
             )
         }
     }
@@ -282,11 +327,9 @@ private struct NearbyDiscoverScript: View {
     var body: some View {
         NearbyListView(
             state: state,
-            localName: "Bright Falcon",
             useBitcoinSymbol: false,
             onSelect: { _ in },
-            onCancelConnect: {},
-            onRename: { _ in }
+            onCancelConnect: {}
         )
         .task {
             let start = ContinuousClock.now
