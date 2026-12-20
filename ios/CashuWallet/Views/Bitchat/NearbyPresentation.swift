@@ -222,13 +222,31 @@ enum NearbyPresentation {
         return (raw.truncatingRemainder(dividingBy: 360.0) + 360.0).truncatingRemainder(dividingBy: 360.0)
     }
 
-    /// How strongly a phone at `nodeDegrees` pulses: 1 the moment the sweep
-    /// passes it, fading to 0 over the next `trailDegrees`.
-    static func radarPulse(sweepDegrees: Double, nodeDegrees: Double, trailDegrees: Double = 60) -> Double {
-        let behind = ((sweepDegrees - nodeDegrees).truncatingRemainder(dividingBy: 360.0) + 360.0)
+    /// How far the sweep's edge has gone past a phone at `nodeDegrees`,
+    /// clockwise, in [0, 360): 0 the moment it passes.
+    static func radarDegreesBehind(sweepDegrees: Double, nodeDegrees: Double) -> Double {
+        ((sweepDegrees - nodeDegrees).truncatingRemainder(dividingBy: 360.0) + 360.0)
             .truncatingRemainder(dividingBy: 360.0)
-        guard behind < trailDegrees else { return 0 }
-        return 1 - behind / trailDegrees
+    }
+
+    /// How long a ping lasts behind the sweep's edge, in degrees (about 1 s).
+    static let radarPingWindowDegrees: Double = 64
+    /// How long a ping takes to come up, in degrees (about 70 ms), so a phone
+    /// grows into it instead of jumping in one frame.
+    static let radarPingRiseDegrees: Double = 4
+
+    /// A phone's ping as the sweep passes it. `envelope` (0 to 1) drives the
+    /// swell and the ripple's strength: it comes up over the rise with an
+    /// ease-out, then settles fast and slows as it ends. `ring` (0 to 1) is
+    /// how far the ripple has spread, easing out. Android's
+    /// `BitchatPresentation.radarPing` is the same curve.
+    static func radarPing(behindDegrees behind: Double) -> (envelope: Double, ring: Double) {
+        guard behind >= 0, behind < radarPingWindowDegrees else { return (0, 0) }
+        let riseProgress = behind / radarPingRiseDegrees
+        let rise = riseProgress < 1 ? 1 - (1 - riseProgress) * (1 - riseProgress) : 1
+        let progress = behind / radarPingWindowDegrees
+        let remaining = 1 - progress
+        return (envelope: rise * remaining * remaining, ring: 1 - remaining * remaining)
     }
 
     static func summary(of offer: NearbyPaymentRequest) -> CashuPaymentRequestSummary {

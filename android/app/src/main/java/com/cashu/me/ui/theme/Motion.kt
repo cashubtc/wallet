@@ -95,6 +95,23 @@ fun <T> quietSpec(): FiniteAnimationSpec<T> = spring(stiffness = Spring.Stiffnes
 fun quietSizeSpec(): FiniteAnimationSpec<IntSize> =
     spring(stiffness = Spring.StiffnessMedium, visibilityThreshold = IntSize.VisibilityThreshold)
 
+/**
+ * The Nearby picture's spring: phones arriving on the radar and leaving it,
+ * easing to the crowded size, moving rings, the sweep fading while a phone
+ * connects, and the radar and rows dimming. Softer than [quietSpec] so the
+ * picture drifts rather than snaps, with no bounce.
+ */
+fun <T> nearbySpec(): FiniteAnimationSpec<T> =
+    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+
+/** [nearbySpec] for a height opening or closing, settling on the last pixel. */
+fun nearbySizeSpec(): FiniteAnimationSpec<IntSize> =
+    spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = IntSize.VisibilityThreshold,
+    )
+
 /** [quietSpec] as a ready-made `AnimatedContent` cross-fade (iOS `CashuMotion.crossFade`). */
 fun quietFade(): ContentTransform =
     fadeIn(quietSpec()) togetherWith fadeOut(quietSpec())

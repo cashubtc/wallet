@@ -1,8 +1,6 @@
 package com.cashu.me.ui.bitchat
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,12 +43,13 @@ import com.cashu.me.ui.components.NameMonogram
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.RowAvatarSize
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.nearbySpec
 
 /** The connecting spinner: the amount line's height, so the row never moves. */
 private val ConnectingIndicatorSize = 24.dp
 
-/** Rows other than the one connecting fade back to this. */
-private const val WaitingRowAlpha = 0.38f
+/** Rows other than the one connecting fade back to this, and so do the radar's other phones. */
+internal const val WaitingRowAlpha = 0.38f
 
 /**
  * The discover face: who this phone appears as (with Edit), the radar with
@@ -90,7 +89,7 @@ internal fun BitchatNearbyListFace(
         item(key = "radar") {
             BitchatNearbyRadar(
                 requests = requests,
-                localName = state.localNickname,
+                connectingRequestId = connecting?.requestId,
                 modifier = Modifier.padding(horizontal = CashuTheme.spacing.page, vertical = CashuTheme.spacing.snug),
             )
         }
@@ -234,10 +233,11 @@ internal fun BitchatReceiverRow(
 ) {
     val alpha by animateFloatAsState(
         targetValue = if (enabled) 1f else WaitingRowAlpha,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = nearbySpec(),
         label = "nearby-row-alpha",
     )
     val impersonated = BitchatPresentation.impersonatedName(request.trustState)
+    val remembered = BitchatPresentation.trustMark(request.trustState) == BitchatTrustMark.Remembered
     val memo = request.description?.takeIf { it.isNotBlank() }
     // At large text the amount moves under the name (the ledger rows' rule),
     // so neither the name nor the amount is cut to a stub.
@@ -261,9 +261,6 @@ internal fun BitchatReceiverRow(
                 onClick = onClick,
             )
             .semantics {
-                BitchatPresentation.trustWords(request.trustState)
-                    ?.takeIf { impersonated == null }
-                    ?.let { stateDescription = it }
                 if (connecting) stateDescription = BitchatCopy.Connecting
             }
             .testTag("bitchatReceiver"),
@@ -281,19 +278,15 @@ internal fun BitchatReceiverRow(
                 BitchatTrustGlyph(request.trustState, Modifier.padding(start = CashuTheme.spacing.micro))
             }
         },
-        supportingContent = if (impersonated != null || memo != null || (stacked && amountLabel != null)) {
+        supportingContent = if (impersonated != null || remembered || memo != null || (stacked && amountLabel != null)) {
             {
                 Column {
-                    impersonated?.let { CautionLine(BitchatCopy.notTheSaved(it), maxLines = 1) }
-                    memo?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (impersonated != null) {
+                        CautionLine(BitchatCopy.notTheSaved(impersonated), maxLines = 1)
+                    } else if (remembered) {
+                        ReceiverRowDetailLine(BitchatCopy.Remembered)
                     }
+                    memo?.let { ReceiverRowDetailLine(it) }
                     if (stacked && amountLabel != null) amountText(Modifier)
                 }
             }
@@ -318,5 +311,17 @@ internal fun BitchatReceiverRow(
         } else {
             null
         },
+    )
+}
+
+/** A receiver row's second line, "Remembered" or the memo: one line in the memo's grey, cut at the end. */
+@Composable
+private fun ReceiverRowDetailLine(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }

@@ -105,16 +105,45 @@ final class NearbyPresentationTests: XCTestCase {
         XCTAssertEqual(NearbyPresentation.emojiAngleDegrees(position: 3, orbitDegrees: 100), 10, accuracy: 1e-9)
     }
 
-    func testRadarSweepTurnsEverySixSecondsAndPulsesBehindIt() {
+    func testRadarSweepTurnsEverySixSecondsAndMeasuresWhatItPassed() {
         XCTAssertEqual(NearbyPresentation.radarSweepPeriodSeconds, 6)
         XCTAssertEqual(NearbyPresentation.radarSweepDegrees(seconds: 0), 270, accuracy: 1e-9)
         XCTAssertEqual(NearbyPresentation.radarSweepDegrees(seconds: 1.5), 0, accuracy: 1e-9)
         XCTAssertEqual(NearbyPresentation.radarSweepDegrees(seconds: 6), 270, accuracy: 1e-9)
 
-        XCTAssertEqual(NearbyPresentation.radarPulse(sweepDegrees: 90, nodeDegrees: 90), 1, accuracy: 1e-9)
-        XCTAssertEqual(NearbyPresentation.radarPulse(sweepDegrees: 120, nodeDegrees: 90), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(NearbyPresentation.radarPulse(sweepDegrees: 80, nodeDegrees: 90), 0, accuracy: 1e-9)
-        XCTAssertEqual(NearbyPresentation.radarPulse(sweepDegrees: 10, nodeDegrees: 340), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(NearbyPresentation.radarDegreesBehind(sweepDegrees: 90, nodeDegrees: 90), 0, accuracy: 1e-9)
+        XCTAssertEqual(NearbyPresentation.radarDegreesBehind(sweepDegrees: 120, nodeDegrees: 90), 30, accuracy: 1e-9)
+        XCTAssertEqual(NearbyPresentation.radarDegreesBehind(sweepDegrees: 80, nodeDegrees: 90), 350, accuracy: 1e-9)
+        XCTAssertEqual(NearbyPresentation.radarDegreesBehind(sweepDegrees: 10, nodeDegrees: 340), 30, accuracy: 1e-9)
+    }
+
+    func testRadarPingGrowsInThenSettles() {
+        // Nothing the moment the edge arrives, so a phone never jumps in one frame.
+        let start = NearbyPresentation.radarPing(behindDegrees: 0)
+        XCTAssertEqual(start.envelope, 0, accuracy: 1e-9)
+        XCTAssertEqual(start.ring, 0, accuracy: 1e-9)
+
+        // Fully up once the rise is over, less what it has already settled.
+        let risen = NearbyPresentation.radarPing(behindDegrees: 4)
+        XCTAssertEqual(risen.envelope, (1 - 4.0 / 64) * (1 - 4.0 / 64), accuracy: 1e-9)
+
+        // Halfway through the rise it is past halfway up (ease-out).
+        XCTAssertGreaterThan(NearbyPresentation.radarPing(behindDegrees: 2).envelope, 0.5 * risen.envelope)
+
+        // Settling is fast first, slow last: a quarter of the way it has lost
+        // more than a quarter.
+        XCTAssertLessThan(NearbyPresentation.radarPing(behindDegrees: 16).envelope, 0.75)
+
+        // The ripple spreads with an ease-out and is gone at the window.
+        XCTAssertEqual(NearbyPresentation.radarPing(behindDegrees: 32).ring, 0.75, accuracy: 1e-9)
+        XCTAssertEqual(NearbyPresentation.radarPing(behindDegrees: 64).envelope, 0)
+        XCTAssertEqual(NearbyPresentation.radarPing(behindDegrees: 200).envelope, 0)
+
+        for degrees in stride(from: 0.0, to: 360.0, by: 0.5) {
+            let ping = NearbyPresentation.radarPing(behindDegrees: degrees)
+            XCTAssertLessThanOrEqual(ping.envelope, 1)
+            XCTAssertGreaterThanOrEqual(ping.envelope, 0)
+        }
     }
 
     func testAllRejectionCodesRenderLocalWording() {
