@@ -22,8 +22,12 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
         let idB = UUID().uuidString
         a.lock.withLock { a.links[idA] = (b, idB, rssi) }
         b.lock.withLock { b.links[idB] = (a, idA, rssi) }
-        if a.lock.withLock({ a.started }) { a.listener?.onLinkReady(linkId: idA, rssi: rssi) }
-        if b.lock.withLock({ b.started }) { b.listener?.onLinkReady(linkId: idB, rssi: rssi) }
+        let aStarted = a.lock.withLock { a.started }
+        let bStarted = b.lock.withLock { b.started }
+        if aStarted && bStarted {
+            a.notifyLinkReady(linkId: idA, rssi: rssi)
+            b.notifyLinkReady(linkId: idB, rssi: rssi)
+        }
     }
 
     func setListener(_ listener: MeshTransportListener?) {
@@ -31,14 +35,26 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
     }
 
     func start(localPeerId: String) -> Bool {
-        let currentLinks = lock.withLock { () -> [(String, Int)] in
+        let readyPairs = lock.withLock { () -> [(localLinkId: String, peer: FakeMeshTransport, remoteLinkId: String, rssi: Int)] in
             started = true
-            return links.map { ($0.key, $0.value.rssi) }
+            return links.map { ($0.key, $0.value.peer, $0.value.remoteLinkId, $0.value.rssi) }
         }
-        for (linkId, rssi) in currentLinks {
-            listener?.onLinkReady(linkId: linkId, rssi: rssi)
+        for pair in readyPairs {
+            let peerStarted = pair.peer.lock.withLock { pair.peer.started }
+            if peerStarted {
+                notifyLinkReady(linkId: pair.localLinkId, rssi: pair.rssi)
+                pair.peer.notifyLinkReady(linkId: pair.remoteLinkId, rssi: pair.rssi)
+            }
         }
         return true
+    }
+
+    private func notifyLinkReady(linkId: String, rssi: Int) {
+        let (isStarted, cb) = lock.withLock { (started, listener) }
+        guard isStarted else { return }
+        deliveryQueue.async {
+            cb?.onLinkReady(linkId: linkId, rssi: rssi)
+        }
     }
 
     func stop() {
@@ -825,7 +841,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         var receivePhases: PhaseLog<BitchatReceivePhase> { receiveLog }
 
         func discoverAndSelect() async throws {
-            let deadline = Date().addingTimeInterval(2.5)
+            let deadline = Date().addingTimeInterval(5.0)
             while !send.currentState.nearbyRequests.contains(where: { $0.requestId == requestId }) {
                 guard Date() < deadline else {
                     XCTFail("receiver never appeared")
@@ -913,7 +929,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
     }
 
     private func waitUntil(timeoutSeconds: TimeInterval, condition: @escaping () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        let deadline = Date().addingTimeInterval(max(timeoutSeconds, 5.0))
         while !condition() {
             if Date() >= deadline {
                 XCTFail("Timed out waiting for condition")

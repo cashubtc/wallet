@@ -254,8 +254,8 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     // MARK: - MeshRouterCallbacks
 
     func onLinkReady(linkId: String) {
-        let isRunning = lock.withLock { broadcastTask != nil }
-        guard isRunning else { return }
+        let shouldBroadcast = lock.withLock { armed && activeRequest != nil }
+        guard shouldBroadcast else { return }
         Task.detached(priority: .utility) { [weak self] in
             try? await Task.sleep(nanoseconds: 60_000_000)
             guard let self else { return }
