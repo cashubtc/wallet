@@ -272,13 +272,13 @@ struct PaymentStatusView: View {
             // processing shows just the spinner and title, matching the
             // claiming screen.
             if !receiptDetails.isEmpty, phase != .processing || showsDetailsWhileProcessing {
-                VStack(spacing: 0) {
+                DetailRowGroup {
                     ForEach(receiptDetails) { row in
                         detailRow(row)
                     }
                 }
-                .frame(maxWidth: PaymentDetailMetrics.maxWidth)
-                .padding(.horizontal, 24)
+                // The footer's inset, so the box lines up with Done.
+                .padding(.horizontal)
                 // Beat 3: the receipt settles in last. Opacity + a 6pt rise —
                 // never blur; these rows are money values.
                 .opacity(bandVisible ? 1 : 0)

@@ -29,6 +29,8 @@ object Routes {
     const val SETTINGS_RECOVER_DEPOSIT = "settings/backup-restore/recover-deposit"
     const val SETTINGS_APP_LOCK = "settings/app-lock"
     const val SETTINGS_CONTACTLESS = "settings/contactless"
+    const val SETTINGS_NEARBY = "settings/nearby"
+    const val SETTINGS_NEARBY_RECEIVER = "settings/nearby/receiver/{key}"
     const val SETTINGS_LIGHTNING = "settings/lightning"
     const val SETTINGS_P2PK = "settings/p2pk"
     const val SETTINGS_P2PK_ADVANCED = "settings/p2pk/advanced"

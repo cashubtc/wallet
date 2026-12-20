@@ -228,41 +228,41 @@ struct TransactionDetailView: View {
                 .padding(.top, heroSlotIsEmpty ? 16 : 0)
             }
 
-            // Detail rows on canvas, led by Status + Date. Type is
-            // omitted — the nav title names it.
+            // Detail rows in their grouped box, led by Status + Date. Type
+            // is omitted — the nav title names it.
             let rows = detailRows
             let visibleDescription = transaction.descriptionHash == nil ? transaction.displayDescription : nil
             // The notes stay with the rows they follow, not a block apart.
             VStack(spacing: 0) {
-                VStack(spacing: 0) {
+                DetailRowGroup {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         if let copyValue = row.copyValue {
-                            PaymentMetadataRow(label: row.label, value: row.value, layout: .history,
+                            PaymentMetadataRow(label: row.label, value: row.value,
                                                symbol: "doc.on.doc", hint: "Copies the \(row.label.lowercased()) to clipboard") {
                                 Clipboard.copy(copyValue, confirmation: copyConfirmationMessage(for: row.label))
                             }
                         } else {
-                            PaymentMetadataRow(label: row.label, value: row.value, layout: .history)
+                            PaymentMetadataRow(label: row.label, value: row.value)
                         }
                         if row.label == "Mint", let description = visibleDescription {
-                            DescriptionDetailRow(description: description, layout: .history)
+                            DescriptionDetailRow(description: description)
                         }
                     }
                     if !rows.contains(where: { $0.label == "Mint" }),
                        let description = visibleDescription {
-                        DescriptionDetailRow(description: description, layout: .history)
+                        DescriptionDetailRow(description: description)
                     }
                     if let explorerURL = onchainExplorerURL {
-                        PaymentExplorerLink(label: "View in block explorer", url: explorerURL, layout: .history)
+                        PaymentExplorerLink(label: "View in block explorer", url: explorerURL)
                     }
-                    PaymentDetailsButton(layout: .history) {
+                    PaymentDetailsButton {
                         HapticFeedback.selection()
                         showTechnicalDetails = true
                     }
                 }
                 .padding(.top, transaction.isUnfundedAddress && heroSlotIsEmpty ? 16 : 0)
 
-                DetailNotes(layout: .history) {
+                DetailNotes {
                     if offersManualClaimCheck {
                         switch manualClaimCheckResult {
                         case .notClaimed:
@@ -283,7 +283,6 @@ struct TransactionDetailView: View {
                     }
                 }
             }
-            .padding(.horizontal, 4)
         }
     }
 
@@ -626,9 +625,10 @@ struct TransactionReceiptAmountPair: View {
 }
 
 /// Prose belongs to the inspector, with a native reader for longer descriptions.
+/// A short one ("Coffee") sits beside its label like any other row; one that
+/// doesn't fit on that line goes under the label, with Read more when cut.
 struct DescriptionDetailRow: View {
     let description: String
-    var layout: PaymentDetailLayout = .flow
     @Environment(\.compactPaymentDetails) private var compactPaymentDetails
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -641,6 +641,43 @@ struct DescriptionDetailRow: View {
     }
 
     var body: some View {
+        content
+            .paymentDetailRow()
+            .sheet(isPresented: $showFullDescription) {
+                PaymentDescriptionView(description: description)
+                    .presentationDetents([.large])
+            }
+    }
+
+    /// Beside the label when the whole description fits there on one line,
+    /// as `PaymentDetailPair` places other values; stacked at accessibility
+    /// sizes and for text that breaks lines of its own.
+    @ViewBuilder
+    private var content: some View {
+        if dynamicTypeSize.isAccessibilitySize || description.contains(where: \.isNewline) {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                inline
+                stacked
+            }
+        }
+    }
+
+    private var inline: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Description")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 16)
+            Text(description)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("payment-description-preview")
+        }
+    }
+
+    private var stacked: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Description")
@@ -670,11 +707,6 @@ struct DescriptionDetailRow: View {
                         .accessibilityHidden(true)
                 }
                 .accessibilityIdentifier("payment-description-preview")
-        }
-        .paymentDetailRow(layout: layout)
-        .sheet(isPresented: $showFullDescription) {
-            PaymentDescriptionView(description: description)
-                .presentationDetents([.large])
         }
     }
 }

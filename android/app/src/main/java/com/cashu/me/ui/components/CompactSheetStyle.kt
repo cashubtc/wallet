@@ -11,6 +11,15 @@ import androidx.compose.runtime.compositionLocalOf
  */
 internal val LocalCompactSheetStyle = compositionLocalOf { false }
 
+/**
+ * True while content sits on a sheet's own grey (the compact sheet's
+ * `compactSheetContainer`, or Material's default sheet colour) rather than on
+ * the white or black canvas. [LocalCompactSheetStyle] can't tell: a flow sheet
+ * keeps it when it grows to the full-height canvas. [CashuModalBottomSheet]
+ * sets it from the colour it draws.
+ */
+internal val LocalOnSheetGround = compositionLocalOf { false }
+
 @Composable
 fun CompactSheetContent(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalCompactSheetStyle provides true, content = content)

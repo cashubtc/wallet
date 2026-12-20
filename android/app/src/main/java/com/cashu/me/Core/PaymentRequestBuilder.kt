@@ -1,9 +1,31 @@
 package com.cashu.me.Core
 
+import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
 import java.net.URI
 import java.util.Base64
 
 object PaymentRequestBuilder {
+    /** Bitchat BLE mesh variant: advertises the `bitchat` transport bound to Noise + Ed25519 keys. */
+    fun buildBitchat(
+        id: String,
+        amount: Long?,
+        unit: String?,
+        singleUse: Boolean? = null,
+        mints: List<String>,
+        description: String?,
+        noisePublicKeyHex: String,
+        signingPublicKeyHex: String,
+    ): String = Nut18BitchatCodec.buildRequest(
+        id = id,
+        amount = amount,
+        unit = unit,
+        singleUse = singleUse,
+        mints = mints,
+        description = description,
+        noisePublicKeyHex = noisePublicKeyHex,
+        signingPublicKeyHex = signingPublicKeyHex,
+    )
+
     /** Android HCE/Numo variant: NFC is the return transport, so no transport array is advertised. */
     fun buildNfc(
         id: String,

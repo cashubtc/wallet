@@ -76,6 +76,7 @@ import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Views.Components.ScannerView
 import com.cashu.me.Views.Components.ScannerDefaultPrompt
 import com.cashu.me.Views.Send.ContactlessPayView
+import com.cashu.me.ui.bitchat.BitchatNearbySheet
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.home.HomePresence
 import com.cashu.me.ui.home.HomeReceipt
@@ -937,6 +938,8 @@ private fun AuthenticatedShell(container: AppContainer) {
                 // Android has no system NFC sheet — the Material reader is
                 // another flow face, so Tap is a content swap, not a teardown.
                 onContactless = { activeFlow = WalletFlow.Contactless },
+                // Bitchat's radar is another face of the open sheet, like Tap.
+                onBitchat = { activeFlow = WalletFlow.BitchatPay },
                 onSendEcash = {
                     sendEcashDraft = null
                     activeFlow = WalletFlow.SendEcash
@@ -1002,6 +1005,17 @@ private fun AuthenticatedShell(container: AppContainer) {
                 onDismissLockChanged = { flowDismissLocked = it },
                 // A tag touched as the sheet closes pays nothing; the close stands.
                 acceptsReads = { !flowHandoff.sheetClosing },
+            )
+
+            WalletFlow.BitchatPay -> BitchatNearbySheet(
+                coordinator = container.bitchatPaymentCoordinator,
+                walletManager = container.walletManager,
+                settingsManager = container.settingsManager,
+                priceService = container.priceService,
+                onBack = { activeFlow = WalletFlow.Send },
+                onClose = close,
+                onDismissLockChanged = { flowDismissLocked = it },
+                onCompactSheetChanged = { flowUsesCompactSheet = it },
             )
 
             is WalletFlow.Transfer -> MintTransferScreen(

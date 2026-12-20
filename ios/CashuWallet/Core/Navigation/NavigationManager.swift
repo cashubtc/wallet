@@ -20,6 +20,7 @@ enum WalletSheet: Identifiable {
     case mintTransfer(openedFromMintURL: String, pendingPayment: SendAmountDestination)
     case scanner
     case sendEcash
+    case nearbyPay
     case receiveLightning
     case connectMint
     case discoverMints
@@ -39,6 +40,7 @@ enum WalletSheet: Identifiable {
         case .mintTransfer: return "mintTransfer"
         case .scanner: return "scanner"
         case .sendEcash: return "sendEcash"
+        case .nearbyPay: return "nearbyPay"
         case .receiveLightning: return "receiveLightning"
         case .connectMint: return "connectMint"
         case .discoverMints: return "discoverMints"

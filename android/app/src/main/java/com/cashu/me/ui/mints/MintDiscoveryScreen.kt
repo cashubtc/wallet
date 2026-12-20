@@ -1,8 +1,6 @@
 package com.cashu.me.ui.mints
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -54,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.quietSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -362,10 +361,7 @@ private fun DiscoveryRow(
                 (
                     fadeIn(quietSpec()) +
                         scaleIn(
-                            animationSpec = spring(
-                                dampingRatio = 0.7f,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
+                            animationSpec = successGrowSpec(),
                             initialScale = 0.9f,
                         )
                     ).togetherWith(fadeOut(quietSpec()))

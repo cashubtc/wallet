@@ -32,14 +32,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -56,7 +55,10 @@ import androidx.compose.runtime.setValue
 private val InspectorLeadingIconSize = 18.dp
 private val InspectorEditHintSize = 16.dp
 
-/** Payment flows share an inset column; compact History receipts use the full sheet width. */
+/**
+ * A payment row on its own shares an inset column; compact History receipts
+ * use the full sheet width. In a [DetailRowGroup] the group sets the width.
+ */
 internal val PaymentDetailMaxWidth = 320.dp
 
 enum class InspectorRowStyle { Payment, History, Standard }
@@ -72,11 +74,20 @@ internal fun Modifier.paymentDetailWidth(): Modifier = fillMaxWidth()
  * (which trigger a sub-sheet on tap), optional quiet trailing affordance for
  * other tappable rows (e.g. tap-to-copy: ContentCopy → green Check).
  *
+ * In a [DetailRowGroup] it fills the box's width with the group's measures
+ * (16dp in from the sides, 12dp above and below, at least 48dp tall), whatever
+ * its [style]; on its own it keeps its style's.
+ *
  * @param loading skeleton fill-in (iOS `.redacted(.placeholder)` on confirm fee
  *   rows): while true a quiet placeholder bar holds the value slot, then the
  *   real value crossfades in place when it lands.
  * @param secondaryValue optional caption beneath the value (iOS mint detail's
  *   fiat conversion under the sat balance), always quiet onSurfaceVariant.
+ * @param unsetAction what an [editable] row says while its value is not set
+ *   ("Set an amount"): that one action at the label's place, in the primary
+ *   ink, with no value, and the pencil. TalkBack hears a button by that name.
+ *   Pass it only while nothing is set. A row that is not [editable] has no
+ *   action to offer, so it ignores this and shows its [label] and [value].
  */
 @Composable
 fun InspectorRow(
@@ -101,12 +112,40 @@ fun InspectorRow(
     // whole (an amount) opts in to stacking the label above the value when
     // the two do not fit side by side, as the other styles always do.
     canStack: Boolean = style != InspectorRowStyle.Standard,
+    unsetAction: String? = null,
 ) {
     val rowStyle = if (style == InspectorRowStyle.Standard) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
-    val columnModifier = when (style) {
-        InspectorRowStyle.Payment -> modifier.paymentDetailWidth()
-        InspectorRowStyle.History -> modifier.fillMaxWidth().heightIn(min = 48.dp)
-        InspectorRowStyle.Standard -> modifier.fillMaxWidth()
+    val columnModifier = when {
+        LocalInDetailRowGroup.current -> modifier.fillMaxWidth()
+        style == InspectorRowStyle.Payment -> modifier.paymentDetailWidth()
+        style == InspectorRowStyle.History -> modifier.fillMaxWidth().heightIn(min = 48.dp)
+        else -> modifier.fillMaxWidth()
+    }
+    // Nothing set yet: the row is the action that sets it. One line whatever
+    // the text size, since there is no value to put under it.
+    val action = unsetAction?.takeIf { editable }
+    if (action != null) {
+        InspectorRowContent(
+            label = action,
+            value = "",
+            rowStyle = rowStyle,
+            style = style,
+            stacked = false,
+            leadingIcon = leadingIcon,
+            editable = true,
+            enabled = enabled,
+            onClick = onClick,
+            onClickLabel = onClickLabel,
+            trailingIcon = null,
+            trailingIconTint = null,
+            valueMonospaced = false,
+            valueColor = null,
+            secondaryValue = null,
+            loading = false,
+            isAction = true,
+            modifier = columnModifier,
+        )
+        return
     }
     // Standard rows keep to one line at ordinary text sizes, so they bypass
     // BoxWithConstraints subcomposition and TextMeasurer text measurement on
@@ -195,20 +234,31 @@ private fun InspectorRowContent(
     secondaryValue: String?,
     loading: Boolean,
     modifier: Modifier = Modifier,
+    // The row is one action with no value (InspectorRow's unsetAction).
+    isAction: Boolean = false,
 ) {
+    val grouped = LocalInDetailRowGroup.current
     val paymentDetails = style == InspectorRowStyle.Payment
+    // In a group the row fills the box's width and is never shorter than its
+    // neighbours; its words sit in the middle of it.
+    val sized = if (grouped) modifier.fillMaxWidth().heightIn(min = DetailRowMinHeight) else modifier
     val rowMod = if (onClick != null) {
-        modifier
+        sized
             .heightIn(min = 48.dp)
-            .clickable(enabled = enabled, onClickLabel = onClickLabel, onClick = onClick)
+            .clickable(
+                enabled = enabled,
+                onClickLabel = onClickLabel,
+                role = if (isAction) Role.Button else null,
+                onClick = onClick,
+            )
             .alpha(if (enabled) 1f else 0.5f)
     } else {
-        modifier
+        sized
     }
     Column(
         modifier = rowMod.padding(
             horizontal = CashuTheme.spacing.comfortable,
-            vertical = if (paymentDetails) CashuTheme.spacing.snug else CashuTheme.spacing.default,
+            vertical = if (paymentDetails && !grouped) CashuTheme.spacing.snug else CashuTheme.spacing.default,
         ),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
     ) {
@@ -221,6 +271,29 @@ private fun InspectorRowContent(
                     modifier = Modifier.size(InspectorLeadingIconSize),
                 )
             }
+        }
+        if (isAction) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+            ) {
+                leadingIconView()
+                Text(
+                    text = label,
+                    style = rowStyle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                // The action's name is all TalkBack needs; "Edit" would repeat it.
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(InspectorEditHintSize),
+                )
+            }
+            return@Column
         }
         if (stacked) {
             // The icon stays with its label on the top line, and the value below
@@ -303,7 +376,11 @@ private fun InspectorRowContent(
 }
 
 
-/** Prose belongs to the inspector, with a native reader for longer descriptions. */
+/**
+ * Prose belongs to the inspector, with a native reader for longer descriptions.
+ * A short one ("Coffee") sits beside its label like any other row; one that
+ * doesn't fit on that line goes under the label, with Read more when cut.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DescriptionDetailRow(
@@ -313,65 +390,116 @@ fun DescriptionDetailRow(
 ) {
     var overflowing by remember(description) { mutableStateOf(false) }
     var showFullDescription by remember(description) { mutableStateOf(false) }
-    val configuration = LocalConfiguration.current
-    val previewLines = if (LocalCompactPaymentDetails.current || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
-        configuration.fontScale > 1.3f) 1 else 3
+    val previewLines = descriptionPreviewLines()
+    val grouped = LocalInDetailRowGroup.current
+    val frame = when {
+        grouped -> Modifier.fillMaxWidth().heightIn(min = DetailRowMinHeight)
+        style == InspectorRowStyle.Payment -> Modifier.paymentDetailWidth()
+        else -> Modifier.fillMaxWidth()
+    }
+    val padding = Modifier.padding(
+        horizontal = CashuTheme.spacing.comfortable,
+        vertical = if (style == InspectorRowStyle.Payment && !grouped) CashuTheme.spacing.snug else CashuTheme.spacing.default,
+    )
+    val rowStyle = MaterialTheme.typography.bodyMedium
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
 
-    Column(
-        modifier = (if (style == InspectorRowStyle.Payment) Modifier.paymentDetailWidth() else Modifier.fillMaxWidth()).padding(
-            horizontal = CashuTheme.spacing.comfortable,
-            vertical = if (style == InspectorRowStyle.Payment) CashuTheme.spacing.snug else CashuTheme.spacing.default,
-        ),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (overflowing) {
-                GhostButton("Read more", onClick = { showFullDescription = true }, context = TextButtonContext.Compact)
-            }
+    BoxWithConstraints(modifier = frame, contentAlignment = Alignment.CenterStart) {
+        // Beside the label when the whole description fits there on one line,
+        // as InspectorRow places other values; stacked at large text and for
+        // text that breaks lines of its own.
+        val available = with(density) {
+            (maxWidth - CashuTheme.spacing.comfortable * 2 - CashuTheme.spacing.default).roundToPx()
         }
-        SelectionContainer {
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = previewLines,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { overflowing = it.hasVisualOverflow },
-                modifier = Modifier.testTag("payment-description-preview"),
-            )
+        val inline = density.fontScale <= 1.3f && '\n' !in description &&
+            textMeasurer.measure(AnnotatedString(label), rowStyle, maxLines = 1, softWrap = false).size.width +
+            textMeasurer.measure(AnnotatedString(description), rowStyle, maxLines = 1, softWrap = false).size.width <= available
+        if (inline) {
+            Row(
+                modifier = Modifier.fillMaxWidth().then(padding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+            ) {
+                Text(label, modifier = Modifier.weight(1f), style = rowStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SelectionContainer {
+                    Text(
+                        text = description,
+                        style = rowStyle,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("payment-description-preview"),
+                    )
+                }
+            }
+        } else Column(
+            modifier = Modifier.fillMaxWidth().then(padding),
+            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (overflowing) {
+                    GhostButton("Read more", onClick = { showFullDescription = true }, context = TextButtonContext.Compact)
+                }
+            }
+            SelectionContainer {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = previewLines,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { overflowing = it.hasVisualOverflow },
+                    modifier = Modifier.testTag("payment-description-preview"),
+                )
+            }
         }
     }
     if (showFullDescription) {
-        ModalBottomSheet(
-            onDismissRequest = { showFullDescription = false },
-            scrimColor = CashuTheme.colors.sheetScrim,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        DescriptionReaderSheet(label = label, description = description, onDismiss = { showFullDescription = false })
+    }
+}
+
+/** The whole of a description that its row shows only the start of ("Read more"). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DescriptionReaderSheet(label: String, description: String, onDismiss: () -> Unit) {
+    CashuModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = CashuTheme.spacing.comfortable)
+                .padding(bottom = CashuTheme.spacing.section),
+            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(horizontal = CashuTheme.spacing.comfortable)
-                    .padding(bottom = CashuTheme.spacing.section),
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
-            ) {
-                SheetHeader(title = label)
-                SelectionContainer {
-                    Text(description, style = MaterialTheme.typography.bodyLarge)
-                }
-                PrimaryButton("Done", onClick = { showFullDescription = false })
+            SheetHeader(title = label)
+            SelectionContainer {
+                Text(description, style = MaterialTheme.typography.bodyLarge)
             }
+            PrimaryButton("Done", onClick = onDismiss)
         }
     }
+}
+
+/** How many lines a description shows before "Read more": one when room is short. */
+@Composable
+internal fun descriptionPreviewLines(): Int {
+    val configuration = LocalConfiguration.current
+    return if (LocalCompactPaymentDetails.current || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
+        configuration.fontScale > 1.3f) 1 else 3
 }
 
 /**
  * A row that opens something else ("Details ›", "Payment 1 ›"). It has no value
  * to stack under its label, so unlike [InspectorRow] it stays on one line at
  * every font scale — the chevron never drops onto a line of its own (iOS keeps
- * these on one line at accessibility sizes too). Styled like a History row.
+ * these on one line at accessibility sizes too). Styled like a History row,
+ * which are a [DetailRowGroup]'s measures too.
  */
 @Composable
 fun DisclosureRow(
@@ -400,29 +528,5 @@ fun DisclosureRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(InspectorEditHintSize),
         )
-    }
-}
-
-/**
- * Lays the content out [bleed] wider on each side than the space it is given,
- * so rows that carry their own 16dp padding inside a sheet's 16dp margin can
- * start where iOS starts them.
- */
-internal fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
-    if (!constraints.hasBoundedWidth) {
-        // Nothing to bleed past: lay the content out as given.
-        val placeable = measurable.measure(constraints)
-        return@layout layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
-    }
-    val extra = (bleed * 2).roundToPx()
-    val placeable = measurable.measure(
-        constraints.copy(
-            minWidth = if (constraints.minWidth == 0) 0 else constraints.minWidth + extra,
-            maxWidth = constraints.maxWidth + extra,
-        ),
-    )
-    val width = (placeable.width - extra).coerceIn(constraints.minWidth, constraints.maxWidth)
-    layout(width, placeable.height) {
-        placeable.placeRelative(-bleed.roundToPx(), 0)
     }
 }

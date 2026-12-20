@@ -1,5 +1,8 @@
 package com.cashu.me.ui.send
 
+import com.cashu.me.ui.bitchat.BitchatCopy
+import com.cashu.me.ui.bitchat.NearbyIcon
+import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.Core.PendingSendRecovery
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -43,6 +46,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +86,7 @@ import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.WalletManager
+import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.Core.amountlessMeltBlock
 import com.cashu.me.Core.compatibleMintsForCashuPaymentRequest
 import com.cashu.me.Core.isAmountlessBolt11
@@ -108,6 +113,7 @@ import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.InlineNoticeHost
 import com.cashu.me.ui.components.InspectorRow
@@ -124,6 +130,7 @@ import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.EmptyStateSize
 import com.cashu.me.ui.components.QrCard
+import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.SpinnerRing
 import com.cashu.me.ui.components.TextButtonContext
@@ -160,15 +167,6 @@ import androidx.compose.runtime.setValue
 
 private const val TYPE_DEBOUNCE_MS = 400L
 private const val CASHU_FEE_DEBOUNCE_MS = 250L
-
-// PaymentStatusScreen's scaffold metrics, mirrored so the confirm face's hero
-// band (amount / quote spinner / caution face) lands at the same Y as the
-// status terminal's glyph — the pay transition then keeps the spinner still
-// instead of jumping.
-internal const val ConfirmTopFraction = 0.16f
-internal val ConfirmHeroMinHeight = 220.dp
-private val ConfirmGlyphSlotSize = 72.dp
-internal val ConfirmGlyphSize = 64.dp
 
 private enum class SendStep { Input, Amount, Confirm }
 
@@ -221,6 +219,8 @@ fun UnifiedSendScreen(
     onContactless: () -> Unit,
     onSendEcash: () -> Unit,
     onOpenReceiveToken: (String) -> Unit,
+    // Pay a nearby Cashu Request over Bitchat BLE.
+    onBitchat: () -> Unit = {},
     onReceive: () -> Unit,
     allowCleartextLocalTestMints: Boolean = false,
     prefilledPayload: String? = null,
@@ -248,6 +248,7 @@ fun UnifiedSendScreen(
         context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC) &&
             android.nfc.NfcAdapter.getDefaultAdapter(context) != null
     }
+    val hasBle = remember(context) { BitchatPermissions.hasBleHardware(context) }
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -368,7 +369,8 @@ fun UnifiedSendScreen(
         }
     }
     // Render loading on the very first confirmation frame and whenever the
-    // route changes; the effect below then fills this reserved row in place.
+    // route changes; the effect below then fills in the keypad's reserved
+    // Estimated fee line and the review's Fee row, which closes for no fee.
     val displayedCashuRequestFeeEstimate = cashuRequestFeeKey?.let { key ->
         cashuRequestFeeEstimate.takeIf { it.key == key }
             ?: CashuRequestFeeEstimate.Loading(key)
@@ -472,12 +474,20 @@ fun UnifiedSendScreen(
             if (route.mintUrls.isNotEmpty()) cashuTargetPickerOpen = true
             return
         }
+        val cashuFeeSats = when (val fee = displayedCashuRequestFeeEstimate) {
+            is CashuRequestFeeEstimate.NoFee -> 0L
+            is CashuRequestFeeEstimate.Amount -> fee.sats
+            else -> null
+        }
+        val cashuFeePending = displayedCashuRequestFeeEstimate is CashuRequestFeeEstimate.Loading
         var paymentDetails = buildSendPaymentDetails(
             rail = rail,
             cashuRoute = route,
             amountSats = confirmAmount,
             mint = activeMint,
             meltQuote = meltQuote,
+            cashuInputFeeSats = cashuFeeSats,
+            cashuInputFeePending = cashuFeePending,
             heldMints = walletState.mints,
         )
         // Paying through a mint the wallet adds on the way names it by the
@@ -995,9 +1005,11 @@ fun UnifiedSendScreen(
                                 clipboardHasText = clipboard.hasText(),
                                 inputHint = inputHint,
                                 hasNfc = hasNfc,
+                                hasBle = hasBle,
                                 onScan = onScan,
                                 onSendEcash = onSendEcash,
                                 onContactless = onContactless,
+                                onBitchat = onBitchat,
                                 onReceive = onReceive,
                             )
 
@@ -1110,7 +1122,8 @@ fun UnifiedSendScreen(
                                             formatter = formatter,
                                             cashuRequestFeePresentation = (locked as? LockedRail.Creq)?.let {
                                                 displayedCashuRequestFeeEstimate.amountEntryPresentation(
-                                                    usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay,
+                                                    usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay ||
+                                                        cashuRoute is CashuPaymentRequestRoute.PayBolt11Fallback,
                                                 ) { fee ->
                                                     formatter.formatWalletSats(fee, settings.useBitcoinSymbol)
                                                 }
@@ -1313,20 +1326,40 @@ internal fun SendPaymentDetailRows(
     showAmount: Boolean = true,
 ) {
     details.rows.filter { showAmount || it.key != SendPaymentDetailKey.Amount }.forEach { row ->
-        val loading = row.value == SendPaymentDetailValue.Pending
-        val value = formatPaymentDetail(row, formatter, useBitcoinSymbol)
-        InspectorRow(
-            label = row.label,
-            value = value,
-            modifier = if (loading) {
-                Modifier.semantics { stateDescription = "Loading" }
+        key(row.key) {
+            if (row.key in SendPaymentFeeKeys) {
+                // A fee of zero has no row. A reserve that settles at zero
+                // closes its row, keeping the last fee it showed meanwhile.
+                val charged = !row.isZeroFee
+                val shown = rememberLastNonNull(row.takeIf { charged })
+                QuietReveal(visible = charged) {
+                    shown?.let { SendPaymentDetailInspectorRow(it, formatter, useBitcoinSymbol) }
+                }
             } else {
-                Modifier
-            },
-            valueMonospaced = row.valueMonospaced,
-            loading = loading,
-        )
+                SendPaymentDetailInspectorRow(row, formatter, useBitcoinSymbol)
+            }
+        }
     }
+}
+
+@Composable
+private fun SendPaymentDetailInspectorRow(
+    row: SendPaymentDetailRow,
+    formatter: AmountFormatter,
+    useBitcoinSymbol: Boolean,
+) {
+    val loading = row.value == SendPaymentDetailValue.Pending
+    InspectorRow(
+        label = row.label,
+        value = formatPaymentDetail(row, formatter, useBitcoinSymbol),
+        modifier = if (loading) {
+            Modifier.semantics { stateDescription = "Loading" }
+        } else {
+            Modifier
+        },
+        valueMonospaced = row.valueMonospaced,
+        loading = loading,
+    )
 }
 
 private fun formatPaymentDetail(
@@ -1342,16 +1375,10 @@ private fun formatPaymentDetail(
         when {
             detailValue.excludesMintFees -> "$formatted + mint fees"
             detailValue.isUpperBound -> "Up to $formatted"
-            row.key in FeeDetailKeys && detailValue.amount == 0L -> "No fee"
             else -> formatted
         }
     }
 }
-
-private val FeeDetailKeys = setOf(
-    SendPaymentDetailKey.NetworkFee,
-    SendPaymentDetailKey.InputFee,
-)
 
 /** The room between the empty wallet's line and its Receive button, as on iOS. */
 private val EmptyReceiveGap = 32.dp
@@ -1366,9 +1393,11 @@ private fun InputFace(
     clipboardHasText: Boolean,
     inputHint: String?,
     hasNfc: Boolean,
+    hasBle: Boolean,
     onScan: () -> Unit,
     onSendEcash: () -> Unit,
     onContactless: () -> Unit,
+    onBitchat: () -> Unit,
     onReceive: () -> Unit,
 ) {
     // The no-mints case never reaches here — UnifiedSendScreen swaps the whole
@@ -1496,6 +1525,16 @@ private fun InputFace(
                 onClick = onSendEcash,
             )
             MethodActionRow(
+                icon = NearbyIcon,
+                title = BitchatCopy.MethodTitle,
+                subtitle = BitchatCopy.MethodSubtitle,
+                accessibilityLabel = BitchatCopy.MethodAccessibility,
+                onClick = onBitchat,
+                enabled = hasBle,
+                status = if (hasBle) null else BitchatCopy.MethodUnavailable,
+                modifier = Modifier.testTag("sendMethodBitchat"),
+            )
+            MethodActionRow(
                 icon = Icons.Outlined.Contactless,
                 title = "Tap",
                 subtitle = "Pay contactlessly with NFC",
@@ -1503,148 +1542,6 @@ private fun InputFace(
                 onClick = onContactless,
                 enabled = hasNfc,
                 status = if (hasNfc) null else "Unavailable",
-            )
-        }
-    }
-}
-
-/**
- * Recipient row, rendered once above the step swap so the recipient stays
- * pinned between the amount and confirm faces (iOS `toRow` parity).
- */
-@Composable
-private fun ToRow(destination: String, modifier: Modifier = Modifier) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            // One "Recipient …" announcement (iOS parity), not "To" then the value.
-            .clearAndSetSemantics { contentDescription = "Recipient $destination" },
-    ) {
-        Text(
-            text = "To",
-            // iOS `.textLink`: 15pt medium in secondary ink.
-            style = CashuTheme.type.mintSelector.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(CashuTheme.spacing.snug))
-        Text(
-            text = destination,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis,
-        )
-    }
-}
-
-@Composable
-private fun EstimatedCashuRequestFeeRow(
-    presentation: CashuRequestFeePresentation,
-    modifier: Modifier = Modifier,
-) {
-    InspectorRow(
-        label = "Estimated fee",
-        value = presentation.value,
-        valueMonospaced = presentation.valueMonospaced,
-        loading = presentation.loading,
-        modifier = modifier.semantics(mergeDescendants = true) {
-            stateDescription = if (presentation.loading) "Calculating" else presentation.value
-        },
-    )
-}
-
-@Composable
-private fun AmountFace(
-    amount: String,
-    onAmountChange: (String) -> Unit,
-    mint: MintInfo?,
-    balanceText: String?,
-    onPickMint: (() -> Unit)?,
-    onUseMax: () -> Unit,
-    isFindingMax: Boolean,
-    notice: String?,
-    maxFeedback: String?,
-    amountSats: Long,
-    entryPrimary: AmountDisplayPrimary,
-    onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit,
-    btcPrice: Double?,
-    fiatCurrencyCode: String,
-    useBitcoinSymbol: Boolean,
-    formatter: AmountFormatter,
-    cashuRequestFeePresentation: CashuRequestFeePresentation?,
-    onContinue: () -> Unit,
-) {
-    val mintBalance = mint?.balance ?: 0L
-    val validation = UnifiedSendAmountEntry.validation(amountSats, mintBalance)
-    val insufficient = validation == UnifiedSendAmountValidation.InsufficientBalance
-    // A Max that couldn't settle explains why; otherwise the balance check.
-    val noticeText = notice ?: "Insufficient balance".takeIf { insufficient } ?: maxFeedback
-    val isFiatEntry = entryPrimary == AmountDisplayPrimary.Fiat
-    // The mint selector states the available balance, so repeating it in the
-    // note would add visual noise.
-    val note = noticeText?.let {
-        AmountNote(it, if (notice == null && !insufficient) NoticeSeverity.Info else NoticeSeverity.Caution)
-    }
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val noteRoom = entryNoteRoom(note, maxWidth - CashuTheme.spacing.comfortable * 2)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = CashuTheme.spacing.comfortable),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // One flexible cell, the amount centered in it (iOS SendView parity).
-            // A note takes the conversion line under the amount, so it never
-            // pushes the amount up. Where the cell is short the amount steps down
-            // a rung instead of squeezing that line out.
-            BoxWithConstraints(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                AmountFlipDisplay(
-                    amountSats = amountSats,
-                    primary = entryPrimary,
-                    onFlip = onFlipEntryPrimary,
-                    btcPrice = btcPrice,
-                    currencyCode = fiatCurrencyCode,
-                    useBitcoinSymbol = useBitcoinSymbol,
-                    entryRaw = amount,
-                    entryScale = fittingEntryScale(maxHeight, noteRoom),
-                    primaryAccessibilityPrefix = "Send amount",
-                    note = note,
-                    holdsNoteLine = true,
-                )
-            }
-            if (cashuRequestFeePresentation != null) {
-                EstimatedCashuRequestFeeRow(cashuRequestFeePresentation)
-                Spacer(Modifier.height(CashuTheme.spacing.snug))
-            }
-            // Under the amount, over the keypad (Send Ecash / Receive parity).
-            if (mint != null) {
-                AmountEntryMintSelector(
-                    direction = MintSelectorDirection.Source,
-                    mint = mint,
-                    balanceText = balanceText,
-                    onPickMint = onPickMint,
-                    // Gated on a spendable balance, the way Send Ecash already does
-                    // it — an empty mint offered a Max that filled in zero.
-                    onUseMax = onUseMax.takeIf { mintBalance > 0L },
-                    isFindingMax = isFindingMax,
-                )
-                Spacer(Modifier.height(CashuTheme.spacing.snug))
-            }
-            NumberPadFooter(
-                amount = amount,
-                onAmountChange = onAmountChange,
-                buttonText = "Continue",
-                onButtonClick = onContinue,
-                modifier = Modifier.leavingRoomAbove(amountHeroHeight(AmountScale.Compact) + noteRoom),
-                decimals = if (isFiatEntry) FiatDecimals.of(fiatCurrencyCode) else 0,
-                buttonEnabled = validation == UnifiedSendAmountValidation.Valid && !isFindingMax,
-                // Arrives where Change Amount was tapped on the confirm face.
-                buttonModifier = Modifier.settlesBeforePresses(),
             )
         }
     }
@@ -1705,31 +1602,8 @@ private fun ConfirmFace(
     // place, details beneath, CTA pinned at the bottom. The From selector
     // floats over the anchored column (iOS topAccessory) so its presence
     // never shifts the hero; the pinned "To" row sits above this whole face.
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val scaffoldHeight = maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = CashuTheme.spacing.comfortable),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
-                .padding(bottom = CashuTheme.spacing.section),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-        Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = ConfirmHeroMinHeight),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
+    PayReviewScaffold(
+        hero = {
             when {
                 // One centered spinner — the same wait animation, size, and
                 // position the status terminal uses. No skeleton rows.
@@ -1774,181 +1648,190 @@ private fun ConfirmFace(
                     onPickMint = onPickMint.takeIf { canPickMint },
                 )
             }
-        }
-        if (!quoteLoading && !quoteFailed && !insufficient) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = CashuTheme.spacing.snug),
-        ) {
-            if (isMelt) {
-                // No To row here: the pinned To row above already shows the
-                // address, and a second copy only made the review longer.
-                quote?.let {
-                    val summary = MeltPaymentSummary(it)
-                    InspectorRow(
-                        label = "Network fee",
-                        value = "Up to ${formatter.formatWalletSats(it.feeReserve, useBitcoinSymbol)}",
-                        valueMonospaced = true,
-                    )
-                    InspectorRow(
-                        label = summary.totalLabel,
-                        value = summary.total?.let { total ->
-                            "${formatter.formatWalletSats(total, useBitcoinSymbol)} + mint fees"
-                        } ?: "Unavailable",
-                        valueMonospaced = true,
-                    )
-                }
-            } else {
-                InspectorRow(
-                    label = "Amount",
-                    value = cashuAmountLabel
-                        ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol),
-                    valueMonospaced = true,
-                )
-                if (mint != null) {
-                    InspectorRow(
-                        label = "Mint",
-                        value = mint.name,
-                    )
-                }
-                if (!creqDescription.isNullOrBlank()) {
-                    InspectorRow(label = "Memo", value = creqDescription)
-                }
-                val feePresentation = cashuRequestFeeEstimate.reviewPresentation(
-                    usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay,
-                ) { fee ->
-                    formatter.formatWalletSats(fee, useBitcoinSymbol)
-                }
-                InspectorRow(
-                    label = "Fee",
-                    value = feePresentation.value,
-                    valueMonospaced = feePresentation.valueMonospaced,
-                    loading = feePresentation.loading,
-                )
-                when (val route = cashuRoute) {
-                    is CashuPaymentRequestRoute.PayWithEcash -> {
-                        InspectorRow(label = "Route", value = "Pay from ${route.mint.name}")
-                    }
-                    is CashuPaymentRequestRoute.PayBolt11Fallback -> {
-                        InspectorRow(label = "Route", value = "Use Lightning fallback")
-                    }
-                    is CashuPaymentRequestRoute.AcquireThenPay -> {
+        },
+        details = {
+            if (!quoteLoading && !quoteFailed && !insufficient) {
+                DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
+                    if (isMelt) {
+                        // No To row here: the pinned To row above already shows the
+                        // address, and a second copy only made the review longer.
+                        quote?.let {
+                            val summary = MeltPaymentSummary(it)
+                            InspectorRow(
+                                label = "Network fee",
+                                value = "Up to ${formatter.formatWalletSats(it.feeReserve, useBitcoinSymbol)}",
+                                valueMonospaced = true,
+                            )
+                            InspectorRow(
+                                label = summary.totalLabel,
+                                value = summary.total?.let { total ->
+                                    "${formatter.formatWalletSats(total, useBitcoinSymbol)} + mint fees"
+                                } ?: "Unavailable",
+                                valueMonospaced = true,
+                            )
+                        }
+                    } else {
                         InspectorRow(
-                            label = "Route",
-                            value = if (route.addsNewMint) "Add requested mint" else "Fund target mint",
+                            label = "Amount",
+                            value = cashuAmountLabel
+                                ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol),
+                            valueMonospaced = true,
+                        )
+                        if (mint != null) {
+                            InspectorRow(
+                                label = "Mint",
+                                value = mint.name,
+                            )
+                        }
+                        if (!creqDescription.isNullOrBlank()) {
+                            InspectorRow(label = "Memo", value = creqDescription)
+                        }
+                        val feePresentation = cashuRequestFeeEstimate.reviewPresentation(
+                            usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay ||
+                                cashuRoute is CashuPaymentRequestRoute.PayBolt11Fallback,
+                        ) { fee ->
+                            formatter.formatWalletSats(fee, useBitcoinSymbol)
+                        }
+                        // The skeleton while the estimate loads; a fee known to
+                        // be zero closes the row, keeping its last words as it goes.
+                        val shownFee = rememberLastNonNull(feePresentation)
+                        QuietReveal(visible = feePresentation != null) {
+                            shownFee?.let { fee ->
+                                InspectorRow(
+                                    label = "Fee",
+                                    value = fee.value,
+                                    valueMonospaced = fee.valueMonospaced,
+                                    loading = fee.loading,
+                                    modifier = if (fee.loading) {
+                                        Modifier.semantics { stateDescription = "Loading" }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                            }
+                        }
+                        when (val route = cashuRoute) {
+                            is CashuPaymentRequestRoute.PayWithEcash -> {
+                                InspectorRow(label = "Route", value = "Pay from ${route.mint.name}")
+                            }
+                            is CashuPaymentRequestRoute.PayBolt11Fallback -> {
+                                InspectorRow(label = "Route", value = "Use Lightning fallback")
+                            }
+                            is CashuPaymentRequestRoute.AcquireThenPay -> {
+                                InspectorRow(
+                                    label = "Route",
+                                    value = if (route.addsNewMint) "Add requested mint" else "Fund target mint",
+                                )
+                            }
+                            CashuPaymentRequestRoute.MissingAmount,
+                            is CashuPaymentRequestRoute.UnsupportedUnit,
+                            null -> Unit
+                        }
+                    }
+                }
+                // The route's note and a failed payment follow the rows, in their
+                // column (iOS `DetailNotes`).
+                val routeNote = when (cashuRoute) {
+                    is CashuPaymentRequestRoute.UnsupportedUnit -> DetailNote(
+                        text = unsupportedCashuRequestUnit,
+                        severity = NoticeSeverity.Caution,
+                    )
+                    CashuPaymentRequestRoute.MissingAmount -> DetailNote(
+                        text = "This Cashu Request does not include an amount. Enter an amount before paying.",
+                        severity = NoticeSeverity.Caution,
+                    )
+                    is CashuPaymentRequestRoute.AcquireThenPay -> {
+                        val noMintCanFund = cashuRoute.targetMintUrl == null && cashuRoute.mintUrls.isEmpty()
+                        DetailNote(
+                            text = when {
+                                noMintCanFund ->
+                                    "This request does not name a mint and no wallet mint can fund it."
+                                cashuRoute.addsNewMint ->
+                                    "The requested mint will be added and funded before payment."
+                                else ->
+                                    "The target mint will be funded before payment."
+                            },
+                            severity = if (noMintCanFund) NoticeSeverity.Caution else NoticeSeverity.Info,
                         )
                     }
-                    CashuPaymentRequestRoute.MissingAmount,
-                    is CashuPaymentRequestRoute.UnsupportedUnit,
-                    null -> Unit
+                    is CashuPaymentRequestRoute.PayBolt11Fallback -> DetailNote(
+                        text = lightningFallback,
+                        severity = NoticeSeverity.Info,
+                    )
+                    is CashuPaymentRequestRoute.PayWithEcash,
+                    null -> null
+                }
+                DetailNotes(
+                    notes = listOfNotNull(
+                        routeNote,
+                        confirmError?.let { DetailNote(text = it, severity = NoticeSeverity.Error) },
+                    ),
+                )
+                if (cashuRoute is CashuPaymentRequestRoute.AcquireThenPay && !cashuRoute.addsNewMint && canPickMint) {
+                    GhostButton(context = TextButtonContext.Compact, text = "Choose another mint", onClick = onPickMint)
                 }
             }
-        }
-        // The route's note and a failed payment follow the rows, in their
-        // column (iOS `DetailNotes`).
-        val routeNote = when (cashuRoute) {
-            is CashuPaymentRequestRoute.UnsupportedUnit -> DetailNote(
-                text = unsupportedCashuRequestUnit,
-                severity = NoticeSeverity.Caution,
-            )
-            CashuPaymentRequestRoute.MissingAmount -> DetailNote(
-                text = "This Cashu Request does not include an amount. Enter an amount before paying.",
-                severity = NoticeSeverity.Caution,
-            )
-            is CashuPaymentRequestRoute.AcquireThenPay -> {
-                val noMintCanFund = cashuRoute.targetMintUrl == null && cashuRoute.mintUrls.isEmpty()
-                DetailNote(
-                    text = when {
-                        noMintCanFund ->
-                            "This request does not name a mint and no wallet mint can fund it."
-                        cashuRoute.addsNewMint ->
-                            "The requested mint will be added and funded before payment."
-                        else ->
-                            "The target mint will be funded before payment."
-                    },
-                    severity = if (noMintCanFund) NoticeSeverity.Caution else NoticeSeverity.Info,
+        },
+        footer = {
+            // CTA slot. During the quote fetch the footprint is reserved invisibly
+            // (status-terminal parity) — the hero spinner owns the wait, so no
+            // second spinner in the button.
+            // Every button here arrives where Continue (or the button before it)
+            // was just tapped, so each one settles before it takes a press.
+            when {
+                quoteLoading -> PrimaryButton(
+                    text = " ",
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier
+                        .graphicsLayer { alpha = 0f }
+                        .clearAndSetSemantics {},
+                )
+                // A balance shortfall gets the recovery that actually works:
+                // re-enter an amount that leaves room for the fee, or — when the
+                // invoice fixes the amount — a mint that can cover it (picking
+                // re-fetches the quote). Neither state offers a futile retry.
+                // A recovery is a second choice, not the payment, so it is the
+                // quiet filled button, as on Transfer's review and iOS.
+                shortfall && onChangeAmount != null -> SecondaryButton(
+                    text = "Change Amount",
+                    onClick = onChangeAmount,
+                    modifier = Modifier.settlesBeforePresses(),
+                )
+                shortfall && canPickMint -> SecondaryButton(
+                    text = "Choose Another Mint",
+                    onClick = onPickMint,
+                    modifier = Modifier.settlesBeforePresses(),
+                )
+                // Retry only where it can work (network, mint down).
+                quoteFailed && !quoteErrorInsufficient -> SecondaryButton(
+                    text = "Retry Quote",
+                    onClick = onRetryQuote,
+                    modifier = Modifier.settlesBeforePresses(),
+                )
+                !isMelt -> SecondaryButton(
+                    text = cashuRequestPayButtonText(
+                        route = cashuRoute,
+                        fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol)}",
+                        heldMints = heldMints,
+                    ),
+                    onClick = onPay,
+                    modifier = Modifier.testTag(UiTestTags.SendPaymentSubmit).settlesBeforePresses(),
+                    enabled = canPayCashuRequest && quoteError == null,
+                )
+                else -> PrimaryButton(
+                    text = cashuRequestPayButtonText(
+                        route = cashuRoute,
+                        fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol)}",
+                        heldMints = heldMints,
+                    ),
+                    onClick = onPay,
+                    modifier = Modifier.testTag(UiTestTags.SendPaymentSubmit).settlesBeforePresses(),
+                    enabled = quote != null && !insufficient && quoteError == null,
                 )
             }
-            is CashuPaymentRequestRoute.PayBolt11Fallback -> DetailNote(
-                text = lightningFallback,
-                severity = NoticeSeverity.Info,
-            )
-            is CashuPaymentRequestRoute.PayWithEcash,
-            null -> null
-        }
-        DetailNotes(
-            notes = listOfNotNull(
-                routeNote,
-                confirmError?.let { DetailNote(text = it, severity = NoticeSeverity.Error) },
-            ),
-        )
-        if (cashuRoute is CashuPaymentRequestRoute.AcquireThenPay && !cashuRoute.addsNewMint && canPickMint) {
-            GhostButton(context = TextButtonContext.Compact, text = "Choose another mint", onClick = onPickMint)
-        }
-        }
-        }
-        // CTA slot. During the quote fetch the footprint is reserved invisibly
-        // (status-terminal parity) — the hero spinner owns the wait, so no
-        // second spinner in the button.
-        // Every button here arrives where Continue (or the button before it)
-        // was just tapped, so each one settles before it takes a press.
-        when {
-            quoteLoading -> PrimaryButton(
-                text = " ",
-                onClick = {},
-                enabled = false,
-                modifier = Modifier
-                    .graphicsLayer { alpha = 0f }
-                    .clearAndSetSemantics {},
-            )
-            // A balance shortfall gets the recovery that actually works:
-            // re-enter an amount that leaves room for the fee, or — when the
-            // invoice fixes the amount — a mint that can cover it (picking
-            // re-fetches the quote). Neither state offers a futile retry.
-            // A recovery is a second choice, not the payment, so it is the
-            // quiet filled button, as on Transfer's review and iOS.
-            shortfall && onChangeAmount != null -> SecondaryButton(
-                text = "Change Amount",
-                onClick = onChangeAmount,
-                modifier = Modifier.settlesBeforePresses(),
-            )
-            shortfall && canPickMint -> SecondaryButton(
-                text = "Choose Another Mint",
-                onClick = onPickMint,
-                modifier = Modifier.settlesBeforePresses(),
-            )
-            // Retry only where it can work (network, mint down).
-            quoteFailed && !quoteErrorInsufficient -> SecondaryButton(
-                text = "Retry Quote",
-                onClick = onRetryQuote,
-                modifier = Modifier.settlesBeforePresses(),
-            )
-            !isMelt -> SecondaryButton(
-                text = cashuRequestPayButtonText(
-                    route = cashuRoute,
-                    fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol)}",
-                    heldMints = heldMints,
-                ),
-                onClick = onPay,
-                modifier = Modifier.testTag(UiTestTags.SendPaymentSubmit).settlesBeforePresses(),
-                enabled = canPayCashuRequest && quoteError == null,
-            )
-            else -> PrimaryButton(
-                text = cashuRequestPayButtonText(
-                    route = cashuRoute,
-                    fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol)}",
-                    heldMints = heldMints,
-                ),
-                onClick = onPay,
-                modifier = Modifier.testTag(UiTestTags.SendPaymentSubmit).settlesBeforePresses(),
-                enabled = quote != null && !insufficient && quoteError == null,
-            )
-        }
-        Spacer(Modifier.navigationBarsPadding())
-        }
-
-    }
+        },
+    )
 }
 
 /**
@@ -1962,92 +1845,18 @@ private fun AmountlessBlockedFace(
     presentation: AmountlessMeltBlockPresentation,
     onTransfer: (() -> Unit)?,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val scaffoldHeight = maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = CashuTheme.spacing.comfortable),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
-                    .padding(bottom = CashuTheme.spacing.section),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                // The confirm face's hero position, so the caution sits where
-                // a shortfall would.
-                Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = ConfirmHeroMinHeight),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    ConfirmCautionFace(message = presentation.headline, detail = presentation.detail)
-                }
-            }
+    PayReviewScaffold(
+        hero = {
+            ConfirmCautionFace(message = presentation.headline, detail = presentation.detail)
+        },
+        footer = {
             val actionTitle = presentation.actionTitle
             if (actionTitle != null && onTransfer != null) {
                 // The confirm face's shortfall recovery button.
                 SecondaryButton(text = actionTitle, onClick = onTransfer)
             }
-            Spacer(Modifier.navigationBarsPadding())
-        }
-    }
-}
-
-/**
- * Preflight caution, in the status faces' hero anatomy — glyph over a centered
- * message where the amount sits (iOS `confirmCautionFace` parity). Always the
- * orange warning triangle: a quote failure or balance shortfall spends
- * nothing, so it never wears the terminal failures' red. The recovery CTA
- * lives in the pinned bottom slot.
- */
-@Composable
-internal fun ConfirmCautionFace(message: String, detail: String? = null) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.comfortable),
-    ) {
-        Box(
-            modifier = Modifier.size(ConfirmGlyphSlotSize),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Warning,
-                contentDescription = null,
-                tint = CashuTheme.colors.onPendingContainer,
-                modifier = Modifier.size(ConfirmGlyphSize),
-            )
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
-            )
-            detail?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
-                )
-            }
-        }
-    }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

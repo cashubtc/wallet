@@ -5,6 +5,7 @@ import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.ui.send.PendingSendRecoveryContent
 
 import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.detailNote
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -74,7 +75,6 @@ import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.InspectorRow
-import com.cashu.me.ui.components.bleedHorizontally
 import com.cashu.me.ui.components.InspectorRowStyle
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.PaymentDetailContent
@@ -259,47 +259,47 @@ fun TransactionReceiptSheet(
                 }
             }
 
-            // iOS starts the receipt's rows 24pt from the sheet edge; the sheet's
-            // 16dp plus each row's own 16dp put them at 32, so the group bleeds
-            // 8dp into the sheet's margin on both sides.
-            Column(modifier = Modifier.fillMaxWidth().bleedHorizontally(ReceiptRowBleed)) {
-                fields.forEach { field ->
-                    InspectorRow(
-                        style = InspectorRowStyle.History,
-                        label = field.label,
-                        value = field.value,
-                        valueMonospaced = field.label !in MintNameLabels &&
-                            (field.value.length > 24 || field.label in MonospacedLabels),
-                        onClick = field.copyValue?.let { full ->
-                            {
-                                copyAction.copy(full, copyConfirmationMessage(field.label), label = field.label)
-                            }
-                        },
-                        trailingIcon = field.copyValue?.let { Icons.Outlined.ContentCopy },
-                    )
-                    if (field.label == "Mint" && description != null) {
+            // The receipt's rows in one box, in the sheet's 16dp margins, then
+            // the notes about them under it.
+            Column(modifier = Modifier.fillMaxWidth()) {
+                DetailRowGroup {
+                    fields.forEach { field ->
+                        InspectorRow(
+                            style = InspectorRowStyle.History,
+                            label = field.label,
+                            value = field.value,
+                            valueMonospaced = field.label !in MintNameLabels &&
+                                (field.value.length > 24 || field.label in MonospacedLabels),
+                            onClick = field.copyValue?.let { full ->
+                                {
+                                    copyAction.copy(full, copyConfirmationMessage(field.label), label = field.label)
+                                }
+                            },
+                            trailingIcon = field.copyValue?.let { Icons.Outlined.ContentCopy },
+                        )
+                        if (field.label == "Mint" && description != null) {
+                            DescriptionDetailRow(description, style = InspectorRowStyle.History)
+                        }
+                    }
+                    if (fields.none { it.label == "Mint" } && description != null) {
                         DescriptionDetailRow(description, style = InspectorRowStyle.History)
                     }
+                    // Explorer link joins the detail rows (iOS parity) —
+                    // it's reference material, not an action.
+                    if (explorerUrl != null) {
+                        ExplorerLinkRow(onClick = { context.openInBrowser(explorerUrl) }, style = InspectorRowStyle.History)
+                    }
+                    // Last row: the identifiers behind the payment (quote ID,
+                    // request, proof) open in a nested full-height sheet, like the
+                    // description reader (iOS parity).
+                    DisclosureRow(
+                        label = "Details",
+                        onClick = { showTechnicalDetails = true },
+                        modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
+                    )
                 }
-                if (fields.none { it.label == "Mint" } && description != null) {
-                    DescriptionDetailRow(description, style = InspectorRowStyle.History)
-                }
-                // Explorer link joins the detail rows (iOS parity) —
-                // it's reference material, not an action.
-                if (explorerUrl != null) {
-                    ExplorerLinkRow(onClick = { context.openInBrowser(explorerUrl) }, style = InspectorRowStyle.History)
-                }
-                // Last row: the identifiers behind the payment (quote ID,
-                // request, proof) open in a nested full-height sheet, like the
-                // description reader (iOS parity).
-                DisclosureRow(
-                    label = "Details",
-                    onClick = { showTechnicalDetails = true },
-                    modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
-                )
                 DetailNotes(
                     notes = listOfNotNull(manualCheckResult.detailNote().takeIf { offersManualClaimCheck }),
-                    style = InspectorRowStyle.History,
                 )
             }
         }
@@ -539,4 +539,3 @@ internal fun WalletTransaction.explorerUrl(): String? {
     }
 }
 
-private val ReceiptRowBleed = 8.dp

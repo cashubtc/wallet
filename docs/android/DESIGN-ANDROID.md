@@ -95,6 +95,9 @@ like a port, make the Android-native choice instead.
   tokens), not hand-tuned tweens. Choreography constants that are literal iOS
   copies (70ms stagger step, 1100ms waiting-pulse, 900ms spinner period) live
   in `ui/theme/Motion.kt` (`CashuMotion`).
+  *(2026-12-18: the waiting pulse was named in this charter but missing from
+  `CashuMotion`; it is now `CashuMotion.WaitingPulseMs`, first used by the
+  Nearby radar.)*
   *(2026-11-26: the two recipes that used to be typed at every call site are
   named there too. `quietSpec()` and `quietFade()` are the spring behind a
   value or label changing in place; `statusSwap()` is a sheet body giving way
@@ -357,10 +360,10 @@ like a port, make the Android-native choice instead.
   black at 20% in light, the amount iOS dims its sheets by, and Material's 32%
   in dark. `SheetScrimGuardTest` fails on a sheet that omits it.
 - **Notes after detail rows go through `DetailNotes`** (2026-12-04, iOS
-  parity): a list of `DetailNote(text, severity, title, detail)` set in the
-  rows' column (`paymentDetailWidth`, or full width for
-  `InspectorRowStyle.History`) and their `bodyMedium`, with no glyph, under one
-  `CanvasDivider(leadingInset = 0.dp, trailingInset = 0.dp)`. Each note is one
+  parity): a list of `DetailNote(text, severity, title, detail)` set under the
+  rows' `DetailRowGroup` (`detailGroupWidth`, text 16dp in, lined up with the
+  row text) and in their `bodyMedium`, with no glyph, 8dp below the box like a
+  section footer (2026-12-19; a `CanvasDivider` over bare rows before). Each note is one
   TalkBack stop that says its tier first ("Caution. New mint. …") through a
   polite live region; the group fades in and out with the motion scheme.
   `InlineNotice` stays the component for a note under a field or an amount.
@@ -378,6 +381,26 @@ like a port, make the Android-native choice instead.
   `InspectorRow` values draw through `withHostBreaks`, which adds a zero-width
   space before each dot and after each hyphen inside a host, and keep their
   plain text for TalkBack and tests with `plainTextSemantics`.
+- **Detail rows sit in one `DetailRowGroup`** (2026-12-19, iOS parity, see
+  The Grouped-Rows Rule in `docs/product/DESIGN.md`): one box with 24dp
+  corners, as on iPhone (2026-12-20; before, each row was its own Material 3
+  Expressive segment with gaps). Between visible rows runs a 1px line in
+  `CashuTheme.colors.detailRowDivider` (black 20% light, white 15% dark;
+  `outlineVariant` all but vanished on a sheet's grey), from 16dp in to the
+  end edge; a row with no height (closed) takes no room, and its line fades
+  with it, so no line is doubled or left at an edge. The group draws the
+  fill, so a row's cross-fading text keeps a solid box, and clips its content
+  so a ripple stays inside. Fill: `surfaceContainer` on the canvas,
+  `surfaceContainerHighest` on a sheet's grey (`LocalOnSheetGround`, set by
+  `CashuModalBottomSheet` when its container is not the canvas colour;
+  `LocalCompactSheetStyle` can't say this, because full-height white sheets
+  set it too). Width: the content width, up to 560dp, centred
+  (`detailGroupWidth`). Inside a group `InspectorRow`, `DescriptionDetailRow`,
+  `ExplorerLinkRow`, `DisclosureRow` and `OnchainDepositStatusRow` fill their
+  row with 16dp sides, 12dp top and bottom and at least 48dp height,
+  whatever their style; outside one (the Mint detail page) they are as
+  before. Each row must be one child: a helper that stacks rows in one
+  `Column` would make them one row.
 - **Worst-case data** (2026-12-10): mint-supplied text has no limit in CDK or
   the NUTs, so rows are built for the worst real value, and the fixtures in
   `screenshotTest/.../ui/worst/` keep them honest (long names, deep-path URLs,
@@ -391,6 +414,164 @@ like a port, make the Android-native choice instead.
   has no line limit, with `scrollEndDivider` over the buttons when it runs on;
   a monogram is the name's first whole character, sized from the avatar; the
   confirmation toast is a capsule on one line and a rounded box when it wraps.
+- **Nearby payments** (2026-12-18): paying a phone close by over the
+  Bitchat Bluetooth mesh. On screen it is only ever "Nearby" (Send's method
+  row "Nearby" / "Pay a phone close by", the sheet title, Settings ›
+  "Nearby payments"); Bitchat, Noise and hops are never named. Every string
+  lives in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`), the contract in
+  `docs/product/copy-guidance.md`, Nearby.
+  - *One glyph.* Material's `Radar` (`NearbyIcon`) marks Nearby wherever it
+    appears: Send's method row and Settings › Nearby payments. It previews the radar sheet it opens, names no transport, and
+    shares no arcs with Tap's contactless glyph beside it. Bluetooth glyphs
+    stay only where Bluetooth itself is the problem (Allow Bluetooth,
+    Bluetooth off, unavailable).
+  - *Trust without colour.* A remembered receiver says "Remembered" under
+    its saved name in `onSurfaceVariant`, with any memo on the line below;
+    a new one shows nothing on its row; a phone that uses a saved
+    receiver's name with another key shows the caution glyph
+    (`onPendingContainer`) and says so in `cautionText`. Trust has no check
+    glyph, which would read as "selected" or "paid". No green or
+    orange dots, no tinted names. Monograms come from `NameMonogram`, the
+    mint avatar's grey disc.
+  - *Who you are, first.* The sheet opens on "You appear as" over your
+    name in `headlineSmall` SemiBold, with a Compact `GhostButton` "Edit"
+    (`NearbyNameLockup`). The receiver shows the same lockup in a
+    `surfaceContainer` card ("Visible nearby as", a breathing dot on
+    `CashuMotion.WaitingPulseMs`) on its Cashu Request, in place of the old
+    pill; only the setup states (Allow Bluetooth, Bluetooth off) stay pills.
+    While a payer is connected or paying, "{sender name} connected" (or
+    "Sender connected") expands under the name in `bodyMedium`, secondary
+    ink: the receiver's only sign of a remembered payer, which skips the
+    emoji check.
+    *(2026-12-19: on the Cashu Request the card is gone. Nearby is a
+    centred status line under the QR, the breathing dot and "Visible
+    nearby", which becomes "{sender name} connected" with the dot still
+    while a payer is on the line, and a "Nearby name" row among the
+    request's rows, with the pencil while the name can change. Allow
+    Bluetooth and Bluetooth off take that row's place; see "The Cashu
+    Request uses the shared detail rows" below.)*
+  - *The radar is decoration.* At most 320dp: two hairline rings
+    (`Stroke.HairlineWidth`), a dot marking you at the centre (a 12dp ink
+    dot in a 28dp halo of ink at 12%, since 2026-12-19; your monogram there
+    read as one more phone), and a
+    52dp monogram with its name (`labelMedium`) per receiver, nearer the
+    centre when its signal is strong (RSSI only). Angles are a pure
+    function of the receivers: same-ring nodes keep 70° / 42° apart and an
+    outer node keeps `CrossRingGapDegrees` (48°) from every inner one, so a
+    name never lands on a monogram. Past four phones the names go and the
+    monograms shrink to 40dp; names stop growing at 1.3× font scale (they
+    repeat the rows in full). A soft sweep turns once every
+    `CashuMotion.NearbySweepMs` (6 s) and each phone swells a little as it
+    passes; both rest under reduced motion, and previews catch the sweep
+    at one o'clock. TalkBack hears it once, as a count.
+    *(2026-12-19, same as iOS: the pass is a ping from
+    `BitchatPresentation.radarPing`, rising over about 67 ms instead of in
+    one frame and settling over about 1 s, a 6% swell plus a thin ring that
+    ripples out from the monogram. A phone that leaves fades and shrinks to
+    92%, the reverse of its arrival. Past four phones the monograms ease
+    down and the names fade instead of snapping. While a phone is
+    connecting the sweep fades out and the other phones step back to the
+    rows' `WaitingRowAlpha`.)*
+  - *One phone is a card, several are rows.* A single receiver gets a
+    `surfaceContainer` card: 48dp monogram, name in `titleLarge` (with the
+    caution glyph when it borrows a saved name), "Remembered" / "New" or
+    the caution line, the amount in
+    `amountCompact` (or just the memo when open), and a `PrimaryButton`
+    "Pay {name}" that shows its loading state while connecting. Two or more
+    are rows; connecting there is a `LoadingIndicator` in the tapped row's
+    amount slot, the other rows stepping back, never a face of its own.
+  - *Paying reuses Send's faces.* `ui/send/PayFaces.kt` holds Send's pinned
+    `ToRow`, `AmountFace` (keypad) and `PayReviewScaffold` (review skeleton);
+    Send and Nearby both draw from it, and `UnifiedSendScreen` knows nothing
+    of Bitchat. Nearby passes its own recipient slot (monogram, name, trust
+    glyph). A fixed-amount request opens on the review; an open one on the
+    keypad first. Pay is the `SecondaryButton`, as every Cashu Request Pay
+    is. Back steps review → keypad → list, with Transfer's predictive-back
+    lean.
+  - *The emoji check, once per receiver.* The protocol is
+    `docs/product/nearby-pairing.md`. The first time this phone pays a
+    receiver it has not remembered, both phones show "Check the emojis" and
+    the same four emojis (96dp at every text size, label in `bodyLarge`
+    under each) before any amount. They sit on a circle in code order,
+    clockwise from twelve, turning once every 240 s with the angle taken
+    from the wall clock so two phones agree; each springs in
+    `CashuMotion.NearbyEmojiStaggerMs` (80 ms) after the last with a
+    `SegmentTick`. The circle only appears where its tiles clear each other
+    at every angle; reduced motion, a narrow phone or large text get a still
+    grid in code order (2×2, or one column when a label's longest word
+    would not fit). TalkBack hears the four labels in order. The payer's
+    `PrimaryButton` "They match" gathers the emojis into the status
+    screen's success check (`PaymentSuccessGlyph(ink = true)`, with its
+    entrance on `successGrowSpec()` and the `Confirm` haptic; 2026-12-19). It
+    is drawn in ink, `onSurface` with the mark cut out, not the payment
+    green, since nothing has been paid yet (2026-12-20). The title reads
+    "Matched" and the impersonation caution, the prompt and both buttons
+    fade out in place, as on the receiver's side and on iOS. It remembers the receiver under its
+    advertised name, then moves on to the amount; "They don't match" (`GhostButton`) on either phone stops both,
+    and the payer lands on "Stopped" / "Nothing was sent." A phone borrowing
+    a saved receiver's name always checks, with the caution line above the
+    emojis. The receiver's side is a full-screen overlay over its request
+    that can only stop, and reads "Matched" for a moment when the payer
+    confirms. Remembered receivers skip the check. There is no safety code
+    anywhere, and no remember checkbox: matching is remembering.
+  - *Default names.* A phone with no saved name is called by two words,
+    adjective and noun ("Quiet Otter"), from SHA-256 of its 32-byte Noise
+    static public key: `adjectives[digest[0] & 63] + " " + nouns[digest[1]
+    & 63]`, over the two fixed 64-word lists in `BitchatDefaultNames`
+    (`:bitchat-pay`). A peer id is the first 8 bytes of that digest, so the
+    name also follows from a peer id's first four hex digits. iOS must use
+    the same lists in the same order. A name the user saves always wins.
+- **The Cashu Request uses the shared detail rows** (2026-12-19), as the
+  Lightning and on-chain requests, History and the reviews do; iOS draws the
+  same page. Under the unchanged top bar: the QR card (it gives way first,
+  down to 120dp, so a 360×800 phone fits without scrolling), then these, top
+  to bottom, and the Copy / New Request footer.
+  `CashuRequestDetailBody.kt` draws it from one `CashuRequestDetailModel`, so
+  previews and screenshots render the real page.
+  - *The delivery notice* (the wallet won't hear this request's payments),
+    said first, under the code it is about, in the detail-note style: no
+    glyph, the rows' `bodyMedium`, the caution said in the title's ink
+    (`DetailNoteText`).
+  - *Nearby's status line*, centred and unboxed: `BreathingDot` and "Visible
+    nearby" in `bodyMedium`, secondary ink. While a payer is connected or
+    paying the words become "{sender name} connected" (or "Sender
+    connected") and the dot holds still. Only while this phone is visible.
+  - *The Tap pill*, as main drew it: a small `surfaceContainer` pill with
+    `Icons.Outlined.Nfc` and one line from the NFC phase (`TapReceiveCopy`):
+    "Ask the sender to hold their phone near yours"; "Add an amount to turn
+    it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC
+    settings, else wireless settings); "Choose a default mint to use it".
+    It is a button only when it can fix something. No HCE hides it; a
+    transfer keeps the ready look under its overlay.
+  - *The rows*, `InspectorRow` with the label on the left and the value on
+    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" (no pencil while a
+    payer is connected), or "Nearby" with "Allow Bluetooth" / "Turn on
+    Bluetooth" and a chevron while Bluetooth needs it (TalkBack hears "Allow
+    Bluetooth for Nearby" / "Turn on Bluetooth for Nearby"); Amount (the
+    amount, or "Set an amount"), Mint (or "Choose a mint"; "Any amount" and
+    "Any mint" while the rows can't be edited), Unit, Description when
+    set, Total received when above zero, and Details, which opens the
+    technical sheet. Created is only on that sheet.
+  - *A failed New Request* is a `DetailNotes` note after the rows.
+  - *Motion, all from the existing vocabulary.* A line or row that comes
+    or goes (the status line, the Tap pill, the Nearby, Unit, Description
+    and Total received rows) is `QuietReveal`: a fade plus expand or shrink
+    from the top on the quiet spring (`quietSpec()`, `quietSizeSpec()`); in
+    the box its hairline fades with its height. A row that trades faces
+    (Nearby's setup prompt and name, Amount's "Set an amount" and its value)
+    cross-fades in place with `quietFade()`. Text that changes in
+    place is an `AnimatedContent` with `quietFade()` and `morphBlur()`; the
+    QR cross-fades on New Request. Looks are held across the coordinators'
+    Inactive pause (an edit, a resume), and anything that settles in the
+    first 300ms (`rememberEntranceSettled()`, wrapping `awaitSwapSettled()`) lands without motion, so the page
+    opens in place. No entrance stagger (retired, product DESIGN.md §6,
+    item 1).
+  - *Scroll.* At 200% text the page scrolls: `PaymentDetailContent`'s
+    `endsAboveButtons` draws `scrollEndDivider` and adds `spacing.section`
+    of end room once the QR is at its floor. `PaymentDetailContent`
+    measures the details before sizing the QR (`SubcomposeLayout`), which
+    also removes the one-frame QR jump on Transaction detail and Receive
+    Lightning.
 - Text inputs go through `CashuTextField`. **One carve-out (2026-08-08):** the
   seed-entry card in `SeedWordEntry.kt` uses a bare `BasicTextField`, because
   `CashuTextField`'s job is to supply the container and here the *card is* the
