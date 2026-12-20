@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntSize
@@ -153,6 +154,9 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     loading: Boolean = false,
+    clickableWhileLoading: Boolean = false,
+    loadingStateDescription: String = "In progress",
+    loadingOnClickLabel: String? = null,
     colors: ButtonColors? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -162,7 +166,7 @@ fun PrimaryButton(
     // its slot cross-fade on style, not on colors) would otherwise hard-cut its
     // fill under the cross-fading label. Baking `active` in is why the disabled
     // entries can carry the same animated values.
-    val active = enabled && !loading
+    val active = enabled && (!loading || clickableWhileLoading)
     val target = colors ?: neutralActionButtonColors()
     val container by animateColorAsState(
         targetValue = if (active) target.containerColor else target.disabledContainerColor,
@@ -195,7 +199,10 @@ fun PrimaryButton(
                 if (loading) {
                     Modifier.semantics {
                         contentDescription = text
-                        stateDescription = "In progress"
+                        stateDescription = loadingStateDescription
+                        loadingOnClickLabel?.let { label ->
+                            onClick(label = label, action = null)
+                        }
                     }
                 } else {
                     Modifier

@@ -1100,7 +1100,7 @@ private fun GeneratedFace(
                 PendingTokenClaimNotice(manualCheckResult)
             }
             // Detail rows: Fee -> Unit -> Fiat (sat-only) -> Mint (iOS order).
-            Column(modifier = Modifier.fillMaxWidth()) {
+            com.cashu.me.ui.components.DetailRowGroup {
                 formatSendEcashFee(result.fee, unit)?.let { feeLabel ->
                     com.cashu.me.ui.components.InspectorRow(
                         label = "Fee",

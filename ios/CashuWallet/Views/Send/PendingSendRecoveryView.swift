@@ -276,24 +276,22 @@ struct PendingSendRecoveryView: View {
             }
 
             VStack(spacing: 0) {
-                if let sent = sentDate(of: send) {
-                    PaymentDetailTextRow(label: "Date", value: sent.formatted(date: .abbreviated, time: .shortened))
-                }
-                PaymentDetailTextRow(label: "Mint", value: mintName)
-                if let token = send.token {
-                    // The receipts' way with an opaque value: the fixed short
-                    // cut, and a tap copies all of it.
-                    PaymentMetadataRow(
-                        label: "Token", value: PaymentRequestDecoder.middleTruncated(token),
-                        symbol: "doc.on.doc", hint: "Copies the ecash token to clipboard"
-                    ) { copy(token) }
+                DetailRowGroup {
+                    PaymentDetailTextRow(label: "Mint", value: mintName)
+                    if let token = send.token {
+                        // The receipts' way with an opaque value: the fixed short
+                        // cut, and a tap copies all of it.
+                        PaymentMetadataRow(
+                            label: "Token", value: PaymentRequestDecoder.middleTruncated(token),
+                            symbol: "doc.on.doc", hint: "Copies the ecash token to clipboard"
+                        ) { copy(token) }
+                    }
                 }
 
                 if send.id == shownSend?.id {
                     noticeLine
                 }
             }
-            .padding(.horizontal, 4)
         }
     }
 
@@ -396,8 +394,10 @@ struct PendingSendRecoveryView: View {
             )
             .frame(minHeight: 220, alignment: .top)
         } details: {
-            PaymentDetailTextRow(label: "Mint", value: mintName)
-                .padding(.horizontal, 24)
+            DetailRowGroup {
+                PaymentDetailTextRow(label: "Mint", value: mintName)
+            }
+            .padding(.horizontal)
         } footer: {
             Button("Check Again") { Task { await resolve() } }
                 .flatSheetSecondaryButton()
@@ -420,12 +420,6 @@ struct PendingSendRecoveryView: View {
 
     private var mintName: String {
         MintInfo.displayName(for: recovery.mintURL, in: walletManager.mints)
-    }
-
-    /// History holds the send under its operation ID, which is all that says
-    /// when this ecash left.
-    private func sentDate(of send: PendingSend) -> Date? {
-        walletManager.transactions.first { $0.sagaId == send.id }?.date
     }
 
     private func formatted(_ amount: UInt64) -> String {

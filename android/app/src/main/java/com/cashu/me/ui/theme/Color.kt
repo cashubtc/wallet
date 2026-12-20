@@ -127,6 +127,11 @@ data class CashuColors(
     // to the glyphs. Dark mode carries systemOrange itself.
     val cautionText: Color,
     val canvasDivider: Color,
+    // The hairline between rows in a DetailRowGroup, as iOS draws
+    // `Color(.separator)` between its grouped rows. See-through ink, so the
+    // one colour reads on the box's canvas fill and on its sheet fill alike,
+    // where `outlineVariant` all but vanishes on the lighter grey.
+    val detailRowDivider: Color,
     val compactSheetContainer: Color,
     // The dim behind a bottom sheet; every `ModalBottomSheet` passes it as
     // `scrimColor`. Material's default is black at 32% in both themes, which
@@ -153,6 +158,7 @@ internal val LightCashuColors = CashuColors(
     onReceivedContainer = Color(0xFF0B5227),
     cautionText = LightInkColorScheme.onSurface,
     canvasDivider = Color(0xFFEBEBEB),
+    detailRowDivider = Color.Black.copy(alpha = 0.20f),
     compactSheetContainer = Color(0xFFF7F7F7),
     sheetScrim = Color.Black.copy(alpha = 0.20f),
     tabBarFill = Color(0xFFFCFCFC),
@@ -173,6 +179,7 @@ internal val DarkCashuColors = CashuColors(
     // systemOrange, 10.2:1 on the canvas.
     cautionText = Color(0xFFFF9F0A),
     canvasDivider = Color(0xFF262626),
+    detailRowDivider = Color.White.copy(alpha = 0.15f),
     compactSheetContainer = Color(0xFF141414),
     sheetScrim = Color.Black.copy(alpha = 0.32f),
     tabBarFill = Color(0xFF1C1C1E),

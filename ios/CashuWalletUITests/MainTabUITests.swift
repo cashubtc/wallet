@@ -506,11 +506,19 @@ final class ActivityDetailUITests: XCTestCase {
             XCTAssertTrue(row.waitUntilEnabledAndHittable(timeout: 5))
             row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let isRequest = id == "reusable-invoice" || id.hasPrefix("cashu-request")
-            XCTAssertTrue(app.staticTexts[isRequest ? "Created" : "Status"].waitForExistence(timeout: 5))
+            if isRequest {
+                // Requests list their facts as grouped rows and end with Request details.
+                XCTAssertTrue(app.buttons["cashu.history.details"].waitForExistence(timeout: 5))
+                XCTAssertFalse(app.staticTexts["Created"].exists)
+            } else {
+                XCTAssertTrue(app.staticTexts["Status"].waitForExistence(timeout: 5))
+            }
             if !isRequest { XCTAssertTrue(app.staticTexts["Date"].exists) }
             if id.hasPrefix("cashu-request") {
                 XCTAssertTrue(app.buttons["New Request"].isHittable)
-                XCTAssertTrue(app.buttons["Amount"].isHittable)
+                // The fixtures ask for any amount, so the row reads as its action.
+                XCTAssertTrue(app.buttons["Set an amount"].isHittable)
+                XCTAssertFalse(app.staticTexts["Any amount"].exists)
             }
             if id == "reusable-invoice" || id == "cashu-request-received" || id == "cashu-request-usd" {
                 let total = app.descendants(matching: .any).matching(identifier: "Total received").firstMatch
@@ -524,7 +532,7 @@ final class ActivityDetailUITests: XCTestCase {
             if ["paid-lightning", "sent-lightning", "received-ecash", "received-bitcoin"].contains(id) {
                 XCTAssertTrue(app.images["Completed"].exists)
             }
-            XCTAssertTrue(app.staticTexts["Mint"].exists)
+            XCTAssertTrue(app.descendants(matching: .any)["Mint"].firstMatch.exists)
             XCTAssertFalse(app.buttons["Close"].exists)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = id

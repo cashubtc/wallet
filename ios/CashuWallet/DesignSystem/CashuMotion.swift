@@ -28,7 +28,11 @@ enum CashuMotion {
     // MARK: Entrances and reflows
 
     /// A face, row or block arriving, or content reflowing around it.
-    static let reflow: Animation = .smooth(duration: 0.3)
+    static let reflow: Animation = .smooth(duration: reflowDuration)
+
+    /// `reflow`'s length, for a fade drawn by hand on a frame clock (the
+    /// Nearby radar's sweep) so it keeps time with the page around it.
+    static let reflowDuration: TimeInterval = 0.3
 
     /// A content-fit sheet resizing across a step change.
     static func stepResize(duration: Double) -> Animation {
@@ -60,4 +64,16 @@ enum CashuMotion {
     /// The confirmation toast sliding in, and fading out.
     static let toastEnter: Animation = .spring(response: 0.38, dampingFraction: 0.9)
     static let toastExit: Animation = .easeOut(duration: 0.14)
+
+    // MARK: Nearby
+
+    /// Something waiting to be found, breathing: the dot beside "Visible
+    /// nearby". One beat is Android's `CashuMotion.WaitingPulseMs`.
+    static let waitingPulse: Animation = .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
+
+    /// The emoji check's emojis arriving one after another.
+    static let emojiEntrance: Animation = .spring(response: 0.42, dampingFraction: 0.78)
+
+    /// The emojis pulled to the centre once the payer confirms they match.
+    static let emojiGather: Animation = .spring(response: 0.5, dampingFraction: 0.86)
 }

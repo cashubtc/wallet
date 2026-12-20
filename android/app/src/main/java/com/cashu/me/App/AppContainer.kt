@@ -15,6 +15,7 @@ import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.NwcManager
 import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
+import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
 import com.cashu.me.Core.Platform.AndroidConnectivityObserver
 import com.cashu.me.Core.Platform.WalletDatabasePathManager
 import com.cashu.me.Core.PriceService
@@ -86,6 +87,12 @@ class AppContainer(
         context = appContext,
         walletManager = walletManager,
         requestStore = cashuRequestStore,
+    )
+    val bitchatPaymentCoordinator = BitchatPaymentCoordinator(
+        context = appContext,
+        walletManager = walletManager,
+        requestStore = cashuRequestStore,
+        secureStorage = secureStorage,
     )
 
     init {
