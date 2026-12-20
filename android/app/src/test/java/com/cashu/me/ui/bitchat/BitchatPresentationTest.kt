@@ -12,6 +12,7 @@ import com.cashu.me.bitchat.store.RememberedBitchatPeer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -105,6 +106,16 @@ class BitchatPresentationTest {
         assertTrue(outer.all { o -> inner.all { gap(o, it) >= BitchatPresentation.CrossRingGapDegrees - 0.001f } })
         for (i in outer.indices) for (j in outer.indices) if (i != j) assertTrue(gap(outer[i], outer[j]) >= 42f - 0.001f)
         assertEquals(all, BitchatPresentation.radarPlacements(busy.reversed()))
+    }
+
+    @Test
+    fun `a radar ping fades with the sweep and is gone once it has faded`() {
+        val full = BitchatPresentation.radarPing(20f)
+        val half = BitchatPresentation.radarPing(20f, strength = 0.5f)
+        assertEquals(full.envelope * 0.5f, half.envelope, 1e-5f)
+        // The ring keeps its place as it fades; only its strength drops.
+        assertEquals(full.ring, half.ring, 1e-5f)
+        assertSame(RadarPing.None, BitchatPresentation.radarPing(20f, strength = 0f))
     }
 
     @Test

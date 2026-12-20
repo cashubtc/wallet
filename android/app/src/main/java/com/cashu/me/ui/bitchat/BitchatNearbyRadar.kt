@@ -3,17 +3,15 @@ package com.cashu.me.ui.bitchat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,8 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -55,6 +54,8 @@ import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.ui.components.NameMonogram
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.nearbySizeSpec
+import com.cashu.me.ui.theme.nearbySpec
 import com.cashu.me.ui.theme.rememberReducedMotion
 import kotlin.math.cos
 import kotlin.math.min
@@ -103,8 +104,8 @@ private val PingRingStroke = 1.dp
 /** Where previews and screenshots catch the sweep: just past one o'clock. */
 private const val StillSweepDegrees = 300f
 
-/** The radar's springs: arrivals, departures, the crowded shrink and the dim. */
-private fun <T> radarSpring() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+/** Built once: the rings are drawn every frame the sweep turns. */
+private val HairlineStroke = Stroke(Stroke.HairlineWidth)
 
 /**
  * The picture above what was found: two hairline rings around you (a dot
@@ -141,7 +142,7 @@ internal fun BitchatNearbyRadar(
     val showSweep = sweeping && connectingRequestId == null
     val sweepAlpha = remember { Animatable(if (showSweep) 1f else 0f) }
     LaunchedEffect(showSweep) {
-        sweepAlpha.animateTo(if (showSweep) 1f else 0f, radarSpring())
+        sweepAlpha.animateTo(if (showSweep) 1f else 0f, nearbySpec())
     }
 
     // Degrees clockwise from three o'clock, the way the placements and the
@@ -171,43 +172,51 @@ internal fun BitchatNearbyRadar(
             .clearAndSetSemantics { contentDescription = summary },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = min(size.width, size.height) / 2f
-            val outer = radius * RingFractions.last()
-            val visibility = sweepAlpha.value
-            if (sweeping && visibility > 0f) {
-                val edge = sweep.floatValue
-                rotate(edge) {
-                    // Fraction 1 of the gradient is the edge; the wedge falls
-                    // off with the square of the distance behind it.
-                    val tail = 1f - SweepTrailDegrees / 360f
-                    val stops = arrayOf(
-                        0f to Color.Transparent,
-                        tail to Color.Transparent,
-                        (1f - 0.75f * (1f - tail)) to ink.copy(alpha = SweepEdgeAlpha * 0.0625f * visibility),
-                        (1f - 0.5f * (1f - tail)) to ink.copy(alpha = SweepEdgeAlpha * 0.25f * visibility),
-                        (1f - 0.25f * (1f - tail)) to ink.copy(alpha = SweepEdgeAlpha * 0.5625f * visibility),
-                        1f to ink.copy(alpha = SweepEdgeAlpha * visibility),
-                    )
-                    drawCircle(
-                        brush = Brush.sweepGradient(*stops, center = center),
-                        radius = outer,
-                    )
-                    drawLine(
-                        color = ink.copy(alpha = SweepLineAlpha * visibility),
-                        start = center,
-                        end = Offset(center.x + outer, center.y),
-                        strokeWidth = Stroke.HairlineWidth,
-                    )
+        Spacer(
+            modifier = Modifier.fillMaxSize().drawWithCache {
+                val radius = min(size.width, size.height) / 2f
+                val outer = radius * RingFractions.last()
+                // Built once per size and ink; the fade is applied as alpha
+                // when drawing, so a turning sweep allocates nothing.
+                // Fraction 1 of the gradient is the edge; the wedge falls off
+                // with the square of the distance behind it.
+                val tail = 1f - SweepTrailDegrees / 360f
+                val sweepBrush = Brush.sweepGradient(
+                    0f to Color.Transparent,
+                    tail to Color.Transparent,
+                    (1f - 0.75f * (1f - tail)) to ink.copy(alpha = SweepEdgeAlpha * 0.0625f),
+                    (1f - 0.5f * (1f - tail)) to ink.copy(alpha = SweepEdgeAlpha * 0.25f),
+                    (1f - 0.25f * (1f - tail)) to ink.copy(alpha = SweepEdgeAlpha * 0.5625f),
+                    1f to ink.copy(alpha = SweepEdgeAlpha),
+                    center = size.center,
+                )
+                val sweepLine = ink.copy(alpha = SweepLineAlpha)
+                val halo = ink.copy(alpha = CentreHaloAlpha)
+                val haloRadius = CentreHaloSize.toPx() / 2f
+                val dotRadius = CentreDotSize.toPx() / 2f
+                onDrawBehind {
+                    val visibility = sweepAlpha.value
+                    if (sweeping && visibility > 0f) {
+                        rotate(sweep.floatValue) {
+                            drawCircle(brush = sweepBrush, radius = outer, alpha = visibility)
+                            drawLine(
+                                color = sweepLine,
+                                start = center,
+                                end = Offset(center.x + outer, center.y),
+                                strokeWidth = Stroke.HairlineWidth,
+                                alpha = visibility,
+                            )
+                        }
+                    }
+                    RingFractions.forEach { fraction ->
+                        drawCircle(color = ringColor, radius = radius * fraction, style = HairlineStroke)
+                    }
+                    // You: a dot in a soft halo where the sweep turns from.
+                    drawCircle(color = halo, radius = haloRadius)
+                    drawCircle(color = ink, radius = dotRadius)
                 }
-            }
-            RingFractions.forEach { fraction ->
-                drawCircle(color = ringColor, radius = radius * fraction, style = Stroke(Stroke.HairlineWidth))
-            }
-            // You: a dot in a soft halo where the sweep turns from.
-            drawCircle(color = ink.copy(alpha = CentreHaloAlpha), radius = CentreHaloSize.toPx() / 2f)
-            drawCircle(color = ink, radius = CentreDotSize.toPx() / 2f)
-        }
+            },
+        )
 
         RadarNodeLayer(
             placements = placements,
@@ -220,8 +229,7 @@ internal fun BitchatNearbyRadar(
                 } else {
                     // How far the sweep has gone past this phone, clockwise.
                     val behind = ((sweep.floatValue - placement.angleDegrees) % 360f + 360f) % 360f
-                    val ping = BitchatPresentation.radarPing(behind)
-                    ping.copy(envelope = ping.envelope * sweepAlpha.value)
+                    BitchatPresentation.radarPing(behind, strength = sweepAlpha.value)
                 }
             },
         )
@@ -279,7 +287,7 @@ private fun RadarNodeLayer(
                         if (reducedMotion) {
                             position.snapTo(target)
                         } else {
-                            position.animateTo(target, radarSpring())
+                            position.animateTo(target, nearbySpec())
                         }
                     }
                     RadarNode(
@@ -344,17 +352,17 @@ private fun RadarNode(
     val appear = remember { Animatable(if (arrivesAtOnce) 1f else 0f) }
     LaunchedEffect(leaving) {
         if (leaving) {
-            appear.animateTo(0f, radarSpring())
+            appear.animateTo(0f, nearbySpec())
             onGone()
         } else {
-            appear.animateTo(1f, radarSpring())
+            appear.animateTo(1f, nearbySpec())
         }
     }
-    val dim by animateFloatAsState(if (dimmed) WaitingRowAlpha else 1f, radarSpring(), label = "radar-node-dim")
+    val dim by animateFloatAsState(if (dimmed) WaitingRowAlpha else 1f, nearbySpec(), label = "radar-node-dim")
     // Drawn at full size and scaled, so the shrink eases instead of snapping.
     val shrink by animateFloatAsState(
         if (crowded) CrowdedNodeAvatarSize / NodeAvatarSize else 1f,
-        radarSpring(),
+        nearbySpec(),
         label = "radar-node-size",
     )
     val ringColor = MaterialTheme.colorScheme.onSurface
@@ -376,22 +384,27 @@ private fun RadarNode(
                     scaleX = swell
                     scaleY = swell
                 }
-                .drawBehind {
-                    val current = ping()
-                    if (current.envelope > 0f) {
-                        val diameter = size.minDimension + PingRingStartGap.toPx() + PingRingSpread.toPx() * current.ring
-                        drawCircle(
-                            color = ringColor.copy(alpha = PingRingAlpha * current.envelope),
-                            radius = diameter / 2f,
-                            style = Stroke(width = PingRingStroke.toPx()),
-                        )
+                .drawWithCache {
+                    val ringStroke = Stroke(width = PingRingStroke.toPx())
+                    val startDiameter = size.minDimension + PingRingStartGap.toPx()
+                    val spread = PingRingSpread.toPx()
+                    onDrawBehind {
+                        val current = ping()
+                        if (current.envelope > 0f) {
+                            drawCircle(
+                                color = ringColor,
+                                radius = (startDiameter + spread * current.ring) / 2f,
+                                style = ringStroke,
+                                alpha = PingRingAlpha * current.envelope,
+                            )
+                        }
                     }
                 },
         )
         AnimatedVisibility(
             visible = !crowded,
-            enter = fadeIn(radarSpring()) + expandVertically(radarSpring()),
-            exit = fadeOut(radarSpring()) + shrinkVertically(radarSpring()),
+            enter = fadeIn(nearbySpec()) + expandVertically(nearbySizeSpec()),
+            exit = fadeOut(nearbySpec()) + shrinkVertically(nearbySizeSpec()),
         ) {
             val density = LocalDensity.current
             CompositionLocalProvider(

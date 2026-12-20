@@ -322,10 +322,13 @@ internal object BitchatPresentation {
      * passes). The ping rises over the first [RadarPingRiseDegrees] (about
      * 67 ms) instead of in one frame, then settles fast at first and slowly at
      * the end over [RadarPingWindowDegrees] (about 1 s). iOS draws the same
-     * ping (`NearbyPresentation.radarPing`).
+     * ping (`NearbyPresentation.radarPing`). [strength] scales the envelope as
+     * the sweep fades; outside the window, or at no strength, it is
+     * [RadarPing.None] and nothing is allocated.
      */
-    fun radarPing(behindDegrees: Float): RadarPing {
+    fun radarPing(behindDegrees: Float, strength: Float = 1f): RadarPing {
         if (behindDegrees.isNaN() || behindDegrees < 0f || behindDegrees >= RadarPingWindowDegrees) return RadarPing.None
+        if (strength <= 0f) return RadarPing.None
         val rise = if (behindDegrees < RadarPingRiseDegrees) {
             val left = 1f - behindDegrees / RadarPingRiseDegrees
             1f - left * left
@@ -333,7 +336,7 @@ internal object BitchatPresentation {
             1f
         }
         val remaining = 1f - behindDegrees / RadarPingWindowDegrees
-        return RadarPing(envelope = rise * remaining * remaining, ring = 1f - remaining * remaining)
+        return RadarPing(envelope = rise * remaining * remaining * strength, ring = 1f - remaining * remaining)
     }
 
     /** How long a ping lasts, in degrees of the sweep's turn. */

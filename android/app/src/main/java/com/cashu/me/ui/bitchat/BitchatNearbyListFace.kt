@@ -1,8 +1,6 @@
 package com.cashu.me.ui.bitchat
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +43,7 @@ import com.cashu.me.ui.components.NameMonogram
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.RowAvatarSize
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.nearbySpec
 
 /** The connecting spinner: the amount line's height, so the row never moves. */
 private val ConnectingIndicatorSize = 24.dp
@@ -234,7 +233,7 @@ internal fun BitchatReceiverRow(
 ) {
     val alpha by animateFloatAsState(
         targetValue = if (enabled) 1f else WaitingRowAlpha,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = nearbySpec(),
         label = "nearby-row-alpha",
     )
     val impersonated = BitchatPresentation.impersonatedName(request.trustState)

@@ -25,9 +25,19 @@ struct NearbyRadarView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// When the sweep last started fading out or back in.
-    @State private var sweepFade = RadarSweepFade.shown
+    @State private var sweepFade: RadarSweepFade
     /// The sweep has finished fading out, so the frame clock can rest.
-    @State private var sweepResting = false
+    @State private var sweepResting: Bool
+
+    init(requests: [NearbyPaymentRequest], scanning: Bool = true, focusedRequestId: String? = nil) {
+        self.requests = requests
+        self.scanning = scanning
+        self.focusedRequestId = focusedRequestId
+        // Opened while a phone is already connecting: the sweep starts away,
+        // as it would be had the radar watched the connection begin.
+        _sweepFade = State(initialValue: focusedRequestId == nil ? .shown : .hidden)
+        _sweepResting = State(initialValue: focusedRequestId != nil)
+    }
 
     private static let ringFractions: [CGFloat] = [0.5, 0.9]
     private static let maxWidth: CGFloat = 300
@@ -225,10 +235,11 @@ struct NearbyRadarView: View {
 
 /// The sweep's fade as a phone is connected to and back, on the clock the
 /// sweep already runs on, so the wedge and the pings fade together. Eases
-/// out over 0.3 s, as the page's reflow.
+/// out over the page's reflow length (`CashuMotion.reflowDuration`).
 private struct RadarSweepFade: Equatable {
-    static let duration: Double = 0.3
+    static let duration: Double = CashuMotion.reflowDuration
     static let shown = RadarSweepFade(start: .distantPast, from: 1, to: 1)
+    static let hidden = RadarSweepFade(start: .distantPast, from: 0, to: 0)
 
     let start: Date
     let from: Double
