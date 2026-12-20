@@ -54,7 +54,15 @@ struct SendView: View {
             // (the keypad's amount over the token's QR).
             ZStack {
                 if let sendRecovery {
-                    PendingSendRecoveryView(recovery: sendRecovery, onDone: { dismiss() }, onWorkingChanged: { isGenerating = $0 })
+                    PendingSendRecoveryView(recovery: sendRecovery, onDone: {
+                        // Blocked before sending: back to the keypad with the
+                        // amount kept, rather than closing Send.
+                        if sendRecovery.preventedNewSend {
+                            withAnimation(CashuMotion.reflow) { self.sendRecovery = nil }
+                        } else {
+                            dismiss()
+                        }
+                    }, onWorkingChanged: { isGenerating = $0 })
                 } else if let failure = tokenCreationFailure {
                     tokenCreationFailureView(failure)
                         .transition(AnyTransition.opacity.combined(with: .leavesInert))
@@ -1471,7 +1479,19 @@ struct UnifiedSendView: View {
 
                 Group {
                     if let sendRecovery {
-                        PendingSendRecoveryView(recovery: sendRecovery, onDone: onClose, onWorkingChanged: { isWorking = $0 })
+                        PendingSendRecoveryView(recovery: sendRecovery, onDone: {
+                            // Blocked before paying: back to the confirm step
+                            // with the destination and amount kept.
+                            if sendRecovery.preventedNewSend {
+                                withAnimation(CashuMotion.reflow) {
+                                    self.sendRecovery = nil
+                                    errorMessage = nil
+                                    step = .confirm
+                                }
+                            } else {
+                                onClose()
+                            }
+                        }, onWorkingChanged: { isWorking = $0 })
                     } else if let statusPhase = statusPhase ?? (isLoadingMeltQuote ? .processing : nil) {
                         // Single branch keeps the status screen's identity stable across
                         // processing → sent → failed, so PaymentStatusView owns the morph.

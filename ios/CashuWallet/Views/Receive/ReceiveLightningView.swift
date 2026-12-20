@@ -36,7 +36,20 @@ enum ReceiveMintSelection {
     }
 }
 
+/// The scroll body and pinned action report in either order. A partial height
+/// would give the sheet an intermediate stop on its way to the request.
+struct RequestSheetSize {
+    var body: CGFloat = 0
+    var action: CGFloat = 0
+
+    var height: CGFloat? {
+        guard body > 0, action > 0 else { return nil }
+        return body + action
+    }
+}
+
 struct ReceiveLightningView: View {
+    private let opensOnRequest: Bool
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
@@ -102,6 +115,7 @@ struct ReceiveLightningView: View {
     @State private var showUnitPicker = false
 
     init(quote: MintQuoteInfo? = nil) {
+        opensOnRequest = quote != nil
         _mintQuote = State(initialValue: quote)
         _selectedMethod = State(initialValue: quote?.paymentMethod ?? .bolt11)
         _isAmountless = State(initialValue: quote?.isAmountless ?? false)
@@ -117,8 +131,13 @@ struct ReceiveLightningView: View {
         walletManager.transactions.first { $0.quoteId == quote.id || $0.id == quote.id }
     }
 
-    @State private var requestContentHeight: CGFloat = 0
-    @State private var requestActionHeight: CGFloat = 0
+    @State private var requestSize = RequestSheetSize()
+
+    // A stored request opens compact. From the keypad or loading face, keep
+    // the current detent until we can animate directly to the measured one.
+    private var usesRequestDetent: Bool {
+        showsCompactRequest && (opensOnRequest || requestSize.height != nil)
+    }
 
     private var showsCompactRequest: Bool {
         mintQuote != nil && !isPaid && requestFailure == nil
@@ -375,15 +394,16 @@ struct ReceiveLightningView: View {
         .accessibilityIdentifier("receive-lightning-screen")
         .walletSheetSurface(fillsScreen: !showsCompactRequest)
         .contentFitDetent(
-            requestContentHeight + requestActionHeight,
-            enabled: showsCompactRequest,
+            requestSize.height ?? 0,
+            enabled: usesRequestDetent,
             estimate: 580,
             navigationBar: true,
+            stabilizeOpening: opensOnRequest,
             // Keypad to request is a step change, as in Send: the sheet moves
             // from full height to the request's height with the face swap.
             // Flipping `enabled` alone asks UIKit to snap off `.large`, which
             // it ignores, leaving the request on a full-height sheet.
-            step: showsCompactRequest,
+            step: usesRequestDetent,
             stepResize: SharedAxis.duration
         )
         .presentationDragIndicator(showsCompactRequest ? .visible : .automatic)
@@ -798,7 +818,7 @@ struct ReceiveLightningView: View {
                     }
                 }
             }
-            .contentFitMeasured { requestContentHeight = $0 }
+            .contentFitMeasured { requestSize.body = $0 }
 
             Button(action: { primaryAction(for: quote) }) {
                 Text(primaryActionTitle(for: quote))
@@ -811,7 +831,7 @@ struct ReceiveLightningView: View {
             .padding(.horizontal)
             .padding(.bottom, 16)
             .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { requestActionHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { requestSize.action = $0 }
         }
         .sheet(isPresented: $showTechnicalDetails) {
             if let request = CashuRequestStore.shared.intent(forQuoteId: quote.id) {

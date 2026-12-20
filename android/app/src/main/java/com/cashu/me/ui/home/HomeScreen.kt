@@ -116,6 +116,11 @@ internal object HomeActionAccessibility {
 
 internal const val PREPARING_WALLET_LABEL = "Preparing wallet…"
 
+internal fun shouldShowHomeNoActivityEmptyState(
+    hasMints: Boolean,
+    hasLoadedTransactions: Boolean,
+): Boolean = hasMints && hasLoadedTransactions
+
 internal data class HomePaymentActionAvailability(
     val isPreparingWallet: Boolean,
     val receiveEnabled: Boolean,
@@ -331,20 +336,31 @@ fun HomeScreen(
                         // sized from the measured header, not a hardcoded height.
                         val emptyHeight = (viewportHeight - pinnedTopDp - CashuTheme.spacing.section)
                             .coerceAtLeast(EMPTY_STATE_MIN_HEIGHT)
-                        EmptyState(
-                            icon = if (hasMints) Icons.Outlined.Inbox else Icons.Outlined.AccountBalance,
-                            title = if (hasMints) "No Activity Yet" else "Add a mint to get started",
-                            supporting = if (hasMints) "Your recent payments will show up here."
-                            else "Mints custody your ecash. Add one to begin.",
-                            actionLabel = if (!hasMints) "Add mint" else null,
-                            onAction = if (!hasMints) onAddMint else null,
-                            // Fades out as a wallet's first row fades in. iOS insets
-                            // Home's empty state 16pt more than History's.
-                            modifier = Modifier
-                                .animateItem()
-                                .height(emptyHeight)
-                                .padding(horizontal = CashuTheme.spacing.comfortable),
-                        )
+                        if (!hasMints || shouldShowHomeNoActivityEmptyState(
+                                hasMints = hasMints,
+                                hasLoadedTransactions = walletState.hasLoadedTransactions,
+                            )
+                        ) {
+                            EmptyState(
+                                icon = if (hasMints) Icons.Outlined.Inbox else Icons.Outlined.AccountBalance,
+                                title = if (hasMints) "No Activity Yet" else "Add a mint to get started",
+                                supporting = if (hasMints) "Your recent payments will show up here."
+                                else "Mints custody your ecash. Add one to begin.",
+                                actionLabel = if (!hasMints) "Add mint" else null,
+                                onAction = if (!hasMints) onAddMint else null,
+                                // Fades out as a wallet's first row fades in. iOS insets
+                                // Home's empty state 16pt more than History's.
+                                modifier = Modifier
+                                    .animateItem()
+                                    .height(emptyHeight)
+                                    .padding(horizontal = CashuTheme.spacing.comfortable),
+                            )
+                        } else {
+                            // Match iOS MainWalletView: keep the pre-load slot quiet until
+                            // the local transaction read finishes so returning wallets with
+                            // an empty cache never flash "No Activity Yet".
+                            Spacer(modifier = Modifier.height(emptyHeight))
+                        }
                     }
                 } else {
                     items(

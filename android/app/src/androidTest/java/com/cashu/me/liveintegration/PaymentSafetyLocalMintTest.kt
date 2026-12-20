@@ -107,6 +107,54 @@ class AbandonedReservationLocalMintTest : PaymentFixtureTest() {
         }
     }
 
+    /** A created, unclaimed token owns its own proofs and must not hold an abandoned melt reservation. */
+    @Test fun heldFundsRecoverWhileAnUnclaimedTokenIsOutstanding() = runBlocking {
+        val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "held-with-token-${UUID.randomUUID()}")
+        directory.mkdirs()
+        val path = File(directory, "wallet.sqlite").absolutePath
+        val seed = generateMnemonic()
+        val mint = mintUrl("controlled")
+        val db = PreparationFailureDatabase(path)
+        val repository = WalletRepository(seed, customWalletStore(db))
+        val gateway = CdkWalletGatewayImpl()
+        try {
+            repository.createWallet(MintUrl(mint), CurrencyUnit.Sat, null)
+            val source = repository.getWallet(MintUrl(mint), CurrencyUnit.Sat)
+            try {
+                val deposit = source.mintQuote(PaymentMethod.Bolt11, Amount(131072uL), null, null)
+                call("$root/pay/controlled", "POST", buildJsonObject { put("invoice", deposit.request) })
+                kotlinx.coroutines.withTimeout(8000) {
+                    while (source.checkMintQuote(deposit.id).state != QuoteState.PAID) delay(50)
+                }
+                source.mint(deposit.id, SplitTarget.None, null)
+                val quote = source.meltQuote(PaymentMethod.Bolt11, invoice(100000), null, null)
+                db.rejectMelt = true
+                assertTrue(runCatching { source.prepareMelt(quote.id) }.isFailure)
+                assertEquals(101000uL, source.totalReservedBalance().value)
+            } finally { source.close() }
+            repository.close()
+            db.close()
+            gateway.openWalletRepository(seed, path)
+            assertEquals(30072L, gateway.totalBalance(mint))
+            val token = gateway.sendEcashToken(21, null, null, mint).token
+            val operation = gateway.listPendingSendOperationIds(mint).single()
+            assertEquals(1L, gateway.recoverIncompleteSagas(mint).compensated)
+            assertEquals(131051L, gateway.totalBalance(mint))
+            // The token is still the recipient's to claim.
+            assertEquals(listOf(operation), gateway.listPendingSendOperationIds(mint))
+            val receiver = wallet("controlled")
+            assertEquals(21L, receiver.receive(token))
+            val rest = gateway.sendEcashToken(131051, null, null, mint)
+            assertEquals(131051L, receiver.receive(rest.token))
+            assertEquals(0L, gateway.totalBalance(mint))
+        } finally {
+            gateway.closeWalletRepository()
+            repository.close()
+            db.close()
+            directory.deleteRecursively()
+        }
+    }
+
     private class PreparationFailureDatabase(path: String) : WalletSqliteDatabase(path) {
         var rejectMelt = false
         override suspend fun addSaga(sagaJson: String) {
@@ -453,6 +501,59 @@ class PaymentSafetyLocalMintTest : PaymentFixtureTest() {
         assertEquals(21, sender.gateway.revokePendingSend(sender.url, operation))
         expectError("spent", "already", "11001") { receiver.receive(token) }
         assertEquals(100, receiver.receive(sender.send(100).token))
+    }
+
+    @Test fun interruptedSendPreparationDoesNotBlockTheNextSend() = runBlocking {
+        val payer = wallet("controlled")
+        val receiver = wallet("controlled")
+        payer.fund()
+        // The app was killed between preparing and confirming a send: its saga
+        // stays in proofs_reserved and holds the inputs.
+        payer.withNativeQuote { native, _ ->
+            native.prepareSend(Amount(21uL), org.cashudevkit.SendOptions(
+                memo = null, conditions = null, amountSplitTarget = SplitTarget.None,
+                sendKind = org.cashudevkit.SendKind.OnlineExact, includeFee = false, useP2bk = false,
+                maxProofs = null, metadata = emptyMap(), p2pkSigningKeys = emptyList(),
+                p2pkLockedProofSendMode = org.cashudevkit.P2pkLockedProofSendMode.SWAP,
+            ))
+        }
+        val sent = payer.send(30)
+        assertEquals(30L, receiver.receive(sent.token))
+        assertEquals(70L, payer.balance())
+        // Only the new token remains outstanding; the interrupted reservation was compensated.
+        assertEquals(1, payer.gateway.listPendingSendOperationIds(payer.url).size)
+    }
+
+    @Test fun restoreWaitsForUnclaimedEcashAndNamesIt() = runBlocking {
+        val sender = wallet("controlled")
+        val receiver = wallet("controlled")
+        sender.fund()
+        val token = sender.send(21).token
+        val operation = sender.gateway.listPendingSendOperationIds(sender.url).single()
+        val blocked = runCatching { sender.gateway.restoreMint(sender.url) }.exceptionOrNull()
+        assertTrue("Unexpected restore outcome: $blocked", blocked is com.cashu.me.Core.CDK.MintRestoreBlockedByPendingEcash)
+        blocked as com.cashu.me.Core.CDK.MintRestoreBlockedByPendingEcash
+        assertEquals(listOf(operation), blocked.operationIds)
+        assertEquals("sat", blocked.unit)
+        // The barrier held: the token is intact and still claimable.
+        assertEquals(79L, sender.balance())
+        assertEquals(21L, receiver.receive(token))
+        assertTrue(sender.gateway.checkPendingSendClaimed(sender.url, operation))
+        // Once nothing is outstanding the restore runs.
+        sender.gateway.restoreMint(sender.url)
+        assertEquals(79L, sender.balance())
+    }
+
+    @Test fun restoreRunsOnceUnclaimedEcashIsReclaimed() = runBlocking {
+        val sender = wallet("controlled")
+        val receiver = wallet("controlled")
+        sender.fund()
+        val token = sender.send(21).token
+        val operation = sender.gateway.listPendingSendOperationIds(sender.url).single()
+        assertEquals(21L, sender.gateway.revokePendingSend(sender.url, operation))
+        sender.gateway.restoreMint(sender.url)
+        assertEquals(100L, sender.balance())
+        expectError("spent", "already", "11001") { receiver.receive(token) }
     }
 
     @Test fun zeroFeeReceivePreviewMatchesRedemption() = runBlocking {

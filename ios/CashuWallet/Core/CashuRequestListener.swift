@@ -689,7 +689,7 @@ final class CashuRequestListener: ObservableObject {
         AppLogger.wallet.notice(
             "CashuRequestListener: payment held for approval resource=\(WalletOperationCoordinator.privacySafeIdentifier(mintUrl), privacy: .public) reason=\(reason, privacy: .public)"
         )
-        await walletManager.loadTransactions()
+        await walletManager.loadTransactions(includeRemoteObservations: false)
         return clientSlot.owns(generation) ? .held : .stale
     }
 
@@ -772,7 +772,7 @@ final class CashuRequestListener: ObservableObject {
     private func refreshTransactionsAfterHeldPaymentChange() async {
         guard workGate.begin() else { return }
         defer { workGate.end() }
-        await walletManager?.loadTransactions()
+        await walletManager?.loadTransactions(includeRemoteObservations: false)
     }
 
     private func proofsTotalAmount(_ proofs: [[String: Any]]) -> UInt64 {

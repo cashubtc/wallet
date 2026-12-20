@@ -409,6 +409,7 @@ struct PaymentDetailContent<Hero: View, Details: View>: View {
 struct ActivityDetailSheet<Content: View>: View {
     let title: String
     var contentHeight: CGFloat = 0
+    var openingEstimate: CGFloat? = nil
     var fitsContent = false
     var onShare: (() -> Void)?
     @ViewBuilder var content: () -> Content
@@ -435,7 +436,10 @@ struct ActivityDetailSheet<Content: View>: View {
                 }
         }
         .walletSheetSurface(fillsScreen: !fitsContent)
-        .contentFitDetent(contentHeight, enabled: fitsContent, estimate: 500, navigationBar: true)
+        .contentFitDetent(
+            contentHeight, enabled: fitsContent, estimate: openingEstimate ?? 500,
+            navigationBar: true, stabilizeOpening: openingEstimate != nil
+        )
         .presentationDragIndicator(.visible)
         .accessibilityAction(.escape) { dismiss() }
     }

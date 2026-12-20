@@ -72,6 +72,9 @@ object WalletErrorMessages {
         if (error is org.cashudevkit.FfiException.PaymentRequestDeliveryFailed) {
             return WalletMessage("The delivery outcome is uncertain. Check the pending send before paying again.", WalletMessageSeverity.Caution, isTerminal = true)
         }
+        if (error is com.cashu.me.Core.CDK.MintRestoreBlockedByPendingEcash) {
+            return WalletMessage(error.message.orEmpty(), WalletMessageSeverity.Caution)
+        }
         if (error is MintTransferException) return transferMessage(error)
         if (error is com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
             // Unresolved: the funds are held until the mint answers, so the

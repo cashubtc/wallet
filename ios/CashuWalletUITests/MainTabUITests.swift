@@ -428,6 +428,32 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Tapped Try Again"].waitForExistence(timeout: 5))
     }
 
+    func testOpeningQRSheets() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "activity", "CI_INTEGRATION_TEST": "1",
+                                 "UITEST_RECEIVE_QUOTE": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        for id in ["pending-ecash", "unfunded-bitcoin"] {
+            let row = app.buttons[id]
+            XCTAssertTrue(row.waitUntilEnabledAndHittable(timeout: 10))
+            row.tap()
+            let copy = app.buttons[id == "pending-ecash" ? "Copy token" : "Copy Address"]
+            XCTAssertTrue(copy.waitUntilEnabledAndHittable(timeout: 5))
+            if id == "pending-ecash" {
+                XCTAssertTrue(app.buttons["cashu.history.manage-pending-send"].exists)
+                XCTAssertTrue(app.buttons["Share"].isHittable)
+                XCTAssertTrue(app.descendants(matching: .any)["cashu.history.payment-code"].firstMatch.exists)
+            } else {
+                XCTAssertTrue(app.buttons["Address"].isHittable)
+            }
+            dismissReceipt(in: app)
+        }
+    }
+
     func testDepositReceiptKeepsItsQROnlyUntilMoneyIsSeen() {
         continueAfterFailure = false
         let app = XCUIApplication()

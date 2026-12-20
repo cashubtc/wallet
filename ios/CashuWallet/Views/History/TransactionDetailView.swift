@@ -102,6 +102,9 @@ struct TransactionDetailView: View {
         ActivityDetailSheet(
             title: transaction.displayTitle(mints: walletManager.mints),
             contentHeight: contentHeight,
+            // The QR, amount, receipt rows and actions already fill most
+            // of the screen before the scroll view reports its natural size.
+            openingEstimate: showsQR && transaction.kind == .ecash ? 750 : nil,
             fitsContent: !usesAdaptiveQR,
             onShare: showsQR ? { showShareSheet = true } : nil
         ) {

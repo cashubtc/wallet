@@ -82,5 +82,23 @@ class IOSInfraRerunTests(unittest.TestCase):
         self.assertFalse(rerun)
 
 
+class IOSInfraRerunSupersededTests(unittest.TestCase):
+    RUN = {"id": 10, "created_at": "2026-12-17T14:57:28Z"}
+
+    def test_not_superseded_when_run_is_latest(self):
+        branch_runs = [
+            self.RUN,
+            {"id": 9, "created_at": "2026-12-17T14:57:17Z"},
+        ]
+        self.assertFalse(MODULE.is_superseded(self.RUN, branch_runs))
+
+    def test_superseded_when_newer_run_exists(self):
+        branch_runs = [
+            {"id": 11, "created_at": "2026-12-17T15:30:00Z"},
+            self.RUN,
+        ]
+        self.assertTrue(MODULE.is_superseded(self.RUN, branch_runs))
+
+
 if __name__ == "__main__":
     unittest.main()

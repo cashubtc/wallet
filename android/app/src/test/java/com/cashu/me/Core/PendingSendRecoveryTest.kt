@@ -26,6 +26,7 @@ class PendingSendRecoveryTest {
         assertEquals("test-token", failure.sends.single().token)
         assertFalse(failure.toString().contains("test-token"))
         assertEquals(listOf("send-1"), failure.operationIds)
+        assertTrue(failure.preventedNewSend)
     }
 
     @Test fun failureAfterTokenCreationAndRepeatedRetryPrepareOnlyOnce() = runBlocking {
@@ -44,6 +45,8 @@ class PendingSendRecoveryTest {
             }.exceptionOrNull() as PendingSendRecovery
             assertEquals(SendRecoveryOutcome.Pending, failure.outcome)
             assertEquals(listOf("send-1"), failure.operationIds)
+            // The second round is stopped by the preflight; only the first attempted a send.
+            assertEquals(it == 1, failure.preventedNewSend)
         }
         assertEquals(1, prepares)
     }
@@ -73,6 +76,7 @@ class PendingSendRecoveryTest {
         assertEquals(SendRecoveryOutcome.Completed, failure.outcome)
         assertEquals(listOf("delivered"), failure.operationIds)
         assertTrue(failure.walletMessage.isTerminal)
+        assertFalse(failure.preventedNewSend)
     }
 
     @Test fun failedPreflightReadNeverPrepares() = runBlocking {
@@ -80,6 +84,7 @@ class PendingSendRecoveryTest {
             performRecoverableSend(context, { error("database") }, {}) { fail("Must not prepare") }
         }.exceptionOrNull() as PendingSendRecovery
         assertEquals(SendRecoveryOutcome.Unverified, failure.outcome)
+        assertTrue(failure.preventedNewSend)
     }
 
     @Test fun recoveryFailureRetainsPreparedOperation() = runBlocking {
@@ -90,6 +95,7 @@ class PendingSendRecoveryTest {
         }.exceptionOrNull() as PendingSendRecovery
         assertEquals(SendRecoveryOutcome.Unverified, failure.outcome)
         assertEquals(listOf("uncertain"), failure.operationIds)
+        assertFalse(failure.preventedNewSend)
     }
 
     @Test fun failedPostRecoveryReadRetainsPreparedOperation() = runBlocking {
@@ -101,6 +107,7 @@ class PendingSendRecoveryTest {
         }.exceptionOrNull() as PendingSendRecovery
         assertEquals(SendRecoveryOutcome.Unverified, failure.outcome)
         assertEquals(listOf("uncertain"), failure.operationIds)
+        assertFalse(failure.preventedNewSend)
     }
 
     @Test fun successfulSendDoesNotRunRecovery() = runBlocking {
@@ -116,12 +123,14 @@ class PendingSendRecoveryTest {
         assertTrue(failure is CancellationException)
     }
     private val operationId = "11111111-1111-4111-8111-111111111111"
-    private fun saga(unit: String = "sat", state: String = "token_created", token: String = "\"test-token\"") =
-        """{"id":"$operationId","kind":"send","mint_url":"https://mint.example","unit":"$unit",
+    private val secondOperationId = "22222222-2222-4222-8222-222222222222"
+    private fun saga(id: String = operationId, unit: String = "sat", state: String = "token_created", token: String = "\"test-token\"") =
+        """{"id":"$id","kind":"send","mint_url":"https://mint.example","unit":"$unit",
            "amount":21,"state":{"type":"send","state":"$state"},"data":{"kind":"send","data":{"token":$token}}}"""
 
     @Test fun persistedPendingTokenIsRecoveredAfterReopening() {
-        val result = resolvePendingSendRecovery(context, context.mintUrl, listOf(saga()), listOf(operationId), transactions = emptyMap())
+        val targeted = PendingSendRecovery(context.mintUrl, context.unit, listOf(operationId))
+        val result = resolvePendingSendRecovery(targeted, context.mintUrl, listOf(saga()), listOf(operationId), transactions = emptyMap())
         assertEquals(SendRecoveryOutcome.Pending, result.outcome)
         assertEquals(listOf(PendingSend(operationId, 21, "test-token")), result.sends)
     }
@@ -141,7 +150,8 @@ class PendingSendRecoveryTest {
     }
 
     @Test fun missingTokenPreviewStillOffersReclaim() {
-        val result = resolvePendingSendRecovery(context, context.mintUrl, listOf(saga(token = "null")), listOf(operationId), transactions = emptyMap())
+        val targeted = PendingSendRecovery(context.mintUrl, context.unit, listOf(operationId))
+        val result = resolvePendingSendRecovery(targeted, context.mintUrl, listOf(saga(token = "null")), listOf(operationId), transactions = emptyMap())
         assertEquals(SendRecoveryOutcome.Pending, result.outcome)
         assertEquals(operationId, result.sends.single().id)
         assertNull(result.sends.single().token)
@@ -157,6 +167,43 @@ class PendingSendRecoveryTest {
         }
     }
 
+    @Test fun unclaimedPendingSendAllowsNewSendOnPreflight() {
+        val txId = requireNotNull(SagaTransactionId.transactionIdHex(operationId))
+        val result = resolvePendingSendRecovery(
+            context, context.mintUrl,
+            listOf(saga()), listOf(operationId),
+            transactions = mapOf(txId to TransactionStatus.Pending),
+        )
+        assertEquals(SendRecoveryOutcome.Returned, result.outcome)
+        assertTrue(result.sends.isEmpty())
+        assertTrue(result.operationIds.isEmpty())
+    }
+
+    @Test fun unclaimedPendingSendDoesNotMaskUnverifiedSaga() {
+        val result = resolvePendingSendRecovery(
+            context, context.mintUrl,
+            listOf(saga(id = operationId), saga(id = secondOperationId, state = "proofs_reserved")),
+            listOf(operationId),
+            transactions = emptyMap(),
+        )
+        assertEquals(SendRecoveryOutcome.Unverified, result.outcome)
+        assertEquals(listOf(secondOperationId), result.operationIds)
+        assertTrue(result.sends.isEmpty())
+    }
+
+    @Test fun explicitlyTargetedPendingSendIsolatesFromOtherPendingSends() {
+        val targeted = PendingSendRecovery(context.mintUrl, context.unit, listOf(operationId))
+        val result = resolvePendingSendRecovery(
+            targeted, context.mintUrl,
+            listOf(saga(id = operationId, token = "\"token-1\""), saga(id = secondOperationId, token = "\"token-2\"")),
+            listOf(operationId, secondOperationId),
+            transactions = emptyMap(),
+        )
+        assertEquals(SendRecoveryOutcome.Pending, result.outcome)
+        assertEquals(listOf(PendingSend(operationId, 21, "token-1")), result.sends)
+        assertEquals(listOf(operationId), result.operationIds)
+    }
+
     @Test fun missingOrCorruptSagaCannotAuthorizeRetry() {
         val result = resolvePendingSendRecovery(context, context.mintUrl, emptyList(), listOf(operationId), transactions = emptyMap())
         assertEquals(SendRecoveryOutcome.Unverified, result.outcome)
@@ -165,4 +212,93 @@ class PendingSendRecoveryTest {
         }.isFailure)
     }
 
+    @Test fun interruptedPreparationIsRecoveredBeforeANewSend() = runBlocking {
+        // A send saga left in proofs_reserved or rolling_back by a killed app.
+        var recovers = 0
+        var inspections = 0
+        val result = performRecoverableSend(context, {
+            inspections++
+            assertTrue(it.isEmpty())
+            snapshot(if (recovers == 0) SendRecoveryOutcome.Unverified else SendRecoveryOutcome.Returned, listOf("stuck"))
+        }, { recovers++ }) { 21 }
+        assertEquals(21, result)
+        assertEquals(1, recovers)
+        assertEquals(2, inspections)
+    }
+
+    @Test fun preflightStillUnresolvedAfterRecoveryShowsTheRecheckedState() = runBlocking {
+        var recovers = 0
+        var inspections = 0
+        val failure = runCatching {
+            performRecoverableSend(context, {
+                inspections++
+                if (inspections == 1) snapshot(SendRecoveryOutcome.Unverified, listOf("stuck"))
+                else snapshot(SendRecoveryOutcome.Pending, listOf("send-1"))
+            }, { recovers++ }) { fail("Must not prepare") }
+        }.exceptionOrNull() as PendingSendRecovery
+        assertEquals(1, recovers)
+        assertEquals(SendRecoveryOutcome.Pending, failure.outcome)
+        assertEquals(listOf("send-1"), failure.operationIds)
+        assertTrue(failure.preventedNewSend)
+    }
+
+    @Test fun preflightRecoveryOrRecheckFailureFailsClosed() = runBlocking {
+        for (step in listOf("recover", "inspect")) {
+            var inspections = 0
+            val failure = runCatching {
+                performRecoverableSend(context, {
+                    inspections++
+                    if (inspections > 1) error("database")
+                    snapshot(SendRecoveryOutcome.Unverified, listOf("stuck"))
+                }, { if (step == "recover") error("offline") }) { fail("Must not prepare") }
+            }.exceptionOrNull() as PendingSendRecovery
+            assertEquals(step, SendRecoveryOutcome.Unverified, failure.outcome)
+            assertEquals(step, context.mintUrl, failure.mintUrl)
+            assertTrue(step, failure.preventedNewSend)
+        }
+    }
+
+    @Test fun preflightRecoveryCancellationIsNotConverted() = runBlocking {
+        val failure = runCatching {
+            performRecoverableSend(context, { snapshot(SendRecoveryOutcome.Unverified) }, { throw CancellationException("cancelled") }) {
+                fail("Must not prepare")
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+    }
+
+    @Test fun explicitTokenIsNotMaskedByAnUnrelatedStuckSend() {
+        val targeted = PendingSendRecovery(context.mintUrl, context.unit, listOf(operationId))
+        val txId = requireNotNull(SagaTransactionId.transactionIdHex(secondOperationId))
+        val result = resolvePendingSendRecovery(
+            targeted, context.mintUrl,
+            listOf(saga(id = operationId), saga(id = secondOperationId, state = "proofs_reserved")),
+            listOf(operationId),
+            transactions = mapOf(txId to TransactionStatus.Pending),
+        )
+        assertEquals(SendRecoveryOutcome.Pending, result.outcome)
+        assertEquals(listOf(PendingSend(operationId, 21, "test-token")), result.sends)
+        assertEquals(listOf(operationId), result.operationIds)
+    }
+
+    @Test fun explicitIdsStillRequireEveryPendingSendToHaveASaga() {
+        val targeted = PendingSendRecovery(context.mintUrl, context.unit, listOf(operationId))
+        val result = resolvePendingSendRecovery(
+            targeted, context.mintUrl, listOf(saga(id = operationId)), listOf(operationId, secondOperationId), transactions = emptyMap(),
+        )
+        assertEquals(SendRecoveryOutcome.Unverified, result.outcome)
+    }
+
+    @Test fun explicitlyChosenStuckSendStaysUnverified() {
+        val targeted = PendingSendRecovery(context.mintUrl, context.unit, listOf(secondOperationId))
+        val result = resolvePendingSendRecovery(
+            targeted, context.mintUrl,
+            listOf(saga(id = operationId), saga(id = secondOperationId, state = "rolling_back")),
+            listOf(operationId),
+            transactions = emptyMap(),
+        )
+        assertEquals(SendRecoveryOutcome.Unverified, result.outcome)
+        assertEquals(listOf(secondOperationId), result.operationIds)
+        assertTrue(result.sends.isEmpty())
+    }
 }

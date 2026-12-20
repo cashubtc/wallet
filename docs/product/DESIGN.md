@@ -325,11 +325,13 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   the fee is known to be zero, and stays for a fee above zero or one that
   couldn't be found (`docs/product/copy-guidance.md`, Zero-fee wording). A Lightning reserve shown as "Up to …" is an estimate and
   keeps its row.
-- *Pending ecash (2026-11-26).* Ecash that left the wallet and has not been
-  claimed holds back the next send or Cashu Request payment from the same mint,
-  and History reaches the same screen from "Manage pending ecash". It is Send's
-  Pending Ecash screen under a heading: "Pending Ecash" and one secondary line
-  saying when sending resumes, then the code on its white card, the compact
+- *Pending ecash (2026-11-26, updated 2026-12-18 & 2026-12-20).* Healthy unclaimed ecash
+  tokens do not block new sends or Cashu Request payments from the same mint.
+  This screen is shown when a send attempt fails after creating a token that
+  could not be reclaimed, when an unfinished or inconsistent send saga needs
+  verification before sending again, or from History's "Manage pending ecash".
+  It is Send's Pending Ecash screen under a heading: "Pending Ecash" and one
+  secondary line explaining how to check or reclaim it, then the code on its white card, the compact
   amount, Mint and a copyable Token row (no Date since 2026-12-20: the receipt
   in History has it), with two quiet actions pinned
   underneath: Check Status and Reclaim side by side (stacked at
@@ -351,6 +353,18 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   Send. Android writes the titles in sentence case, like its other send
   terminals. `PendingSendRecoveryView`
   (iOS) / `PendingSendRecoveryContent` (Android).
+  *Scope (2026-12-18).* Before blocking a new send, the wallet recovers an
+  interrupted earlier send once; the screen appears only if that send still
+  can't be confirmed. When it stopped a send before anything was sent, Done
+  (or the settled outcome's Done) returns to the amount or confirm step with
+  the input kept; after a real attempt it still closes the flow, so a second
+  try can't pay twice. Opened for one token (History, Recover deposit), the
+  screen judges only that token, never another send stuck at the same mint.
+  Recover deposit and mint restore still wait while ecash from that mint is
+  unclaimed (a restore would reset that token); the notice says so — "You
+  have unclaimed ecash from this mint. Reclaim it or wait until it's claimed,
+  then try again." — with a quiet "Manage pending ecash" under it that opens
+  this screen on those tokens.
 - Idle QR screens have no waiting clock, glow, or label. Active claim progress,
   actionable failures, expiry, and received totals remain. A failed Lightning
   Address claim offers Retry and never claims success before credit. Meaningful

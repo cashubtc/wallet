@@ -121,9 +121,7 @@ struct PendingSendRecoveryView: View {
                                     .font(.title2.weight(.semibold))
                                     .multilineTextAlignment(.center)
                                     .accessibilityAddTraits(.isHeader)
-                                Text(hasSeveralSends
-                                    ? "You can send from this mint again once these are claimed or reclaimed."
-                                    : "You can send from this mint again once this ecash is claimed or reclaimed.")
+                                Text(pendingSubtitle)
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
                                     .multilineTextAlignment(.center)
@@ -412,6 +410,11 @@ struct PendingSendRecoveryView: View {
     // MARK: - Facts
 
     private var hasSeveralSends: Bool { recovery.sends.count > 1 }
+    private var pendingSubtitle: String {
+        hasSeveralSends
+            ? "Check whether these have been claimed, or reclaim them back to your wallet."
+            : "Check whether this ecash has been claimed, or reclaim it back to your wallet."
+    }
     private var isSat: Bool { recovery.unit.lowercased() == "sat" }
     private var unitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: recovery.unit) }
 
