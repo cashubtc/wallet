@@ -358,8 +358,8 @@ internal fun BitchatVerifyFace(
     }
     val impersonated = BitchatPresentation.impersonatedName(request.trustState)
     // Once matched, as on the receiver's face: the title reads "Matched" and
-    // the prompt and both buttons fade out in place, so nothing moves before
-    // the pay step takes the sheet.
+    // the caution, the prompt and both buttons fade out in place, so nothing
+    // moves before the pay step takes the sheet.
     val promptAlpha by animateFloatAsState(if (matched) 0f else 1f, quietSpec(), label = "nearby-payer-prompt")
     Column(modifier = modifier.fillMaxSize().testTag("bitchatVerify")) {
         Column(
@@ -376,9 +376,14 @@ internal fun BitchatVerifyFace(
                 CheckTitle(text = if (done) BitchatCopy.Matched else BitchatCopy.CheckTitle)
             }
             impersonated?.let { saved ->
+                // Answered once matched: it fades with the prompt, keeping its
+                // place so nothing moves (iOS lets it go the same way).
                 CautionLine(
                     text = BitchatCopy.notTheSaved(saved),
-                    modifier = Modifier.padding(top = CashuTheme.spacing.snug),
+                    modifier = Modifier
+                        .padding(top = CashuTheme.spacing.snug)
+                        .graphicsLayer { alpha = promptAlpha }
+                        .then(if (matched) Modifier.clearAndSetSemantics { } else Modifier),
                 )
             }
             Spacer(Modifier.height(CashuTheme.spacing.default))

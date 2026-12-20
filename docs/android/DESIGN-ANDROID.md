@@ -505,8 +505,8 @@ like a port, make the Android-native choice instead.
     entrance on `successGrowSpec()` and the `Confirm` haptic; 2026-12-19). It
     is drawn in ink, `onSurface` with the mark cut out, not the payment
     green, since nothing has been paid yet (2026-12-20). The title reads
-    "Matched" and the prompt and both buttons fade out in place, as on the
-    receiver's side. It remembers the receiver under its
+    "Matched" and the impersonation caution, the prompt and both buttons
+    fade out in place, as on the receiver's side and on iOS. It remembers the receiver under its
     advertised name, then moves on to the amount; "They don't match" (`GhostButton`) on either phone stops both,
     and the payer lands on "Stopped" / "Nothing was sent." A phone borrowing
     a saved receiver's name always checks, with the caution line above the
