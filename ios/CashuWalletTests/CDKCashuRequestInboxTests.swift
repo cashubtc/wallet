@@ -26,6 +26,13 @@ final class CDKCashuRequestInboxTests: XCTestCase {
         }
     }
 
+    func testLegacyPayloadOptionalFields() {
+        let valid = #"{"mint":"https://mint.example","proofs":[],"unit":null,"memo":null}"#
+        XCTAssertNotNil(Nut18PaymentPayload.decode(valid))
+        XCTAssertNil(Nut18PaymentPayload.decode(#"{"mint":"https://mint.example","proofs":[],"unit":42}"#))
+        XCTAssertNil(Nut18PaymentPayload.decode(#"{"mint":"https://mint.example","proofs":[],"memo":42}"#))
+    }
+
     func testLegacyNut18Payload() throws {
         let legacy = #"{"id":"abc","mint":"https://mint.example","proofs":[],"unit":"sat"}"#
         let payload = try XCTUnwrap(Nut18PaymentPayload.decode(legacy))

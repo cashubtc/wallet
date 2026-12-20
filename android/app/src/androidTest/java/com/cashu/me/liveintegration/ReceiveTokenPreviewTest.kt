@@ -2,6 +2,7 @@ package com.cashu.me.liveintegration
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
+import com.cashu.me.Models.TokenInfo
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -20,6 +21,13 @@ import org.junit.Test
 class ReceiveTokenPreviewTest {
     private val mint = "https://preview.invalid"
     private val ids = listOf("0011223344556677", "00ffeeddccbbaa99")
+
+    @Test fun tokenInfoRequiresValidCdkValue() {
+        val encoded = token(listOf(ids.first(), ids.first()), sharedSecret = true)
+        val decoded = Token.decode(encoded)
+        assertThrows(Exception::class.java) { decoded.value() }
+        assertNull(TokenInfo.parse(encoded))
+    }
 
     @Test fun roundsAcrossKeysetsWithoutRedeeming() = runBlocking {
         for ((fees, proofIds, expected) in listOf(
@@ -45,6 +53,7 @@ class ReceiveTokenPreviewTest {
     @Test fun resolvesShortIDv2InTheTokensUnit() = runBlocking {
         val encoded = "cashuBpGFtd2h0dHBzOi8vcHJldmlldy5pbnZhbGlkYXVjdXNkYWRsUHJldmlldyBtZW1vYXSBomFpSAGrq6urq6urYXCBo2FhCGFzaXByZXZpZXctMGFjWCECeb5mfvncu6xVoGKVzocLBwKb_NstzijZWfKBWxb4F5g"
         assertThrows(Exception::class.java) { Token.decode(encoded).proofsSimple() }
+        assertEquals(8L, TokenInfo.parse(encoded)?.amount)
         withGateway(listOf(KeySetInfo("01abababababababababababababababababababababababababababababababab", CurrencyUnit.Usd, true, 100uL))) { gateway ->
             val preview = gateway.previewReceiveToken(encoded)
             assertEquals(8L, preview.info.amount)
@@ -84,10 +93,10 @@ class ReceiveTokenPreviewTest {
         }
     }
 
-    private fun token(proofIds: List<String>): String {
+    private fun token(proofIds: List<String>, sharedSecret: Boolean = false): String {
         val proofs = JSONArray()
         proofIds.forEachIndexed { index, id ->
-            proofs.put(JSONObject().put("amount", 8).put("id", id).put("secret", "preview-$index")
+            proofs.put(JSONObject().put("amount", 8).put("id", id).put("secret", "preview-${if (sharedSecret) 0 else index}")
                 .put("C", "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"))
         }
         val payload = JSONObject().put("token", JSONArray().put(JSONObject().put("mint", mint).put("proofs", proofs)))

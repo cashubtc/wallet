@@ -779,7 +779,9 @@ struct Nut18PaymentPayload: Encodable {
 
     static func decode(_ content: String) -> Self? {
         guard let fields = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any],
-              fields["id"] == nil || fields["id"] is NSNull || fields["id"] is String else { return nil }
+              ["id", "unit", "memo"].allSatisfy({ key in
+                  fields[key] == nil || fields[key] is NSNull || fields[key] is String
+              }) else { return nil }
         let id = fields["id"] as? String
         if let value = fields["token"] {
             guard let token = value as? String, token.hasPrefix("cashuB"),

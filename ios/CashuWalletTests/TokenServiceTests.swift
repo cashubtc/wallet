@@ -1090,9 +1090,16 @@ final class ReceiveTokenPreviewTests: XCTestCase {
         }
     }
 
-    private func token(ids: [String], unit: String = "sat") throws -> String {
+    func testTokenInfoRequiresValidCdkValue() throws {
+        let encoded = try token(ids: ["0011223344556677", "0011223344556677"], sharedSecret: true)
+        let decoded = try Token.decode(encodedToken: encoded)
+        XCTAssertThrowsError(try decoded.value())
+        XCTAssertNil(TokenInfo.parse(encoded))
+    }
+
+    private func token(ids: [String], unit: String = "sat", sharedSecret: Bool = false) throws -> String {
         let proofs = ids.enumerated().map { index, id in
-            ["amount": 8, "id": id, "secret": "preview-\(index)",
+            ["amount": 8, "id": id, "secret": "preview-\(sharedSecret ? 0 : index)",
              "C": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"] as [String: Any]
         }
         let json: [String: Any] = ["token": [["mint": "https://preview.invalid", "proofs": proofs]],

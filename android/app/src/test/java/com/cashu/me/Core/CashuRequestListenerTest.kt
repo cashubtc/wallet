@@ -9,9 +9,21 @@ import com.cashu.me.Core.Protocols.StorageKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class CashuRequestListenerTest {
+    @Test
+    fun legacyPayloadOptionalFields() {
+        val valid = """{"mint":"https://mint.example","proofs":[],"unit":null,"memo":null}"""
+        assertTrue(Nut18PaymentPayload.decode(valid).token.startsWith("cashuA"))
+        for (field in listOf("unit", "memo")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                Nut18PaymentPayload.decode("""{"mint":"https://mint.example","proofs":[],"$field":42}""")
+            }
+        }
+    }
+
     @Test
     fun paymentPayloadBuildsCashuATokenAndPreservesRequestId() {
         val result = Nut18PaymentPayload.decode(
