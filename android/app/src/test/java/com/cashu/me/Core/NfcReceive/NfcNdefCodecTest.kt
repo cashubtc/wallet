@@ -1,5 +1,8 @@
 package com.cashu.me.Core.NfcReceive
 
+import com.cashu.me.Core.Nut18PaymentPayload
+import com.cashu.me.Core.PaymentRequestBuilder
+import com.cashu.me.Core.PaymentRequestDecoder
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -7,6 +10,31 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class NfcNdefCodecTest {
+    @Test
+    fun nfcEnvelopeCarriesRequestIdAndRejectsMismatches() {
+        val request = PaymentRequestBuilder.buildNfc("order-1", 10, "sat", mints = emptyList(), description = null)
+        val id = PaymentRequestDecoder.cashuPaymentRequestSummary(request)?.requestId
+        assertEquals("order-1", id)
+        val encoded = Nut18PaymentPayload("cashuBtest", id).encoded()
+        val record = NfcNdefCodec.parseType4File(NfcNdefCodec.textFile(encoded)) as NfcNdefPayload.Text
+        assertEquals("cashuBtest", nfcPaymentToken(record.value, "order-1"))
+        assertEquals(null, nfcPaymentToken(encoded, "other"))
+        assertEquals("""{"token":"cashuBtest"}""", Nut18PaymentPayload("cashuBtest", null).encoded())
+        assertEquals("cashuBtest", nfcPaymentToken("""{"id":null,"token":"cashuBtest"}""", "abc"))
+        assertThrows(IllegalArgumentException::class.java) { Nut18PaymentPayload("cashuAtest", null).encoded() }
+    }
+
+    @Test
+    fun legacyNfcTokensRemainReadableButInvalidJsonCannotFallBack() {
+        assertEquals("cashuAtest", nfcPaymentToken("cashuAtest", "abc"))
+        assertEquals("cashuBtest", nfcPaymentToken("https://cashu.me/#token=cashuBtest", "abc"))
+        for (invalid in listOf(
+            """{"token":"cashuBtest","mint":"x"}""", """{"token":"cashuAtest"}""",
+            """{"token":"cashu:cashuBtest"}""", """{"id":1,"token":"cashuBtest"}""",
+            """{"token":"cashuBtest"""", """["cashuBtest"]""",
+        )) assertEquals(null, nfcPaymentToken(invalid, "abc"))
+    }
+
     @Test
     fun `rejects invalid declared payload lengths`() {
         for (length in listOf(Int.MAX_VALUE, Int.MAX_VALUE - 6, Int.MIN_VALUE, -1, NfcType4Tag.MAX_NDEF_SIZE + 1)) {

@@ -14,7 +14,7 @@ import org.junit.Test
 class CashuRequestListenerTest {
     @Test
     fun paymentPayloadBuildsCashuATokenAndPreservesRequestId() {
-        val result = CashuRequestListener.paymentPayloadToToken(
+        val result = Nut18PaymentPayload.decode(
             """
             {
               "id": "request-1",

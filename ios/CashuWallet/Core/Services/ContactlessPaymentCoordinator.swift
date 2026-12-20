@@ -108,8 +108,8 @@ final class ContactlessPaymentCoordinator {
                 guard status == .readWrite else {
                     throw NFCPaymentError.nfcWriteFailed("NFC tag is not writable.")
                 }
-                try await service.pay(request) { token in
-                    let message = NDEFTextRecord.makeMessage(with: token)
+                try await service.pay(request) { payload in
+                    let message = NDEFTextRecord.makeMessage(with: payload)
                     guard message.length <= capacity else {
                         throw NFCPaymentError.nfcWriteFailed("NFC tag is too small for payment token.")
                     }

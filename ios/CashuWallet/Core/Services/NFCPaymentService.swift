@@ -174,7 +174,7 @@ final class NFCPaymentService {
                     },
                     deliver: { token in
                         guard self.isActive() else { throw ContactlessPaymentError.inactive }
-                        try await deliver(token)
+                        try await deliver(Nut18PaymentPayload(id: request.paymentId(), token: token).encoded())
                     }
                 )
             )

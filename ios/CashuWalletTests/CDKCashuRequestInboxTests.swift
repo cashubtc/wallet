@@ -5,6 +5,34 @@ import Network
 
 @MainActor
 final class CDKCashuRequestInboxTests: XCTestCase {
+    func testNut18TokenEnvelope() throws {
+        let token = "cashuBpGFtd2h0dHBzOi8vcHJldmlldy5pbnZhbGlkYXVjdXNkYWRsUHJldmlldyBtZW1vYXSBomFpSAGrq6urq6urYXCBo2FhCGFzaXByZXZpZXctMGFjWCECeb5mfvncu6xVoGKVzocLBwKb_NstzijZWfKBWxb4F5g"
+        let id = "order-\"1"
+        let encoded = try Nut18PaymentPayload(id: id, token: token).encoded()
+        let decoded = try XCTUnwrap(Nut18PaymentPayload.decode(encoded))
+        XCTAssertEqual(decoded.id, id)
+        XCTAssertEqual(decoded.token, token)
+        let info = try XCTUnwrap(TokenInfo.parse(decoded.token))
+        XCTAssertEqual(info.mint, "https://preview.invalid")
+        XCTAssertEqual(info.amount, 8)
+        XCTAssertEqual(info.memo, "Preview memo")
+        let anonymous = try Nut18PaymentPayload(id: nil, token: "cashuBtest").encoded()
+        XCTAssertEqual(anonymous, #"{"token":"cashuBtest"}"#)
+        XCTAssertEqual(Nut18PaymentPayload.decode(#"{"id":null,"token":"cashuBtest"}"#)?.token, "cashuBtest")
+        XCTAssertThrowsError(try Nut18PaymentPayload(id: nil, token: "cashuAtest").encoded())
+        for invalid in [#"{"token":"cashuBtest","mint":"x"}"#, #"{"token":"cashuAtest"}"#,
+                        #"{"token":"cashu:cashuBtest"}"#, #"{"id":1,"token":"cashuBtest"}"#] {
+            XCTAssertNil(Nut18PaymentPayload.decode(invalid))
+        }
+    }
+
+    func testLegacyNut18Payload() throws {
+        let legacy = #"{"id":"abc","mint":"https://mint.example","proofs":[],"unit":"sat"}"#
+        let payload = try XCTUnwrap(Nut18PaymentPayload.decode(legacy))
+        XCTAssertEqual(payload.id, "abc")
+        XCTAssertTrue(payload.token.hasPrefix("cashuA"))
+    }
+
     private final class Inbox: NostrInboxProtocol, @unchecked Sendable {
         private let lock = NSLock()
         private var callback: (any NostrInboxListener)?

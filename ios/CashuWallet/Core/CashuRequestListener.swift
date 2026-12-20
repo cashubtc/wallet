@@ -547,24 +547,14 @@ final class CashuRequestListener: ObservableObject {
         generation: UInt
     ) async -> ClaimOutcome {
         guard clientSlot.owns(generation) else { return .stale }
-        guard let data = content.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let payload = Nut18PaymentPayload.decode(content),
+              let info = TokenInfo.parse(payload.token) else {
+            AppLogger.wallet.notice("CashuRequestListener: malformed payment payload")
             return .unclaimable
         }
-        // NUT-18 PaymentRequestPayload:
-        // { "id": "<request_uuid>", "memo": "...", "mint": "<url>", "unit": "sat", "proofs": [ ... ] }
-        let requestId = json["id"] as? String
-        guard let mintUrl = json["mint"] as? String,
-              let proofs = json["proofs"] as? [[String: Any]] else {
-            AppLogger.wallet.notice("CashuRequestListener: malformed PaymentRequestPayload")
-            return .unclaimable
-        }
-        let unit = (json["unit"] as? String) ?? "sat"
-        let memo = json["memo"] as? String
-        guard let tokenString = buildV3Token(mint: mintUrl, proofs: proofs, unit: unit, memo: memo) else {
-            AppLogger.wallet.notice("CashuRequestListener: could not build token from payload")
-            return .unclaimable
-        }
+        let tokenString = payload.token
+        let requestId = payload.id
+        let mintUrl = info.mint
         guard let walletManager else {
             AppLogger.wallet.error("CashuRequestListener: walletManager not attached")
             return .transientFailure
@@ -581,9 +571,9 @@ final class CashuRequestListener: ObservableObject {
                 tokenString: tokenString,
                 requestId: requestId,
                 mintUrl: mintUrl,
-                amount: proofsTotalAmount(proofs),
-                unit: PaymentRequestDecoder.unitDescription(PaymentRequestDecoder.currencyUnit(from: unit)),
-                memo: memo,
+                amount: info.amount,
+                unit: info.unit,
+                memo: info.memo,
                 reason: mintKnown ? "auto-claim off" : "unknown mint",
                 generation: generation
             )
@@ -774,21 +764,36 @@ final class CashuRequestListener: ObservableObject {
         defer { workGate.end() }
         await walletManager?.loadTransactions(includeRemoteObservations: false)
     }
+}
 
-    private func proofsTotalAmount(_ proofs: [[String: Any]]) -> UInt64 {
-        proofs.reduce(UInt64(0)) { total, proof in
-            let amount = (proof["amount"] as? NSNumber)?.uint64Value ?? 0
-            return total &+ amount
+struct Nut18PaymentPayload: Encodable {
+    let id: String?
+    let token: String
+
+    func encoded() throws -> String {
+        guard token.hasPrefix("cashuB") else {
+            throw NFCPaymentError.tokenCreationFailed("Expected a V4 Cashu token.")
         }
+        return String(decoding: try JSONEncoder().encode(self), as: UTF8.self)
     }
 
-    /// Build a NUT-00 V3 cashu token string from a mint + proofs payload.
-    /// Format: `cashuA` + base64url(no padding)(JSON({token:[{mint, proofs}], unit, memo})).
-    private func buildV3Token(mint: String, proofs: [[String: Any]], unit: String?, memo: String?) -> String? {
-        var token: [String: Any] = ["token": [["mint": mint, "proofs": proofs]]]
-        if let unit { token["unit"] = unit }
-        if let memo { token["memo"] = memo }
+    static func decode(_ content: String) -> Self? {
+        guard let fields = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any],
+              fields["id"] == nil || fields["id"] is NSNull || fields["id"] is String else { return nil }
+        let id = fields["id"] as? String
+        if let value = fields["token"] {
+            guard let token = value as? String, token.hasPrefix("cashuB"),
+                  ["mint", "proofs", "unit", "memo"].allSatisfy({ fields[$0] == nil }) else { return nil }
+            return Self(id: id, token: token)
+        }
+
+        // Deprecated receive-only fallback. Remove when legacy NUT-18 senders retire.
+        guard let mint = fields["mint"] as? String,
+              let proofs = fields["proofs"] as? [[String: Any]] else { return nil }
+        var token: [String: Any] = ["token": [["mint": mint, "proofs": proofs]],
+                                    "unit": fields["unit"] as? String ?? "sat"]
+        if let memo = fields["memo"] as? String { token["memo"] = memo }
         guard let data = try? JSONSerialization.data(withJSONObject: token) else { return nil }
-        return "cashuA" + Base64URL.encode(data)
+        return Self(id: id, token: "cashuA" + Base64URL.encode(data))
     }
 }
