@@ -154,7 +154,11 @@ class FunctionalWalletJourneyTest {
         )
         robot.awaitTag(UiTestTags.ReceiveEcashDetail)
             .awaitText("Nutshell UI Test Mint")
-            .awaitText("No fee")
+        // The fee has loaded once Receive takes a press; a zero fee has no row.
+        compose.waitUntil(WalletJourneyRobot.DefaultTimeout) {
+            compose.onAllNodes(hasText("Receive").and(isEnabled())).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("No fee").assertDoesNotExist()
         compose.runOnIdle {
             fixture.fakeGateway!!.nextFailure = IllegalStateException("Temporary backend failure. Try again.")
         }

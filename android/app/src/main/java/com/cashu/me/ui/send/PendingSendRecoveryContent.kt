@@ -61,7 +61,6 @@ import com.cashu.me.Core.PendingSend
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.displayMintUnitAmount
@@ -270,13 +269,6 @@ internal fun PendingSendRecoveryContent(
         reclaimed = reclaimed,
         amounts = amounts,
         mintName = mintDisplayName(recovery.mintUrl, walletState.mints),
-        // History holds the send under its operation ID, which is all that
-        // says when this ecash left.
-        sentLabel = { id ->
-            walletState.transactions.firstOrNull { it.sagaId == id }?.let {
-                DateDisplay().dateAndTime(it.dateEpochMillis)
-            }
-        },
         onCheck = { resolve() },
         onReclaim = { reclaimTarget = it },
         onDone = onDone,
@@ -340,7 +332,6 @@ internal fun PendingSendRecoveryLayout(
     notice: SendRecoveryNotice?,
     reclaimed: ReclaimedEcash?,
     mintName: String,
-    sentLabel: (String) -> String?,
     onCheck: () -> Unit,
     onReclaim: (PendingSend) -> Unit,
     onDone: () -> Unit,
@@ -373,7 +364,6 @@ internal fun PendingSendRecoveryLayout(
                     working = working,
                     notice = notice,
                     mintName = mintName,
-                    sentLabel = sentLabel,
                     onCheck = onCheck,
                     onReclaim = onReclaim,
                 )
@@ -422,7 +412,6 @@ private fun TokensFace(
     working: Boolean,
     notice: SendRecoveryNotice?,
     mintName: String,
-    sentLabel: (String) -> String?,
     onCheck: () -> Unit,
     onReclaim: (PendingSend) -> Unit,
 ) {
@@ -516,7 +505,6 @@ private fun TokensFace(
                                 send = send,
                                 amounts = amounts,
                                 qrSize = qrSize,
-                                sent = sentLabel(send.id),
                                 mintName = mintName,
                                 notice = notice.takeIf { send.id == shown?.id },
                                 onFactsMeasured = { if (send.id == shown?.id) factsHeight = it },
@@ -542,7 +530,6 @@ private fun TokensFace(
                         send = shown,
                         amounts = amounts,
                         qrSize = qrSize,
-                        sent = sentLabel(shown.id),
                         mintName = mintName,
                         notice = notice,
                         onFactsMeasured = { factsHeight = it },
@@ -623,7 +610,6 @@ private fun TokenBlock(
     send: PendingSend,
     amounts: SendRecoveryAmounts,
     qrSize: Dp,
-    sent: String?,
     mintName: String,
     notice: SendRecoveryNotice?,
     onFactsMeasured: (Int) -> Unit,
@@ -666,9 +652,6 @@ private fun TokenBlock(
             }
             Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 DetailRowGroup {
-                    if (sent != null) {
-                        InspectorRow(label = "Date", value = sent)
-                    }
                     InspectorRow(label = "Mint", value = mintName)
                     if (send.token != null) {
                         // The receipts' way with an opaque value: the fixed short

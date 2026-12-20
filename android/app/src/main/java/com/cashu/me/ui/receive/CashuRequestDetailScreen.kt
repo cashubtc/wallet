@@ -414,7 +414,7 @@ fun CashuRequestDetailScreen(
                                 amountEditable = amountEditable,
                                 mint = activeMintUrl?.let { url ->
                                     requestMint?.name ?: runCatching { URI(url).host }.getOrNull() ?: url
-                                } ?: AnyMintLabel,
+                                },
                                 mintEditable = requestEditable,
                                 unit = request.unit.uppercase().takeIf { request.isEcashRequest },
                                 unitEditable = unitEditable,

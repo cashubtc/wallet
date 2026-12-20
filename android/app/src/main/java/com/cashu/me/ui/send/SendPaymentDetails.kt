@@ -58,6 +58,21 @@ internal data class SendPaymentDetailRow(
     val label: String,
     val value: SendPaymentDetailValue,
     val valueMonospaced: Boolean = false,
+) {
+    /**
+     * A fee row whose fee is known to be zero (not a bound, not pending). It is
+     * left out on screen: a fee of zero has no row.
+     */
+    val isZeroFee: Boolean
+        get() = key in SendPaymentFeeKeys && (value as? SendPaymentDetailValue.Sats)?.let {
+            it.amount == 0L && !it.isUpperBound && !it.excludesMintFees
+        } == true
+}
+
+/** The rows that hold a fee: the Lightning network fee and a Cashu Request's input fee. */
+internal val SendPaymentFeeKeys = setOf(
+    SendPaymentDetailKey.NetworkFee,
+    SendPaymentDetailKey.InputFee,
 )
 
 /**
@@ -66,7 +81,8 @@ internal data class SendPaymentDetailRow(
  * The row keys are fixed when Pay is tapped. Values may become more precise
  * (a pending fallback fee can resolve, or a settled melt can replace its fee
  * upper bound with the actual fee), but rows are never inserted or removed
- * between terminal phases.
+ * between terminal phases. A fee that settles at zero keeps its row here; the
+ * screen leaves it out ([SendPaymentDetailRow.isZeroFee]).
  */
 internal data class SendPaymentDetails(
     val rows: List<SendPaymentDetailRow>,

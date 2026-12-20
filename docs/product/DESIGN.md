@@ -217,6 +217,12 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   secondary label + trailing value (regular weight, adaptive wrapping) + trailing
   `pencil` hint glyph. Tap opens a `.medium`-detent sub-sheet rather than pushing
   a screen. No leading field icon — see The Iconless-Row Rule, §5.
+  *(2026-12-20)* An editable row with nothing set reads as what it does, not
+  as a value: "Set an amount", "Add a description" or "Choose a mint" in the
+  row's label position, in the primary colour, with the pencil and no value.
+  "Any amount" or "None" told someone who doesn't know requests nothing. Once
+  set, the row is label, value and pencil again. A row that can't be edited
+  right now keeps "Any amount" or "Any mint" as a plain value.
 
 ### Payment flow consistency
 
@@ -312,12 +318,19 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
 - History receipts, live incoming requests and the pay flows all use the same
   box and row measures; the receipts' old full-width spacing exception is gone
   (2026-12-19).
+- *A zero fee shows no row (2026-12-20).* Before paying or receiving as after
+  it, a fee of zero leaves the Fee row out rather than saying "No fee", and so
+  does a fee still being worked out; the row appears once a fee above zero is
+  known, or when the fee couldn't be found (`docs/product/copy-guidance.md`,
+  Zero-fee wording). A Lightning reserve shown as "Up to …" is an estimate and
+  keeps its row.
 - *Pending ecash (2026-11-26).* Ecash that left the wallet and has not been
   claimed holds back the next send or Cashu Request payment from the same mint,
   and History reaches the same screen from "Manage pending ecash". It is Send's
   Pending Ecash screen under a heading: "Pending Ecash" and one secondary line
   saying when sending resumes, then the code on its white card, the compact
-  amount, Date, Mint and a copyable Token row, with two quiet actions pinned
+  amount, Mint and a copyable Token row (no Date since 2026-12-20: the receipt
+  in History has it), with two quiet actions pinned
   underneath: Check Status and Reclaim side by side (stacked at
   accessibility sizes and on narrow windows). There is no Done: the sheet's
   close button leaves, as on Send's own token screen. The code gives up height so the
@@ -1443,8 +1456,9 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   Bluetooth off the status line goes, and one "Nearby" row says "Allow
   Bluetooth" or "Turn on Bluetooth" with a `chevron.right`, doing what the old
   pill did.
-- **The request**: Amount ("Any amount" or the amount), Mint (its name, its
-  host, or "Any mint"), Unit, then Description and Total received when there
+- **The request**: Amount (the amount, or "Set an amount" while any amount
+  is accepted), Mint (its name, its host, or "Choose a mint" while any mint
+  is), Unit, then Description and Total received when there
   is one. Unit has no pencil when the mint has one unit, and nothing edits
   while a Nearby payment arrives. Created is not on the page; the Details
   sheet carries the date.
@@ -1477,7 +1491,7 @@ is happening. Reviewers read the old "In mempool" Status value as a payment
 that had arrived, and a single confirmation as money in the wallet when the
 mint still wanted more, so the sheet now says "Pending" until the ecash lands.
 
-- **Waiting:** the address QR, then Address, Mint, Created and the explorer
+- **Waiting:** the address QR, then Address, Mint and the explorer
   link. No Status row and no waiting label. **Copy Address** is the primary
   button.
 - **Seen:** once a deposit is seen, the amount takes the QR's place, in the
@@ -1519,8 +1533,9 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   its size per quote; later growth scrolls.
 - **Address** shows the address in the standard 8…6 cut so it can be checked
   against the sender's screen; tapping copies the full address.
-- **Created** is the quote's creation time — the same date its History row
-  shows — never the time the sheet opened.
+- **Created** is not on the request pages (2026-12-20): when a request was
+  made doesn't help anyone pay it. The Details sheet keeps the quote's
+  creation time, the same date its History row shows.
 - **Reuse:** Receive hands out the newest address at the mint that the mint has
   not credited and that has not expired; once money arrives, the next Receive
   gets a fresh address. A deposit still in the mempool does not block reuse —
@@ -1539,7 +1554,7 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   sub-sheet. Selecting a value calls back into the parent which regenerates
   the request — the QR rotates, the new request gets a new id, and the
   `CashuRequestStore` archives the prior one.
-- **Read-only rows** (Unit, Created): same row shape, no pencil glyph, no
+- **Read-only rows** (Unit): same row shape, no pencil glyph, no
   tap target.
 - **Row dividers**: the grouped box's own hairline between rows (The
   Grouped-Rows Rule, §5), not `CanvasDivider()`.
@@ -1685,12 +1700,12 @@ rather than loose lines between the amount and the buttons.
   The fill is translucent, so the same box reads on the white or black canvas
   and on the compact sheet's grey. A row that can be tapped turns
   `Color(.systemGray4)` while pressed (`DetailRowButtonStyle`).
-- **Android** draws Material 3 Expressive's segmented list: each row its own
-  segment, `ListItemDefaults.SegmentedGap` apart, 24dp outer corners and 4dp
-  where two segments meet, each segment clipped so a ripple stays inside it.
-  The fill is `surfaceContainer` on the canvas and `surfaceContainerHighest`
-  on a sheet's grey (`LocalOnSheetGround`), where `surfaceContainer` would all
-  but vanish.
+- **Android** draws the same single box (2026-12-20, to match iPhone; it was
+  Material 3 Expressive's segmented list, a piece per row with gaps): 24dp corners, a 1px `CashuTheme.colors.detailRowDivider`
+  line between rows that starts at the text and runs to the box's end edge,
+  the content clipped so a ripple stays inside. The fill is `surfaceContainer`
+  on the canvas and `surfaceContainerHighest` on a sheet's grey
+  (`LocalOnSheetGround`), where `surfaceContainer` would all but vanish.
 - **Width.** The screen's content width, so the box lines up with the
   full-width buttons, up to 560pt/dp and centred on wider windows.
 - **Rows inside.** The same on every screen: text 16pt/dp in from the box's
@@ -1700,8 +1715,8 @@ rather than loose lines between the amount and the buttons.
   rows follow the box (The Aligned-Note Rule).
 
 One component per platform: `DetailRowGroup { … }` on iOS (each row its own
-subview, so the hairlines fall between them) and `DetailRowGroup { … }` over
-`SegmentedGroup` on Android (each row one child). It holds the rows on the
+subview, so the hairlines fall between them) and `DetailRowGroup { … }` on
+Android (each row one child, so the lines fall between them). It holds the rows on the
 Cashu, Lightning, BOLT12 and Bitcoin request pages, History receipts and their
 Details sheet, the Send, Cashu Request and scanner pay confirms, the sent
 token, Receive Ecash, Transfer's review, pending ecash, the payment status
@@ -1753,7 +1768,10 @@ failed at once, as it does offline. When the retry is answered, the warning
 fades out and the amount fades in where it was (`SharedAxis.fadeThrough` on
 iOS, `fadeThrough()` on Android), the first row goes from Amount to Fee the
 same way, and the button's word changes in place. Mint, Memo and the New mint
-note don't move. The first load stays a cut: it has nothing to fade from.
+note don't move. *(2026-12-20: a zero fee has no row, so when the retry finds
+none the Amount row leaves and the box closes up under it; a fee above zero
+still takes the Amount row's place.)* The first load stays a cut: it has
+nothing to fade from.
 The debug catalog's `receive-ecash-retry` page opens on the warning and
 answers Retry, to see it without going offline.
 <!-- From review on a phone: "when i tap retry, i see for a fraction of a

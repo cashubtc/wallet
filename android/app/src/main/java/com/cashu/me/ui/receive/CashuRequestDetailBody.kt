@@ -61,17 +61,24 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.quietSizeSpec
 
-/** The Amount row's value when a request takes any amount. */
+/** The Amount row's value when a request takes any amount and it can't be changed. */
 internal const val AnyAmountLabel = "Any amount"
 
-/** The Mint row's value when a request takes any mint. */
+/** The Mint row's value when a request takes any mint and it can't be changed. */
 internal const val AnyMintLabel = "Any mint"
+
+/** The Amount row, while it can be changed and no amount is set. */
+internal const val SetAmountAction = "Set an amount"
+
+/** The Mint row, while it can be changed and the request takes any mint. */
+internal const val ChooseMintAction = "Choose a mint"
 
 /**
  * What the Cashu Request page shows, worked out by the screen from the
  * request, the wallet and the NFC and Nearby coordinators.
  *
  * @param amount the formatted amount, or null for any amount
+ * @param mint the mint's name, or null for any mint
  * @param unit the unit row's value ("SAT"), or null when the request has no
  *   unit to change (a quote-backed invoice or address)
  * @param totalReceived the formatted total, or null before the first payment
@@ -90,7 +97,7 @@ internal data class CashuRequestDetailModel(
     val deliveryNoticeMessage: String? = null,
     val amount: String? = null,
     val amountEditable: Boolean = false,
-    val mint: String = AnyMintLabel,
+    val mint: String? = null,
     val mintEditable: Boolean = false,
     val unit: String? = null,
     val unitEditable: Boolean = false,
@@ -345,7 +352,9 @@ private fun DeliveryNotice(model: CashuRequestDetailModel, animate: Boolean) {
 /**
  * The request's facts in the shared rows, in one box: Nearby's name (or what
  * Bluetooth needs), Amount, Mint, Unit, the description, the total received,
- * then Details. A pencil marks what can be changed.
+ * then Details. A pencil marks what can be changed. An Amount or Mint that can
+ * be changed and is not set is the action that sets it ("Set an amount",
+ * "Choose a mint"); while it can't be changed it reads "Any amount" or "Any mint".
  */
 @Composable
 private fun RequestRows(model: CashuRequestDetailModel, actions: CashuRequestDetailActions) {
@@ -357,12 +366,14 @@ private fun RequestRows(model: CashuRequestDetailModel, actions: CashuRequestDet
             valueMonospaced = model.amount != null,
             editable = model.amountEditable,
             onClick = actions.onEditAmount.takeIf { model.amountEditable },
+            unsetAction = SetAmountAction.takeIf { model.amount == null },
         )
         InspectorRow(
             label = "Mint",
-            value = model.mint,
+            value = model.mint ?: AnyMintLabel,
             editable = model.mintEditable,
             onClick = actions.onEditMint.takeIf { model.mintEditable },
+            unsetAction = ChooseMintAction.takeIf { model.mint == null },
         )
         model.unit?.let { unit ->
             InspectorRow(

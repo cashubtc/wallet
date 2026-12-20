@@ -40,7 +40,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.QrCode
-import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.NPCService
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -1012,12 +1011,6 @@ fun ReceiveLightningScreen(
                             },
                         )
                     }
-                    // A reused address keeps the date it was made, the same
-                    // date its History row shows.
-                    val quoteCreatedAtMillis = remember(current.quote.id) {
-                        current.quote.updatedAtEpochSeconds.takeIf { it > 0 }?.times(1000)
-                            ?: System.currentTimeMillis()
-                    }
                     // On-chain: the block explorer is the only source of "in
                     // mempool" and confirmations before the mint credits the
                     // deposit (DESIGN.md → On-chain receive status). A new
@@ -1253,7 +1246,6 @@ fun ReceiveLightningScreen(
                         mintName = walletState.mints.firstOrNull { it.url == liveQuote.mintUrl }?.name
                             ?: liveQuote.mintUrl?.let { android.net.Uri.parse(it).host }
                             ?: activeMint?.name,
-                        createdAtEpochMillis = quoteIntent?.createdAtEpochMillis ?: quoteCreatedAtMillis,
                         descriptionLabel = quoteIntent?.displayDescription
                             ?: liveQuote.description,
                         errorText = errorText,
@@ -1584,7 +1576,6 @@ private fun DisplayFace(
     receivedAmountLabel: String?,
     settlementState: MintQuoteSettlementState?,
     mintName: String?,
-    createdAtEpochMillis: Long?,
     descriptionLabel: String?,
     errorText: String?,
     amountPrimary: AmountDisplayPrimary,
@@ -1747,6 +1738,8 @@ private fun DisplayFace(
                 if (mintName != null) {
                     InspectorRow(label = "Mint", value = mintName)
                 }
+                // With nothing set, an editable Description or Amount is the
+                // action that sets it, as on the Cashu Request page.
                 if (isReusable && onEditReusableDescription != null) {
                     InspectorRow(
                         label = "Description",
@@ -1754,6 +1747,7 @@ private fun DisplayFace(
                         editable = true,
                         enabled = !creating,
                         onClick = onEditReusableDescription,
+                        unsetAction = AddDescriptionAction.takeIf { descriptionLabel.isNullOrBlank() },
                     )
                 } else if (!descriptionLabel.isNullOrBlank()) {
                     DescriptionDetailRow(descriptionLabel)
@@ -1766,14 +1760,12 @@ private fun DisplayFace(
                         editable = onEditReusableAmount != null,
                         enabled = !creating,
                         onClick = onEditReusableAmount,
+                        unsetAction = SetAmountAction.takeIf { amountLabel == null },
                     )
                     if (receivedAmountLabel != null) {
                         InspectorRow(label = "Total received", value = receivedAmountLabel,
                             valueMonospaced = true)
                     }
-                }
-                if (createdAtEpochMillis != null) {
-                    InspectorRow(label = "Created", value = formatReusableCreatedAt(createdAtEpochMillis))
                 }
                 if (onOpenExplorer != null) {
                     ExplorerLinkRow(label = explorerLabel, onClick = onOpenExplorer)
@@ -2080,7 +2072,8 @@ private fun retryGlyphInline(): Map<String, InlineTextContent> {
     )
 }
 
-private fun formatReusableCreatedAt(epochMillis: Long): String = DateDisplay().dateAndTime(epochMillis)
+/** The reusable invoice's Description row, while it can be changed and none is set. */
+private const val AddDescriptionAction = "Add a description"
 
 /** Amount-only edit sheet for a reusable BOLT12 offer (iOS
  *  `CashuRequestAmountPickerSheet` parity). Empty pad → "Any". */

@@ -34,7 +34,16 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertEqual(row(.amount, in: built)?.value, "Any amount")
         XCTAssertEqual(row(.amount, in: built)?.amount, 0, "Any amount stays a money row so the digits roll in")
         XCTAssertEqual(row(.mint, in: built)?.value, "Testnut")
+        XCTAssertNil(row(.mint, in: built)?.actionLabel, "A chosen mint reads as its name")
         XCTAssertEqual(row(.unit, in: built)?.value, "SAT")
+        XCTAssertNil(row(.unit, in: built)?.actionLabel)
+    }
+
+    func testUnsetEditableAmountReadsAsItsAction() {
+        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]))
+
+        XCTAssertEqual(row(.amount, in: built)?.actionLabel, "Set an amount")
+        XCTAssertEqual(row(.amount, in: built)?.isEditable, true)
     }
 
     func testFixedAmountIsFormattedAndCarriesItsValue() {
@@ -42,18 +51,32 @@ final class CashuRequestInspectorTests: XCTestCase {
 
         XCTAssertEqual(row(.amount, in: built)?.value, "21 sat")
         XCTAssertEqual(row(.amount, in: built)?.amount, 21)
+        XCTAssertNil(row(.amount, in: built)?.actionLabel, "A set amount reads as label and value")
     }
 
     func testZeroAmountReadsAsAnyAmount() {
         let built = rows(CashuRequest(encoded: "creqA", amount: 0, mints: [testnut]))
 
         XCTAssertEqual(row(.amount, in: built)?.value, "Any amount")
+        XCTAssertEqual(row(.amount, in: built)?.actionLabel, "Set an amount")
     }
 
     func testRequestWithoutMintReadsAnyMint() {
         let built = rows(CashuRequest(encoded: "creqA"))
 
         XCTAssertEqual(row(.mint, in: built)?.value, "Any mint")
+        XCTAssertEqual(row(.mint, in: built)?.actionLabel, "Choose a mint")
+    }
+
+    func testReadOnlyRowsKeepAnyAmountAndAnyMintAsValues() {
+        let arriving = rows(CashuRequest(encoded: "creqA"), transferActive: true)
+        XCTAssertEqual(row(.amount, in: arriving)?.value, "Any amount")
+        XCTAssertEqual(row(.mint, in: arriving)?.value, "Any mint")
+        XCTAssertTrue(arriving.allSatisfy { $0.actionLabel == nil }, "A row that can't be tapped is no action")
+
+        let offer = rows(CashuRequest(encoded: "lno1", rail: .bolt12, quoteId: "q"))
+        XCTAssertEqual(row(.amount, in: offer)?.value, "Any amount")
+        XCTAssertTrue(offer.allSatisfy { $0.actionLabel == nil })
     }
 
     func testUnknownMintFallsBackToItsHost() {

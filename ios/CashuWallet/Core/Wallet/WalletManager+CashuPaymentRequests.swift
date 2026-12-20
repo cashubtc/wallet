@@ -115,9 +115,17 @@ enum CashuRequestFundingFee {
     /// external top-up) or the transfer's result was lost to a later failure.
     case finished(MeltPaymentResult?)
 
+    /// The transfer is over and cost nothing, exactly: the row is left out,
+    /// as on the melt receipts. An upper bound is never free.
+    var isFree: Bool {
+        guard case .finished(let result?) = self else { return false }
+        return result.settlement == .settled && result.feePaid == 0
+    }
+
     /// Nil while awaiting, so the row keeps its spinner. Matches the melt
-    /// receipts: an upper bound while the mint settles, "No fee" for zero, and
-    /// "Unavailable" when the fee is not known.
+    /// receipts: an upper bound while the mint settles, the fee paid, and
+    /// "Unavailable" when the fee is not known. Callers leave the row out
+    /// when `isFree`.
     func text(format: (UInt64) -> String) -> String? {
         switch self {
         case .awaiting:
@@ -125,7 +133,7 @@ enum CashuRequestFundingFee {
         case .finished(let result):
             guard let result, let fee = result.feePaid else { return "Unavailable" }
             if result.settlement == .pending { return "Up to \(format(fee))" }
-            return fee == 0 ? "No fee" : format(fee)
+            return format(fee)
         }
     }
 }

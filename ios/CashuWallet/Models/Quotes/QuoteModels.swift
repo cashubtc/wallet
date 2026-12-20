@@ -363,10 +363,16 @@ struct MeltPaymentSummary {
 
     var totalLabel: String { excludesMintFees ? "Amount + fee reserve" : "Total" }
 
+    /// The payment cost nothing, exactly: its fee row is left out. An upper
+    /// bound is never free, even a bound of zero.
+    var isFree: Bool { !isUpperBound && fee == 0 }
+
+    /// The fee row's value: "Up to" a bound, the fee paid, or "Unavailable"
+    /// when it is not known. Callers leave the row out when `isFree`.
     func feeText(format: (UInt64) -> String) -> String {
         guard let fee else { return "Unavailable" }
         if isUpperBound { return "Up to \(format(fee))" }
-        return fee == 0 ? "No fee" : format(fee)
+        return format(fee)
     }
 
     func totalText(format: (UInt64) -> String) -> String {

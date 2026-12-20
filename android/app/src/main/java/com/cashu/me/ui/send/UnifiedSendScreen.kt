@@ -2,6 +2,7 @@ package com.cashu.me.ui.send
 
 import com.cashu.me.ui.bitchat.BitchatCopy
 import com.cashu.me.ui.bitchat.NearbyIcon
+import com.cashu.me.ui.bitchat.rememberLastNonNull
 import com.cashu.me.Core.PendingSendRecovery
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -45,6 +46,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,6 +130,7 @@ import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.EmptyStateSize
 import com.cashu.me.ui.components.QrCard
+import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.SpinnerRing
 import com.cashu.me.ui.components.TextButtonContext
@@ -366,7 +369,8 @@ fun UnifiedSendScreen(
         }
     }
     // Render loading on the very first confirmation frame and whenever the
-    // route changes; the effect below then fills this reserved row in place.
+    // route changes; the effect below then fills in the keypad's reserved
+    // Estimated fee line, and opens the review's Fee row if there is a fee.
     val displayedCashuRequestFeeEstimate = cashuRequestFeeKey?.let { key ->
         cashuRequestFeeEstimate.takeIf { it.key == key }
             ?: CashuRequestFeeEstimate.Loading(key)
@@ -1307,20 +1311,40 @@ internal fun SendPaymentDetailRows(
     showAmount: Boolean = true,
 ) {
     details.rows.filter { showAmount || it.key != SendPaymentDetailKey.Amount }.forEach { row ->
-        val loading = row.value == SendPaymentDetailValue.Pending
-        val value = formatPaymentDetail(row, formatter, useBitcoinSymbol)
-        InspectorRow(
-            label = row.label,
-            value = value,
-            modifier = if (loading) {
-                Modifier.semantics { stateDescription = "Loading" }
+        key(row.key) {
+            if (row.key in SendPaymentFeeKeys) {
+                // A fee of zero has no row. A reserve that settles at zero
+                // closes its row, keeping the last fee it showed meanwhile.
+                val charged = !row.isZeroFee
+                val shown = rememberLastNonNull(row.takeIf { charged })
+                QuietReveal(visible = charged) {
+                    shown?.let { SendPaymentDetailInspectorRow(it, formatter, useBitcoinSymbol) }
+                }
             } else {
-                Modifier
-            },
-            valueMonospaced = row.valueMonospaced,
-            loading = loading,
-        )
+                SendPaymentDetailInspectorRow(row, formatter, useBitcoinSymbol)
+            }
+        }
     }
+}
+
+@Composable
+private fun SendPaymentDetailInspectorRow(
+    row: SendPaymentDetailRow,
+    formatter: AmountFormatter,
+    useBitcoinSymbol: Boolean,
+) {
+    val loading = row.value == SendPaymentDetailValue.Pending
+    InspectorRow(
+        label = row.label,
+        value = formatPaymentDetail(row, formatter, useBitcoinSymbol),
+        modifier = if (loading) {
+            Modifier.semantics { stateDescription = "Loading" }
+        } else {
+            Modifier
+        },
+        valueMonospaced = row.valueMonospaced,
+        loading = loading,
+    )
 }
 
 private fun formatPaymentDetail(
@@ -1336,16 +1360,10 @@ private fun formatPaymentDetail(
         when {
             detailValue.excludesMintFees -> "$formatted + mint fees"
             detailValue.isUpperBound -> "Up to $formatted"
-            row.key in FeeDetailKeys && detailValue.amount == 0L -> "No fee"
             else -> formatted
         }
     }
 }
-
-private val FeeDetailKeys = setOf(
-    SendPaymentDetailKey.NetworkFee,
-    SendPaymentDetailKey.InputFee,
-)
 
 /** The room between the empty wallet's line and its Receive button, as on iOS. */
 private val EmptyReceiveGap = 32.dp
@@ -1658,12 +1676,18 @@ private fun ConfirmFace(
                         ) { fee ->
                             formatter.formatWalletSats(fee, useBitcoinSymbol)
                         }
-                        InspectorRow(
-                            label = "Fee",
-                            value = feePresentation.value,
-                            valueMonospaced = feePresentation.valueMonospaced,
-                            loading = feePresentation.loading,
-                        )
+                        // No fee, or none known yet: no row. The last one shown
+                        // keeps its words while its row closes.
+                        val shownFee = rememberLastNonNull(feePresentation)
+                        QuietReveal(visible = feePresentation != null) {
+                            shownFee?.let { fee ->
+                                InspectorRow(
+                                    label = "Fee",
+                                    value = fee.value,
+                                    valueMonospaced = fee.valueMonospaced,
+                                )
+                            }
+                        }
                         when (val route = cashuRoute) {
                             is CashuPaymentRequestRoute.PayWithEcash -> {
                                 InspectorRow(label = "Route", value = "Pay from ${route.mint.name}")

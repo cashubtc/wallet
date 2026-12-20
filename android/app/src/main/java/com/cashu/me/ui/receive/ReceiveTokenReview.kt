@@ -26,10 +26,12 @@ import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.ReceiveTokenPreview
 import com.cashu.me.Models.TokenInfo
+import com.cashu.me.ui.bitchat.rememberLastNonNull
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
+import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.settings.P2PKKeyDisplay
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.fadeThrough
@@ -288,8 +290,12 @@ internal fun pendingReceiveTokenFrom(token: String, info: TokenInfo): PendingRec
 
 /**
  * Fee / Mint / P2PK / Memo inspector rows, in one grouped box, shared by the
- * sheet Review face and the full-screen detail page. A null [fee] renders the
- * skeleton fill-in (iOS: fee row spinner while the preview loads).
+ * sheet Review face and the full-screen detail page. The Fee row is there only
+ * for a fee the mint charges: a zero fee has no row, and neither does a fee
+ * still loading, since most mints charge none and a row that came and went
+ * again would be noise. Receive waits for the fee either way. A fee that turns
+ * out above zero opens its row in place. When the fee can't be had, an Amount
+ * row takes its place.
  */
 @Composable
 internal fun TokenInspectorRows(
@@ -324,16 +330,17 @@ internal fun TokenInspectorRows(
                         else CurrencyAmount(info.amount, tokenCurrency).formatted(),
                 )
             } else {
-                InspectorRow(
-                    label = "Fee",
-                    value = when {
-                        fee == null -> ""
-                        fee == 0L -> "No fee"
-                        isSatToken -> formatter.formatWalletSats(fee, useBitcoinSymbol)
-                        else -> CurrencyAmount(fee, tokenCurrency).formatted()
-                    },
-                    loading = fee == null,
-                )
+                // The last fee shown, so a closing row keeps its words.
+                val chargedFee = rememberLastNonNull(fee?.takeIf { it > 0L })
+                QuietReveal(visible = fee != null && fee > 0L) {
+                    chargedFee?.let { shown ->
+                        InspectorRow(
+                            label = "Fee",
+                            value = if (isSatToken) formatter.formatWalletSats(shown, useBitcoinSymbol)
+                                else CurrencyAmount(shown, tokenCurrency).formatted(),
+                        )
+                    }
+                }
             }
         }
         InspectorRow(

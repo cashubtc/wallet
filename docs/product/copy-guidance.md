@@ -6,26 +6,29 @@ but equivalent contexts must communicate the same meaning.
 
 ## Zero-fee wording by meaning
 
-"Free", "No fee", and "0 sat" are not interchangeable. Which one is correct
-depends on what the row means, not on which screen renders it. Three meanings
-exist; each has exactly one wording class per platform.
+"Free", "No fee", and "0 sat" are not interchangeable, and since 2026-12-20 a
+zero fee shows no row at all wherever it would have said one of them. Three
+meanings exist; each has exactly one wording class per platform.
 
-### 1. Prospective user charge — "you will be charged nothing"
+### 1. Prospective user charge: "you will be charged nothing"
 
 Context: a fee estimate or preview shown *before* the user commits (send/pay
-confirmation, scanned-invoice preview, receive-token review). The row tells
-the user what they will be charged; zero means "no charge applies".
+confirmation, scanned-request review, receive-token review). The row tells
+the user what they will be charged.
 
-Wording: a charge-absence phrase — **"No fee"** on both platforms. Never a
-bare numeric zero: "0 sat" reads as an accounting figure, not as a statement
-about the user's charge.
+Wording (2026-12-20): when the fee is zero, **omit the fee row**, as receipts
+do. A row that says the user pays nothing is noise on a screen that is about
+the money they move. While the fee is still being worked out there is no row
+either: most fees are zero, and a row that waits and then leaves moves the
+rows below it for nothing. A fee row appears only once a fee above zero is
+known, or when the fee couldn't be found and the user has to know. Never
+"0 sat", "Free" or "No fee" as a fee value.
 
-- iOS: `SendView` and `ScannerWrapperView` fee rows (`FeeState.free` →
-  "No fee"); `ReceiveTokenDetailView` confirm fee row ("No fee" when the
-  previewed fee is zero).
-- Android: `CashuRequestFeeEstimate.NoFee` → "No fee";
-  `SendPaymentDetailRows` fee-detail rows with amount 0 → "No fee";
-  `TokenInspectorRows` fee preview → "No fee" when the previewed fee is zero.
+- iOS: `ReceiveTokenDetailView` review, the Cashu Request pay confirm and
+  status rows in `SendView` and `ScannerWrapperView`, and the Lightning pay
+  confirm's Network fee when the reserve is exactly zero.
+- Android: `ReceiveTokenReview`, `CashuRequestFeeEstimate` (no row for
+  `NoFee`), and the `SendPaymentDetailRows` fee rows with amount 0.
 
 ### 2. Accounting value — the fee actually paid was zero
 

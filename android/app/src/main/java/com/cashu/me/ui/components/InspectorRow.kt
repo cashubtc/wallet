@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -73,15 +74,20 @@ internal fun Modifier.paymentDetailWidth(): Modifier = fillMaxWidth()
  * (which trigger a sub-sheet on tap), optional quiet trailing affordance for
  * other tappable rows (e.g. tap-to-copy: ContentCopy → green Check).
  *
- * In a [DetailRowGroup] it fills its segment with the group's measures (16dp
- * in from the sides, 12dp above and below, at least 48dp tall), whatever its
- * [style]; on its own it keeps its style's.
+ * In a [DetailRowGroup] it fills the box's width with the group's measures
+ * (16dp in from the sides, 12dp above and below, at least 48dp tall), whatever
+ * its [style]; on its own it keeps its style's.
  *
  * @param loading skeleton fill-in (iOS `.redacted(.placeholder)` on confirm fee
  *   rows): while true a quiet placeholder bar holds the value slot, then the
  *   real value crossfades in place when it lands.
  * @param secondaryValue optional caption beneath the value (iOS mint detail's
  *   fiat conversion under the sat balance), always quiet onSurfaceVariant.
+ * @param unsetAction what an [editable] row says while its value is not set
+ *   ("Set an amount"): that one action at the label's place, in the primary
+ *   ink, with no value, and the pencil. TalkBack hears a button by that name.
+ *   Pass it only while nothing is set. A row that is not [editable] has no
+ *   action to offer, so it ignores this and shows its [label] and [value].
  */
 @Composable
 fun InspectorRow(
@@ -106,6 +112,7 @@ fun InspectorRow(
     // whole (an amount) opts in to stacking the label above the value when
     // the two do not fit side by side, as the other styles always do.
     canStack: Boolean = style != InspectorRowStyle.Standard,
+    unsetAction: String? = null,
 ) {
     val rowStyle = if (style == InspectorRowStyle.Standard) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
     val columnModifier = when {
@@ -113,6 +120,32 @@ fun InspectorRow(
         style == InspectorRowStyle.Payment -> modifier.paymentDetailWidth()
         style == InspectorRowStyle.History -> modifier.fillMaxWidth().heightIn(min = 48.dp)
         else -> modifier.fillMaxWidth()
+    }
+    // Nothing set yet: the row is the action that sets it. One line whatever
+    // the text size, since there is no value to put under it.
+    val action = unsetAction?.takeIf { editable }
+    if (action != null) {
+        InspectorRowContent(
+            label = action,
+            value = "",
+            rowStyle = rowStyle,
+            style = style,
+            stacked = false,
+            leadingIcon = leadingIcon,
+            editable = true,
+            enabled = enabled,
+            onClick = onClick,
+            onClickLabel = onClickLabel,
+            trailingIcon = null,
+            trailingIconTint = null,
+            valueMonospaced = false,
+            valueColor = null,
+            secondaryValue = null,
+            loading = false,
+            isAction = true,
+            modifier = columnModifier,
+        )
+        return
     }
     // Standard rows keep to one line at ordinary text sizes, so they bypass
     // BoxWithConstraints subcomposition and TextMeasurer text measurement on
@@ -201,16 +234,23 @@ private fun InspectorRowContent(
     secondaryValue: String?,
     loading: Boolean,
     modifier: Modifier = Modifier,
+    // The row is one action with no value (InspectorRow's unsetAction).
+    isAction: Boolean = false,
 ) {
     val grouped = LocalInDetailRowGroup.current
     val paymentDetails = style == InspectorRowStyle.Payment
-    // In a group the row is the whole segment, so it fills it and is never
-    // shorter than its neighbours; its words sit in the middle of it.
+    // In a group the row fills the box's width and is never shorter than its
+    // neighbours; its words sit in the middle of it.
     val sized = if (grouped) modifier.fillMaxWidth().heightIn(min = DetailRowMinHeight) else modifier
     val rowMod = if (onClick != null) {
         sized
             .heightIn(min = 48.dp)
-            .clickable(enabled = enabled, onClickLabel = onClickLabel, onClick = onClick)
+            .clickable(
+                enabled = enabled,
+                onClickLabel = onClickLabel,
+                role = if (isAction) Role.Button else null,
+                onClick = onClick,
+            )
             .alpha(if (enabled) 1f else 0.5f)
     } else {
         sized
@@ -231,6 +271,29 @@ private fun InspectorRowContent(
                     modifier = Modifier.size(InspectorLeadingIconSize),
                 )
             }
+        }
+        if (isAction) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+            ) {
+                leadingIconView()
+                Text(
+                    text = label,
+                    style = rowStyle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                // The action's name is all TalkBack needs; "Edit" would repeat it.
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(InspectorEditHintSize),
+                )
+            }
+            return@Column
         }
         if (stacked) {
             // The icon stays with its label on the top line, and the value below

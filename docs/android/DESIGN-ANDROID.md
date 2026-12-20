@@ -382,23 +382,25 @@ like a port, make the Android-native choice instead.
   space before each dot and after each hyphen inside a host, and keep their
   plain text for TalkBack and tests with `plainTextSemantics`.
 - **Detail rows sit in one `DetailRowGroup`** (2026-12-19, iOS parity, see
-  The Grouped-Rows Rule in `docs/product/DESIGN.md`): Material 3 Expressive's
-  segmented list, drawn by `SegmentedGroup`. Each row the content emits is one
-  segment, `ListItemDefaults.SegmentedGap` apart, with 24dp outer and 4dp inner
-  corners; a row with no height (closed) takes no room or gap, and the
-  outline follows rows that open or close. The group draws the fill, so a
-  row's cross-fading text keeps a solid segment, and clips each segment so a
-  ripple stays inside it. Fill: `surfaceContainer` on the canvas,
+  The Grouped-Rows Rule in `docs/product/DESIGN.md`): one box with 24dp
+  corners, as on iPhone (2026-12-20; before, each row was its own Material 3
+  Expressive segment with gaps). Between visible rows runs a 1px line in
+  `CashuTheme.colors.detailRowDivider` (black 20% light, white 15% dark;
+  `outlineVariant` all but vanished on a sheet's grey), from 16dp in to the
+  end edge; a row with no height (closed) takes no room, and its line fades
+  with it, so no line is doubled or left at an edge. The group draws the
+  fill, so a row's cross-fading text keeps a solid box, and clips its content
+  so a ripple stays inside. Fill: `surfaceContainer` on the canvas,
   `surfaceContainerHighest` on a sheet's grey (`LocalOnSheetGround`, set by
   `CashuModalBottomSheet` when its container is not the canvas colour;
   `LocalCompactSheetStyle` can't say this, because full-height white sheets
   set it too). Width: the content width, up to 560dp, centred
   (`detailGroupWidth`). Inside a group `InspectorRow`, `DescriptionDetailRow`,
   `ExplorerLinkRow`, `DisclosureRow` and `OnchainDepositStatusRow` fill their
-  segment with 16dp sides, 12dp top and bottom and at least 48dp height,
+  row with 16dp sides, 12dp top and bottom and at least 48dp height,
   whatever their style; outside one (the Mint detail page) they are as
   before. Each row must be one child: a helper that stacks rows in one
-  `Column` would make them one segment.
+  `Column` would make them one row.
 - **Worst-case data** (2026-12-10): mint-supplied text has no limit in CDK or
   the NUTs, so rows are built for the worst real value, and the fixtures in
   `screenshotTest/.../ui/worst/` keep them honest (long names, deep-path URLs,
@@ -530,8 +532,9 @@ like a port, make the Android-native choice instead.
     the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" (no pencil while a
     payer is connected), or "Nearby" with "Allow Bluetooth" / "Turn on
     Bluetooth" and a chevron while Bluetooth needs it (TalkBack hears "Allow
-    Bluetooth for Nearby" / "Turn on Bluetooth for Nearby"); Amount ("Any
-    amount" or the amount), Mint (or "Any mint"), Unit, Description when
+    Bluetooth for Nearby" / "Turn on Bluetooth for Nearby"); Amount (the
+    amount, or "Set an amount"), Mint (or "Choose a mint"; "Any amount" and
+    "Any mint" while the rows can't be edited), Unit, Description when
     set, Total received when above zero, and Details, which opens the
     technical sheet. Created is only on that sheet.
   - *A failed New Request* is a `DetailNotes` note after the rows.

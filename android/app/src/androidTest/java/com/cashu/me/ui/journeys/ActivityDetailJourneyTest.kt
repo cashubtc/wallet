@@ -231,7 +231,9 @@ class ActivityDetailJourneyTest {
         compose.onNodeWithText("Waiting for payment…").assertDoesNotExist()
         compose.onNodeWithText("Total received").assertDoesNotExist()
         compose.onNodeWithText("SAT").assertIsDisplayed()
-        compose.onNode(hasText("Amount").and(hasText("Any amount"))).assertExists()
+        // No amount set on a request that can take one: the row is the action.
+        compose.onNodeWithText("Set an amount").assertIsDisplayed()
+        compose.onNodeWithText("Any amount").assertDoesNotExist()
         val next = checkNotNull(store.state.value.currentRequest)
         assertTrue(next.id != original.id)
         assertEquals("sat", next.unit)

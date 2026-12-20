@@ -279,9 +279,6 @@ struct PendingSendRecoveryView: View {
 
             VStack(spacing: 0) {
                 DetailRowGroup {
-                    if let sent = sentDate(of: send) {
-                        PaymentDetailTextRow(label: "Date", value: sent.formatted(date: .abbreviated, time: .shortened))
-                    }
                     PaymentDetailTextRow(label: "Mint", value: mintName)
                     if let token = send.token {
                         // The receipts' way with an opaque value: the fixed short
@@ -420,12 +417,6 @@ struct PendingSendRecoveryView: View {
 
     private var mintName: String {
         MintInfo.displayName(for: recovery.mintURL, in: walletManager.mints)
-    }
-
-    /// History holds the send under its operation ID, which is all that says
-    /// when this ecash left.
-    private func sentDate(of send: PendingSend) -> Date? {
-        walletManager.transactions.first { $0.sagaId == send.id }?.date
     }
 
     private func formatted(_ amount: UInt64) -> String {

@@ -260,6 +260,7 @@ final class MeltPaymentSummaryTests: XCTestCase {
 
     func testConfirmationDisclosesAdditionalMintFees() {
         let details = MeltPaymentSummary(quote: quote)
+        XCTAssertFalse(details.isFree)
         XCTAssertEqual(details.fee, 5)
         XCTAssertEqual(details.total, 26)
         XCTAssertEqual(details.feeText(format: sats), "Up to 5 sat")
@@ -285,8 +286,18 @@ final class MeltPaymentSummaryTests: XCTestCase {
 
     func testZeroActualFeeIsNotReplacedByReserve() {
         let details = summary(fee: 0)
-        XCTAssertEqual(details.feeText(format: sats), "No fee")
+        XCTAssertTrue(details.isFree, "A payment that cost nothing has no fee row")
         XCTAssertEqual(details.total, 21)
+    }
+
+    func testZeroBoundIsStillShownAsABound() {
+        let zeroReserve = MeltQuoteInfo(
+            id: "quote", mintUrl: "https://mint.example", amount: 21, feeReserve: 0,
+            paymentMethod: .bolt11, state: .unpaid, expiry: nil
+        )
+        XCTAssertFalse(MeltPaymentSummary(quote: zeroReserve).isFree)
+        XCTAssertFalse(summary(fee: 0, settlement: .pending).isFree)
+        XCTAssertEqual(summary(fee: 0, settlement: .pending).feeText(format: sats), "Up to 0 sat")
     }
 
     func testRecoveredPaymentWithUnknownFeeHasNoInventedFeeOrDebit() {
@@ -296,6 +307,7 @@ final class MeltPaymentSummaryTests: XCTestCase {
         XCTAssertEqual(details.feeText(format: sats), "Unavailable")
         XCTAssertEqual(details.totalText(format: sats), "Unavailable")
         XCTAssertFalse(details.isUpperBound)
+        XCTAssertFalse(details.isFree, "An unknown fee is said, never left out")
     }
 
     func testReceiptUsesReturnedAmount() {

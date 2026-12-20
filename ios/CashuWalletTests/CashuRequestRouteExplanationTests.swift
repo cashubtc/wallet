@@ -669,11 +669,16 @@ final class CashuRequestFundingFeeTests: XCTestCase {
 
     func testAwaitingKeepsTheSpinner() {
         XCTAssertNil(CashuRequestFundingFee.awaiting.text(format: format))
+        XCTAssertFalse(CashuRequestFundingFee.awaiting.isFree)
     }
 
     func testSettledTransferShowsItsFee() {
         XCTAssertEqual(CashuRequestFundingFee.finished(result(fee: 3)).text(format: format), "3 sat")
-        XCTAssertEqual(CashuRequestFundingFee.finished(result(fee: 0)).text(format: format), "No fee")
+        XCTAssertFalse(CashuRequestFundingFee.finished(result(fee: 3)).isFree)
+    }
+
+    func testSettledTransferThatCostNothingHasNoRow() {
+        XCTAssertTrue(CashuRequestFundingFee.finished(result(fee: 0)).isFree)
     }
 
     func testPendingTransferShowsAnUpperBound() {
@@ -681,10 +686,16 @@ final class CashuRequestFundingFeeTests: XCTestCase {
             CashuRequestFundingFee.finished(result(fee: 5, settlement: .pending)).text(format: format),
             "Up to 5 sat"
         )
+        XCTAssertFalse(
+            CashuRequestFundingFee.finished(result(fee: 0, settlement: .pending)).isFree,
+            "A bound of zero is still a bound, not a fee known to be zero"
+        )
     }
 
     func testUnknownFeeIsUnavailableNeverANetworkLabel() {
         XCTAssertEqual(CashuRequestFundingFee.finished(nil).text(format: format), "Unavailable")
         XCTAssertEqual(CashuRequestFundingFee.finished(result(fee: nil)).text(format: format), "Unavailable")
+        XCTAssertFalse(CashuRequestFundingFee.finished(nil).isFree)
+        XCTAssertFalse(CashuRequestFundingFee.finished(result(fee: nil)).isFree)
     }
 }

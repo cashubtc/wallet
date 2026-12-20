@@ -253,14 +253,24 @@ struct PaymentMetadataRow: View {
     let value: String
     var symbol = "pencil"
     var hint: String? = nil
+    /// What an editable row with nothing set says instead of its label and
+    /// value ("Set an amount"): one line where the label sits, in the primary
+    /// colour, so the row reads as something to do. Ignored on a row with no
+    /// action, which keeps its label and value.
+    var actionLabel: String? = nil
     var action: (() -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The action label, on a row that can be tapped.
+    private var prompt: String? { action == nil ? nil : actionLabel }
 
     var body: some View {
         if let action {
             Button(action: action) { row }
                 .buttonStyle(.detailRow)
-                .accessibilityLabel(label)
-                .accessibilityValue(value)
+                // A prompt is the button's whole name: there is no value to read.
+                .accessibilityLabel(prompt ?? label)
+                .accessibilityValue(prompt == nil ? value : "")
                 .accessibilityHint(hint ?? "Edits the \(label.lowercased())")
         } else {
             row
@@ -271,16 +281,34 @@ struct PaymentMetadataRow: View {
     }
 
     private var row: some View {
-        PaymentDetailPair(label: label) {
-            Text(value).fontWeight(.regular).truncationMode(.middle)
-                .textSelection(.enabled)
-            if action != nil {
-                Image(systemName: symbol)
-                    .font(.footnote).foregroundStyle(.tertiary).padding(.leading, 4)
+        Group {
+            if let prompt {
+                // The pencil trails the row as it trails a value, and at
+                // accessibility sizes follows the words, as it follows a value
+                // stacked under its label.
+                HStack(alignment: .firstTextBaseline) {
+                    Text(prompt).foregroundStyle(.primary)
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 16) }
+                    glyph
+                    if dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                }
+            } else {
+                PaymentDetailPair(label: label) {
+                    Text(value).fontWeight(.regular).truncationMode(.middle)
+                        .textSelection(.enabled)
+                    if action != nil {
+                        glyph
+                    }
+                }
             }
         }
         .paymentDetailRow(isInteractive: action != nil)
         .contentShape(Rectangle())
+    }
+
+    private var glyph: some View {
+        Image(systemName: symbol)
+            .font(.footnote).foregroundStyle(.tertiary).padding(.leading, 4)
     }
 }
 

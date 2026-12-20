@@ -17,6 +17,9 @@ struct CashuRequestInspectorRow: Equatable, Identifiable {
     /// stands for "Any amount", which keeps the row on the same text view.
     var amount: UInt64? = nil
     var isEditable = false
+    /// Set on an editable row with nothing chosen ("Set an amount", "Choose a
+    /// mint"): the row reads as that action instead of its label and value.
+    var actionLabel: String? = nil
 
     var isMoney: Bool { amount != nil }
 
@@ -31,8 +34,10 @@ struct CashuRequestInspectorRow: Equatable, Identifiable {
 enum CashuRequestInspectorCopy {
     static let amount = "Amount"
     static let anyAmount = "Any amount"
+    static let setAmount = "Set an amount"
     static let mint = "Mint"
     static let anyMint = "Any mint"
+    static let chooseMint = "Choose a mint"
     static let unit = "Unit"
     static let description = "Description"
     static let totalReceived = "Total received"
@@ -51,7 +56,9 @@ enum CashuRequestInspectorRows {
         typealias Copy = CashuRequestInspectorCopy
         // Only the ecash NUT-18 request can rebuild its Mint / Amount / Unit
         // in place; other rails show the same rows read-only. Nothing is
-        // editable while a Nearby payment is arriving.
+        // editable while a Nearby payment is arriving. An editable row with
+        // nothing set reads as what tapping it does; a read-only one keeps
+        // "Any amount" or "Any mint" as its value.
         let editable = request.rail == .ecash && !transferActive
         let fixedAmount = request.amount.flatMap { $0 > 0 ? $0 : nil }
         var rows: [CashuRequestInspectorRow] = [
@@ -60,13 +67,15 @@ enum CashuRequestInspectorRows {
                 label: Copy.amount,
                 value: fixedAmount.map { formatAmount($0, request.unit) } ?? Copy.anyAmount,
                 amount: fixedAmount ?? 0,
-                isEditable: editable
+                isEditable: editable,
+                actionLabel: editable && fixedAmount == nil ? Copy.setAmount : nil
             ),
             .init(
                 id: .mint,
                 label: Copy.mint,
                 value: mintName(for: request.mints.first, in: mints),
-                isEditable: editable
+                isEditable: editable,
+                actionLabel: editable && request.mints.first == nil ? Copy.chooseMint : nil
             ),
         ]
         if request.rail == .ecash {
@@ -216,14 +225,15 @@ struct CashuRequestInspectorDetails: View {
     /// entrance.
     @State private var animatesChanges = false
 
-    /// What changes the page's shape: a row or note arriving or leaving, or
-    /// a row's pencil.
+    /// What changes the page's shape: a row or note arriving or leaving, a
+    /// row's pencil, or a row trading its action label for a value.
     private struct Structure: Equatable {
         var nearby: Bool
         var nearbyFace: NearbyReceiveRowModel.Face?
         var notice: Bool
         var rows: [CashuRequestInspectorRow.Field]
         var editable: [Bool]
+        var prompts: [Bool]
         var error: Bool
     }
 
@@ -234,6 +244,7 @@ struct CashuRequestInspectorDetails: View {
             notice: deliveryNotice != nil,
             rows: rows.map(\.id),
             editable: rows.map(\.isEditable),
+            prompts: rows.map { $0.actionLabel != nil },
             error: regenerationError != nil
         )
     }
@@ -284,6 +295,7 @@ struct CashuRequestInspectorDetails: View {
                         label: row.label,
                         value: row.value,
                         hint: row.accessibilityHint,
+                        actionLabel: row.actionLabel,
                         action: row.isEditable ? { onEdit(row.id) } : nil
                     )
                     .transition(reveal)
