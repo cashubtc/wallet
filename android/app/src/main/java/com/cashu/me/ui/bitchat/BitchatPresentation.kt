@@ -150,6 +150,7 @@ internal object BitchatPresentation {
         BitchatSendPhase.Success -> BitchatCopy.PaymentSent
         BitchatSendPhase.Failure -> when {
             state.stoppedBy != null -> BitchatCopy.Stopped
+            state.fundsAlreadyClaimed -> BitchatCopy.AlreadyClaimed
             failedBeforeOffer(state) -> BitchatCopy.CouldNotConnect
             else -> BitchatCopy.PaymentFailed
         }
@@ -159,13 +160,19 @@ internal object BitchatPresentation {
     /** One line under the title, only when it says something the glyph can't. */
     fun statusDetail(state: BitchatSendState): String? = when (state.phase) {
         BitchatSendPhase.Success -> if (state.receiptAcknowledged) null else BitchatCopy.NotConfirmed
-        BitchatSendPhase.Failure -> when (state.stoppedBy) {
-            NearbyCheckStop.Local -> BitchatCopy.NothingSent
-            NearbyCheckStop.Peer -> BitchatCopy.StoppedByReceiver
-            null -> state.rejection?.let(BitchatCopy::rejection) ?: state.error ?: BitchatCopy.PaymentFailedFallback
+        BitchatSendPhase.Failure -> when {
+            state.stoppedBy == NearbyCheckStop.Local -> BitchatCopy.NothingSent
+            state.stoppedBy == NearbyCheckStop.Peer -> BitchatCopy.StoppedByReceiver
+            state.fundsAlreadyClaimed -> BitchatCopy.AlreadyClaimedDetail
+            state.reclaimUnconfirmed -> BitchatCopy.ReclaimUnconfirmedDetail
+            else -> state.rejection?.let(BitchatCopy::rejection) ?: state.error ?: BitchatCopy.PaymentFailedFallback
         }
         else -> null
     }
+
+    /** True when the failure should show Done instead of Try Again to avoid duplicate payment. */
+    fun isTerminalFailure(state: BitchatSendState): Boolean =
+        state.phase == BitchatSendPhase.Failure && (state.fundsAlreadyClaimed || state.reclaimUnconfirmed)
 
     /** Delivered without a receipt: the ecash left, but nobody confirmed the claim yet. */
     fun settlementPending(state: BitchatSendState): Boolean =

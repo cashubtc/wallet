@@ -498,6 +498,7 @@ final class BitchatPaymentCoordinator: ObservableObject {
             }
         }
 
+        var reclaimFinalized = false
         do {
             _ = try await walletManager.sendTokens(
                 amount: amountSats,
@@ -510,24 +511,37 @@ final class BitchatPaymentCoordinator: ObservableObject {
                             token: token,
                             amount: Int64(amountSats),
                             unit: offer.unit,
-                            mintUrl: mintUrl
+                            mintUrl: mintUrl,
+                            deferRejection: true
                         )
                         if !acceptedOrInFlight {
                             throw BitchatSendSessionError.sessionError(
                                 session.currentState.error ?? "Receiver rejected the payment."
                             )
                         }
+                    },
+                    onReclaimOutcome: { outcome in
+                        reclaimFinalized = true
+                        let mapped: DeliveryReclaimOutcome
+                        switch outcome {
+                        case .reclaimed: mapped = .reclaimed
+                        case .alreadyClaimed: mapped = .alreadyClaimed
+                        case .unconfirmed: mapped = .unconfirmed
+                        }
+                        session.finalizeRejectedDelivery(outcome: mapped)
                     }
                 )
             )
         } catch {
-            let msg = error.userFacingWalletMessage.isEmpty
-                ? (error.localizedDescription.isEmpty ? "The payment could not be sent." : error.localizedDescription)
-                : error.userFacingWalletMessage
-            session.markSendFailed(reason: msg)
-            if sendState.phase != .success && sendState.phase != .failure {
-                sendState.phase = .failure
-                sendState.error = msg
+            if !reclaimFinalized {
+                let msg = error.userFacingWalletMessage.isEmpty
+                    ? (error.localizedDescription.isEmpty ? "The payment could not be sent." : error.localizedDescription)
+                    : error.userFacingWalletMessage
+                session.markSendFailed(reason: msg)
+                if sendState.phase != .success && sendState.phase != .failure {
+                    sendState.phase = .failure
+                    sendState.error = msg
+                }
             }
         }
     }

@@ -287,6 +287,7 @@ enum NearbyPresentation {
             return NearbyCopy.paymentSent
         case .failure:
             if state.verificationStop != nil { return NearbyCopy.stopped }
+            if state.fundsAlreadyClaimed { return NearbyCopy.alreadyClaimed }
             return failedBeforeOffer(state) ? NearbyCopy.couldNotConnect : NearbyCopy.paymentFailed
         default:
             return NearbyCopy.processing
@@ -303,6 +304,12 @@ enum NearbyPresentation {
             case .peer: return NearbyCopy.stoppedByReceiver
             case nil: break
             }
+            if state.fundsAlreadyClaimed {
+                return NearbyCopy.alreadyClaimedDetail
+            }
+            if state.reclaimUnconfirmed {
+                return NearbyCopy.reclaimUnconfirmedDetail
+            }
             if let rejection = state.rejection {
                 return NearbyCopy.rejection(rejection)
             }
@@ -310,6 +317,11 @@ enum NearbyPresentation {
         default:
             return nil
         }
+    }
+
+    /// True when the failure should show Done instead of Try Again to avoid duplicate payment.
+    static func isTerminalFailure(_ state: BitchatSendState) -> Bool {
+        state.phase == .failure && (state.fundsAlreadyClaimed || state.reclaimUnconfirmed)
     }
 
     /// A stopped check and a connection that never came up are cautions, not
