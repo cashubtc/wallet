@@ -140,8 +140,11 @@ like a port, make the Android-native choice instead.
   the pending action. Activity receipts are pages, not sheets
   *(since 2026-12-21)*: they push on the navigation stack and leave with Back.
 - **No hard cuts**: full-screen overlays (scanner, contactless) slide over the
-  shell (`CashuApp.kt`); the bottom bar animates away on push
-  (`WalletScaffold.kt`). The payment terminal's entrance splits by mount:
+  shell (`CashuApp.kt`). The tab bar stays where it is when a page pushes,
+  as on iPhone, still showing the tab the page came from, and the page ends
+  above it; only Restore hides it, with a fade so it never moves
+  (`WalletScaffold.kt`, 2026-12-21).
+  The payment terminal's entrance splits by mount:
   processing/failure mounts fade + settle in as one unit
   (`PaymentStatusScreen.kt`'s root layer), while a terminal **mounted directly
   at success** (payment landed while a waiting face was up) plays the staged

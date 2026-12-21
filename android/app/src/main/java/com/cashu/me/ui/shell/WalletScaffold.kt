@@ -1,14 +1,9 @@
 package com.cashu.me.ui.shell
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +50,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -64,6 +59,7 @@ import com.cashu.me.App.AppContainer
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.navigation.CashuNavHost
+import com.cashu.me.ui.navigation.LocalTabBarPadding
 import com.cashu.me.ui.navigation.Routes
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.navigation.navigateToTab
@@ -87,33 +83,23 @@ fun WalletScaffold(
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val selectedTab = Routes.TopTabs.firstOrNull { it.route == currentRoute }
-    // The bar keeps the tab it left from while it slides away under a pushed
-    // page and back in on Back: falling back to Home moved the selection from
-    // Mints to Home and back again mid-slide (Mints to a mint's page).
+    // The bar stays in place on pushed pages, as the iPhone's tab bar does,
+    // still showing the tab the page was opened from.
     var lastTab by remember { mutableStateOf(TopTab.Home) }
     if (selectedTab != null) lastTab = selectedTab
     Scaffold(
         modifier = modifier,
         bottomBar = {
-            // Slide the bar away on pushed destinations instead of blinking it out.
+            // Only Restore hides it, as on iOS: its Back walks its own steps,
+            // and a tab would leave a restore half done.
             AnimatedVisibility(
-                visible = selectedTab != null,
-                enter = slideInVertically(
-                    spring(
-                        stiffness = Spring.StiffnessMediumLow,
-                        visibilityThreshold = IntOffset.VisibilityThreshold,
-                    ),
-                ) { it } + fadeIn(quietSpec()),
-                exit = slideOutVertically(
-                    spring(
-                        stiffness = Spring.StiffnessMediumLow,
-                        visibilityThreshold = IntOffset.VisibilityThreshold,
-                    ),
-                ) { it } + fadeOut(quietSpec()),
+                visible = currentRoute != Routes.SETTINGS_RESTORE,
+                // A fade, not a slide: the bar never moves.
+                enter = fadeIn(quietSpec()),
+                exit = fadeOut(quietSpec()),
             ) {
-                // Sliding away under a pushed page, the bar takes no taps: one
-                // meant for the bottom of the page arriving (a mint's page from
-                // Mints) landed on a tab and left the page it had just opened.
+                // Fading out for Restore, the bar takes no taps: one meant for
+                // the bottom of the page arriving would land on a tab.
                 Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
                     CashuNavigationBar(
                         selected = selectedTab ?: lastTab,
@@ -125,20 +111,22 @@ fun WalletScaffold(
             }
         },
     ) { padding ->
-        CashuNavHost(
-            navController = navController,
-            container = container,
-            contentPadding = padding,
-            onScan = onScan,
-            onReceiveEcash = onReceiveEcash,
-            onAddMint = onAddMint,
-            onTransfer = onTransfer,
-            onSend = onSend,
-            pendingMintScan = pendingMintScan,
-            onPendingMintScanConsumed = onPendingMintScanConsumed,
-            onClaimReceiveToken = onClaimReceiveToken,
-            homeArrival = homeArrival,
-        )
+        CompositionLocalProvider(LocalTabBarPadding provides padding) {
+            CashuNavHost(
+                navController = navController,
+                container = container,
+                contentPadding = padding,
+                onScan = onScan,
+                onReceiveEcash = onReceiveEcash,
+                onAddMint = onAddMint,
+                onTransfer = onTransfer,
+                onSend = onSend,
+                pendingMintScan = pendingMintScan,
+                onPendingMintScanConsumed = onPendingMintScanConsumed,
+                onClaimReceiveToken = onClaimReceiveToken,
+                homeArrival = homeArrival,
+            )
+        }
     }
 }
 

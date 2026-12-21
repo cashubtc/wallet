@@ -19,12 +19,15 @@ import androidx.compose.animation.slideOutHorizontally
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -356,7 +359,8 @@ fun CashuNavHost(
         }
 
         // Settings is a wallet-origin destination, not a bottom navigation tab.
-        page(Routes.SETTINGS) {
+        // It applies the shell's padding itself, the bar's included.
+        page(Routes.SETTINGS, abovePaddedTabBar = false) {
             SettingsScreen(
                 walletManager = container.walletManager,
                 settingsManager = container.settingsManager,
@@ -586,6 +590,7 @@ private fun NavGraphBuilder.tabDestinations(
         popEnterTransition = tabEnter,
         popExitTransition = tabExit,
         fadeOutMillis = CashuMotion.TabFadeOutMs,
+        abovePaddedTabBar = false,
     ) {
         HomeScreen(
             walletManager = container.walletManager,
@@ -612,6 +617,7 @@ private fun NavGraphBuilder.tabDestinations(
         popEnterTransition = tabEnter,
         popExitTransition = tabExit,
         fadeOutMillis = CashuMotion.TabFadeOutMs,
+        abovePaddedTabBar = false,
     ) {
         HistoryScreen(
             walletManager = container.walletManager,
@@ -630,6 +636,7 @@ private fun NavGraphBuilder.tabDestinations(
         popEnterTransition = tabEnter,
         popExitTransition = tabExit,
         fadeOutMillis = CashuMotion.TabFadeOutMs,
+        abovePaddedTabBar = false,
     ) {
         MintsScreen(
             walletManager = container.walletManager,
@@ -668,6 +675,8 @@ private fun NavGraphBuilder.page(
     popEnterTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition)? = enterTransition,
     popExitTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition)? = exitTransition,
     fadeOutMillis: Int = CashuMotion.SharedAxisOutMs,
+    // Tabs and Settings take the shell's padding as a parameter instead.
+    abovePaddedTabBar: Boolean = true,
     content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
 ) = composable(
     route = route,
@@ -678,8 +687,19 @@ private fun NavGraphBuilder.page(
     popExitTransition = popExitTransition,
 ) { entry ->
     val pageScope = this
+    // The page stops at the top of the tab bar, and the navigation bar's inset
+    // under it counts as handled, so the page's own bottom buttons sit above
+    // the tab bar rather than padding for the system bar a second time.
+    val barPadding = if (abovePaddedTabBar) {
+        PaddingValues(bottom = LocalTabBarPadding.current.calculateBottomPadding())
+    } else {
+        PaddingValues()
+    }
     LeavingPage(fadeOutMillis) {
-        Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) { pageScope.content(entry) }
+        Box(
+            modifier = Modifier.padding(barPadding).consumeWindowInsets(barPadding).then(inertWhileLeaving()),
+            propagateMinConstraints = true,
+        ) { pageScope.content(entry) }
     }
 }
 
@@ -715,6 +735,12 @@ private fun AnimatedContentScope.LeavingPage(fadeOutMillis: Int, content: @Compo
         }
     }
 }
+
+/**
+ * The shell scaffold's padding, whose bottom is the tab bar's room. Pushed
+ * pages end above the bar, which stays on screen over them.
+ */
+internal val LocalTabBarPadding = compositionLocalOf { PaddingValues() }
 
 /**
  * Pops [entry] only while it is the page on top. A close that lands after the
