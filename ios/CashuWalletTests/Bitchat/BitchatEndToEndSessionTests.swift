@@ -12,6 +12,11 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
     var dropNextSendCount = 0
     var dropAllSends = false
     let frameLimit: Int
+    private var _maxObservedFrameBytes = 0
+
+    var maxObservedFrameBytes: Int {
+        lock.withLock { _maxObservedFrameBytes }
+    }
 
     init(frameLimit: Int = 182) {
         self.frameLimit = frameLimit
@@ -65,6 +70,8 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
     func sendToAll(_ data: Data, excludeLinkId: String?) -> Bool {
         let targets = lock.withLock { () -> [(FakeMeshTransport, String, Int)] in
             guard started else { return [] }
+            if data.count > _maxObservedFrameBytes { _maxObservedFrameBytes = data.count }
+            if data.count > frameLimit { return [] }
             if dropAllSends { return [] }
             if dropNextSendCount > 0 {
                 dropNextSendCount -= 1
@@ -85,6 +92,8 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
     func sendToLink(_ linkId: String, data: Data) -> Bool {
         let target = lock.withLock { () -> (FakeMeshTransport, String, Int)? in
             guard started else { return nil }
+            if data.count > _maxObservedFrameBytes { _maxObservedFrameBytes = data.count }
+            if data.count > frameLimit { return nil }
             if dropAllSends { return nil }
             if dropNextSendCount > 0 {
                 dropNextSendCount -= 1
@@ -871,6 +880,77 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         XCTAssertNil(receive.currentState.senderPeerId)
         XCTAssertNil(receive.currentState.senderNickname)
         XCTAssertFalse(observer.payloads.contains { $0.type == .cashuPaymentOffer })
+    }
+
+    func test509ByteAttLimitCompletesPaymentWithoutOversizedFrames() async throws {
+        let receiverId = BitchatIdentity.generateRandom()
+        let senderId = BitchatIdentity.generateRandom()
+        let receiverTransport = FakeMeshTransport(frameLimit: 509)
+        let senderTransport = FakeMeshTransport(frameLimit: 509)
+        FakeMeshTransport.connect(receiverTransport, senderTransport, rssi: -50)
+
+        let settlement = StubSettlementHandler(
+            result: .accepted(
+                amountReceived: 100,
+                unit: "sat",
+                sourceMint: "https://mint.example.com/bitcoin",
+                settlementMint: "https://mint.example.com/bitcoin",
+                transactionId: "tx-509"
+            )
+        )
+        let receive = BitchatReceiveSession(
+            identity: receiverId,
+            transport: receiverTransport,
+            settlementHandler: settlement,
+            controlRetryDelayMs: 40
+        )
+        let send = BitchatSendSession(
+            identity: senderId,
+            transport: senderTransport,
+            rememberedPeers: RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence()),
+            handshakeTimeoutMs: 3_000,
+            handshakeRetryIntervalMs: 150,
+            receiptTimeoutMs: 3_000,
+            tokenRetryIntervalMs: 150,
+            controlRetryDelayMs: 40
+        )
+        defer {
+            receive.stop()
+            send.stop()
+        }
+
+        let reqId = "req-mtu-509-offer-test"
+        let creq = Nut18BitchatCodec.buildRequest(
+            id: reqId,
+            amount: 100,
+            unit: "sat",
+            mints: ["https://mint.example.com/bitcoin"],
+            description: "Espresso and croissant",
+            noisePublicKeyHex: receiverId.noisePublicKeyHex,
+            signingPublicKeyHex: receiverId.signingPublicKeyHex
+        )
+        XCTAssertTrue(send.startScanning(nickname: "Bob"))
+        XCTAssertTrue(receive.start(requestId: reqId, encodedRequest: creq, unit: "sat", nickname: "Cafe iOS"))
+        try await waitUntil(timeoutSeconds: 3.0) {
+            send.currentState.nearbyRequests.contains(where: { $0.requestId == reqId })
+        }
+        send.selectReceiver(requestId: reqId)
+        try await waitUntil(timeoutSeconds: 3.0) { send.currentState.phase == .verifying }
+        XCTAssertTrue(send.confirmEmojiMatch())
+        try await waitUntil(timeoutSeconds: 3.0) { send.currentState.phase == .readyToConfirm }
+
+        let ok = try await send.deliverToken(
+            token: "cashuBo2F0_509_test",
+            amount: 100,
+            unit: "sat",
+            mintUrl: "https://mint.example.com/bitcoin"
+        )
+        XCTAssertTrue(ok)
+        try await waitUntil(timeoutSeconds: 2.5) { receive.currentState.phase == .success }
+        XCTAssertGreaterThan(receiverTransport.maxObservedFrameBytes, 0)
+        XCTAssertLessThanOrEqual(receiverTransport.maxObservedFrameBytes, 509)
+        XCTAssertGreaterThan(senderTransport.maxObservedFrameBytes, 0)
+        XCTAssertLessThanOrEqual(senderTransport.maxObservedFrameBytes, 509)
     }
 
     // MARK: - Pair fixture
