@@ -274,6 +274,10 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     func onPeerAnnounced(_ peer: VerifiedPeerInfo) {
         // The sender's announcement can land after the handshake: name
         // the connected sender then, but only for the key it proved.
+        if let authSigning = router.authenticatedSigningKey(peer.peerId),
+           authSigning != peer.signingPublicKey {
+            return
+        }
         let trimmed = peer.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         updateState { current in
@@ -715,7 +719,13 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     // MARK: - Helpers
 
     private func announcedNickname(peerId: String, noiseStaticPublicKey: Data) -> String? {
-        guard let info = router.peerInfo(peerId),
+        let info: VerifiedPeerInfo?
+        if let authSigning = router.authenticatedSigningKey(peerId) {
+            info = router.peerInfoForSigningKey(peerId: peerId, signingPublicKeyHex: BitchatHex.encode(authSigning))
+        } else {
+            info = router.peerInfo(peerId)
+        }
+        guard let info,
               info.noisePublicKey == noiseStaticPublicKey
         else { return nil }
         let trimmed = info.nickname.trimmingCharacters(in: .whitespacesAndNewlines)

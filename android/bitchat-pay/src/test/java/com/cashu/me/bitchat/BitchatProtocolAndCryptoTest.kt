@@ -2,6 +2,7 @@ package com.cashu.me.bitchat
 
 import com.cashu.me.bitchat.crypto.BitchatIdentity
 import com.cashu.me.bitchat.crypto.NoiseXXSession
+import com.cashu.me.bitchat.protocol.AuthenticatedPeerStatePayload
 import com.cashu.me.bitchat.protocol.BinaryProtocol
 import com.cashu.me.bitchat.protocol.BitchatPacket
 import com.cashu.me.bitchat.protocol.CashuPaymentCancelBroadcast
@@ -329,5 +330,17 @@ class BitchatProtocolAndCryptoTest {
         val deepNested = ByteArray(64) { 0x81.toByte() } + byteArrayOf(0x00)
         val deepCreq = "creqA" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(deepNested)
         assertNull(Nut18BitchatCodec.decodeRequest(deepCreq))
+    }
+
+    @Test
+    fun `authenticated peer state payload round trips and rejects invalid inputs`() {
+        val alice = BitchatIdentity.generateRandom()
+        val peerState = AuthenticatedPeerStatePayload(signingPublicKey = alice.signingPublicKey)
+        val encoded = peerState.encode()!!
+        assertEquals(38, encoded.size)
+        assertEquals(0x01.toByte(), encoded[0])
+        assertEquals(peerState, AuthenticatedPeerStatePayload.decode(encoded))
+        assertNull(AuthenticatedPeerStatePayload.decode(byteArrayOf(0x02, 0x01, 0x01, 0x00)))
+        assertNull(AuthenticatedPeerStatePayload.decode(byteArrayOf(0x01, 0x01, 0x01, 0x00, 0x02, 0x10) + ByteArray(16)))
     }
 }

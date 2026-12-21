@@ -137,6 +137,14 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         let offer = CashuPaymentOfferPayload(requestId: "r1", encodedRequest: "creqAabc")
         XCTAssertEqual(CashuPaymentOfferPayload.decode(try XCTUnwrap(offer.encode())), offer)
 
+        let alice = BitchatIdentity.generateRandom()
+        let peerState = AuthenticatedPeerStatePayload(signingPublicKey: alice.signingPublicKey)
+        let peerStateBody = try XCTUnwrap(peerState.encode())
+        XCTAssertEqual(AuthenticatedPeerStatePayload.decode(peerStateBody), peerState)
+        let peerStateEnv = BitchatNoisePayload(type: .peerState, body: peerStateBody).encode()
+        XCTAssertEqual(peerStateEnv.first, 0x21)
+        XCTAssertEqual(BitchatNoisePayload.decode(peerStateEnv)?.type, .peerState)
+
         let bigToken = "cashuB" + String(repeating: "A", count: 2500)
         let tok = CashuPaymentTokenPayload(requestId: "r1", token: bigToken)
         XCTAssertEqual(CashuPaymentTokenPayload.decode(try XCTUnwrap(tok.encode())), tok)

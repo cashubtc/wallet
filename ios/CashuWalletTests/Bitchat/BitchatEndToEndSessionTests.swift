@@ -105,6 +105,10 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
         frameLimit
     }
 
+    func injectInbound(data: Data, linkId: String, rssi: Int = -50) {
+        deliverInbound(data: data, linkId: linkId, rssi: rssi)
+    }
+
     private func deliverInbound(data: Data, linkId: String, rssi: Int) {
         let (isStarted, cb) = lock.withLock { (started, listener) }
         guard isStarted else { return }
@@ -871,6 +875,102 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         XCTAssertNil(receive.currentState.senderPeerId)
         XCTAssertNil(receive.currentState.senderNickname)
         XCTAssertFalse(observer.payloads.contains { $0.type == .cashuPaymentOffer })
+    }
+
+    func testMismatchedSigningKeyAnnounceAndLeaveDoNotDisruptAuthenticatedPeer() async throws {
+        let receiverId = BitchatIdentity.generateRandom()
+        let otherSigner = BitchatIdentity.generateRandom()
+        let senderId = BitchatIdentity.generateRandom()
+        let receiverTransport = FakeMeshTransport(frameLimit: 509)
+        let senderTransport = FakeMeshTransport(frameLimit: 509)
+        FakeMeshTransport.connect(receiverTransport, senderTransport, rssi: -50)
+
+        let settlement = StubSettlementHandler(
+            result: .accepted(
+                amountReceived: 33,
+                unit: "sat",
+                sourceMint: "https://mint.example",
+                settlementMint: "https://mint.example",
+                transactionId: "tx-auth"
+            )
+        )
+        let store = RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence())
+        let receive = BitchatReceiveSession(
+            identity: receiverId,
+            transport: receiverTransport,
+            settlementHandler: settlement,
+            controlRetryDelayMs: 40
+        )
+        let send = BitchatSendSession(
+            identity: senderId,
+            transport: senderTransport,
+            rememberedPeers: store,
+            handshakeTimeoutMs: 3_000,
+            handshakeRetryIntervalMs: 150,
+            receiptTimeoutMs: 3_000,
+            tokenRetryIntervalMs: 150,
+            controlRetryDelayMs: 40
+        )
+        defer {
+            receive.stop()
+            send.stop()
+        }
+
+        XCTAssertTrue(send.startScanning(nickname: "Payer"))
+
+        let mismatchedAnnouncePayload = try XCTUnwrap(
+            BitchatIdentityAnnouncement(
+                nickname: "Other",
+                noisePublicKey: receiverId.noisePublicKey,
+                signingPublicKey: otherSigner.signingPublicKey
+            ).encode()
+        )
+        var mismatchedAnnounce = BitchatPacket(
+            version: 1,
+            type: BitchatMessageType.announce.rawValue,
+            senderID: receiverId.peerIdBytes,
+            recipientID: nil,
+            timestamp: UInt64(Date().timeIntervalSince1970 * 1000),
+            payload: mismatchedAnnouncePayload,
+            ttl: 7
+        )
+        mismatchedAnnounce.signature = try XCTUnwrap(otherSigner.sign(try XCTUnwrap(mismatchedAnnounce.toBinaryDataForSigning())))
+        senderTransport.injectInbound(data: try XCTUnwrap(BitchatBinaryProtocol.encode(mismatchedAnnounce, padding: false)), linkId: "other-link")
+        try await Task.sleep(nanoseconds: 80_000_000)
+
+        let realReqId = "req-real-peer"
+        let realCreq = Nut18BitchatCodec.buildRequest(
+            id: realReqId,
+            amount: 33,
+            unit: "sat",
+            noisePublicKeyHex: receiverId.noisePublicKeyHex,
+            signingPublicKeyHex: receiverId.signingPublicKeyHex
+        )
+        XCTAssertTrue(receive.start(requestId: realReqId, encodedRequest: realCreq, unit: "sat", nickname: "Real Peer"))
+        try await waitUntil(timeoutSeconds: 3.0) { send.currentState.nearbyRequests.contains(where: { $0.requestId == realReqId }) }
+
+        send.selectReceiver(requestId: realReqId)
+        try await waitUntil(timeoutSeconds: 3.0) { send.currentState.phase == .verifying }
+        XCTAssertTrue(send.confirmEmojiMatch())
+        try await waitUntil(timeoutSeconds: 3.0) { send.currentState.phase == .readyToConfirm }
+        XCTAssertEqual(send.currentState.confirmedOffer?.displayName, "Real Peer")
+
+        var mismatchedLeave = BitchatPacket(
+            version: 1,
+            type: BitchatMessageType.leave.rawValue,
+            senderID: receiverId.peerIdBytes,
+            recipientID: nil,
+            timestamp: UInt64(Date().timeIntervalSince1970 * 1000),
+            payload: Data(),
+            ttl: 7
+        )
+        mismatchedLeave.signature = try XCTUnwrap(otherSigner.sign(try XCTUnwrap(mismatchedLeave.toBinaryDataForSigning())))
+        senderTransport.injectInbound(data: try XCTUnwrap(BitchatBinaryProtocol.encode(mismatchedLeave, padding: false)), linkId: "other-link")
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let ok = try await send.deliverToken(token: "cashuB_after_leave", amount: 33, unit: "sat", mintUrl: "https://mint.example")
+        XCTAssertTrue(ok)
+        try await waitUntil(timeoutSeconds: 2.5) { receive.currentState.phase == .success }
     }
 
     // MARK: - Pair fixture
