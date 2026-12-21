@@ -176,6 +176,9 @@ internal fun PendingSendRecoveryContent(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onWorkingChanged: (Boolean) -> Unit = {},
+    // A page titled "Pending Ecash" already says what this is; Send's sheet,
+    // with no title of its own, keeps the heading.
+    showsHeading: Boolean = true,
 ) {
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
@@ -273,6 +276,7 @@ internal fun PendingSendRecoveryContent(
         onReclaim = { reclaimTarget = it },
         onDone = onDone,
         modifier = modifier,
+        showsHeading = showsHeading,
     )
 
     reclaimTarget?.let { send ->
@@ -337,6 +341,7 @@ internal fun PendingSendRecoveryLayout(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     amounts: SendRecoveryAmounts = SendRecoveryAmounts(recovery.unit),
+    showsHeading: Boolean = true,
 ) {
     val working = activity != SendRecoveryActivity.Idle
     val settled = recovery.outcome == SendRecoveryOutcome.Completed || recovery.outcome == SendRecoveryOutcome.Returned
@@ -366,6 +371,7 @@ internal fun PendingSendRecoveryLayout(
                     mintName = mintName,
                     onCheck = onCheck,
                     onReclaim = onReclaim,
+                    showsHeading = showsHeading,
                 )
                 SendRecoveryFace.Status -> PaymentStatusScreen(
                     phase = if (settled && !working) PaymentStatusPhase.Success else PaymentStatusPhase.Processing,
@@ -414,6 +420,7 @@ private fun TokensFace(
     mintName: String,
     onCheck: () -> Unit,
     onReclaim: (PendingSend) -> Unit,
+    showsHeading: Boolean,
 ) {
     val several = recovery.sends.size > 1
     val density = LocalDensity.current
@@ -476,13 +483,15 @@ private fun TokensFace(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
                 ) {
-                    Text(
-                        text = "Pending ecash",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.semantics { heading() },
-                    )
+                    if (showsHeading) {
+                        Text(
+                            text = "Pending ecash",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
                     Text(
                         text = if (several) "Check whether these have been claimed, or reclaim them back to your wallet."
                         else "Check whether this ecash has been claimed, or reclaim it back to your wallet.",

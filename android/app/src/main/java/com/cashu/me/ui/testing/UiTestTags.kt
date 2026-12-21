@@ -35,7 +35,11 @@ object UiTestTags {
     const val WalletReceive = "cashu.wallet.receive"
     const val WalletSend = "cashu.wallet.send"
     const val HistoryScreen = "cashu.screen.history"
+    // Receipts and their Details are pages now; the tag values stay so the
+    // journeys that wait for them keep working.
     const val TransactionReceiptSheet = "cashu.sheet.transaction-receipt"
+    const val PendingEcashPage = "cashu.page.pending-ecash"
+    const val DescriptionPage = "cashu.page.description"
     const val RequestDetailsSheet = "cashu.sheet.request-details"
     const val TransactionDetailsSheet = "cashu.sheet.transaction-details"
     const val MintsScreen = "cashu.screen.mints"
@@ -71,6 +75,7 @@ const val P2pkRecipientConfirmation = "cashu.send.ecash.p2pk-recipient"
     const val HistorySearch = "cashu.history.search"
     const val HistoryCheckTokenStatus = "cashu.history.check-token-status"
     const val HistoryTransactionDetails = "cashu.history.details"
+    const val HistoryManagePendingSend = "cashu.history.manage-pending-send"
     const val HistoryTransactionDetailsCopyAll = "cashu.history.details.copy-all"
 
     fun seedSuggestion(index: Int): String = "cashu.restore.seed.suggestion.$index"

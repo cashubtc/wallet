@@ -81,7 +81,6 @@ fun WalletScaffold(
     onPendingMintScanConsumed: () -> Unit,
     onClaimReceiveToken: (String) -> Unit,
     homeArrival: HomeArrivalCoordinator,
-    onReceiptSheetChanged: (Boolean) -> Unit,
     navController: NavHostController = rememberNavController(),
     modifier: Modifier = Modifier,
 ) {
@@ -139,7 +138,6 @@ fun WalletScaffold(
             onPendingMintScanConsumed = onPendingMintScanConsumed,
             onClaimReceiveToken = onClaimReceiveToken,
             homeArrival = homeArrival,
-            onReceiptSheetChanged = onReceiptSheetChanged,
         )
     }
 }

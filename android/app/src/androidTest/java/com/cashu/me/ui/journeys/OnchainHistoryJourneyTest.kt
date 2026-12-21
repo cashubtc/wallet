@@ -134,7 +134,8 @@ class OnchainHistoryJourneyTest {
                 .tapTag(UiTestTags.HistoryTransactionDetails).awaitText("Quote ID")
                 .pressSystemBack().awaitTag(UiTestTags.ReceiveLightningScreen)
             compose.onAllNodesWithText("0 sat").assertCountEquals(0)
-            compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+            // A page over History: Back in its top bar, no Close.
+            compose.onAllNodesWithContentDescription("Back").assertCountEquals(1)
             compose.onAllNodesWithContentDescription("Close").assertCountEquals(0)
             robot.pressSystemBack()
                 .assertTagDoesNotExist(UiTestTags.TransactionReceiptSheet)

@@ -8,7 +8,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -17,23 +16,29 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.ui.shell.WalletFlow
-import com.cashu.me.ui.shell.WalletFlowSheetHost
 import com.cashu.me.ui.receive.ReceiveLightningScreen
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -46,7 +51,16 @@ import com.cashu.me.App.AppContainer
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.history.HistoryScreen
-import com.cashu.me.ui.history.TransactionReceiptSheet
+import com.cashu.me.Models.liveDetail
+import com.cashu.me.ui.components.DescriptionReaderPage
+import com.cashu.me.ui.components.LocalActivityDetailPage
+import com.cashu.me.ui.components.LocalDescriptionReader
+import com.cashu.me.ui.history.PendingEcashPage
+import com.cashu.me.ui.history.RequestTechnicalDetailsPage
+import com.cashu.me.ui.history.TransactionReceiptPage
+import com.cashu.me.ui.history.TransactionTechnicalDetailsPage
+import com.cashu.me.ui.history.pendingSendRecovery
+import com.cashu.me.ui.home.hasLoadedTransactions
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.home.HomeScreen
 import com.cashu.me.ui.mints.MintDetailScreen
@@ -64,18 +78,18 @@ import com.cashu.me.ui.settings.NwcSettingsScreen
 import com.cashu.me.ui.settings.P2PKScreen
 import com.cashu.me.ui.settings.LicensesScreen
 import com.cashu.me.ui.settings.PrivacyScreen
-import com.cashu.me.ui.components.animatedBlur
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.settings.SettingsScreen
 import com.cashu.me.ui.theme.CashuMotion
-import com.cashu.me.ui.theme.rememberReducedMotion
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 /**
- * The NavHost. Tabs + pushed active-detail destinations, with completed
- * transaction receipts overlaid as native bottom sheets. The money flows
+ * The NavHost. Tabs + pushed destinations, including every activity detail
+ * opened from Home or History: a transaction's receipt (or its live request),
+ * a stored request, and the Details, description and pending ecash pages they
+ * push on the same back stack. The money flows
  * (Send, Send Ecash, Receive Ecash, Receive Lightning) are native modal
  * bottom sheets hosted by the shell (see `ui.shell.WalletFlowSheetHost`),
  * and Scanner/Contactless are shell overlays.
@@ -94,39 +108,61 @@ fun CashuNavHost(
     onPendingMintScanConsumed: () -> Unit,
     onClaimReceiveToken: (String) -> Unit,
     homeArrival: HomeArrivalCoordinator,
-    onReceiptSheetChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var receiptTransaction by remember { mutableStateOf<WalletTransaction?>(null) }
-    var receiptRequest by remember { mutableStateOf<CashuRequest?>(null) }
-    // A receipt sheet over Home holds its arrivals until the sheet is gone.
-    val receiptSheetOpen = receiptTransaction != null || receiptRequest != null
-    LaunchedEffect(receiptSheetOpen) { onReceiptSheetChanged(receiptSheetOpen) }
-    var receiptBackdropVisible by remember { mutableStateOf(false) }
+    // The row a receipt was opened from. A page finds its transaction in the
+    // wallet by id; this covers the rows History builds itself (an unpaid
+    // quote, a held token) until the wallet lists them, and keeps the last
+    // copy if the wallet drops the row while its page is open.
+    val openedTransactions = remember { mutableStateMapOf<String, WalletTransaction>() }
+    // A live request's stored quote, read before its page is pushed, so the
+    // page arrives showing the request rather than a blank frame that then
+    // gives way to it. Keyed by quote id; null means the mint no longer has
+    // it and the receipt shows instead.
+    val resolvedQuotes = remember { mutableStateMapOf<String, MintQuoteInfo?>() }
+    val scope = rememberCoroutineScope()
+    // Each tap takes the next number. A live row's push waits for its quote,
+    // so a later tap (or leaving the list) must win over a read still running.
+    val pushGeneration = remember { intArrayOf(0) }
+    fun pushResolvingQuote(quoteId: String?, route: String) {
+        val generation = ++pushGeneration[0]
+        if (quoteId == null) {
+            navController.navigate(route) { launchSingleTop = true }
+            return
+        }
+        val origin = navController.currentBackStackEntry?.id
+        scope.launch {
+            val quote = container.walletManager.storedReceiveQuote(quoteId)
+            if (generation != pushGeneration[0] || navController.currentBackStackEntry?.id != origin) return@launch
+            resolvedQuotes[quoteId] = quote
+            navController.navigate(route) { launchSingleTop = true }
+        }
+    }
+    val openTransaction: (WalletTransaction) -> Unit = { transaction ->
+        openedTransactions[transaction.id] = transaction
+        pushResolvingQuote(TransactionDisplay.liveReceiveQuoteId(transaction), transactionDetailRouteFor(transaction.id))
+    }
+    val openTransactionDetails: (WalletTransaction) -> Unit = { transaction ->
+        openedTransactions[transaction.id] = transaction
+        navController.navigate(transactionTechnicalDetailsRouteFor(transaction.id)) { launchSingleTop = true }
+    }
+    val openRequestDetails: (CashuRequest) -> Unit = { request ->
+        navController.navigate(requestTechnicalDetailsRouteFor(request.id)) { launchSingleTop = true }
+    }
+    val openDescription: (String, String) -> Unit = { label, text ->
+        navController.navigate(descriptionRouteFor(label, text)) { launchSingleTop = true }
+    }
     fun finishNfcReceive() {
-        receiptRequest = null
         navController.navigate(Routes.HOME) {
             popUpTo(Routes.HOME)
             launchSingleTop = true
         }
     }
-    LaunchedEffect(receiptTransaction, receiptRequest) {
-        receiptBackdropVisible = receiptTransaction != null || receiptRequest != null
-    }
-    val reducedMotion = rememberReducedMotion()
-    val receiptBackdropBlur = animateDpAsState(
-        targetValue = if (receiptBackdropVisible && !reducedMotion) 2.dp else 0.dp,
-        animationSpec = tween(
-            durationMillis = if (receiptBackdropVisible) 180 else 30,
-            easing = LinearOutSlowInEasing,
-        ),
-        label = "transaction-receipt-backdrop-blur",
-    )
 
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
-        modifier = modifier.animatedBlur(receiptBackdropBlur),
+        modifier = modifier,
         // Shared-axis X for pushed destinations, spring-driven (M3 Expressive).
         enterTransition = pushEnter,
         exitTransition = pushExit,
@@ -144,10 +180,12 @@ fun CashuNavHost(
             onSend = onSend,
             pendingMintScan = pendingMintScan,
             onPendingMintScanConsumed = onPendingMintScanConsumed,
-            // Every transaction detail — settled or live — opens as the same
-            // receipt-family sheet over the originating list (iOS parity).
-            onOpenTransaction = { transaction -> receiptTransaction = transaction },
-            onOpenRequest = { request -> receiptRequest = request },
+            // Every activity detail, settled or live, pushes as a page over
+            // the list it was opened from.
+            onOpenTransaction = openTransaction,
+            onOpenRequest = { request ->
+                pushResolvingQuote(request.reusableOfferQuoteId, cashuRequestDetailRouteFor(request.id, fromHistory = true))
+            },
             homeArrival = homeArrival,
         )
         page(
@@ -171,20 +209,149 @@ fun CashuNavHost(
             arguments = listOf(
                 navArgument("requestId") { type = NavType.StringType },
                 navArgument("fresh") { type = NavType.BoolType; defaultValue = false },
+                navArgument("history") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { entry ->
             val encoded = entry.arguments?.getString("requestId").orEmpty()
             val requestId = URLDecoder.decode(encoded, StandardCharsets.UTF_8.name())
-            CashuRequestDetailScreen(
+            val fromHistory = entry.arguments?.getBoolean("history") == true
+            val close: () -> Unit = { navController.popIfCurrent(entry) }
+            val requestPage: @Composable () -> Unit = {
+                // From History its Read more pushes, as on every other page there.
+                CompositionLocalProvider(LocalDescriptionReader provides openDescription.takeIf { fromHistory }) {
+                CashuRequestDetailScreen(
+                    walletManager = container.walletManager,
+                    settingsManager = container.settingsManager,
+                    nostrService = container.nostrService,
+                    cashuRequestStore = container.cashuRequestStore,
+                    nfcReceiveCoordinator = container.nfcReceiveCoordinator,
+                    bitchatPaymentCoordinator = container.bitchatPaymentCoordinator,
+                    requestId = requestId,
+                    onClose = close,
+                    onNfcSuccessDone = ::finishNfcReceive,
+                    fromHistory = fromHistory,
+                    onOpenDetails = openRequestDetails.takeIf { fromHistory },
+                )
+                }
+            }
+            if (fromHistory) {
+                // A reusable BOLT12 offer reopens as its live request while
+                // the mint still holds the quote.
+                val request = remember(requestId) { container.cashuRequestStore.request(requestId) }
+                StoredReceivePage(
+                    quoteId = request?.reusableOfferQuoteId,
+                    resolvedQuotes = resolvedQuotes,
+                    container = container,
+                    onClose = close,
+                    onOpenRequestDetails = openRequestDetails,
+                    onOpenTransactionDetails = openTransactionDetails,
+                    onReadMore = openDescription,
+                    fallback = requestPage,
+                )
+            } else {
+                requestPage()
+            }
+        }
+        page(
+            route = Routes.REQUEST_TECHNICAL_DETAILS,
+            arguments = listOf(navArgument("requestId") { type = NavType.StringType }),
+        ) { entry ->
+            val requestId = entry.arguments?.getString("requestId").orEmpty()
+            val storeState by container.cashuRequestStore.state.collectAsState()
+            // Kept once found, so a request removed underneath leaves its
+            // Details readable until Back.
+            var request by remember(requestId) { mutableStateOf<CashuRequest?>(null) }
+            storeState.requests.firstOrNull { it.id == requestId }?.let { request = it }
+            request?.let {
+                RequestTechnicalDetailsPage(
+                    request = it,
+                    walletManager = container.walletManager,
+                    onBack = { navController.popIfCurrent(entry) },
+                    onOpenPayment = openTransactionDetails,
+                )
+            }
+        }
+        page(
+            route = Routes.TRANSACTION_DETAIL,
+            arguments = listOf(navArgument("txId") { type = NavType.StringType }),
+        ) { entry ->
+            val transaction = rememberPageTransaction(entry, navController, container, openedTransactions) ?: return@page
+            val close: () -> Unit = { navController.popIfCurrent(entry) }
+            // Decided once, from the row as it was opened: when the invoice
+            // is paid or the deposit is seen, the row stops being a live
+            // request, and the open request screen shows that itself.
+            val liveQuoteId = rememberSaveable(entry.id) { mutableStateOf(TransactionDisplay.liveReceiveQuoteId(transaction)) }.value
+            StoredReceivePage(
+                quoteId = liveQuoteId,
+                resolvedQuotes = resolvedQuotes,
+                container = container,
+                onClose = close,
+                onOpenRequestDetails = openRequestDetails,
+                onOpenTransactionDetails = openTransactionDetails,
+                onReadMore = openDescription,
+            ) {
+                TransactionReceiptPage(
+                    transaction = transaction,
+                    walletManager = container.walletManager,
+                    settingsManager = container.settingsManager,
+                    priceService = container.priceService,
+                    onBack = close,
+                    onOpenDetails = openTransactionDetails,
+                    onManagePendingEcash = { tx ->
+                        openedTransactions[tx.id] = tx
+                        navController.navigate(transactionPendingEcashRouteFor(tx.id)) { launchSingleTop = true }
+                    },
+                    onReadMore = openDescription,
+                    // The claim page opens over the shell; the receipt leaves
+                    // first, as the sheet used to step aside.
+                    onClaimReceiveToken = { token ->
+                        close()
+                        onClaimReceiveToken(token)
+                    },
+                )
+            }
+        }
+        page(
+            route = Routes.TRANSACTION_TECHNICAL_DETAILS,
+            arguments = listOf(navArgument("txId") { type = NavType.StringType }),
+        ) { entry ->
+            val transaction = rememberPageTransaction(entry, navController, container, openedTransactions) ?: return@page
+            TransactionTechnicalDetailsPage(
+                transaction = transaction,
+                walletManager = container.walletManager,
+                onBack = { navController.popIfCurrent(entry) },
+            )
+        }
+        page(
+            route = Routes.TRANSACTION_PENDING_ECASH,
+            arguments = listOf(navArgument("txId") { type = NavType.StringType }),
+        ) { entry ->
+            val transaction = rememberPageTransaction(entry, navController, container, openedTransactions) ?: return@page
+            // Fixed when the page opens: the recovery runs on the send as it
+            // was, even once a check settles the row underneath. A restored
+            // page whose send has settled since has nothing to manage.
+            val recovery = remember(entry.id) { transaction.pendingSendRecovery() }
+            LaunchedEffect(recovery == null) { if (recovery == null) navController.popIfCurrent(entry) }
+            if (recovery == null) return@page
+            PendingEcashPage(
+                recovery = recovery,
                 walletManager = container.walletManager,
                 settingsManager = container.settingsManager,
-                nostrService = container.nostrService,
-                cashuRequestStore = container.cashuRequestStore,
-                nfcReceiveCoordinator = container.nfcReceiveCoordinator,
-                bitchatPaymentCoordinator = container.bitchatPaymentCoordinator,
-                requestId = requestId,
-                onClose = { navController.popBackStack() },
-                onNfcSuccessDone = ::finishNfcReceive,
+                priceService = container.priceService,
+                onBack = { navController.popIfCurrent(entry) },
+            )
+        }
+        page(
+            route = Routes.DESCRIPTION,
+            arguments = listOf(
+                navArgument("label") { type = NavType.StringType; defaultValue = "Description" },
+                navArgument("text") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { entry ->
+            DescriptionReaderPage(
+                label = entry.arguments?.getString("label") ?: "Description",
+                description = entry.arguments?.getString("text").orEmpty(),
+                onBack = { navController.popIfCurrent(entry) },
             )
         }
 
@@ -348,52 +515,6 @@ fun CashuNavHost(
             LicensesScreen(onClose = { navController.popBackStack() })
         }
     }
-
-    receiptRequest?.let { request ->
-        StoredReceiveSheet(
-            quoteId = request.quoteId.takeIf { request.quoteKind.equals("bolt12", ignoreCase = true) },
-            container = container,
-            onClose = { receiptRequest = null },
-            onBackdropVisibilityChanged = { receiptBackdropVisible = it },
-        ) {
-            CashuRequestDetailScreen(
-                requestId = request.id,
-                walletManager = container.walletManager,
-                settingsManager = container.settingsManager,
-                nostrService = container.nostrService,
-                nfcReceiveCoordinator = container.nfcReceiveCoordinator,
-                bitchatPaymentCoordinator = container.bitchatPaymentCoordinator,
-                cashuRequestStore = container.cashuRequestStore,
-                onClose = { receiptRequest = null },
-                asActivitySheet = true,
-                onNfcSuccessDone = ::finishNfcReceive,
-                onBackdropVisibilityChanged = { receiptBackdropVisible = it },
-            )
-        }
-    }
-
-    receiptTransaction?.let { transaction ->
-        StoredReceiveSheet(
-            quoteId = TransactionDisplay.liveReceiveQuoteId(transaction),
-            container = container,
-            onClose = { receiptTransaction = null },
-            onBackdropVisibilityChanged = { receiptBackdropVisible = it },
-        ) {
-            TransactionReceiptSheet(
-                transaction = transaction,
-                walletManager = container.walletManager,
-                settingsManager = container.settingsManager,
-                priceService = container.priceService,
-                onDismissRequest = { receiptTransaction = null },
-                onBackdropVisibilityChanged = { receiptBackdropVisible = it },
-                // The claim flow presents at app level; the sheet steps aside first.
-                onClaimReceiveToken = { token ->
-                    receiptTransaction = null
-                    onClaimReceiveToken(token)
-                },
-            )
-        }
-    }
 }
 
 internal fun mintDetailRouteFor(mintUrl: String): String {
@@ -401,9 +522,46 @@ internal fun mintDetailRouteFor(mintUrl: String): String {
     return Routes.MINT_DETAIL.replace("{mintUrl}", encoded)
 }
 
-internal fun cashuRequestDetailRouteFor(requestId: String): String {
+internal fun cashuRequestDetailRouteFor(requestId: String, fromHistory: Boolean = false): String {
     val encoded = URLEncoder.encode(requestId, StandardCharsets.UTF_8.name())
-    return "request/$encoded?fresh=false"
+    return "request/$encoded?fresh=false&history=$fromHistory"
+}
+
+/** A reusable BOLT12 offer's quote: History reopens it as its live request. */
+private val CashuRequest.reusableOfferQuoteId: String?
+    get() = quoteId?.takeIf { quoteKind.equals("bolt12", ignoreCase = true) }
+
+internal fun requestTechnicalDetailsRouteFor(requestId: String): String = "request/${Uri.encode(requestId)}/details"
+
+internal fun transactionDetailRouteFor(txId: String): String = "transaction/${Uri.encode(txId)}"
+
+internal fun transactionTechnicalDetailsRouteFor(txId: String): String = "transaction/${Uri.encode(txId)}/details"
+
+internal fun transactionPendingEcashRouteFor(txId: String): String = "transaction/${Uri.encode(txId)}/pending-ecash"
+
+internal fun descriptionRouteFor(label: String, description: String): String =
+    "description?label=${Uri.encode(label)}&text=${Uri.encode(description)}"
+
+/**
+ * The transaction a page shows: the wallet's live row (following a pending
+ * mint quote to the row that replaces it), else the row it was opened from.
+ * A page restored after the wallet lost the row pops rather than stand blank.
+ */
+@Composable
+private fun rememberPageTransaction(
+    entry: NavBackStackEntry,
+    navController: NavHostController,
+    container: AppContainer,
+    opened: Map<String, WalletTransaction>,
+): WalletTransaction? {
+    val txId = entry.arguments?.getString("txId").orEmpty()
+    val walletState by container.walletManager.state.collectAsState()
+    var last by remember(txId) { mutableStateOf(opened[txId]) }
+    val live = walletState.transactions.liveDetail(openId = txId, openQuoteId = last?.quoteId ?: txId)
+    if (live != null) last = live
+    val missing = last == null && walletState.hasLoadedTransactions
+    LaunchedEffect(missing) { if (missing) navController.popIfCurrent(entry) }
+    return last
 }
 
 private fun NavGraphBuilder.tabDestinations(
@@ -646,47 +804,55 @@ internal val tabExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> Ex
     )
 }
 
-/** History and Receive mount the same live request screen; receipts remain the fallback. */
+/**
+ * A receipt or request reopened from Home or History: the live request screen
+ * while the mint still holds the quote (the same screen Receive shows as a
+ * sheet, here as a page), else [fallback], the receipt.
+ */
 @Composable
-private fun StoredReceiveSheet(
+private fun StoredReceivePage(
     quoteId: String?,
+    resolvedQuotes: Map<String, MintQuoteInfo?>,
     container: AppContainer,
     onClose: () -> Unit,
-    onBackdropVisibilityChanged: (Boolean) -> Unit,
-    receipt: @Composable () -> Unit,
+    onOpenRequestDetails: (CashuRequest) -> Unit,
+    onOpenTransactionDetails: (WalletTransaction) -> Unit,
+    onReadMore: (label: String, description: String) -> Unit,
+    fallback: @Composable () -> Unit,
 ) {
-    var quote by remember(quoteId) { mutableStateOf<MintQuoteInfo?>(null) }
-    var loaded by remember(quoteId) { mutableStateOf(quoteId == null) }
+    // Read before the push; a page restored after the process was killed
+    // reads it here instead.
+    val resolved = quoteId == null || resolvedQuotes.containsKey(quoteId)
+    var quote by remember(quoteId) { mutableStateOf(quoteId?.let { resolvedQuotes[it] }) }
+    var loaded by remember(quoteId) { mutableStateOf(resolved) }
     LaunchedEffect(quoteId) {
+        if (resolved) return@LaunchedEffect
         quote = container.walletManager.storedReceiveQuote(quoteId)
         loaded = true
     }
     val stored = quote
-    if (loaded && stored == null) {
-        receipt()
-    } else {
-        var compactRequest by remember(quoteId) { mutableStateOf(true) }
-        WalletFlowSheetHost(
-            flow = WalletFlow.ReceiveLightning,
-            dismissLocked = false,
-            compactContent = compactRequest,
-            onDismissed = onClose,
-            onBackdropVisibilityChanged = onBackdropVisibilityChanged,
-            snackbarHostState = container.snackbarHostState,
-        ) { _, close ->
-            if (stored != null) {
+    when {
+        loaded && stored == null -> fallback()
+        // Only after a restore: the canvas holds for the local read rather
+        // than flashing a receipt that gives way to the request.
+        stored == null -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        else -> CompositionLocalProvider(
+            LocalActivityDetailPage provides true,
+            LocalDescriptionReader provides onReadMore,
+        ) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 ReceiveLightningScreen(
                     walletManager = container.walletManager,
                     npcService = container.npcService,
                     cashuRequestStore = container.cashuRequestStore,
                     settingsManager = container.settingsManager,
                     priceService = container.priceService,
-                    onClose = close,
+                    onClose = onClose,
                     initialQuote = stored,
-                    onCompactSheetChanged = { compactRequest = it },
+                    asPage = true,
+                    onOpenRequestDetails = onOpenRequestDetails,
+                    onOpenTransactionDetails = onOpenTransactionDetails,
                 )
-            } else {
-                CircularProgressIndicator()
             }
         }
     }

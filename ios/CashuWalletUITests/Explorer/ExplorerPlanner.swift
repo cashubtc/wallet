@@ -80,6 +80,7 @@ struct ExplorerPlanner {
             ? (snapshot.nodes.filter { $0.type == "navigationBar" && $0.frame.intersects(snapshot.viewport) }.map(\.frame.minY).max() ?? 0)
             : -CGFloat.infinity
         let viewport = snapshot.viewport.insetBy(dx: 1, dy: 1)
+        let tabBarHidden = !snapshot.nodes.contains { $0.type == "tabBar" && $0.frame.intersects(snapshot.viewport) }
 
         for node in snapshot.visibleNodes where node.isInteractive && node.enabled && !node.inCollapsedRow {
             let center = CGPoint(x: node.frame.midX, y: node.frame.midY)
@@ -96,8 +97,11 @@ struct ExplorerPlanner {
                 continue
             }
             if node.inSystemBar && node.type == "button" && isBackLike(node, snapshot: snapshot) {
+                // Receipt pages hide the tab bar, so there Back is the only
+                // way out, and a stuck walk takes it sooner.
+                let onlyWayOut = tabBarHidden && stuckSteps >= 2 ? 4.0 : 0
                 options.append((ExplorerAction(kind: .back, target: target, point: center, reason: "navigation bar back",
-                                               controlKey: key), novelty * 0.6 + (stuckSteps >= 4 ? 6 : 0)))
+                                               controlKey: key), novelty * 0.6 + (stuckSteps >= 4 ? 6 : 0) + onlyWayOut))
                 continue
             }
             if node.isEditable {

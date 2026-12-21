@@ -330,7 +330,8 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   This screen is shown when a send attempt fails after creating a token that
   could not be reclaimed, when an unfinished or inconsistent send saga needs
   verification before sending again, or from History's "Manage pending ecash".
-  It is Send's Pending Ecash screen under a heading: "Pending Ecash" and one
+  It is Send's Pending Ecash screen under a heading (opened from a receipt it
+  is a page titled Pending Ecash, so the heading is hidden there): "Pending Ecash" and one
   secondary line explaining how to check or reclaim it, then the code on its white card, the compact
   amount, Mint and a copyable Token row (no Date since 2026-12-20: the receipt
   in History has it), with two quiet actions pinned
@@ -374,22 +375,33 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   small spinner and "Pending" under it — see **On-chain receive status**. The
   idle address itself stays as quiet as any other QR.
 
-### Unified activity detail sheets (2026-09-06)
+### Activity detail pages *(amended 2026-12-21; sheets from 2026-09-06)*
 
-History and Home activity details share native sheet presentation on iOS and
-Android, while retaining the existing payment-specific content and actions.
+History and Home activity details are pages pushed onto the tab's navigation
+stack on iOS and Android, while retaining the existing payment-specific content
+and actions. They were sheets until 2026-12-21. A receipt with a QR, rows and
+actions outgrew a sheet that sizes itself to its content, scrolling inside a
+swipe-to-dismiss sheet fought the gesture, and Details, Read more and Pending
+Ecash stacked sheets on top of it.
 
-- Every transaction and stored receive request opens a sheet over its list with
-  a centered title and drag handle. Dismiss by swipe, native accessibility escape,
-  or Android Back. No redundant top-left close X.
+- Every transaction and stored receive request pushes a page on the app canvas
+  with a centered inline title, the system back button and edge swipe (Android:
+  the back arrow, system Back and predictive Back). No drag handle, scrim or
+  backdrop blur. The tab bar (Android: the bottom bar) is hidden on every
+  receipt page and on the pages it opens, as Android already hides it on every
+  pushed page, so receipts behave alike on both platforms; it returns on Back
+  in exactly the place it left.
 - Keep one trailing header control for shareable artifacts. Live on-chain and
   reusable Lightning requests use a menu containing Share and New address/invoice;
   one-shot invoices and receipts show Share directly. QR context-menu Copy/Share
   and the visible Copy button remain.
-- Live incoming Lightning invoices, reusable offers and Bitcoin addresses fit
-  their content from both Receive and History, with a visible drag handle and
-  no close/back-to-input control. Amount entry and payment completion keep their
-  full-height flow presentation. Long request content remains scrollable.
+- Live incoming Lightning invoices, reusable offers, Bitcoin addresses and
+  Cashu Requests opened from History or Home push as pages showing the same live
+  request (QR, rows, Copy, menu); the stored quote is resolved before the push,
+  so the page never opens blank. From the Receive button they stay sheets that
+  fit their content, with a visible drag handle and no close/back-to-input
+  control. Amount entry and payment completion keep their full-height flow
+  presentation. Long request content remains scrollable.
 - History reopens the exact stored quote, preserving its mint and unit for edits.
   Missing quotes and settled one-shot payments fall back to receipts. Receipt QR
   rendering remains necessary for outgoing payments, pending sent ecash, and
@@ -398,6 +410,9 @@ Android, while retaining the existing payment-specific content and actions.
 - Keep QR codes immediately visible in their original position above the amount.
   Preserve adaptive QR sizing, compact amounts beside a QR, normal receipt amounts,
   and the existing rows and spacing. No QR disclosure or collapse animation.
+  A receipt page never shrinks its QR to fit the screen; the rows scroll
+  instead. On a white page in light mode the white QR card takes a one-pixel
+  separator outline so it keeps its edge.
 - Preserve the green check for completed receipts and red cross for failed
   receipts, plus the lifecycle text. Reusable requests retain their stored payments,
   visible total received, and live QR after receiving payments.
@@ -406,12 +421,17 @@ Android, while retaining the existing payment-specific content and actions.
 - Preserve pending outbound invoice/address QR and copy/share availability,
   settled ecash Copy, explorer/proof references, and manual token status checks.
   Settled one-shot codes retire as before.
-- Unclaimed incoming ecash opens the shared sheet with Receive to enter the
-  claim flow. Keep action footers visible while long detail content scrolls.
+- Unclaimed incoming ecash opens its receipt page with Receive to enter the
+  claim flow. Action buttons are pinned at the bottom of the page and the
+  content scrolls above them.
+- Pending sent ecash keeps Copy as its only button. **Manage pending ecash** is
+  a chevron row in the detail box directly above Details, styled like Details,
+  because it opens a page rather than acting in place. That page is titled
+  **Pending Ecash** and hides the screen's own Pending Ecash heading.
 - **Details sheet** *(added 2026-10-02)*. Every transaction and receive-request receipt ends with a
   quiet **Details ›** row (secondary label, trailing chevron, no value) that
-  opens a nested full-height sheet — the Description "Read more" precedent, so
-  the content-fit receipt never pushes. It holds the identifiers support and
+  pushes the **Details** page onto the same stack, as the Description "Read
+  more" reader does *(pages since 2026-12-21; a nested sheet before)*. It holds the identifiers support and
   developers need, in fixed sections: **Transaction** (ID, Method, Direction,
   Status, Status detail while pending, Date with seconds, Amount, Fee, Mint URL,
   Saga ID), **Quote** when the row has one (Quote ID, Type, Request, State, then
@@ -423,9 +443,9 @@ Android, while retaining the existing payment-specific content and actions.
   omit the CDK ID. **Copy all** copies the sections as plain `Label: value` text
   with untruncated values and ISO 8601 UTC dates, for pasting into a support
   request. Details read local CDK snapshots only (no network), and never show a
-  quote's NUT-20 secret key or a spendable token. iOS closes with Done in the
-  navigation bar; Android with a bottom Done, like its description reader.
-  Transaction fields update while the sheet is open, including completion,
+  quote's NUT-20 secret key or a spendable token. It closes with Back on both
+  platforms; Done is gone, since Back does its job.
+  Transaction fields update while the page is open, including completion,
   fees, and proof; cached quotes never replace the current transaction.
   Receive-request Details retains the artifact's ID and method in **Request**,
   reads its local **Quote** counters, and lists each linked payment's ID, amount,
@@ -474,7 +494,7 @@ as a tinted background.
   default-mint indicator dot; the `checkmark.seal.fill` "N payments received"
   status and `checkmark.circle.fill` toast inside `CashuRequestDetailView`; the
   64pt `checkmark.circle.fill` success icon on `PaymentStatusView`; and the same
-  64pt completed check on the transaction detail sheet (`TransactionDetailView`).
+  64pt completed check on the transaction detail page (`TransactionDetailView`).
   The Nearby emoji check's "Matched" check takes the status screen's success
   check and its entrance (2026-12-19) but **not its green**: nothing has been
   paid yet, so it is drawn in ink (`.primary` on iOS, `onSurface` with the mark
@@ -495,7 +515,7 @@ as a tinted background.
   have no orange clock, pulse, or waiting label (the on-chain Status row is a
   plain monochrome row value). It does **not**
   appear on a transaction *row* — a pending row is the muted `.secondary` amount
-  alone (amended 2026-06-01) — nor on the transaction detail sheet, whose pending
+  alone (amended 2026-06-01) — nor on the transaction detail page, whose pending
   state is a monochrome "Pending" `Status` row (2026-07-05(c)). When used as a
   background it lives at `.opacity(0.1)` — the quiet-pending principle made visual.
 - **Error Red** (`Color.red`, ≈ `#FF3B30` / `#FF453A`): the `.failed` status
@@ -551,17 +571,14 @@ receipt in the fiat slot, with a `.success` haptic for background receipts.
 2026-07-05(b) removal of the green check from `PaymentStatusView` and the detail
 sheet was **reverted**. `PaymentStatusView` success keeps its 64pt green
 `checkmark.circle.fill` (`.symbolEffect(.bounce)`) above the large amount hero.
-The amount is not repeated in the detail rows. The detail sheet regains a green check too, but as the
+The amount is not repeated in the detail rows. The detail page regains a green check too, but as the
 **large** 64pt one (below); only the small worded "✓ Received" badge stays retired.
 `CashuRequestDetailView` omits the payment-count seal and shows Total received
 while retaining the request QR and stored payment records.
 
-The detail sheet (`TransactionDetailView`) is a **hero state slot above a crisp
-`.primary` amount hero**. A completed transaction opens as a compact native
-receipt sheet over its activity list, with no explicit close control; swipe or
-tap the scrim to dismiss. The presenting canvas takes a restrained 2–2.5pt blur
-beneath the native dimming scrim. Pending, failed, expired, QR, and claim/check states
-retain the large detail workspace. The slot resolves by state: an **actionable request**
+The detail page (`TransactionDetailView`) is a **hero state slot above a crisp
+`.primary` amount hero**. Every transaction opens as a pushed receipt page (see
+**Activity detail pages**), and Back returns to its list. The slot resolves by state: an **actionable request**
 shows its QR (unclaimed outgoing token — gated on `status == .pending` since the
 token string is retained after claim — or a pending invoice); a **completed**
 transaction, including a payment to a reusable BOLT12 offer, shows the 64pt green
@@ -770,17 +787,14 @@ receipt in the fiat slot, with a `.success` haptic for background receipts.
 2026-07-05(b) removal of the green check from `PaymentStatusView` and the detail
 sheet was **reverted**. `PaymentStatusView` success keeps its 64pt green
 `checkmark.circle.fill` (`.symbolEffect(.bounce)`) above the large amount hero.
-The amount is not repeated in the detail rows. The detail sheet regains a green check too, but as the
+The amount is not repeated in the detail rows. The detail page regains a green check too, but as the
 **large** 64pt one (below); only the small worded "✓ Received" badge stays retired.
 `CashuRequestDetailView` omits the payment-count seal and shows Total received
 while retaining the request QR and stored payment records.
 
-The detail sheet (`TransactionDetailView`) is a **hero state slot above a crisp
-`.primary` amount hero**. A completed transaction opens as a compact native
-receipt sheet over its activity list, with no explicit close control; swipe or
-tap the scrim to dismiss. The presenting canvas takes a restrained 2–2.5pt blur
-beneath the native dimming scrim. Pending, failed, expired, QR, and claim/check states
-retain the large detail workspace. The slot resolves by state: an **actionable request**
+The detail page (`TransactionDetailView`) is a **hero state slot above a crisp
+`.primary` amount hero**. Every transaction opens as a pushed receipt page (see
+**Activity detail pages**), and Back returns to its list. The slot resolves by state: an **actionable request**
 shows its QR (unclaimed outgoing token — gated on `status == .pending` since the
 token string is retained after claim — or a pending invoice); a **completed**
 transaction, including a payment to a reusable BOLT12 offer, shows the 64pt green
@@ -1286,7 +1300,7 @@ section. Defined in `HistoryView.swift` → `cashuRequestRow(request:, staggerIn
   the same across all states; the badge carries status.
 - **Subtitle**: `formatRelativeDate(request.createdAt)`, `.caption`,
   `.secondary` — matches transaction rows exactly. Payment counts
-  ("3 payments received") are not surfaced on the row or detail sheet;
+  ("3 payments received") are not surfaced on the row or detail page;
   `CashuRequestDetailView` shows Total received instead.
 - **Trailing amount** (`.body` medium primary with a `.subheadline` regular
   conversion, matching every other amount):
@@ -1403,8 +1417,9 @@ Presentation styles:
   actions (remove mint, sign out). Never a custom alert sheet.
 - **Sheet background (carve-out, 2026-06-29)**: full-screen `.large` flows and
   `.fullScreenCover`s pin to the flat canvas via `canvasSheetBackground()` so they
-  read seamless with home. Compact bottom-sheet pickers, choosers, and History
-  receipts retain the shared elevated compact-sheet surface in both themes.
+  read seamless with home. Compact bottom-sheet pickers and choosers retain the
+  shared elevated compact-sheet surface in both themes. History receipts are
+  pages on the flat canvas *(since 2026-12-21)*.
 - **Send with an empty wallet (2026-12-15)**: the sheet uses the shape of
   Home's "No Activity Yet" empty state: the ecash note icon from the Ecash
   rows, "Nothing to Send Yet", one line, then Receive as the quiet filled
@@ -1418,11 +1433,10 @@ Presentation styles:
 The signature surface of the NUT-18 receive flow.
 `ios/CashuWallet/Views/Receive/CashuRequestDetailView.swift`. The view runs in two
 contexts: full-screen when `UnifiedReceiveView` mints a fresh request, or —
-from History — presented as its **own bottom `.sheet`** (each wrapped in a
-`NavigationStack` at the call site for its toolbar).
-**Detail surfaces are always bottom sheets, never pushed** — tapping any
-History item or completed Home transaction slides up the same way, so the two
-never diverge into a push vs. sheet split. The same content scales to both
+from History — pushed as a page on History's navigation stack.
+**Detail surfaces are always pushed pages, never sheets** *(reversed
+2026-12-21)* — tapping any History item or Home transaction pushes the same
+way, so the two never diverge into a push vs. sheet split. The same content scales to both
 contexts.
 
 - **QR**: 280×280 `QRCodeView(content:, showControls: false, staticOnly: true)`

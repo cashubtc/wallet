@@ -367,16 +367,21 @@ struct CashuRequestInspectorLayout<QR: View, Details: View, Footer: View>: View 
     @ViewBuilder let footer: () -> Footer
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isActivityPage) private var isActivityPage
     @State private var detailsHeight: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
-            let size = CashuRequestPageMetrics.qrSize(
-                width: geometry.size.width,
-                height: geometry.size.height - footerHeight,
-                detailsHeight: detailsHeight
-            )
+            // Pushed from History the QR keeps its full size and the rows
+            // scroll; only Receive's own page gives up QR height.
+            let size = isActivityPage
+                ? min(CashuRequestPageMetrics.maxQR, geometry.size.width - 64)
+                : CashuRequestPageMetrics.qrSize(
+                    width: geometry.size.width,
+                    height: geometry.size.height - footerHeight,
+                    detailsHeight: detailsHeight
+                )
             if #available(iOS 26, *) {
                 scroll(qrSize: size)
                     .scrollEdgeEffectStyle(.soft, for: .bottom)

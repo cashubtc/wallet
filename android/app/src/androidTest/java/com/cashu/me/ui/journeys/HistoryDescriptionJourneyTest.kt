@@ -76,7 +76,8 @@ class HistoryDescriptionJourneyTest {
             descriptionBounds.top > mintBounds.bottom && descriptionBounds.top - mintBounds.bottom < 160)
         robot.tapText("Read more")
         compose.onAllNodesWithText(description, useUnmergedTree = true).onLast().assertIsDisplayed()
-        robot.tapText("Done")
+        // The reader is a page over the request; Back returns to it.
+        robot.pressSystemBack()
         robot.awaitText("Description").pressSystemBack()
             .tapText("Lightning paid")
         compose.onNodeWithText("Outgoing coffee receipt", useUnmergedTree = true).assertIsDisplayed()

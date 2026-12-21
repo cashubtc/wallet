@@ -129,7 +129,7 @@ like a port, make the Android-native choice instead.
   corners, Material's full-screen preview. Let go, it settles back; committed,
   it leaves from that pose. A redeem in flight takes back and shows no
   preview. `CashuApp.kt`.)*
-- **Sheet dismissal**: payment flows, activity receipts, and mint/unit/currency
+- **Sheet dismissal**: payment flows and mint/unit/currency
   pickers use `CashuModalBottomSheet`. It retains the native Material sheet and
   gestures, but uses a spatial spring for dismissal while Material3 applies an
   effects spring to that translation. Sheet content keeps the normal motion
@@ -137,8 +137,8 @@ like a port, make the Android-native choice instead.
   navigation callback; a picker's plain value choice applies on the tap
   (`SheetDismissAction.choose`) so the screen behind shows it as the sheet
   slides away. Repeated taps cannot dispatch twice and interruption cancels
-  the pending action. Receipt backdrop blur clears when
-  dismissal starts and returns if the sheet settles open again.
+  the pending action. Activity receipts are pages, not sheets
+  *(since 2026-12-21)*: they push on the navigation stack and leave with Back.
 - **No hard cuts**: full-screen overlays (scanner, contactless) slide over the
   shell (`CashuApp.kt`); the bottom bar animates away on push
   (`WalletScaffold.kt`). The payment terminal's entrance splits by mount:

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import com.cashu.me.ui.testing.UiTestTags
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -404,6 +406,8 @@ fun DescriptionDetailRow(
     val rowStyle = MaterialTheme.typography.bodyMedium
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    // On a receipt page "Read more" pushes the reader as a page of its own.
+    val pageReader = LocalDescriptionReader.current
 
     BoxWithConstraints(modifier = frame, contentAlignment = Alignment.CenterStart) {
         // Beside the label when the whole description fits there on one line,
@@ -440,7 +444,13 @@ fun DescriptionDetailRow(
                 Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (overflowing) {
-                    GhostButton("Read more", onClick = { showFullDescription = true }, context = TextButtonContext.Compact)
+                    GhostButton(
+                        "Read more",
+                        onClick = {
+                            if (pageReader != null) pageReader(label, description) else showFullDescription = true
+                        },
+                        context = TextButtonContext.Compact,
+                    )
                 }
             }
             SelectionContainer {
@@ -482,6 +492,28 @@ internal fun DescriptionReaderSheet(label: String, description: String, onDismis
                 Text(description, style = MaterialTheme.typography.bodyLarge)
             }
             PrimaryButton("Done", onClick = onDismiss)
+        }
+    }
+}
+
+/**
+ * The whole of a description, pushed as a page from a receipt page's "Read
+ * more". Back closes it, so it has no Done of its own.
+ */
+@Composable
+fun DescriptionReaderPage(label: String, description: String, onBack: () -> Unit) {
+    ActivityDetailPage(title = label, onBack = onBack, modifier = Modifier.testTag(UiTestTags.DescriptionPage)) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CashuTheme.spacing.comfortable)
+                .padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
+        ) {
+            SelectionContainer {
+                Text(description, style = MaterialTheme.typography.bodyLarge)
+            }
         }
     }
 }
