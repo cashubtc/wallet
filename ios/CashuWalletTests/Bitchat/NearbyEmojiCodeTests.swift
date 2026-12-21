@@ -46,4 +46,59 @@ final class NearbyEmojiCodeTests: XCTestCase {
             XCTAssertTrue(indexes.allSatisfy { (0..<256).contains($0) })
         }
     }
+
+    func testCommitRevealV2VectorMatchesAndroid() {
+        let hash = Data((0..<32).map { UInt8($0) })
+        let payerNonce = Data(repeating: 0x11, count: 32)
+        let receiverNonce = Data(repeating: 0x22, count: 32)
+        let commit = NearbyEmojiCode.commitment(
+            handshakeHash: hash,
+            requestId: "req-1",
+            receiverNonce: receiverNonce
+        )
+        XCTAssertEqual(
+            BitchatHex.encode(commit),
+            "0b995219fa519c8447d58ae5c2f03eeb96983c190a32758b72c2b135765af30a"
+        )
+        XCTAssertTrue(
+            NearbyEmojiCode.verifyCommitment(
+                commit,
+                handshakeHash: hash,
+                requestId: "req-1",
+                receiverNonce: receiverNonce
+            )
+        )
+        XCTAssertFalse(
+            NearbyEmojiCode.verifyCommitment(
+                commit,
+                handshakeHash: hash,
+                requestId: "req-2",
+                receiverNonce: receiverNonce
+            )
+        )
+        XCTAssertFalse(
+            NearbyEmojiCode.verifyCommitment(
+                commit,
+                handshakeHash: hash,
+                requestId: "req-1",
+                receiverNonce: payerNonce
+            )
+        )
+
+        let indexes = NearbyEmojiCode.indexes(
+            for: hash,
+            requestId: "req-1",
+            payerNonce: payerNonce,
+            receiverNonce: receiverNonce
+        )
+        XCTAssertEqual(indexes, [0xA0, 0xC4, 0x0F, 0x87])
+        let emojis = NearbyEmojiCode.emojis(
+            for: hash,
+            requestId: "req-1",
+            payerNonce: payerNonce,
+            receiverNonce: receiverNonce
+        )
+        XCTAssertEqual(emojis.map(\.glyph), ["🎺", "📮", "🐔", "🌋"])
+        XCTAssertEqual(emojis.map(\.label), ["Trumpet", "Mailbox", "Chicken", "Volcano"])
+    }
 }

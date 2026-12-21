@@ -37,7 +37,7 @@ struct NearbyStatusView: View {
                 return .failure(
                     message: NearbyPresentation.statusDetail(for: state) ?? NearbyCopy.paymentFailedFallback,
                     isCaution: NearbyPresentation.failureIsCaution(state),
-                    isTerminal: false
+                    isTerminal: NearbyPresentation.isTerminalFailure(state)
                 )
             default:
                 return .processing
@@ -52,7 +52,7 @@ struct NearbyStatusView: View {
             failureTitle: NearbyPresentation.statusTitle(for: state),
             settlementPending: NearbyPresentation.settlementPending(for: state),
             settlementMessage: NearbyPresentation.settlementPending(for: state) ? NearbyCopy.notConfirmed : nil,
-            fundsReturned: state.phase == .failure,
+            fundsReturned: state.fundsReclaimed || NearbyPresentation.failureIsCaution(state),
             onDone: onDone,
             onRetry: onRetry
         )

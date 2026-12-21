@@ -149,6 +149,57 @@ final class ContactlessSpendPolicyTests: XCTestCase {
         catch is CancellationError { }
         XCTAssertTrue(reclaimed)
     }
+
+    func testReclaimOutcomeReportsReclaimedWhenRevokeSucceeds() async {
+        var reported: ContactlessReclaimOutcome?
+        do {
+            _ = try await completeContactlessSend(
+                approve: {},
+                confirm: { "token" },
+                cancel: { XCTFail("cancel") },
+                reclaim: {},
+                deliver: { _ in throw Fault.write },
+                checkClaimed: { XCTFail("checkClaimed should not run when reclaim succeeds"); return false },
+                onReclaimOutcome: { reported = $0 }
+            )
+            XCTFail("Expected write failure")
+        } catch Fault.write { }
+        XCTAssertEqual(reported, .reclaimed)
+    }
+
+    func testReclaimOutcomeReportsAlreadyClaimedWhenRevokeFailsAndMintReportsClaimed() async {
+        var reported: ContactlessReclaimOutcome?
+        do {
+            _ = try await completeContactlessSend(
+                approve: {},
+                confirm: { "token" },
+                cancel: { XCTFail("cancel") },
+                reclaim: { throw ContactlessReclaimError.notReclaimed },
+                deliver: { _ in throw Fault.write },
+                checkClaimed: { true },
+                onReclaimOutcome: { reported = $0 }
+            )
+            XCTFail("Expected write failure")
+        } catch Fault.write { }
+        XCTAssertEqual(reported, .alreadyClaimed)
+    }
+
+    func testReclaimOutcomeReportsUnconfirmedWhenRevokeFailsAndClaimStateUnknown() async {
+        var reported: ContactlessReclaimOutcome?
+        do {
+            _ = try await completeContactlessSend(
+                approve: {},
+                confirm: { "token" },
+                cancel: { XCTFail("cancel") },
+                reclaim: { throw ContactlessReclaimError.notReclaimed },
+                deliver: { _ in throw Fault.write },
+                checkClaimed: { throw Fault.write },
+                onReclaimOutcome: { reported = $0 }
+            )
+            XCTFail("Expected write failure")
+        } catch Fault.write { }
+        XCTAssertEqual(reported, .unconfirmed)
+    }
 }
 
 @MainActor

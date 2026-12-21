@@ -286,4 +286,30 @@ final class NearbyPresentationTests: XCTestCase {
         XCTAssertEqual(NearbyPresentation.payerReducedGatherHoldMs, 300)
         XCTAssertEqual(NearbyPresentation.receiverMatchedHoldMs, 1_400)
     }
+
+    func testAlreadyClaimedAndUnconfirmedReclaimRenderTerminalStates() {
+        var claimed = BitchatSendState(phase: .failure)
+        claimed.confirmedOffer = radarRequest("r-claimed", rssi: -50)
+        claimed.fundsAlreadyClaimed = true
+        claimed.rejection = .notClaimed
+        XCTAssertEqual(NearbyPresentation.statusTitle(for: claimed), NearbyCopy.alreadyClaimed)
+        XCTAssertEqual(NearbyPresentation.statusDetail(for: claimed), NearbyCopy.alreadyClaimedDetail)
+        XCTAssertTrue(NearbyPresentation.isTerminalFailure(claimed))
+
+        var unconfirmed = BitchatSendState(phase: .failure)
+        unconfirmed.confirmedOffer = radarRequest("r-unconfirmed", rssi: -50)
+        unconfirmed.reclaimUnconfirmed = true
+        unconfirmed.rejection = .notClaimed
+        XCTAssertEqual(NearbyPresentation.statusTitle(for: unconfirmed), NearbyCopy.paymentFailed)
+        XCTAssertEqual(NearbyPresentation.statusDetail(for: unconfirmed), NearbyCopy.reclaimUnconfirmedDetail)
+        XCTAssertTrue(NearbyPresentation.isTerminalFailure(unconfirmed))
+
+        var reclaimed = BitchatSendState(phase: .failure)
+        reclaimed.confirmedOffer = radarRequest("r-reclaimed", rssi: -50)
+        reclaimed.fundsReclaimed = true
+        reclaimed.rejection = .termsNotMet
+        XCTAssertEqual(NearbyPresentation.statusTitle(for: reclaimed), NearbyCopy.paymentFailed)
+        XCTAssertEqual(NearbyPresentation.statusDetail(for: reclaimed), NearbyCopy.rejection(.termsNotMet))
+        XCTAssertFalse(NearbyPresentation.isTerminalFailure(reclaimed))
+    }
 }

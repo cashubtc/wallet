@@ -9,6 +9,7 @@ import com.cashu.me.Core.NfcReceive.validateNfcReceiveTerms
 import com.cashu.me.Core.PaymentRequestBuilder
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.Core.Services.ContactlessReclaimOutcome
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
@@ -24,6 +25,7 @@ import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendSession
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.BitchatTokenSettlementHandler
+import com.cashu.me.bitchat.session.DeliveryReclaimOutcome
 import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.session.TokenSettlementResult
 import com.cashu.me.bitchat.store.FileRememberedPeerPersistence
@@ -279,6 +281,9 @@ class BitchatPaymentCoordinator(
                     return runCatching { CdkToken.decode(extracted) }.isSuccess
                 }
 
+                override fun prevalidateToken(requestId: String, token: String): PaymentReceiptReason? =
+                    prevalidateInboundToken(requestId, token)
+
                 override suspend fun settleToken(
                     requestId: String,
                     token: String,
@@ -300,6 +305,33 @@ class BitchatPaymentCoordinator(
         receiveStateCollector = null
         receiveSession?.stop()
         receiveSession = null
+    }
+
+    private fun prevalidateInboundToken(requestId: String, rawToken: String): PaymentReceiptReason? {
+        val ctx = activeReceiveContext ?: return PaymentReceiptReason.REQUEST_INACTIVE
+        if (ctx.request.id != requestId) return PaymentReceiptReason.REQUEST_INACTIVE
+        val tokenString = TokenParser.extractToken(rawToken) ?: rawToken.trim()
+        val token = runCatching { CdkToken.decode(tokenString) }.getOrNull()
+            ?: return PaymentReceiptReason.INVALID_TOKEN
+        val sourceMint = runCatching { normalizeNfcMint(token.mintUrl().url) }.getOrNull()
+            ?: return PaymentReceiptReason.INVALID_TOKEN
+        val unit = token.unit()?.toDomainUnit() ?: "sat"
+        val grossAmount = runCatching { token.value().value.toLong() }.getOrNull()
+            ?: return PaymentReceiptReason.INVALID_TOKEN
+        return try {
+            validateNfcReceiveTerms(
+                request = ctx.request,
+                sourceMint = sourceMint,
+                tokenUnit = unit,
+                grossAmount = grossAmount,
+                settlementMint = ctx.settlementMint,
+                requireKnownForeignMint = true,
+                isMintKnown = walletManager::isMintKnown,
+            )
+            null
+        } catch (_: IllegalArgumentException) {
+            PaymentReceiptReason.TERMS_NOT_MET
+        }
     }
 
     private suspend fun settleInboundToken(
@@ -335,6 +367,8 @@ class BitchatPaymentCoordinator(
                     tokenUnit = unit,
                     grossAmount = grossAmount,
                     settlementMint = ctx.settlementMint,
+                    requireKnownForeignMint = true,
+                    isMintKnown = walletManager::isMintKnown,
                 )
             } catch (e: IllegalArgumentException) {
                 return TokenSettlementResult.Rejected(
@@ -511,6 +545,7 @@ class BitchatPaymentCoordinator(
             return Result.failure(IllegalArgumentException("Cashu Wallet can only pay sat-denominated Cashu Requests."))
         }
 
+        val reclaimFinalized = AtomicBoolean(false)
         return try {
             runCatching {
                 walletManager.sendContactlessToken(
@@ -525,6 +560,7 @@ class BitchatPaymentCoordinator(
                                 amount = amountSats,
                                 unit = offer.unit,
                                 mintUrl = mintUrl,
+                                deferRejection = true,
                             )
                             if (!acceptedOrInFlight) {
                                 throw IllegalStateException(
@@ -532,23 +568,34 @@ class BitchatPaymentCoordinator(
                                 )
                             }
                         },
+                        onReclaimOutcome = { outcome ->
+                            reclaimFinalized.set(true)
+                            val mapped = when (outcome) {
+                                ContactlessReclaimOutcome.Reclaimed -> DeliveryReclaimOutcome.Reclaimed
+                                ContactlessReclaimOutcome.AlreadyClaimed -> DeliveryReclaimOutcome.AlreadyClaimed
+                                ContactlessReclaimOutcome.Unconfirmed -> DeliveryReclaimOutcome.Unconfirmed
+                            }
+                            session.finalizeRejectedDelivery(mapped)
+                        },
                     ),
                 )
                 Unit
             }.onFailure { err ->
                 if (err is CancellationException) throw err
-                val msg = err.userFacingWalletMessage.ifBlank {
-                    err.message ?: "The payment could not be sent."
-                }
-                session.markSendFailed(msg)
-                mutableSendState.update { current ->
-                    if (current.phase == BitchatSendPhase.Success || current.phase == BitchatSendPhase.Failure) {
-                        current
-                    } else {
-                        current.copy(
-                            phase = BitchatSendPhase.Failure,
-                            error = msg,
-                        )
+                if (!reclaimFinalized.get()) {
+                    val msg = err.userFacingWalletMessage.ifBlank {
+                        err.message ?: "The payment could not be sent."
+                    }
+                    session.markSendFailed(msg)
+                    mutableSendState.update { current ->
+                        if (current.phase == BitchatSendPhase.Success || current.phase == BitchatSendPhase.Failure) {
+                            current
+                        } else {
+                            current.copy(
+                                phase = BitchatSendPhase.Failure,
+                                error = msg,
+                            )
+                        }
                     }
                 }
             }

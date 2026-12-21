@@ -88,6 +88,10 @@ extension WalletManager {
             guard sourceMint != targetMint else {
                 throw NearbyForeignSettlementError.sameMint
             }
+            try BitchatReceiveTerms.validateForeignMintURL(
+                sourceMint,
+                allowLocalTestHost: BitchatReceiveTerms.isLocalTestMintURL(targetMint)
+            )
             guard (token.unit() ?? .sat) == .sat else {
                 throw NearbyForeignSettlementError.satOnly
             }

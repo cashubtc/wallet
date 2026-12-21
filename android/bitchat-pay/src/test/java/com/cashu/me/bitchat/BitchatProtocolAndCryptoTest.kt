@@ -1,7 +1,9 @@
 package com.cashu.me.bitchat
 
 import com.cashu.me.bitchat.crypto.BitchatIdentity
+import com.cashu.me.bitchat.crypto.NoiseSessionManager
 import com.cashu.me.bitchat.crypto.NoiseXXSession
+import com.cashu.me.bitchat.protocol.AuthenticatedPeerStatePayload
 import com.cashu.me.bitchat.protocol.BinaryProtocol
 import com.cashu.me.bitchat.protocol.BitchatPacket
 import com.cashu.me.bitchat.protocol.CashuPaymentCancelBroadcast
@@ -329,5 +331,94 @@ class BitchatProtocolAndCryptoTest {
         val deepNested = ByteArray(64) { 0x81.toByte() } + byteArrayOf(0x00)
         val deepCreq = "creqA" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(deepNested)
         assertNull(Nut18BitchatCodec.decodeRequest(deepCreq))
+    }
+
+    @Test
+    fun `authenticated peer state and offer commitment payloads round trip cleanly`() {
+        val alice = BitchatIdentity.generateRandom()
+        val peerState = AuthenticatedPeerStatePayload(signingPublicKey = alice.signingPublicKey)
+        val encoded = peerState.encode()!!
+        assertEquals(38, encoded.size)
+        assertEquals(0x01.toByte(), encoded[0])
+        assertEquals(peerState, AuthenticatedPeerStatePayload.decode(encoded))
+        assertNull(AuthenticatedPeerStatePayload.decode(byteArrayOf(0x02, 0x01, 0x01, 0x00)))
+        assertNull(AuthenticatedPeerStatePayload.decode(byteArrayOf(0x01, 0x01, 0x01, 0x00, 0x02, 0x10) + ByteArray(16)))
+
+        val commit = ByteArray(32) { (it + 7).toByte() }
+        val offer = CashuPaymentOfferPayload("r1", "creqAabc", commit)
+        assertEquals(offer, CashuPaymentOfferPayload.decode(offer.encode()!!))
+        assertNull(CashuPaymentOfferPayload("r1", "creqAabc", ByteArray(16)).encode())
+    }
+
+    @Test
+    fun `binary protocol respects maxPaddedBytes ceiling for ATT MTU limits`() {
+        val alice = BitchatIdentity.generateRandom()
+        val bob = BitchatIdentity.generateRandom()
+
+        // 300-byte payload (unpadded wire size ~330B): optimal block is 512B, which exceeds 509B ATT cap.
+        val mediumPacket = BitchatPacket(
+            version = 1u,
+            type = MessageType.NOISE_ENCRYPTED.value,
+            senderID = alice.peerIdBytes,
+            recipientID = bob.peerIdBytes,
+            timestamp = 1_750_000_000_000uL,
+            payload = ByteArray(300) { (it * 13 + 7).toByte() },
+            ttl = 7u,
+        )
+        val fit509 = BinaryProtocol.encode(mediumPacket, padding = true, maxPaddedBytes = 509)!!
+        assertTrue("Expected frame <= 509B, got ${fit509.size}", fit509.size <= 509)
+        assertEquals(mediumPacket.payload.size, BinaryProtocol.decode(fit509)!!.payload.size)
+
+        // When ATT cap is 514B, the same 300B packet can safely pad to 512B.
+        val fit514 = BinaryProtocol.encode(mediumPacket, padding = true, maxPaddedBytes = 514)!!
+        assertEquals(512, fit514.size)
+
+        // Smaller packet (~100B payload) pads to 256B even under 509B cap.
+        val smallPacket = mediumPacket.copy(payload = ByteArray(100) { (it * 17 + 3).toByte() })
+        val small509 = BinaryProtocol.encode(smallPacket, padding = true, maxPaddedBytes = 509)!!
+        assertEquals(256, small509.size)
+    }
+
+    @Test
+    fun `noise session manager caps active responder sessions and prunes idle ones`() {
+        var nowMs = 1_000L
+        val responderId = BitchatIdentity.generateRandom()
+        val responderMgr = NoiseSessionManager(
+            localIdentity = responderId,
+            maxActiveSessions = 4,
+            clockMs = { nowMs },
+        )
+
+        val peerIds = mutableListOf<String>()
+        repeat(6) { idx ->
+            val initiatorId = BitchatIdentity.generateRandom()
+            val initiatorMgr = NoiseSessionManager(initiatorId, clockMs = { nowMs })
+            val msg1 = initiatorMgr.initiateHandshake(responderId.peerId)
+            val msg2 = responderMgr.processHandshakeMessage(
+                peerId = initiatorId.peerId,
+                payload = msg1,
+                isProtectedPeer = { it == peerIds.firstOrNull() },
+            ).outboundMessage!!
+            val msg3 = initiatorMgr.processHandshakeMessage(responderId.peerId, msg2).outboundMessage!!
+            val res = responderMgr.processHandshakeMessage(
+                peerId = initiatorId.peerId,
+                payload = msg3,
+                isProtectedPeer = { it == peerIds.firstOrNull() },
+            )
+            assertTrue(res.establishedNow)
+            peerIds += initiatorId.peerId
+            nowMs += 100L
+        }
+
+        // Protected first peer survives eviction; total active sessions never exceed cap (4).
+        val activeCount = peerIds.count { responderMgr.hasEstablishedSession(it) }
+        assertEquals(4, activeCount)
+        assertTrue(responderMgr.hasEstablishedSession(peerIds.first()))
+
+        // Advancing clock past idle threshold prunes unprotected sessions while preserving protected peer.
+        nowMs += 20_000L
+        val pruned = responderMgr.pruneIdleSessions(maxIdleMs = 15_000L, isProtectedPeer = { it == peerIds.first() })
+        assertEquals(3, pruned)
+        assertTrue(responderMgr.hasEstablishedSession(peerIds.first()))
     }
 }

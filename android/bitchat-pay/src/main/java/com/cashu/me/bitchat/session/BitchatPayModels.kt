@@ -101,8 +101,14 @@ data class BitchatSendState(
     val confirmedOffer: NearbyPaymentRequest? = null,
     val message: String? = null,
     val error: String? = null,
-    /** Set when the receiver rejected the payment; the UI renders its own words for it. */
+    /** Set when the receiver rejected the payment and funds were reclaimed; the UI renders its own words. */
     val rejection: PaymentReceiptReason? = null,
+    /** True once wallet revocation confirmed the sent proofs were returned to this wallet. */
+    val fundsReclaimed: Boolean = false,
+    /** True when revocation failed because the mint confirmed the proofs were already claimed. */
+    val fundsAlreadyClaimed: Boolean = false,
+    /** True when revocation could not be confirmed (e.g. mint unreachable); user should check History. */
+    val reclaimUnconfirmed: Boolean = false,
     val paidAmount: Long? = null,
     val paidUnit: String = "sat",
     val paidMintUrl: String? = null,
@@ -116,6 +122,13 @@ data class BitchatSendState(
     /** Set when the emoji check ended a [BitchatSendPhase.Failure]: who said they didn't match. */
     val stoppedBy: NearbyCheckStop? = null,
 )
+
+/** Outcome of attempting to revoke/reclaim a sent token after delivery rejection or failure. */
+enum class DeliveryReclaimOutcome {
+    Reclaimed,
+    AlreadyClaimed,
+    Unconfirmed,
+}
 
 /** Who stopped the emoji check: this phone ("They don't match") or the receiver. */
 enum class NearbyCheckStop { Local, Peer }
@@ -147,10 +160,17 @@ sealed interface TokenSettlementResult {
  */
 interface BitchatTokenSettlementHandler {
     /**
-     * Fast pre-check before disarming the receiver or raising the full-screen overlay.
-     * Prevents unauthenticated peers from DoS'ing a broadcasting receiver with junk text.
+     * Fast local syntax check for inbound tokens.
      */
     fun isPlausibleToken(token: String): Boolean = token.trim().startsWith("cashu", ignoreCase = true)
+
+    /**
+     * Fast local validation (syntax, request terms, mint policy) executed before disarming
+     * the receiver or raising the full-screen overlay. Returns `null` when valid to proceed
+     * with settlement, or a [PaymentReceiptReason] to reject immediately while staying armed.
+     */
+    fun prevalidateToken(requestId: String, token: String): PaymentReceiptReason? =
+        if (isPlausibleToken(token)) null else PaymentReceiptReason.INVALID_TOKEN
 
     suspend fun settleToken(
         requestId: String,
