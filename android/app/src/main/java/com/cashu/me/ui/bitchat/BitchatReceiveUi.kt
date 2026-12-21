@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -267,7 +269,7 @@ internal fun BitchatReceiveState.connectedLine(): String? = when (phase) {
 
 /**
  * The compact sheet Edit opens: just your name, the same field as in
- * Settings › Nearby payments. Saving closes it.
+ * Settings › Nearby payments, with the keyboard up. Saving or Close shuts it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -291,13 +293,19 @@ internal fun BitchatNameSheet(
                     onSave(saved)
                     dismiss(onDismiss)
                 },
+                onClose = { dismiss(onDismiss) },
             )
         }
     }
 }
 
 @Composable
-internal fun BitchatNameSheetContent(name: String, onSave: (String) -> Unit) {
+internal fun BitchatNameSheetContent(
+    name: String,
+    onSave: (String) -> Unit,
+    onClose: () -> Unit,
+    focusOnAppear: Boolean = true,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -305,10 +313,16 @@ internal fun BitchatNameSheetContent(name: String, onSave: (String) -> Unit) {
             .imePadding()
             .testTag("bitchatNameSheet"),
     ) {
-        SheetHeader(title = BitchatCopy.SheetTitle)
+        SheetHeader(
+            title = BitchatCopy.SheetTitle,
+            navigationIcon = Icons.Outlined.Close,
+            navigationContentDescription = BitchatCopy.Close,
+            onNavigationClick = onClose,
+        )
         NearbyNameField(
             name = name,
             onSave = onSave,
+            focusOnAppear = focusOnAppear,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = CashuTheme.spacing.comfortable)
