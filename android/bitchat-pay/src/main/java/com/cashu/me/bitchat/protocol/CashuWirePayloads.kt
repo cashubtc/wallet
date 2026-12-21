@@ -5,7 +5,7 @@ import java.io.ByteArrayOutputStream
 /**
  * Payload type prefixes carried inside `NOISE_ENCRYPTED (0x11)`.
  *
- * Values `0x01..0x21` are reserved by bitchat chat/media/verification.
+ * Values `0x01..0x20` are reserved by bitchat chat/media/verification.
  * Values `0x30..0x34` are dedicated Cashu payment payloads.
  */
 enum class NoisePayloadType(val value: UByte) {
@@ -173,30 +173,52 @@ data class CashuPaymentSelectPayload(
 
 /**
  * Noise payload `CASHU_PAYMENT_OFFER (0x30)` — receiver's Noise-authenticated confirmation
- * of the active `creqA...`, preventing TOFU broadcast-spoofing of amount/mint.
+ * of the active `creqA...`, optionally carrying a 32-byte SAS commitment for the emoji check.
  */
 data class CashuPaymentOfferPayload(
     val requestId: String,
     val encodedRequest: String,
+    val sasCommit: ByteArray? = null,
 ) {
     fun encode(): ByteArray? {
         val idBytes = requestId.toByteArray(Charsets.UTF_8)
         val reqBytes = encodedRequest.toByteArray(Charsets.UTF_8)
         if (idBytes.isEmpty() || idBytes.size > 255) return null
         if (reqBytes.isEmpty() || reqBytes.size > 65_535) return null
+        if (sasCommit != null && sasCommit.size != SAS_COMMIT_SIZE) return null
         val out = ByteArrayOutputStream()
         TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
         TlvCodec.writeTlv2(out, TLV_CREQ, reqBytes)
+        sasCommit?.let { commit ->
+            TlvCodec.writeTlv1(out, TLV_SAS_COMMIT, commit)
+        }
         return out.toByteArray()
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is CashuPaymentOfferPayload &&
+            requestId == other.requestId &&
+            encodedRequest == other.encodedRequest &&
+            ((sasCommit == null && other.sasCommit == null) ||
+                (sasCommit != null && other.sasCommit != null && sasCommit.contentEquals(other.sasCommit)))
+
+    override fun hashCode(): Int {
+        var r = requestId.hashCode()
+        r = 31 * r + encodedRequest.hashCode()
+        r = 31 * r + (sasCommit?.contentHashCode() ?: 0)
+        return r
     }
 
     companion object {
         private const val TLV_REQUEST_ID: Byte = 0x01
         private const val TLV_CREQ: Byte = 0x02
+        private const val TLV_SAS_COMMIT: Byte = 0x03
+        private const val SAS_COMMIT_SIZE = 32
 
         fun decode(data: ByteArray): CashuPaymentOfferPayload? {
             var requestId: String? = null
             var creq: String? = null
+            var sasCommit: ByteArray? = null
             var pos = 0
             while (pos < data.size) {
                 when (data[pos++]) {
@@ -210,11 +232,17 @@ data class CashuPaymentOfferPayload(
                         creq = v.first.decodeToString()
                         pos = v.second
                     }
+                    TLV_SAS_COMMIT -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        if (sasCommit != null || v.first.size != SAS_COMMIT_SIZE) return null
+                        sasCommit = v.first
+                        pos = v.second
+                    }
                     else -> return null
                 }
             }
             if (requestId.isNullOrBlank() || creq.isNullOrBlank()) return null
-            return CashuPaymentOfferPayload(requestId, creq)
+            return CashuPaymentOfferPayload(requestId, creq, sasCommit)
         }
     }
 }
@@ -268,12 +296,14 @@ data class CashuPaymentTokenPayload(
 
 /** Where the emoji check stands, as one side tells the other. */
 enum class PaymentVerifyStatus(val code: Byte) {
-    /** The payer is showing the emojis; re-sent while it waits. */
+    /** The payer is starting/showing the emojis with its fresh 32-byte nonce; re-sent while it waits. */
     STARTED(0x01),
     /** The payer confirmed the emojis match. */
     MATCHED(0x02),
     /** Either side said the emojis don't match. */
-    STOPPED(0x03);
+    STOPPED(0x03),
+    /** The receiver reveals its committed 32-byte nonce after locking the payer's nonce. */
+    REVEAL(0x04);
 
     companion object {
         /** Unknown codes are invalid: a newer status must not be read as an older one. */
@@ -283,29 +313,57 @@ enum class PaymentVerifyStatus(val code: Byte) {
 
 /**
  * Noise payload `CASHU_PAYMENT_VERIFY (0x34)`: the emoji check's progress for
- * `requestId` (docs/product/nearby-pairing.md, "Wire"). Only a status code
- * travels, never text. Unknown TLVs or statuses make the payload invalid.
+ * `requestId` (docs/product/nearby-pairing.md, "Wire"). Only a status code and
+ * (for STARTED/REVEAL) a 32-byte nonce travel, never text. Unknown TLVs or
+ * statuses make the payload invalid.
  */
 data class CashuPaymentVerifyPayload(
     val requestId: String,
     val status: PaymentVerifyStatus,
+    val nonce: ByteArray? = null,
 ) {
     fun encode(): ByteArray? {
         val idBytes = requestId.toByteArray(Charsets.UTF_8)
         if (idBytes.isEmpty() || idBytes.size > 255) return null
+        if (nonce != null) {
+            if (nonce.size != NONCE_SIZE) return null
+            if (status != PaymentVerifyStatus.STARTED && status != PaymentVerifyStatus.REVEAL) return null
+        } else if (status == PaymentVerifyStatus.REVEAL) {
+            return null
+        }
         val out = ByteArrayOutputStream()
         TlvCodec.writeTlv1(out, TLV_REQUEST_ID, idBytes)
         TlvCodec.writeTlv1(out, TLV_STATUS, byteArrayOf(status.code))
+        nonce?.let { n ->
+            TlvCodec.writeTlv1(out, TLV_NONCE, n)
+        }
         return out.toByteArray()
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is CashuPaymentVerifyPayload &&
+            requestId == other.requestId &&
+            status == other.status &&
+            ((nonce == null && other.nonce == null) ||
+                (nonce != null && other.nonce != null && nonce.contentEquals(other.nonce)))
+
+    override fun hashCode(): Int {
+        var r = requestId.hashCode()
+        r = 31 * r + status.hashCode()
+        r = 31 * r + (nonce?.contentHashCode() ?: 0)
+        return r
     }
 
     companion object {
         private const val TLV_REQUEST_ID: Byte = 0x01
         private const val TLV_STATUS: Byte = 0x02
+        private const val TLV_NONCE: Byte = 0x03
+        private const val NONCE_SIZE = 32
 
         fun decode(data: ByteArray): CashuPaymentVerifyPayload? {
             var requestId: String? = null
             var status: PaymentVerifyStatus? = null
+            var nonce: ByteArray? = null
             var pos = 0
             while (pos < data.size) {
                 when (data[pos++]) {
@@ -320,11 +378,23 @@ data class CashuPaymentVerifyPayload(
                         status = PaymentVerifyStatus.fromCode(v.first[0]) ?: return null
                         pos = v.second
                     }
+                    TLV_NONCE -> {
+                        val v = TlvCodec.readTlv1(data, pos) ?: return null
+                        if (nonce != null || v.first.size != NONCE_SIZE) return null
+                        nonce = v.first
+                        pos = v.second
+                    }
                     else -> return null
                 }
             }
             if (requestId.isNullOrBlank() || status == null) return null
-            return CashuPaymentVerifyPayload(requestId, status)
+            if (nonce != null && status != PaymentVerifyStatus.STARTED && status != PaymentVerifyStatus.REVEAL) {
+                return null
+            }
+            if (status == PaymentVerifyStatus.REVEAL && nonce == null) {
+                return null
+            }
+            return CashuPaymentVerifyPayload(requestId, status, nonce)
         }
     }
 }

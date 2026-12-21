@@ -38,6 +38,11 @@ final class RetryingPacketSender: @unchecked Sendable {
         lock.withLock { tasks[key] = (tokenId, task) }
     }
 
+    func cancel(key: String) {
+        let existing = lock.withLock { tasks.removeValue(forKey: key) }
+        existing?.task.cancel()
+    }
+
     func cancelAll() {
         let running = lock.withLock { () -> [Task<Void, Never>] in
             let all = tasks.values.map(\.task)

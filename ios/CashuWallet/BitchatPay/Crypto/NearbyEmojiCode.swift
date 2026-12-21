@@ -1,16 +1,22 @@
 import CryptoKit
 import Foundation
+import Security
 
 /// The four emojis two phones show the first time they pay each other
 /// (docs/product/nearby-pairing.md). Both phones derive them from the Noise
-/// handshake hash of the connection they share, so a third phone in the middle
-/// would see different ones.
+/// handshake hash together with fresh per-session nonces exchanged via
+/// commitment and reveal over the Noise channel.
 ///
 /// Derivation (must match on every platform):
 ///
-/// 1. `digest = SHA-256(ASCII("cashu-nearby-sas-v1") || handshakeHash)`
-/// 2. The code is `EMOJIS[digest[0]], EMOJIS[digest[1]], EMOJIS[digest[2]], EMOJIS[digest[3]]`,
-///    each byte read unsigned (0-255), in that order (clockwise from the top).
+/// 1. Receiver generates 32-byte `receiverNonce` and commits in `OFFER`:
+///    `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || receiverNonce || UTF-8(requestId))`
+/// 2. Payer generates 32-byte `payerNonce` and sends it in `VERIFY(STARTED)`.
+/// 3. Receiver reveals `receiverNonce` in `VERIFY(REVEAL)`; payer verifies `sasCommit`.
+/// 4. Both sides compute:
+///    `digest = SHA-256(ASCII("cashu-nearby-sas-v2") || handshakeHash || payerNonce || receiverNonce || UTF-8(requestId))`
+///    and take `emojis[digest[0]], emojis[digest[1]], emojis[digest[2]], emojis[digest[3]]`
+///    (each byte read unsigned 0-255, clockwise from the top).
 ///
 /// The list is part of the contract: 256 entries, order fixed, each a single
 /// code point from Emoji 5.0 or older with emoji presentation by default, so
@@ -283,12 +289,96 @@ enum NearbyEmojiCode {
         Emoji(glyph: "🎵", label: "Music"),
     ]
 
-    private static let domain = Data("cashu-nearby-sas-v1".utf8)
+    static let nonceSizeBytes = 32
+    static let commitmentSizeBytes = 32
 
-    /// The four list indexes for a handshake hash, in display order.
+    private static let domainV1 = Data("cashu-nearby-sas-v1".utf8)
+    private static let commitDomainV2 = Data("cashu-nearby-sas-commit-v2".utf8)
+    private static let sasDomainV2 = Data("cashu-nearby-sas-v2".utf8)
+
+    static func generateNonce() -> Data {
+        var bytes = [UInt8](repeating: 0, count: nonceSizeBytes)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            for i in 0..<bytes.count {
+                bytes[i] = UInt8.random(in: 0...255)
+            }
+        }
+        return Data(bytes)
+    }
+
+    /// Receiver's commitment sent in `CASHU_PAYMENT_OFFER` before learning the payer's nonce.
+    static func commitment(handshakeHash: Data, requestId: String, receiverNonce: Data) -> Data {
+        precondition(handshakeHash.count == 32, "Handshake hash must be 32 bytes.")
+        precondition(receiverNonce.count == nonceSizeBytes, "Receiver nonce must be 32 bytes.")
+        var hasher = SHA256()
+        hasher.update(data: commitDomainV2)
+        hasher.update(data: handshakeHash)
+        hasher.update(data: receiverNonce)
+        hasher.update(data: Data(requestId.utf8))
+        return Data(hasher.finalize())
+    }
+
+    static func verifyCommitment(
+        _ expectedCommitment: Data,
+        handshakeHash: Data,
+        requestId: String,
+        receiverNonce: Data
+    ) -> Bool {
+        guard expectedCommitment.count == commitmentSizeBytes,
+              handshakeHash.count == 32,
+              receiverNonce.count == nonceSizeBytes
+        else { return false }
+        let computed = commitment(
+            handshakeHash: handshakeHash,
+            requestId: requestId,
+            receiverNonce: receiverNonce
+        )
+        var diff: UInt8 = 0
+        for (a, b) in zip(expectedCommitment, computed) {
+            diff |= (a ^ b)
+        }
+        return diff == 0
+    }
+
+    /// The four list indexes for a commit-reveal SAS transcript, in display order.
+    static func indexes(
+        for handshakeHash: Data,
+        requestId: String,
+        payerNonce: Data,
+        receiverNonce: Data
+    ) -> [Int] {
+        precondition(handshakeHash.count == 32, "Handshake hash must be 32 bytes.")
+        precondition(payerNonce.count == nonceSizeBytes, "Payer nonce must be 32 bytes.")
+        precondition(receiverNonce.count == nonceSizeBytes, "Receiver nonce must be 32 bytes.")
+        var hasher = SHA256()
+        hasher.update(data: sasDomainV2)
+        hasher.update(data: handshakeHash)
+        hasher.update(data: payerNonce)
+        hasher.update(data: receiverNonce)
+        hasher.update(data: Data(requestId.utf8))
+        let digest = Array(hasher.finalize())
+        return (0..<4).map { Int(digest[$0]) }
+    }
+
+    static func emojis(
+        for handshakeHash: Data,
+        requestId: String,
+        payerNonce: Data,
+        receiverNonce: Data
+    ) -> [Emoji] {
+        indexes(
+            for: handshakeHash,
+            requestId: requestId,
+            payerNonce: payerNonce,
+            receiverNonce: receiverNonce
+        ).map { emojis[$0] }
+    }
+
+    /// Legacy v1 derivation retained for vector tests only.
     static func indexes(for handshakeHash: Data) -> [Int] {
         var hasher = SHA256()
-        hasher.update(data: domain)
+        hasher.update(data: domainV1)
         hasher.update(data: handshakeHash)
         let digest = Array(hasher.finalize())
         return (0..<4).map { Int(digest[$0]) }

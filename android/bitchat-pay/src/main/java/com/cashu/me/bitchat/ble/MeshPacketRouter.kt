@@ -57,10 +57,16 @@ class MeshPacketRouter(
     private val callbacks: MeshRouterCallbacks,
     private val enableRelay: Boolean = true,
     private val acceptInboundHandshakes: Boolean = true,
+    private val maxActiveNoiseSessions: Int = NoiseSessionManager.DEFAULT_MAX_ACTIVE_SESSIONS,
+    private val isProtectedNoisePeer: (String) -> Boolean = { false },
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) : MeshTransportListener {
 
-    private val noiseSessions = NoiseSessionManager(identity)
+    private val noiseSessions = NoiseSessionManager(
+        localIdentity = identity,
+        maxActiveSessions = maxActiveNoiseSessions,
+        clockMs = clockMs,
+    )
     private val fragmenter = FragmentReassembler(clockMs = clockMs)
     private val peers = ConcurrentHashMap<String, VerifiedPeerInfo>()
     private val peerLinkMap = ConcurrentHashMap<String, String>()
@@ -112,6 +118,11 @@ class MeshPacketRouter(
 
     /** The final handshake hash of the established Noise session with [peerId], if any. */
     fun handshakeHash(peerId: String): ByteArray? = noiseSessions.handshakeHash(peerId)
+
+    fun sessionEstablishedAtMs(peerId: String): Long? = noiseSessions.sessionEstablishedAtMs(peerId)
+
+    fun pruneIdleNoiseSessions(maxIdleMs: Long): Int =
+        noiseSessions.pruneIdleSessions(maxIdleMs = maxIdleMs, isProtectedPeer = isProtectedNoisePeer)
 
     fun broadcastAnnounce(targetLinkId: String? = null) {
         val announcement = IdentityAnnouncement(
@@ -422,6 +433,7 @@ class MeshPacketRouter(
                 peerId = senderPeerId,
                 payload = packet.payload,
                 acceptInboundResponder = acceptInboundHandshakes,
+                isProtectedPeer = isProtectedNoisePeer,
             )
             result.outboundMessage?.let { reply ->
                 sendNoiseHandshake(senderPeerId, reply)

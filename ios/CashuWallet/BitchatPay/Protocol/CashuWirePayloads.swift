@@ -2,7 +2,7 @@ import Foundation
 
 /// Payload type prefixes carried inside `NOISE_ENCRYPTED (0x11)`.
 ///
-/// Values `0x01...0x21` are reserved by bitchat chat/media/verification.
+/// Values `0x01...0x20` are reserved by bitchat chat/media/verification.
 /// Values `0x30...0x34` are dedicated Cashu payment payloads.
 enum BitchatNoisePayloadType: UInt8, CaseIterable, Sendable {
     case cashuPaymentOffer = 0x30
@@ -159,13 +159,16 @@ struct CashuPaymentSelectPayload: Equatable, Sendable {
 }
 
 /// Noise payload `CASHU_PAYMENT_OFFER (0x30)` — receiver's Noise-authenticated confirmation
-/// of the active `creqA...`, preventing TOFU broadcast-spoofing of amount/mint.
+/// of the active `creqA...`, optionally carrying a 32-byte SAS commitment for the emoji check.
 struct CashuPaymentOfferPayload: Equatable, Sendable {
     let requestId: String
     let encodedRequest: String
+    var sasCommit: Data? = nil
 
     private static let tlvRequestId: UInt8 = 0x01
     private static let tlvCreq: UInt8 = 0x02
+    private static let tlvSasCommit: UInt8 = 0x03
+    private static let sasCommitSize = 32
 
     func encode() -> Data? {
         let idBytes = Data(requestId.utf8)
@@ -175,9 +178,15 @@ struct CashuPaymentOfferPayload: Equatable, Sendable {
         else {
             return nil
         }
+        if let sasCommit, sasCommit.count != Self.sasCommitSize {
+            return nil
+        }
         var out = Data()
         BitchatTlvCodec.writeTlv1(&out, type: Self.tlvRequestId, value: idBytes)
         BitchatTlvCodec.writeTlv2(&out, type: Self.tlvCreq, value: reqBytes)
+        if let sasCommit {
+            BitchatTlvCodec.writeTlv1(&out, type: Self.tlvSasCommit, value: sasCommit)
+        }
         return out
     }
 
@@ -185,6 +194,7 @@ struct CashuPaymentOfferPayload: Equatable, Sendable {
         let bytes = Array(data)
         var requestId: String?
         var creq: String?
+        var sasCommit: Data?
         var pos = 0
         while pos < bytes.count {
             let type = bytes[pos]; pos += 1
@@ -197,6 +207,13 @@ struct CashuPaymentOfferPayload: Equatable, Sendable {
                 guard let (v, next) = BitchatTlvCodec.readTlv2(bytes, offset: pos) else { return nil }
                 creq = String(decoding: v, as: UTF8.self)
                 pos = next
+            case tlvSasCommit:
+                guard let (v, next) = BitchatTlvCodec.readTlv1(bytes, offset: pos),
+                      sasCommit == nil,
+                      v.count == Self.sasCommitSize
+                else { return nil }
+                sasCommit = v
+                pos = next
             default:
                 return nil
             }
@@ -206,7 +223,7 @@ struct CashuPaymentOfferPayload: Equatable, Sendable {
         else {
             return nil
         }
-        return CashuPaymentOfferPayload(requestId: requestId, encodedRequest: creq)
+        return CashuPaymentOfferPayload(requestId: requestId, encodedRequest: creq, sasCommit: sasCommit)
     }
 }
 
@@ -262,32 +279,47 @@ struct CashuPaymentTokenPayload: Equatable, Sendable {
 }
 
 /// Where the emoji check (docs/product/nearby-pairing.md) stands. Only the
-/// code travels; each phone draws its own emojis from its own handshake hash.
+/// code and (for STARTED/REVEAL) a 32-byte nonce travel.
 enum PaymentVerifyStatus: UInt8, CaseIterable, Sendable {
-    /// Payer → receiver: the payer is showing the emojis. Re-sent while it does.
+    /// Payer → receiver: the payer is starting/showing the emojis with its fresh 32-byte nonce.
     case started = 0x01
     /// Payer → receiver: the payer confirmed the emojis match.
     case matched = 0x02
     /// Either way: someone said the emojis don't match. Nothing will be sent.
     case stopped = 0x03
+    /// Receiver → payer: reveals the committed 32-byte receiver nonce after locking the payer's nonce.
+    case reveal = 0x04
 }
 
 /// Noise payload `CASHU_PAYMENT_VERIFY (0x34)`:
-/// `[0x01][len][requestId UTF-8][0x02][0x01][status]`.
+/// `[0x01][len][requestId UTF-8][0x02][0x01][status]([0x03][0x20][nonce])?`.
 /// Unknown TLVs and unknown statuses make the whole payload invalid.
 struct CashuPaymentVerifyPayload: Equatable, Sendable {
     let requestId: String
     let status: PaymentVerifyStatus
+    var nonce: Data? = nil
 
     private static let tlvRequestId: UInt8 = 0x01
     private static let tlvStatus: UInt8 = 0x02
+    private static let tlvNonce: UInt8 = 0x03
+    private static let nonceSize = 32
 
     func encode() -> Data? {
         let idBytes = Data(requestId.utf8)
         guard !idBytes.isEmpty, idBytes.count <= 255 else { return nil }
+        if let nonce {
+            guard nonce.count == Self.nonceSize,
+                  status == .started || status == .reveal
+            else { return nil }
+        } else if status == .reveal {
+            return nil
+        }
         var out = Data()
         BitchatTlvCodec.writeTlv1(&out, type: Self.tlvRequestId, value: idBytes)
         BitchatTlvCodec.writeTlv1(&out, type: Self.tlvStatus, value: Data([status.rawValue]))
+        if let nonce {
+            BitchatTlvCodec.writeTlv1(&out, type: Self.tlvNonce, value: nonce)
+        }
         return out
     }
 
@@ -295,6 +327,7 @@ struct CashuPaymentVerifyPayload: Equatable, Sendable {
         let bytes = Array(data)
         var requestId: String?
         var status: PaymentVerifyStatus?
+        var nonce: Data?
         var pos = 0
         while pos < bytes.count {
             let type = bytes[pos]; pos += 1
@@ -310,6 +343,13 @@ struct CashuPaymentVerifyPayload: Equatable, Sendable {
                 else { return nil }
                 status = parsed
                 pos = next
+            case tlvNonce:
+                guard let (v, next) = BitchatTlvCodec.readTlv1(bytes, offset: pos),
+                      nonce == nil,
+                      v.count == Self.nonceSize
+                else { return nil }
+                nonce = v
+                pos = next
             default:
                 return nil
             }
@@ -319,7 +359,13 @@ struct CashuPaymentVerifyPayload: Equatable, Sendable {
         else {
             return nil
         }
-        return CashuPaymentVerifyPayload(requestId: requestId, status: status)
+        if nonce != nil && status != .started && status != .reveal {
+            return nil
+        }
+        if status == .reveal && nonce == nil {
+            return nil
+        }
+        return CashuPaymentVerifyPayload(requestId: requestId, status: status, nonce: nonce)
     }
 }
 
