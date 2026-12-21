@@ -191,10 +191,10 @@ private struct NearbyReceiverRow: View {
                         NearbyRowDetailLine(text: cleanMemo)
                     }
 
-                    if stacked, let amountLabel {
-                        Text(amountLabel)
+                    if stacked {
+                        Text(amountLabel ?? NearbyCopy.anyAmount)
                             .cashuText(.amountRow)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(amountLabel == nil ? .secondary : .primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
                     }
@@ -202,12 +202,14 @@ private struct NearbyReceiverRow: View {
 
                 Spacer(minLength: 8)
 
-                if (!stacked && amountLabel != nil) || connecting {
+                if !stacked || connecting {
                     ZStack(alignment: .trailing) {
-                        if !stacked, let amountLabel {
-                            Text(amountLabel)
+                        if !stacked {
+                            // A request open to any amount says so, in grey,
+                            // rather than leaving the space empty.
+                            Text(amountLabel ?? NearbyCopy.anyAmount)
                                 .cashuText(.amountRow)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(amountLabel == nil ? .secondary : .primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.5)
                                 .layoutPriority(1)

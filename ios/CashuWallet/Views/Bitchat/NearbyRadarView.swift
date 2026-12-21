@@ -24,6 +24,7 @@ struct NearbyRadarView: View {
     var focusedRequestId: String? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     /// When the sweep last started fading out or back in.
     @State private var sweepFade: RadarSweepFade
     /// The sweep has finished fading out, so the frame clock can rest.
@@ -54,8 +55,10 @@ struct NearbyRadarView: View {
     /// The sweep's trailing glow, in degrees.
     private static let sweepTrail: Double = 70
     /// The wedge's strength at its edge, falling off to nothing at the tail.
-    private static let sweepPeakOpacity: Double = 0.12
-    private static let sweepEdgeOpacity: Double = 0.24
+    /// Dark ink on white reads far heavier than white ink on black, so light
+    /// mode uses half the strength for the same faint glow.
+    private var sweepPeakOpacity: Double { colorScheme == .dark ? 0.12 : 0.06 }
+    private var sweepEdgeOpacity: Double { colorScheme == .dark ? 0.24 : 0.16 }
     /// Phones other than the one connecting step back to this, as their rows do.
     static let waitingOpacity: Double = 0.38
 
@@ -201,13 +204,13 @@ struct NearbyRadarView: View {
             wedge.addLine(to: CGPoint(x: c.x + cos(a1) * r, y: c.y + sin(a1) * r))
             wedge.closeSubpath()
             let fade = 1 - Double(i) / Double(steps)
-            context.fill(wedge, with: .color(Color.primary.opacity(Self.sweepPeakOpacity * fade * fade * visibility)))
+            context.fill(wedge, with: .color(Color.primary.opacity(sweepPeakOpacity * fade * fade * visibility)))
         }
         let edgeRadians = sweepDegrees * .pi / 180
         var edge = Path()
         edge.move(to: c)
         edge.addLine(to: CGPoint(x: c.x + cos(edgeRadians) * r, y: c.y + sin(edgeRadians) * r))
-        context.stroke(edge, with: .color(Color.primary.opacity(Self.sweepEdgeOpacity * visibility)), lineWidth: 0.75)
+        context.stroke(edge, with: .color(Color.primary.opacity(sweepEdgeOpacity * visibility)), lineWidth: 0.75)
     }
 
     /// The node's monogram centre: on its ring, clamped so the circle and the

@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -89,10 +90,16 @@ private const val NodeLabelMaxFontScale = 1.3f
 
 /** How far the sweep's soft wedge trails its edge, in degrees. */
 private const val SweepTrailDegrees = 70f
-/** The wedge's ink at its edge; it falls off to nothing over [SweepTrailDegrees]. */
+/**
+ * The wedge's ink at its edge; it falls off to nothing over [SweepTrailDegrees].
+ * Dark ink on a light surface reads far heavier than light ink on black, so
+ * light mode uses half the strength for the same faint glow.
+ */
 private const val SweepEdgeAlpha = 0.12f
-/** The hairline at the sweep's edge. */
+private const val SweepEdgeAlphaLight = 0.06f
+/** The hairline at the sweep's edge, dark and light. */
 private const val SweepLineAlpha = 0.24f
+private const val SweepLineAlphaLight = 0.16f
 /** How much a phone swells at the top of its ping. */
 private const val PingSwell = 0.06f
 /** The ripple ring's ink at the top of a ping. */
@@ -133,6 +140,9 @@ internal fun BitchatNearbyRadar(
     val still = LocalInspectionMode.current
     val ringColor = MaterialTheme.colorScheme.outlineVariant
     val ink = MaterialTheme.colorScheme.onSurface
+    val lightSurface = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val sweepEdgeAlpha = if (lightSurface) SweepEdgeAlphaLight else SweepEdgeAlpha
+    val sweepLineAlpha = if (lightSurface) SweepLineAlphaLight else SweepLineAlpha
     val placements = remember(requests) { BitchatPresentation.radarPlacements(requests) }
     val byId = remember(requests) { requests.associateBy { it.requestId } }
     val summary = BitchatCopy.radarSummary(requests.size)
@@ -184,13 +194,13 @@ internal fun BitchatNearbyRadar(
                 val sweepBrush = Brush.sweepGradient(
                     0f to Color.Transparent,
                     tail to Color.Transparent,
-                    (1f - 0.75f * (1f - tail)) to ink.copy(alpha = SweepEdgeAlpha * 0.0625f),
-                    (1f - 0.5f * (1f - tail)) to ink.copy(alpha = SweepEdgeAlpha * 0.25f),
-                    (1f - 0.25f * (1f - tail)) to ink.copy(alpha = SweepEdgeAlpha * 0.5625f),
-                    1f to ink.copy(alpha = SweepEdgeAlpha),
+                    (1f - 0.75f * (1f - tail)) to ink.copy(alpha = sweepEdgeAlpha * 0.0625f),
+                    (1f - 0.5f * (1f - tail)) to ink.copy(alpha = sweepEdgeAlpha * 0.25f),
+                    (1f - 0.25f * (1f - tail)) to ink.copy(alpha = sweepEdgeAlpha * 0.5625f),
+                    1f to ink.copy(alpha = sweepEdgeAlpha),
                     center = size.center,
                 )
-                val sweepLine = ink.copy(alpha = SweepLineAlpha)
+                val sweepLine = ink.copy(alpha = sweepLineAlpha)
                 val halo = ink.copy(alpha = CentreHaloAlpha)
                 val haloRadius = CentreHaloSize.toPx() / 2f
                 val dotRadius = CentreDotSize.toPx() / 2f

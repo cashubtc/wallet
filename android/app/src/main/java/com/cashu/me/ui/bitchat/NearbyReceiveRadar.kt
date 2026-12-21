@@ -10,26 +10,20 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -44,51 +38,57 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.cashu.me.ui.components.NameMonogram
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.quietSizeSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
-import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.pow
-import kotlin.math.sqrt
+import kotlin.math.sin
 
 private val FieldHeight = 84.dp
-private val AvatarSize = 44.dp
 
-/** The page's ring around you, so the dots stop short of the monogram. */
-private val AvatarRing = 4.dp
+/** The rings, as fractions of the picture's width. */
+private val RingFractions = floatArrayOf(0.5f, 0.95f)
+private val RingWidth = 0.75.dp
+private const val RingAlphaOff = 0.16f
+private const val RingAlphaLive = 0.26f
+
+/** You: the pay radar's 12 dp ink dot over a 28 dp halo of the same ink. */
+private val YouDotSize = 12.dp
+private val YouHaloSize = 28.dp
+private const val YouHaloAlpha = 0.12f
 
 /** You, while payers can't see this phone. */
-private const val OffAvatarAlpha = 0.45f
+private const val YouOffAlpha = 0.45f
 
-private val DotSpacing = 11.dp
-private val DotRadius = 1.3.dp
+/** Each ring leaving you: from 10 dp out to the outer ring over 2.6 s, two half a period apart. */
+private const val PulsePeriodMs = 2600
+private val PulseStart = 10.dp
+private const val PulsePeak = 0.55f
 
-/** Dot ink when off, and when payers can see this phone. */
-private const val OffDotAlpha = 0.2f
-private const val LiveDotAlpha = 0.4f
+/** The payer, up and to the right on the outer ring, on a ground of the page's colour. */
+private const val PayerDegrees = -35f
+private val PayerDotSize = 8.dp
+private val PayerGroundSize = 14.dp
+private const val PingPeriodMs = 1600
+private val PingReach = 28.dp
+private const val PingPeak = 0.35f
 
-/** Each ring: from 20 dp out by 180 dp, its light 22 dp either side. */
-private const val RingPeriodMs = 2600
-private val RingStart = 20.dp
-private val RingTravel = 180.dp
-private val RingBand = 22.dp
-private const val RingPeak = 0.9f
-
-/** How the dots behind you look. */
-internal enum class NearbyDotFieldFace { Off, Ripples, Still }
+/** How the rings look. */
+internal enum class NearbyRingsFace { Off, Visible, Connected }
 
 /**
- * Nearby on the Cashu Request page, under the QR: a field of dots with you at
- * the centre, and one line under it saying whether payers can see this phone.
- * Visible, rings of light spread out from you every 1.3 s; once a payer
- * connects the field holds still and their name takes the line. While
- * Bluetooth needs permission or is off (or Location, on older Android) the
- * field is still and dim, and the field and the line are one button that
- * fixes it ("Nearby is off. Allow Bluetooth"). The face changes in place, so
- * the page never jumps. iOS draws the same (`NearbyReceiveRadar`).
+ * Nearby on the Cashu Request page, under the QR: the pay screen's radar,
+ * small (two hairline rings with you at the centre), and one line under it
+ * saying whether payers can see this phone. Visible, a ring leaves you every
+ * 1.3 s; once a payer connects they show as a dot on the outer ring, as the pay
+ * radar shows them, and their name takes the line. While Bluetooth needs
+ * permission or is off (or Location, on older Android) the rings are dim and
+ * still, and the picture and the line are one button that fixes it ("Nearby
+ * is off. Allow Bluetooth"). The face changes in place, so the page never
+ * jumps. iOS draws the same (`NearbyReceiveRadar`).
  */
 @Composable
 internal fun NearbyReceiveRadar(
@@ -100,9 +100,9 @@ internal fun NearbyReceiveRadar(
 ) {
     val off = look != NearbyReceiveLook.Visible
     val face = when {
-        off -> NearbyDotFieldFace.Off
-        connectedLine != null -> NearbyDotFieldFace.Still
-        else -> NearbyDotFieldFace.Ripples
+        off -> NearbyRingsFace.Off
+        connectedLine != null -> NearbyRingsFace.Connected
+        else -> NearbyRingsFace.Visible
     }
     val actionLabel = when (look) {
         NearbyReceiveLook.BluetoothOff -> BitchatCopy.TurnOnBluetoothValue
@@ -134,12 +134,6 @@ internal fun NearbyReceiveRadar(
             withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(name) }
         }
     }
-    val avatarAlpha by animateFloatAsState(
-        targetValue = if (off) OffAvatarAlpha else 1f,
-        animationSpec = tween(CashuMotion.StatusFadeInMs),
-        label = "nearby-radar-avatar",
-    )
-
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -157,22 +151,7 @@ internal fun NearbyReceiveRadar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(FieldHeight),
-            contentAlignment = Alignment.Center,
-        ) {
-            NearbyDotField(face = face, modifier = Modifier.matchParentSize())
-            Box(
-                modifier = Modifier
-                    .graphicsLayer { alpha = avatarAlpha }
-                    .background(MaterialTheme.colorScheme.background, CircleShape)
-                    .padding(AvatarRing),
-            ) {
-                NameMonogram(name = name, size = AvatarSize)
-            }
-        }
+        NearbyReceiveRings(face = face, modifier = Modifier.size(FieldHeight))
         AnimatedContent(
             targetState = line,
             transitionSpec = { quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
@@ -190,76 +169,85 @@ internal fun NearbyReceiveRadar(
 }
 
 /**
- * The dots behind you, 11 dp apart, fading out towards the field's edges.
- * Off, they are dim and still. Visible, two rings of full ink spread from the
- * centre and fade, each taking 2.6 s, half a period apart. Connected, they
- * hold still at the visible strength. Reduced motion keeps the visible
- * strength and drops the rings.
+ * The receive side's radar: the pay radar's two hairline rings, small, with
+ * you as its ink dot at the centre. Off, the rings and you are dim and still.
+ * Visible, a ring of ink leaves you and fades every 1.3 s (two rings, each
+ * taking 2.6 s, half a period apart): the pay radar sweeps because the payer
+ * is looking, these rings go out because you are being found. Connected, the
+ * rings rest and the payer shows as a dot on the outer ring with a slow ping.
+ * Reduced motion keeps every face and drops the rings and the ping.
  */
 @Composable
-internal fun NearbyDotField(face: NearbyDotFieldFace, modifier: Modifier = Modifier) {
-    val ripples = face == NearbyDotFieldFace.Ripples && !rememberReducedMotion() && !LocalInspectionMode.current
-    val phase: State<Float>? = if (ripples) {
-        val transition = rememberInfiniteTransition(label = "nearby-radar-rings")
-        transition.animateFloat(
+internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modifier) {
+    val still = rememberReducedMotion() || LocalInspectionMode.current
+    val fade = tween<Float>(CashuMotion.StatusFadeInMs)
+    val on by animateFloatAsState(if (face == NearbyRingsFace.Off) 0f else 1f, fade, label = "nearby-rings-on")
+    val pulseStrength by animateFloatAsState(if (face == NearbyRingsFace.Visible) 1f else 0f, fade, label = "nearby-rings-pulse")
+    val payer by animateFloatAsState(if (face == NearbyRingsFace.Connected) 1f else 0f, fade, label = "nearby-rings-payer")
+    // Each loop runs only while its part shows, fading out included.
+    val pulsePhase: State<Float>? = if (!still && pulseStrength > 0f) {
+        rememberInfiniteTransition(label = "nearby-rings-pulses").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             // A loop period, not a curve: each ring eases out as it spreads.
-            animationSpec = infiniteRepeatable(tween(RingPeriodMs, easing = LinearEasing), RepeatMode.Restart),
-            label = "nearby-radar-phase",
+            animationSpec = infiniteRepeatable(tween(PulsePeriodMs, easing = LinearEasing), RepeatMode.Restart),
+            label = "nearby-rings-pulse-phase",
         )
     } else {
         null
     }
-    val base by animateFloatAsState(
-        targetValue = if (face == NearbyDotFieldFace.Off) OffDotAlpha else LiveDotAlpha,
-        animationSpec = tween(CashuMotion.StatusFadeInMs),
-        label = "nearby-radar-dots",
-    )
+    val pingPhase: State<Float>? = if (!still && payer > 0f) {
+        rememberInfiniteTransition(label = "nearby-rings-ping").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(PingPeriodMs, easing = LinearEasing), RepeatMode.Restart),
+            label = "nearby-rings-ping-phase",
+        )
+    } else {
+        null
+    }
     val ink = MaterialTheme.colorScheme.onSurface
-    val rings = remember { FloatArray(4) }
+    val ground = MaterialTheme.colorScheme.background
 
     Canvas(modifier = modifier) {
-        val spacing = DotSpacing.toPx()
-        val radius = DotRadius.toPx()
-        val columns = (size.width / spacing).toInt()
-        val rows = (size.height / spacing).toInt()
-        if (columns <= 0 || rows <= 0) return@Canvas
-        val originX = (size.width - (columns - 1) * spacing) / 2
-        val originY = (size.height - (rows - 1) * spacing) / 2
-        val cx = size.width / 2
-        val cy = size.height / 2
-        // Two rings, half a period apart: radius and strength for each.
-        val now = phase?.value
-        var ringCount = 0
-        if (now != null) {
+        val c = center
+        val width = size.minDimension
+        val outer = width * RingFractions.last() / 2f
+        val ringAlpha = RingAlphaOff + (RingAlphaLive - RingAlphaOff) * on
+        val hairline = Stroke(RingWidth.toPx())
+        for (fraction in RingFractions) {
+            drawCircle(ink.copy(alpha = ringAlpha), radius = width * fraction / 2f, center = c, style = hairline)
+        }
+        pulsePhase?.value?.let { now ->
+            val start = PulseStart.toPx()
             for (index in 0 until 2) {
                 val p = (now + index * 0.5f) % 1f
                 val eased = 1f - (1f - p).pow(4)
-                rings[index * 2] = RingStart.toPx() + RingTravel.toPx() * eased
-                rings[index * 2 + 1] = RingPeak * (1f - eased)
+                drawCircle(
+                    ink.copy(alpha = PulsePeak * (1f - p) * pulseStrength),
+                    radius = start + (outer - start) * eased,
+                    center = c,
+                    style = Stroke(1.dp.toPx()),
+                )
             }
-            ringCount = 2
         }
-        val band = RingBand.toPx()
-        for (row in 0 until rows) {
-            for (column in 0 until columns) {
-                val x = originX + column * spacing
-                val y = originY + row * spacing
-                val dx = x - cx
-                val dy = y - cy
-                // Full strength in the middle, gone by the field's edge.
-                val reach = sqrt((dx / (size.width * 0.6f)).pow(2) + (dy / (size.height * 0.7f)).pow(2))
-                val edgeFade = if (reach < 0.3f) 1f else (1f - (reach - 0.3f) / 0.7f).coerceAtLeast(0f)
-                var alpha = base * edgeFade
-                val distance = sqrt(dx * dx + dy * dy)
-                for (i in 0 until ringCount) {
-                    val light = (1f - abs(distance - rings[i * 2]) / band).coerceAtLeast(0f)
-                    alpha += (1f - alpha) * light * rings[i * 2 + 1]
-                }
-                if (alpha <= 0.01f) continue
-                drawCircle(color = ink.copy(alpha = alpha.coerceIn(0f, 1f)), radius = radius, center = Offset(x, y))
+        drawCircle(ink.copy(alpha = YouHaloAlpha * (0.4f + 0.6f * on)), radius = YouHaloSize.toPx() / 2f, center = c)
+        drawCircle(ink.copy(alpha = YouOffAlpha + (1f - YouOffAlpha) * on), radius = YouDotSize.toPx() / 2f, center = c)
+        if (payer > 0f) {
+            val radians = Math.toRadians(PayerDegrees.toDouble())
+            val at = Offset(c.x + cos(radians).toFloat() * outer, c.y + sin(radians).toFloat() * outer)
+            val dot = PayerDotSize.toPx()
+            pingPhase?.value?.let { p ->
+                val eased = 1f - (1f - p).pow(4)
+                drawCircle(
+                    ink.copy(alpha = PingPeak * (1f - p) * payer),
+                    radius = (dot + (PingReach.toPx() - dot) * eased) / 2f,
+                    center = at,
+                    style = Stroke(1.dp.toPx()),
+                )
             }
+            drawCircle(ground.copy(alpha = payer), radius = PayerGroundSize.toPx() / 2f, center = at)
+            drawCircle(ink.copy(alpha = payer), radius = dot / 2f, center = at)
         }
     }
 }

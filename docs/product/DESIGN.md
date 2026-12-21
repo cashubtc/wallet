@@ -1464,16 +1464,17 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   about, in the detail rows' note style (`noticeFollowsDetailRows`): no glyph,
   the title in the caution ink, the message secondary.
 - **Nearby**, only when Nearby receive is offered: the radar
-  (`NearbyReceiveRadar`), an 84 pt field of dots 11 pt apart that fade
-  towards its edges, with your 44 pt monogram at the centre, and one centred
-  footnote line under it. Visible, two rings of full ink spread out from you
-  (each 2.6 s, half a period apart) and the line reads "Visible nearby as"
-  your name, the name in primary semibold. Once a payer connects the rings
-  stop, their name takes the line ("Quiet Otter connected", or "Sender
-  connected" with no name), and VoiceOver announces it. Then a "Nearby name"
+  (`NearbyReceiveRadar`): the pay screen's radar at 84 pt
+  (`NearbyReceiveRings`), two hairline rings with you as its 12 pt ink dot at
+  the centre, and one centred footnote line under it. Visible, a ring of ink
+  leaves you every 1.3 s (two rings, each 2.6 s, half a period apart) and the
+  line reads "Visible nearby as" your name, the name in primary semibold.
+  Once a payer connects the rings rest, the payer shows as a dot on the outer
+  ring with a slow ping, their name takes the line ("Quiet Otter connected",
+  or "Sender connected" with no name), and VoiceOver announces it. Then a "Nearby name"
   row with your name as payers see it, which opens the name sheet; it loses
   its pencil while a payer is connected, so the name can't change under them.
-  Without permission or with Bluetooth off the dots and your monogram dim and
+  Without permission or with Bluetooth off the rings and your dot dim and
   hold still, the line reads "Nearby is off." and then the fix, underlined in
   primary ("Allow Bluetooth", "Turn on Bluetooth", or "Open Settings" once
   permission was refused), and the field and line are one button; the name
@@ -1482,7 +1483,12 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   read "Allow Bluetooth" looked like a permission already granted, and when
   Bluetooth was missing the status line simply disappeared, so nothing said
   Nearby was not working. The radar says the state in words and shows it in
-  the picture, after Cash App's Nearby payments.)*
+  the picture.)*
+  *(2026-12-21: the picture was a field of dots with your monogram; it is now
+  the pay radar's own rings. A dot grid with people on it is how Cash App
+  draws Nearby payments, and borrowing the radar makes the request and pay
+  screens two ends of one thing. The pay radar sweeps because the payer is
+  looking; these rings go out because you are being found.)*
 - **The request**: Amount (the amount, or "Set an amount" while any amount
   is accepted), Mint (its name, its host, or "Choose a mint" while any mint
   is), Unit, then Description and Total received when there

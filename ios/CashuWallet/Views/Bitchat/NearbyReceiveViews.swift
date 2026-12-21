@@ -52,13 +52,14 @@ extension BitchatReceiveState {
     }
 }
 
-/// Nearby on the Cashu Request page, under the QR: a field of dots with you
-/// at the centre, and one line under it saying whether payers can see this
-/// phone. Visible, rings of light spread out from you every 1.3 s; once a
-/// payer connects the field holds still and their name takes the line. While
-/// Bluetooth needs permission or is off the field is still and dim, and the
-/// field and the line are one button that fixes it ("Nearby is off. Allow
-/// Bluetooth"). The face changes in place, so the page never jumps.
+/// Nearby on the Cashu Request page, under the QR: the pay screen's radar,
+/// small (two hairline rings with you at the centre), and one line under it
+/// saying whether payers can see this phone. Visible, a ring leaves you every
+/// 1.3 s; once a payer connects they show as a dot on the outer ring, as the
+/// pay radar shows them, and their name takes the line. While Bluetooth needs
+/// permission or is off the rings are dim and still, and the picture and the
+/// line are one button that fixes it ("Nearby is off. Allow Bluetooth"). The
+/// face changes in place, so the page never jumps.
 struct NearbyReceiveRadar: View {
     let model: NearbyReceiveRowModel
     let permissionDenied: Bool
@@ -67,11 +68,6 @@ struct NearbyReceiveRadar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let fieldHeight: CGFloat = 84
-    static let avatarSize: CGFloat = 44
-    /// The canvas ring around you, so the dots stop short of the monogram.
-    static let avatarRing: CGFloat = 4
-    /// You, while payers can't see this phone.
-    static let offOpacity: Double = 0.45
 
     private var inPlace: Animation {
         reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade
@@ -106,15 +102,7 @@ struct NearbyReceiveRadar: View {
 
     private var content: some View {
         VStack(spacing: 8) {
-            ZStack {
-                NearbyDotField(face: fieldFace)
-                MintAvatarView(iconUrl: nil, name: model.name, size: Self.avatarSize)
-                    .padding(Self.avatarRing)
-                    .background(Circle().fill(Color(.systemBackground)))
-                    .opacity(model.isSetup ? Self.offOpacity : 1)
-                    .animation(inPlace, value: model.isSetup)
-            }
-            .frame(height: Self.fieldHeight)
+            NearbyReceiveRings(face: ringsFace, size: Self.fieldHeight)
 
             line
                 .font(.footnote)
@@ -128,10 +116,10 @@ struct NearbyReceiveRadar: View {
         .contentShape(Rectangle())
     }
 
-    private var fieldFace: NearbyDotField.Face {
+    private var ringsFace: NearbyReceiveRings.Face {
         switch model.face {
-        case .visible: return .ripples
-        case .connected: return .still
+        case .visible: return .visible
+        case .connected: return .connected
         case .needsPermission, .bluetoothOff: return .off
         }
     }
@@ -189,89 +177,120 @@ private struct NearbyRadarButtonStyle: ButtonStyle {
     }
 }
 
-/// The dots behind you, 11 pt apart, fading out towards the field's edges.
-/// Off, they are dim and still. Visible, two rings of full ink spread from
-/// the centre and fade, each taking 2.6 s, half a period apart. Connected,
-/// they hold still at the visible strength. Reduce Motion keeps the visible
-/// strength and drops the rings.
-struct NearbyDotField: View {
-    enum Face: Equatable { case off, ripples, still }
+/// The receive side's radar: the pay radar's two hairline rings, small, with
+/// you as its ink dot at the centre. Off, the rings and you are dim and still.
+/// Visible, a ring of ink leaves you and fades every 1.3 s (two rings, each
+/// taking 2.6 s, half a period apart): the pay radar sweeps because the payer
+/// is looking, these rings go out because you are being found. Connected, the
+/// rings rest and the payer shows as a dot on the outer ring with a slow ping.
+/// Reduce Motion keeps every face and drops the rings and the ping.
+struct NearbyReceiveRings: View {
+    enum Face: Equatable { case off, visible, connected }
 
     let face: Face
+    let size: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let spacing: CGFloat = 11
-    static let dotRadius: CGFloat = 1.3
-    /// Dot ink when off, and when payers can see this phone.
-    static let offOpacity: Double = 0.2
-    static let liveOpacity: Double = 0.4
-    /// Each ring: from 20 pt out by 180 pt, its light 22 pt either side.
-    static let period: Double = 2.6
-    static let ringStart: CGFloat = 20
-    static let ringTravel: CGFloat = 180
-    static let ringBand: CGFloat = 22
-    static let ringPeak: Double = 0.9
+    /// The rings, as fractions of the picture's width.
+    static let ringFractions: [CGFloat] = [0.5, 0.95]
+    static let ringWidth: CGFloat = 0.75
+    static let ringOpacityOff: Double = 0.16
+    static let ringOpacityLive: Double = 0.26
+    /// You: the pay radar's 12 pt ink dot over a 28 pt halo of the same ink.
+    static let youDotSize: CGFloat = 12
+    static let youHaloSize: CGFloat = 28
+    static let youHaloOpacity: Double = 0.12
+    /// You and your halo, while payers can't see this phone.
+    static let youOffOpacity: Double = 0.45
+    static let pulsePeriod: Double = 2.6
+    static let pulseStart: CGFloat = 10
+    static let pulsePeak: Double = 0.55
+    /// The payer, up and to the right on the outer ring.
+    static let payerDegrees: Double = -35
+    static let payerDotSize: CGFloat = 8
+    /// A ground of the page's colour, so the outer ring stops short of the payer.
+    static let payerGroundSize: CGFloat = 14
+    static let pingPeriod: Double = 1.6
+    static let pingReach: CGFloat = 28
+    static let pingPeak: Double = 0.35
 
-    private var ripples: Bool { face == .ripples && !reduceMotion }
+    private var live: Bool { face != .off }
 
     var body: some View {
-        TimelineView(.animation(paused: !ripples)) { timeline in
-            let seconds = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                draw(in: &context, size: size, seconds: ripples ? seconds : nil)
+        ZStack {
+            ForEach(Self.ringFractions, id: \.self) { fraction in
+                Circle()
+                    .stroke(Color.primary.opacity(live ? Self.ringOpacityLive : Self.ringOpacityOff), lineWidth: Self.ringWidth)
+                    .frame(width: size * fraction, height: size * fraction)
+            }
+
+            if face == .visible && !reduceMotion {
+                pulses.transition(.opacity)
+            }
+
+            Circle()
+                .fill(Color.primary.opacity(Self.youHaloOpacity))
+                .frame(width: Self.youHaloSize, height: Self.youHaloSize)
+                .opacity(live ? 1 : 0.4)
+            Circle()
+                .fill(Color.primary)
+                .frame(width: Self.youDotSize, height: Self.youDotSize)
+                .opacity(live ? 1 : Self.youOffOpacity)
+
+            if face == .connected {
+                payer.transition(.opacity)
             }
         }
+        .frame(width: size, height: size)
         .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: face)
         .accessibilityHidden(true)
     }
 
-    private func draw(in context: inout GraphicsContext, size: CGSize, seconds: Double?) {
-        let columns = Int(size.width / Self.spacing)
-        let rows = Int(size.height / Self.spacing)
-        guard columns > 0, rows > 0 else { return }
-        let origin = CGPoint(
-            x: (size.width - CGFloat(columns - 1) * Self.spacing) / 2,
-            y: (size.height - CGFloat(rows - 1) * Self.spacing) / 2
-        )
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let base = face == .off ? Self.offOpacity : Self.liveOpacity
-        // Two rings, half a period apart, each easing out as it spreads.
-        let rings: [(radius: CGFloat, strength: Double)] = seconds.map { seconds in
-            (0..<2).map { index in
-                let phase = (seconds / Self.period + Double(index) * 0.5).truncatingRemainder(dividingBy: 1)
-                let eased = 1 - pow(1 - phase, 4)
-                return (Self.ringStart + Self.ringTravel * CGFloat(eased), Self.ringPeak * (1 - eased))
-            }
-        } ?? []
-
-        for row in 0..<rows {
-            for column in 0..<columns {
-                let point = CGPoint(
-                    x: origin.x + CGFloat(column) * Self.spacing,
-                    y: origin.y + CGFloat(row) * Self.spacing
-                )
-                let dx = point.x - center.x
-                let dy = point.y - center.y
-                // Full strength in the middle, gone by the field's edge.
-                let reach = sqrt(pow(dx / (size.width * 0.6), 2) + pow(dy / (size.height * 0.7), 2))
-                let edgeFade = reach < 0.3 ? 1 : max(0, 1 - (reach - 0.3) / 0.7)
-                var opacity = base * Double(edgeFade)
-                let distance = sqrt(dx * dx + dy * dy)
-                for ring in rings {
-                    let light = max(0, 1 - abs(distance - ring.radius) / Self.ringBand)
-                    opacity += (1 - opacity) * Double(light) * ring.strength
+    /// Two rings of ink leaving you, easing out as they spread to the outer ring.
+    private var pulses: some View {
+        TimelineView(.animation) { timeline in
+            let seconds = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context, canvasSize in
+                let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+                let outer = size * (Self.ringFractions.last ?? 0.95) / 2
+                for index in 0..<2 {
+                    let phase = (seconds / Self.pulsePeriod + Double(index) * 0.5).truncatingRemainder(dividingBy: 1)
+                    let eased = 1 - pow(1 - phase, 4)
+                    let radius = Self.pulseStart + (outer - Self.pulseStart) * CGFloat(eased)
+                    let ring = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+                    context.stroke(ring, with: .color(Color.primary.opacity(Self.pulsePeak * (1 - phase))), lineWidth: 1)
                 }
-                guard opacity > 0.01 else { continue }
-                let dot = CGRect(
-                    x: point.x - Self.dotRadius,
-                    y: point.y - Self.dotRadius,
-                    width: Self.dotRadius * 2,
-                    height: Self.dotRadius * 2
-                )
-                context.fill(Path(ellipseIn: dot), with: .color(Color.primary.opacity(opacity)))
             }
         }
+    }
+
+    /// The payer's dot on the outer ring, pinging slowly.
+    private var payer: some View {
+        let radians = Self.payerDegrees * .pi / 180
+        let outer = size * (Self.ringFractions.last ?? 0.95) / 2
+        return ZStack {
+            if !reduceMotion {
+                TimelineView(.animation) { timeline in
+                    let phase = (timeline.date.timeIntervalSinceReferenceDate / Self.pingPeriod).truncatingRemainder(dividingBy: 1)
+                    let eased = 1 - pow(1 - phase, 4)
+                    Circle()
+                        .stroke(Color.primary.opacity(Self.pingPeak * (1 - phase)), lineWidth: 1)
+                        .frame(
+                            width: Self.payerDotSize + (Self.pingReach - Self.payerDotSize) * eased,
+                            height: Self.payerDotSize + (Self.pingReach - Self.payerDotSize) * eased
+                        )
+                }
+            }
+            Circle()
+                .fill(Color(.systemBackground))
+                .frame(width: Self.payerGroundSize, height: Self.payerGroundSize)
+            Circle()
+                .fill(Color.primary)
+                .frame(width: Self.payerDotSize, height: Self.payerDotSize)
+        }
+        .frame(width: Self.pingReach, height: Self.pingReach)
+        .offset(x: cos(radians) * outer, y: sin(radians) * outer)
     }
 }
 

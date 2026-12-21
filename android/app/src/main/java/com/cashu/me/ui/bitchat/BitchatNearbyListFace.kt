@@ -56,7 +56,7 @@ internal const val WaitingRowAlpha = 0.38f
 
 /**
  * The discover face, in the pay screens' own layout ([PayReviewScaffold]):
- * the radar as the hero, with you at the centre of its field of dots and a
+ * the radar as the hero, with you at the centre of its rings and a
  * monogram for each phone asking to be paid; then the facts in the shared
  * detail rows; then, when one phone is found, "Pay {name}" pinned at the
  * bottom in the confirm step's quiet button. Several phones are rows to tap.
@@ -212,12 +212,14 @@ internal fun BitchatReceiverRow(
     // At large text the amount moves under the name (the ledger rows' rule),
     // so neither the name nor the amount is cut to a stub.
     val stacked = LocalDensity.current.fontScale >= LedgerLargeTextScale
-    val amountBeside = amountLabel.takeUnless { stacked }
+    // A request open to any amount says so, in grey, rather than leaving the space empty.
+    val amountShown = amountLabel ?: BitchatCopy.AnyAmount
+    val amountBeside = amountShown.takeUnless { stacked }
     val amountText: @Composable (Modifier) -> Unit = { textModifier ->
         Text(
-            text = amountLabel.orEmpty(),
+            text = amountShown,
             style = CashuTheme.type.amountRow,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (amountLabel == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             modifier = textModifier,
         )
@@ -248,7 +250,7 @@ internal fun BitchatReceiverRow(
                 BitchatTrustGlyph(request.trustState, Modifier.padding(start = CashuTheme.spacing.micro))
             }
         },
-        supportingContent = if (impersonated != null || remembered || memo != null || (stacked && amountLabel != null)) {
+        supportingContent = if (impersonated != null || remembered || memo != null || stacked) {
             {
                 Column {
                     if (impersonated != null) {
@@ -257,7 +259,7 @@ internal fun BitchatReceiverRow(
                         ReceiverRowDetailLine(BitchatCopy.Remembered)
                     }
                     memo?.let { ReceiverRowDetailLine(it) }
-                    if (stacked && amountLabel != null) amountText(Modifier)
+                    if (stacked) amountText(Modifier)
                 }
             }
         } else {

@@ -451,13 +451,14 @@ like a port, make the Android-native choice instead.
     Bluetooth and Bluetooth off take that row's place; see "The Cashu
     Request uses the shared detail rows" below.)*
     *(2026-12-20: the status line and the setup row become the radar,
-    `NearbyReceiveRadar`, as on iOS: a field of dots with your
-    `NameMonogram` at the centre and one `bodyMedium` line under it.
-    Visible, rings spread from you and the line reads "Visible nearby as"
-    your name; connected, the rings stop and "{sender name} connected" takes
-    the line; without Bluetooth (or Location) the field dims and holds
+    `NearbyReceiveRadar`, as on iOS: the pay radar's two hairline rings at
+    84dp (`NearbyReceiveRings`) with your ink dot at the centre and one
+    `bodyMedium` line under it. Visible, a ring leaves you every 1.3 s and
+    the line reads "Visible nearby as" your name; connected, the rings rest,
+    the payer is a dot on the outer ring and "{sender name} connected" takes
+    the line; without Bluetooth (or Location) the rings dim and hold
     still, the line reads "Nearby is off." and the underlined fix, and the
-    field and line are one button. The name row shows only while visible.)*
+    picture and line are one button. The name row shows only while visible.)*
   - *The radar is decoration.* At most 320dp: two hairline rings
     (`Stroke.HairlineWidth`), a dot marking you at the centre (a 12dp ink
     dot in a 28dp halo of ink at 12%, since 2026-12-19; your monogram there
