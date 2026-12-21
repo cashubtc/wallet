@@ -186,7 +186,6 @@ struct TransactionDetailView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             // Send's own surface, not the receipt's sheet fills.
             .environment(\.bottomSheetSurfaceStyle, .glass)
-            .activityPageHidesTabBar()
         }
     }
 

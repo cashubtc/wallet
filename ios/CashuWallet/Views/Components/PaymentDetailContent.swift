@@ -461,17 +461,9 @@ extension View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .activityPageHidesTabBar()
             // The buttons keep the fills they had on the sheet.
             .environment(\.bottomSheetSurfaceStyle, .compact)
             .environment(\.isActivityPage, true)
-    }
-
-    /// The tab bar steps aside on receipt pages, giving the full-size QR, the
-    /// rows and the pinned actions its room. Back brings it back with the
-    /// system's own animation.
-    func activityPageHidesTabBar() -> some View {
-        toolbar(.hidden, for: .tabBar)
     }
 
     /// A receipt's nested surface: pushed onto the receipt's stack when the

@@ -97,8 +97,8 @@ struct ExplorerPlanner {
                 continue
             }
             if node.inSystemBar && node.type == "button" && isBackLike(node, snapshot: snapshot) {
-                // Receipt pages hide the tab bar, so there Back is the only
-                // way out, and a stuck walk takes it sooner.
+                // Where a page hides the tab bar, Back is the only way out,
+                // so a stuck walk takes it sooner.
                 let onlyWayOut = tabBarHidden && stuckSteps >= 2 ? 4.0 : 0
                 options.append((ExplorerAction(kind: .back, target: target, point: center, reason: "navigation bar back",
                                                controlKey: key), novelty * 0.6 + (stuckSteps >= 4 ? 6 : 0) + onlyWayOut))

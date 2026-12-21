@@ -387,10 +387,9 @@ Ecash stacked sheets on top of it.
 - Every transaction and stored receive request pushes a page on the app canvas
   with a centered inline title, the system back button and edge swipe (Android:
   the back arrow, system Back and predictive Back). No drag handle, scrim or
-  backdrop blur. The tab bar (Android: the bottom bar) is hidden on every
-  receipt page and on the pages it opens, as Android already hides it on every
-  pushed page, so receipts behave alike on both platforms; it returns on Back
-  in exactly the place it left.
+  backdrop blur. On iOS the tab bar stays visible and in place on receipt
+  pages, as on Settings and a mint's page. Android keeps its rule of hiding the
+  bottom bar on every pushed page.
 - Keep one trailing header control for shareable artifacts. Live on-chain and
   reusable Lightning requests use a menu containing Share and New address/invoice;
   one-shot invoices and receipts show Share directly. QR context-menu Copy/Share

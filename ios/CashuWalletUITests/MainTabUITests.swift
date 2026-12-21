@@ -192,9 +192,9 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(back.waitForNonExistence(timeout: 5), "Receipt should pop", file: file, line: line)
     }
 
-    /// A receipt pushed from History or Home hides the tab bar; Back and the
-    /// edge swipe bring it back exactly where it was.
-    func testReceiptPageHidesTabBarAndBackRestoresItInPlace() {
+    /// A receipt pushed from History or Home keeps the tab bar where it was,
+    /// and Back and the edge swipe leave it there.
+    func testReceiptPageKeepsTabBarInPlace() {
         continueAfterFailure = false
         for page in ["tabs-history", "tabs"] {
             let app = XCUIApplication()
@@ -211,8 +211,8 @@ final class ActivityDetailUITests: XCTestCase {
                 XCTAssertTrue(row.waitUntilEnabledAndHittable(timeout: 10), page)
                 row.tap()
                 XCTAssertTrue(app.staticTexts["Status"].waitForExistence(timeout: 5), page)
-                let hidden = expectation(for: NSPredicate(format: "hittable == false"), evaluatedWith: tabBar)
-                wait(for: [hidden], timeout: 5)
+                XCTAssertTrue(tabBar.waitUntilEnabledAndHittable(timeout: 5), "\(page): the receipt keeps the tab bar")
+                XCTAssertEqual(tabBar.frame, home, "\(page): the tab bar must not move on the receipt")
                 if leave == "Back" {
                     app.navigationBars.buttons["BackButton"].tap()
                 } else {
@@ -220,8 +220,8 @@ final class ActivityDetailUITests: XCTestCase {
                         .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
                 }
                 XCTAssertTrue(app.staticTexts["Status"].waitForNonExistence(timeout: 5), "\(page): \(leave) should pop")
-                XCTAssertTrue(tabBar.waitUntilEnabledAndHittable(timeout: 5), "\(page): \(leave) should restore the tab bar")
-                XCTAssertEqual(tabBar.frame, home, "\(page): the tab bar must come back where it was after \(leave)")
+                XCTAssertTrue(tabBar.waitUntilEnabledAndHittable(timeout: 5), "\(page): the tab bar stays after \(leave)")
+                XCTAssertEqual(tabBar.frame, home, "\(page): the tab bar must stay where it was after \(leave)")
             }
             app.terminate()
         }
