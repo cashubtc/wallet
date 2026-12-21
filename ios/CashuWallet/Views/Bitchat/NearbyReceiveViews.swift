@@ -110,11 +110,12 @@ struct NearbyReceiveRadar: View {
         if inline {
             HStack(spacing: 8) {
                 NearbyReceiveRings(face: ringsFace, size: Self.inlineSize)
+                // No face animation of its own: the page's reflow moves the
+                // line and the rings beside it on one clock.
                 line
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .contentTransition(.opacity)
-                    .animation(inPlace, value: model.face)
                     .animation(inPlace, value: actionTitle)
             }
             .frame(maxWidth: .infinity)
@@ -193,13 +194,12 @@ struct NearbyReceiveRadar: View {
 }
 
 /// The off face's press: the field and line dim together while held.
+/// Opacity only, so it stays under Reduce Motion.
 private struct NearbyRadarButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.6 : 1)
-            .animation(reduceMotion ? nil : CashuMotion.press(isPressed: configuration.isPressed), value: configuration.isPressed)
+            .animation(CashuMotion.press(isPressed: configuration.isPressed), value: configuration.isPressed)
     }
 }
 
@@ -244,6 +244,9 @@ struct NearbyReceiveRings: View {
     static let pulsePeriod: Double = 2.6
     static let pulseStart: CGFloat = 10
     static let pulsePeak: Double = 0.55
+    /// Each ring fades in over this share of its run, so it grows out of you
+    /// rather than appearing at full strength.
+    static let pulseFadeIn: Double = 0.08
     /// The payer, up and to the right on the outer ring.
     static let payerDegrees: Double = -35
     static let payerDotSize: CGFloat = 8
@@ -254,6 +257,10 @@ struct NearbyReceiveRings: View {
     static let pingPeak: Double = 0.35
 
     private var live: Bool { face != .off }
+
+    /// When the rings began: the first leaves you the moment you turn visible,
+    /// and the second follows half a period later.
+    @State private var pulsesSince = Date()
 
     /// The drawing at 84 pt, scaled to `size`; the dots keep a floor so the
     /// small inline form still reads.
@@ -292,22 +299,40 @@ struct NearbyReceiveRings: View {
         }
         .frame(width: size, height: size)
         .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: face)
+        .onChange(of: face) { _, newFace in
+            if newFace == .visible { pulsesSince = .now }
+        }
         .accessibilityHidden(true)
+    }
+
+    /// A ring's strength at `phase` (0 as it leaves you, 1 at the outer ring):
+    /// it fades in over the first 8% and is mostly gone by the time it slows.
+    static func pulseOpacity(phase: Double) -> Double {
+        let rise = min(max(phase / pulseFadeIn, 0), 1)
+        let fadeIn = rise * rise * (3 - 2 * rise)
+        return pulsePeak * fadeIn * (1 - phase) * (1 - phase)
+    }
+
+    /// How far out a ring is at `phase`: a cubic ease-out.
+    static func pulseReach(phase: Double) -> Double {
+        1 - pow(1 - phase, 3)
     }
 
     /// Two rings of ink leaving you, easing out as they spread to the outer ring.
     private var pulses: some View {
         TimelineView(.animation) { timeline in
-            let seconds = timeline.date.timeIntervalSinceReferenceDate
+            let laps = max(0, timeline.date.timeIntervalSince(pulsesSince)) / Self.pulsePeriod
             Canvas { context, canvasSize in
                 let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
                 let outer = size * (Self.ringFractions.last ?? 0.95) / 2
                 for index in 0..<2 {
-                    let phase = (seconds / Self.pulsePeriod + Double(index) * 0.5).truncatingRemainder(dividingBy: 1)
-                    let eased = 1 - pow(1 - phase, 4)
-                    let radius = pulseStartRadius + (outer - pulseStartRadius) * CGFloat(eased)
+                    // The second ring waits its half period before its first run.
+                    let run = laps - Double(index) * 0.5
+                    guard run >= 0 else { continue }
+                    let phase = run.truncatingRemainder(dividingBy: 1)
+                    let radius = pulseStartRadius + (outer - pulseStartRadius) * CGFloat(Self.pulseReach(phase: phase))
                     let ring = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-                    context.stroke(ring, with: .color(Color.primary.opacity(Self.pulsePeak * (1 - phase))), lineWidth: 1)
+                    context.stroke(ring, with: .color(Color.primary.opacity(Self.pulseOpacity(phase: phase))), lineWidth: 1)
                 }
             }
         }
@@ -319,15 +344,24 @@ struct NearbyReceiveRings: View {
         let outer = size * (Self.ringFractions.last ?? 0.95) / 2
         return ZStack {
             if !reduceMotion {
+                // Drawn, not laid out: only the canvas redraws each frame.
                 TimelineView(.animation) { timeline in
                     let phase = (timeline.date.timeIntervalSinceReferenceDate / Self.pingPeriod).truncatingRemainder(dividingBy: 1)
                     let eased = 1 - pow(1 - phase, 4)
-                    Circle()
-                        .stroke(Color.primary.opacity(Self.pingPeak * (1 - phase)), lineWidth: 1)
-                        .frame(
-                            width: payerDot + (pingSide - payerDot) * eased,
-                            height: payerDot + (pingSide - payerDot) * eased
+                    Canvas { context, canvasSize in
+                        let side = payerDot + (pingSide - payerDot) * eased
+                        let ring = CGRect(
+                            x: (canvasSize.width - side) / 2,
+                            y: (canvasSize.height - side) / 2,
+                            width: side,
+                            height: side
                         )
+                        context.stroke(
+                            Path(ellipseIn: ring),
+                            with: .color(Color.primary.opacity(Self.pingPeak * (1 - phase))),
+                            lineWidth: 1
+                        )
+                    }
                 }
             }
             Circle()

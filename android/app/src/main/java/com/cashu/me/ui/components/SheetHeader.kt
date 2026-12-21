@@ -2,6 +2,7 @@ package com.cashu.me.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
@@ -115,10 +116,14 @@ fun SheetHeader(
         ) {
             if (shownIcon != null) {
                 IconButton(onClick = { if (navigationLive) onNavigationClick?.invoke() }) {
-                    ToolbarIcon(
-                        imageVector = shownIcon,
-                        contentDescription = navigationContentDescription,
-                    )
+                    // X and the back arrow trade places in one spot (Nearby
+                    // while a phone connects) rather than switching in a frame.
+                    Crossfade(targetState = shownIcon, animationSpec = quietSpec(), label = "sheet-header-navigation-icon") { icon ->
+                        ToolbarIcon(
+                            imageVector = icon,
+                            contentDescription = navigationContentDescription,
+                        )
+                    }
                 }
             }
         }

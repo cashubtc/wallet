@@ -453,7 +453,8 @@ like a port, make the Android-native choice instead.
     *(2026-12-20: the status line and the setup row become the radar,
     `NearbyReceiveRadar`, as on iOS: the pay radar's two hairline rings at
     84dp (`NearbyReceiveRings`) with your ink dot at the centre and one
-    `bodyMedium` line under it. Visible, a ring leaves you every 1.3 s and
+    `bodyMedium` line under it. Visible, a ring leaves you every 1.3 s (the
+    same curve as iOS, counted from the moment you turn visible) and
     the line reads "Visible nearby as" your name; connected, the rings rest,
     the payer is a dot on the outer ring and "{sender name} connected" takes
     the line; without Bluetooth (or Location) the rings dim and hold

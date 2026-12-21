@@ -136,10 +136,13 @@ struct NearbyPaySheet: View {
                 if face != .status {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(action: handleLeadingAction) {
+                            // X turns into the back arrow while a phone connects.
                             Image(systemName: leadingIconName)
+                                .contentTransition(.symbolEffect(.replace))
                                 .toolbarIconTapTarget()
                         }
                         .accessibilityLabel(leadingAccessibilityLabel)
+                        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: leadingIconName)
                     }
                 }
             }

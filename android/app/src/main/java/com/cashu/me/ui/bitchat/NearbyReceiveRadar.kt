@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.components.morphBlur
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
@@ -81,6 +84,9 @@ private const val YouOffAlpha = 0.45f
 private const val PulsePeriodMs = 2600
 private val PulseStart = 10.dp
 private const val PulsePeak = 0.55f
+
+/** Each ring fades in over this share of its run, so it grows out of you. */
+private const val PulseFadeIn = 0.08f
 
 /** The payer, up and to the right on the outer ring, on a ground of the page's colour. */
 private const val PayerDegrees = -35f
@@ -161,7 +167,10 @@ internal fun NearbyReceiveRadar(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = if (connectedLine != null) Modifier.testTag("bitchatReceiveConnected") else Modifier,
+                // The app's text swaps blur through the crossfade, so the two lines read as one.
+                modifier = morphBlur().then(
+                    if (connectedLine != null) Modifier.testTag("bitchatReceiveConnected") else Modifier,
+                ),
             )
         }
     }
@@ -215,15 +224,19 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
     val on by animateFloatAsState(if (face == NearbyRingsFace.Off) 0f else 1f, fade, label = "nearby-rings-on")
     val pulseStrength by animateFloatAsState(if (face == NearbyRingsFace.Visible) 1f else 0f, fade, label = "nearby-rings-pulse")
     val payer by animateFloatAsState(if (face == NearbyRingsFace.Connected) 1f else 0f, fade, label = "nearby-rings-payer")
-    // Each loop runs only while its part shows, fading out included.
-    val pulsePhase: State<Float>? = if (!still && pulseStrength > 0f) {
-        rememberInfiniteTransition(label = "nearby-rings-pulses").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            // A loop period, not a curve: each ring eases out as it spreads.
-            animationSpec = infiniteRepeatable(tween(PulsePeriodMs, easing = LinearEasing), RepeatMode.Restart),
-            label = "nearby-rings-pulse-phase",
-        )
+    // Each loop runs only while its part shows, fading out included. The
+    // pulses count from the moment you turn visible, so the first ring leaves
+    // you then and the second follows half a period later.
+    val pulseMillis: State<Long>? = if (!still && pulseStrength > 0f) {
+        produceState(0L) {
+            var start = -1L
+            while (true) {
+                withInfiniteAnimationFrameMillis { now ->
+                    if (start < 0) start = now
+                    value = now - start
+                }
+            }
+        }
     } else {
         null
     }
@@ -257,14 +270,16 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
         for (fraction in RingFractions) {
             drawCircle(ink.copy(alpha = ringAlpha), radius = width * fraction / 2f, center = c, style = hairline)
         }
-        pulsePhase?.value?.let { now ->
+        pulseMillis?.value?.let { millis ->
             val start = PulseStart.toPx() * scale
+            val laps = millis / PulsePeriodMs.toFloat()
             for (index in 0 until 2) {
-                val p = (now + index * 0.5f) % 1f
-                val eased = 1f - (1f - p).pow(4)
+                val run = laps - index * 0.5f
+                if (run < 0f) continue
+                val p = run % 1f
                 drawCircle(
-                    ink.copy(alpha = PulsePeak * (1f - p) * pulseStrength),
-                    radius = start + (outer - start) * eased,
+                    ink.copy(alpha = pulseAlpha(p) * pulseStrength),
+                    radius = start + (outer - start) * pulseReach(p),
                     center = c,
                     style = Stroke(1.dp.toPx()),
                 )
@@ -290,3 +305,13 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
         }
     }
 }
+
+/** A ring's strength at [phase]: it fades in over the first 8% and is mostly gone by the time it slows. */
+internal fun pulseAlpha(phase: Float): Float {
+    val rise = (phase / PulseFadeIn).coerceIn(0f, 1f)
+    val fadeIn = rise * rise * (3f - 2f * rise)
+    return PulsePeak * fadeIn * (1f - phase) * (1f - phase)
+}
+
+/** How far out a ring is at [phase]: a cubic ease-out. */
+internal fun pulseReach(phase: Float): Float = 1f - (1f - phase).pow(3)

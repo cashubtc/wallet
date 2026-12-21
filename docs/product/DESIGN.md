@@ -1469,6 +1469,9 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   the centre, and one centred footnote line under it. Visible, a ring of ink
   leaves you every 1.3 s (two rings, each 2.6 s, half a period apart) and the
   line reads "Visible nearby as" your name, the name in primary semibold.
+  Each ring spreads on a cubic ease-out, fades in over the first 8% of its run
+  and fades as (1 − t)², so it grows out of you and is gone before it slows
+  by the outer ring; the first leaves you as you turn visible.
   Once a payer connects the rings rest, the payer shows as a dot on the outer
   ring with a slow ping, their name takes the line ("Quiet Otter connected",
   or "Sender connected" with no name), and VoiceOver announces it. Then a "Nearby name"
