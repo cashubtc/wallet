@@ -164,7 +164,7 @@ class ActivityDetailJourneyTest {
         robot.tapText("History").tapTag(UiTestTags.transactionRow(tx.id)).awaitTag(UiTestTags.TransactionReceiptSheet)
         // Copy is the one pinned button; Manage pending ecash is a row above Details.
         compose.onNodeWithText("Copy").assertIsDisplayed()
-        robot.tapTag(UiTestTags.HistoryManagePendingSend).awaitTag(UiTestTags.PendingEcashPage)
+        robot.tapTagScrolledTo(UiTestTags.HistoryManagePendingSend).awaitTag(UiTestTags.PendingEcashPage)
             .awaitTextWithinTag(UiTestTags.PendingEcashPage, "Pending Ecash")
         // The arrival check holds Back until it has an answer.
         robot.awaitText("Check Again").pressSystemBack().awaitTag(UiTestTags.TransactionReceiptSheet)

@@ -1,6 +1,7 @@
 package com.cashu.me.ui.journeys
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -63,9 +64,9 @@ class HistoryDescriptionJourneyTest {
         compose.onNodeWithText("Outgoing coffee receipt", useUnmergedTree = true).assertDoesNotExist()
         robot.tapDescription("Search history").typeIntoTag(UiTestTags.HistorySearch, "Coffee")
             .tapText("Reusable Invoice")
+        robot.awaitTextScrolledTo("Read more")
         val preview = compose.onNodeWithTag("payment-description-preview", useUnmergedTree = true)
-        preview.assertIsDisplayed()
-        robot.awaitText("Read more")
+        preview.performScrollTo().assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         preview.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue("The visible preview must fit without scrolling",
