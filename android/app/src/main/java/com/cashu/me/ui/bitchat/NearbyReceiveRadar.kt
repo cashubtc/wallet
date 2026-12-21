@@ -13,6 +13,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -48,6 +52,16 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 private val FieldHeight = 84.dp
+
+/**
+ * On a short screen the rings shrink to this and sit before the line, so the
+ * request's rows still clear Copy and New Request (iOS does the same on an
+ * iPhone SE).
+ */
+private val InlineSize = 22.dp
+
+/** Below this window height the rings go inline. */
+private val InlineBelowWindowHeight = 740.dp
 
 /** The rings, as fractions of the picture's width. */
 private val RingFractions = floatArrayOf(0.5f, 0.95f)
@@ -134,24 +148,9 @@ internal fun NearbyReceiveRadar(
             withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(name) }
         }
     }
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (off) {
-                    Modifier
-                        .clickable(onClickLabel = actionHint, role = Role.Button, onClick = onFix)
-                        .testTag("bitchatNearbySetup")
-                } else {
-                    Modifier
-                        .testTag("bitchatReceiveIndicator")
-                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                },
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-    ) {
-        NearbyReceiveRings(face = face, modifier = Modifier.size(FieldHeight))
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val inline = windowHeight > 0.dp && windowHeight < InlineBelowWindowHeight
+    val lineText: @Composable () -> Unit = {
         AnimatedContent(
             targetState = line,
             transitionSpec = { quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
@@ -164,6 +163,38 @@ internal fun NearbyReceiveRadar(
                 textAlign = TextAlign.Center,
                 modifier = if (connectedLine != null) Modifier.testTag("bitchatReceiveConnected") else Modifier,
             )
+        }
+    }
+    val holder = modifier
+        .fillMaxWidth()
+        .then(
+                if (off) {
+                    Modifier
+                        .clickable(onClickLabel = actionHint, role = Role.Button, onClick = onFix)
+                        .testTag("bitchatNearbySetup")
+                } else {
+                    Modifier
+                        .testTag("bitchatReceiveIndicator")
+                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                },
+            )
+    if (inline) {
+        Row(
+            modifier = holder.padding(bottom = CashuTheme.spacing.micro),
+            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NearbyReceiveRings(face = face, modifier = Modifier.size(InlineSize))
+            lineText()
+        }
+    } else {
+        Column(
+            modifier = holder.padding(bottom = CashuTheme.spacing.default),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+        ) {
+            NearbyReceiveRings(face = face, modifier = Modifier.size(FieldHeight))
+            lineText()
         }
     }
 }
@@ -212,6 +243,14 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
     Canvas(modifier = modifier) {
         val c = center
         val width = size.minDimension
+        // The drawing at 84 dp, scaled to this size; the dots keep a floor so
+        // the small inline form still reads.
+        val scale = width / FieldHeight.toPx()
+        val youDot = maxOf(5.dp.toPx(), YouDotSize.toPx() * scale)
+        val youHalo = maxOf(10.dp.toPx(), YouHaloSize.toPx() * scale)
+        val payerDot = maxOf(5.dp.toPx(), PayerDotSize.toPx() * scale)
+        val payerGround = maxOf(8.dp.toPx(), PayerGroundSize.toPx() * scale)
+        val pingReach = maxOf(14.dp.toPx(), PingReach.toPx() * scale)
         val outer = width * RingFractions.last() / 2f
         val ringAlpha = RingAlphaOff + (RingAlphaLive - RingAlphaOff) * on
         val hairline = Stroke(RingWidth.toPx())
@@ -219,7 +258,7 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
             drawCircle(ink.copy(alpha = ringAlpha), radius = width * fraction / 2f, center = c, style = hairline)
         }
         pulsePhase?.value?.let { now ->
-            val start = PulseStart.toPx()
+            val start = PulseStart.toPx() * scale
             for (index in 0 until 2) {
                 val p = (now + index * 0.5f) % 1f
                 val eased = 1f - (1f - p).pow(4)
@@ -231,22 +270,22 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
                 )
             }
         }
-        drawCircle(ink.copy(alpha = YouHaloAlpha * (0.4f + 0.6f * on)), radius = YouHaloSize.toPx() / 2f, center = c)
-        drawCircle(ink.copy(alpha = YouOffAlpha + (1f - YouOffAlpha) * on), radius = YouDotSize.toPx() / 2f, center = c)
+        drawCircle(ink.copy(alpha = YouHaloAlpha * (0.4f + 0.6f * on)), radius = youHalo / 2f, center = c)
+        drawCircle(ink.copy(alpha = YouOffAlpha + (1f - YouOffAlpha) * on), radius = youDot / 2f, center = c)
         if (payer > 0f) {
             val radians = Math.toRadians(PayerDegrees.toDouble())
             val at = Offset(c.x + cos(radians).toFloat() * outer, c.y + sin(radians).toFloat() * outer)
-            val dot = PayerDotSize.toPx()
+            val dot = payerDot
             pingPhase?.value?.let { p ->
                 val eased = 1f - (1f - p).pow(4)
                 drawCircle(
                     ink.copy(alpha = PingPeak * (1f - p) * payer),
-                    radius = (dot + (PingReach.toPx() - dot) * eased) / 2f,
+                    radius = (dot + (pingReach - dot) * eased) / 2f,
                     center = at,
                     style = Stroke(1.dp.toPx()),
                 )
             }
-            drawCircle(ground.copy(alpha = payer), radius = PayerGroundSize.toPx() / 2f, center = at)
+            drawCircle(ground.copy(alpha = payer), radius = payerGround / 2f, center = at)
             drawCircle(ink.copy(alpha = payer), radius = dot / 2f, center = at)
         }
     }

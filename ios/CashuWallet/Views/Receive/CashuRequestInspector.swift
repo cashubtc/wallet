@@ -282,7 +282,6 @@ struct CashuRequestInspectorDetails: View {
                     permissionDenied: nearbyPermissionDenied,
                     onPermissionAction: onNearbyPermission
                 )
-                .padding(.bottom, 12)
                 .transition(reveal)
             }
 
@@ -351,6 +350,9 @@ enum CashuRequestPageMetrics {
     static let cardPadding: CGFloat = 32
     static let topPadding: CGFloat = 8
     static let qrDetailsGap: CGFloat = 20
+    /// Below this much room over the footer (an iPhone SE), Nearby's rings
+    /// sit inline before their line instead of over it.
+    static let inlineNearbyBelow: CGFloat = 600
     /// After the last line, short of the buttons (`PayFlowScaffold.endRoom`).
     static let endRoom: CGFloat = 24
 
@@ -382,17 +384,21 @@ struct CashuRequestInspectorLayout<QR: View, Details: View, Footer: View>: View 
                 height: geometry.size.height - footerHeight,
                 detailsHeight: detailsHeight
             )
-            if #available(iOS 26, *) {
-                scroll(qrSize: size)
-                    .scrollEdgeEffectStyle(.soft, for: .bottom)
-                    .safeAreaBar(edge: .bottom, spacing: 0) { measuredFooter }
-            } else {
-                VStack(spacing: 0) {
+            let inline = geometry.size.height - footerHeight < CashuRequestPageMetrics.inlineNearbyBelow
+            Group {
+                if #available(iOS 26, *) {
                     scroll(qrSize: size)
-                        .modifier(PayFlowBottomScrollFade())
-                    measuredFooter
+                        .scrollEdgeEffectStyle(.soft, for: .bottom)
+                        .safeAreaBar(edge: .bottom, spacing: 0) { measuredFooter }
+                } else {
+                    VStack(spacing: 0) {
+                        scroll(qrSize: size)
+                            .modifier(PayFlowBottomScrollFade())
+                        measuredFooter
+                    }
                 }
             }
+            .environment(\.nearbyReceiveInline, inline)
         }
     }
 

@@ -14,6 +14,15 @@ struct NearbyListView: View {
     let onCancelConnect: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The page's height, so the radar can give way on a short screen.
+    @State private var pageHeight: CGFloat = 0
+
+    /// The radar's side: its usual 300 pt, smaller on a short screen (an
+    /// iPhone SE) so the rows under it clear the pinned Pay button.
+    private var radarSide: CGFloat {
+        guard pageHeight > 0 else { return 300 }
+        return min(300, max(200, pageHeight * 0.42))
+    }
 
     var body: some View {
         let connecting = state.phase == .handshaking ? state.selectedRequest : nil
@@ -35,6 +44,7 @@ struct NearbyListView: View {
                 scanning: true,
                 focusedRequestId: connecting?.requestId
             )
+            .frame(maxWidth: radarSide)
             .padding(.horizontal, 28)
         } details: {
             Group {
@@ -110,6 +120,7 @@ struct NearbyListView: View {
             }
         }
         .animation(motion, value: single?.requestId)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .accessibilityIdentifier("bitchatNearbyList")
     }
 }

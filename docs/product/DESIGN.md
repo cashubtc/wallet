@@ -1489,6 +1489,10 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   draws Nearby payments, and borrowing the radar makes the request and pay
   screens two ends of one thing. The pay radar sweeps because the payer is
   looking; these rings go out because you are being found.)*
+  *(2026-12-21: on a short screen, where the page has under 600 pt above the
+  footer (iPhone SE), the rings shrink to 22 pt and sit to the left of the
+  line, on one row, so the request's rows clear Copy and New Request as they
+  did before the radar. The dots keep a floor so they stay visible.)*
 - **The request**: Amount (the amount, or "Set an amount" while any amount
   is accepted), Mint (its name, its host, or "Choose a mint" while any mint
   is), Unit, then Description and Total received when there

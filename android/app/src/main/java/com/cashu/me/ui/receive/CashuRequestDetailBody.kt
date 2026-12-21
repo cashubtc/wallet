@@ -230,7 +230,6 @@ private fun NearbyRadarSection(model: CashuRequestDetailModel, actions: NearbyRe
             name = model.nearbyState.localNickname,
             connectedLine = model.nearbyState.connectedLine(),
             actions = actions,
-            modifier = Modifier.padding(bottom = CashuTheme.spacing.default),
         )
     }
 }

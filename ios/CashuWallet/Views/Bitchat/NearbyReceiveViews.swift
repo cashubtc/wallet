@@ -68,6 +68,11 @@ struct NearbyReceiveRadar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let fieldHeight: CGFloat = 84
+    /// On a short screen (an iPhone SE) the rings shrink to this and sit
+    /// before the line, so the request's rows still clear Copy and New Request.
+    static let inlineSize: CGFloat = 22
+
+    @Environment(\.nearbyReceiveInline) private var inline
 
     private var inPlace: Animation {
         reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade
@@ -100,7 +105,28 @@ struct NearbyReceiveRadar: View {
         }
     }
 
+    @ViewBuilder
     private var content: some View {
+        if inline {
+            HStack(spacing: 8) {
+                NearbyReceiveRings(face: ringsFace, size: Self.inlineSize)
+                line
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+                    .animation(inPlace, value: model.face)
+                    .animation(inPlace, value: actionTitle)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 2)
+            .contentShape(Rectangle())
+        } else {
+            stacked
+                .padding(.bottom, 12)
+        }
+    }
+
+    private var stacked: some View {
         VStack(spacing: 8) {
             NearbyReceiveRings(face: ringsFace, size: Self.fieldHeight)
 
@@ -177,6 +203,18 @@ private struct NearbyRadarButtonStyle: ButtonStyle {
     }
 }
 
+private struct NearbyReceiveInlineKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set by the Cashu Request page when it is too short for the full radar.
+    var nearbyReceiveInline: Bool {
+        get { self[NearbyReceiveInlineKey.self] }
+        set { self[NearbyReceiveInlineKey.self] = newValue }
+    }
+}
+
 /// The receive side's radar: the pay radar's two hairline rings, small, with
 /// you as its ink dot at the centre. Off, the rings and you are dim and still.
 /// Visible, a ring of ink leaves you and fades every 1.3 s (two rings, each
@@ -217,6 +255,16 @@ struct NearbyReceiveRings: View {
 
     private var live: Bool { face != .off }
 
+    /// The drawing at 84 pt, scaled to `size`; the dots keep a floor so the
+    /// small inline form still reads.
+    private var scale: CGFloat { size / 84 }
+    private var youDot: CGFloat { max(5, Self.youDotSize * scale) }
+    private var youHalo: CGFloat { max(10, Self.youHaloSize * scale) }
+    private var pulseStartRadius: CGFloat { Self.pulseStart * scale }
+    private var payerDot: CGFloat { max(5, Self.payerDotSize * scale) }
+    private var payerGround: CGFloat { max(8, Self.payerGroundSize * scale) }
+    private var pingSide: CGFloat { max(14, Self.pingReach * scale) }
+
     var body: some View {
         ZStack {
             ForEach(Self.ringFractions, id: \.self) { fraction in
@@ -231,11 +279,11 @@ struct NearbyReceiveRings: View {
 
             Circle()
                 .fill(Color.primary.opacity(Self.youHaloOpacity))
-                .frame(width: Self.youHaloSize, height: Self.youHaloSize)
+                .frame(width: youHalo, height: youHalo)
                 .opacity(live ? 1 : 0.4)
             Circle()
                 .fill(Color.primary)
-                .frame(width: Self.youDotSize, height: Self.youDotSize)
+                .frame(width: youDot, height: youDot)
                 .opacity(live ? 1 : Self.youOffOpacity)
 
             if face == .connected {
@@ -257,7 +305,7 @@ struct NearbyReceiveRings: View {
                 for index in 0..<2 {
                     let phase = (seconds / Self.pulsePeriod + Double(index) * 0.5).truncatingRemainder(dividingBy: 1)
                     let eased = 1 - pow(1 - phase, 4)
-                    let radius = Self.pulseStart + (outer - Self.pulseStart) * CGFloat(eased)
+                    let radius = pulseStartRadius + (outer - pulseStartRadius) * CGFloat(eased)
                     let ring = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
                     context.stroke(ring, with: .color(Color.primary.opacity(Self.pulsePeak * (1 - phase))), lineWidth: 1)
                 }
@@ -277,19 +325,19 @@ struct NearbyReceiveRings: View {
                     Circle()
                         .stroke(Color.primary.opacity(Self.pingPeak * (1 - phase)), lineWidth: 1)
                         .frame(
-                            width: Self.payerDotSize + (Self.pingReach - Self.payerDotSize) * eased,
-                            height: Self.payerDotSize + (Self.pingReach - Self.payerDotSize) * eased
+                            width: payerDot + (pingSide - payerDot) * eased,
+                            height: payerDot + (pingSide - payerDot) * eased
                         )
                 }
             }
             Circle()
                 .fill(Color(.systemBackground))
-                .frame(width: Self.payerGroundSize, height: Self.payerGroundSize)
+                .frame(width: payerGround, height: payerGround)
             Circle()
                 .fill(Color.primary)
-                .frame(width: Self.payerDotSize, height: Self.payerDotSize)
+                .frame(width: payerDot, height: payerDot)
         }
-        .frame(width: Self.pingReach, height: Self.pingReach)
+        .frame(width: pingSide, height: pingSide)
         .offset(x: cos(radians) * outer, y: sin(radians) * outer)
     }
 }

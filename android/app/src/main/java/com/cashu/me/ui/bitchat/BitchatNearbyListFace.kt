@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
@@ -25,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -54,6 +57,11 @@ private val ConnectingIndicatorSize = 24.dp
 /** Rows other than the one connecting fade back to this, and so do the radar's other phones. */
 internal const val WaitingRowAlpha = 0.38f
 
+/** The radar's side on the pay screen: a share of the window's height, within these bounds. */
+private const val RadarWindowFraction = 0.38f
+private val RadarMinSide = 200.dp
+private val RadarMaxSide = 320.dp
+
 /**
  * The discover face, in the pay screens' own layout ([PayReviewScaffold]):
  * the radar as the hero, with you at the centre of its rings and a
@@ -76,13 +84,21 @@ internal fun BitchatNearbyListFace(
         if (connecting != null && listed.none { it.requestId == connecting.requestId }) listed + connecting else listed
     }
     val single = requests.singleOrNull()?.takeIf { BitchatPresentation.showsSingleCard(requests) }
+    // The radar gives way on a short screen, so the rows under it clear the
+    // pinned Pay button (iOS sizes it the same way).
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val radarSide = if (windowHeight > 0.dp) (windowHeight * RadarWindowFraction).coerceIn(RadarMinSide, RadarMaxSide) else RadarMaxSide
     Box(modifier = Modifier.fillMaxSize().testTag("bitchatNearbyList")) {
         PayReviewScaffold(
             hero = {
                 BitchatNearbyRadar(
                     requests = requests,
                     connectingRequestId = connecting?.requestId,
-                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.default),
+                    modifier = Modifier
+                        .padding(horizontal = CashuTheme.spacing.default)
+                        .fillMaxWidth()
+                        .wrapContentWidth(Alignment.CenterHorizontally)
+                        .widthIn(max = radarSide),
                 )
             },
             details = {
