@@ -10,6 +10,8 @@ struct NearbyNameField: View {
     let name: String
     var label: String = NearbyCopy.yourName
     var allowsBlank: Bool = true
+    /// Raises the keyboard on appear, for a sheet that holds only this field.
+    var focusesOnAppear: Bool = false
     let onSave: (String) -> Void
 
     @State private var draft: String
@@ -19,11 +21,13 @@ struct NearbyNameField: View {
         name: String,
         label: String = NearbyCopy.yourName,
         allowsBlank: Bool = true,
+        focusesOnAppear: Bool = false,
         onSave: @escaping (String) -> Void
     ) {
         self.name = name
         self.label = label
         self.allowsBlank = allowsBlank
+        self.focusesOnAppear = focusesOnAppear
         self.onSave = onSave
         self._draft = State(initialValue: name)
     }
@@ -73,6 +77,9 @@ struct NearbyNameField: View {
             .padding(14)
             .liquidGlassInput(in: RoundedRectangle(cornerRadius: 14))
             .animation(CashuMotion.flip, value: changed)
+        }
+        .task {
+            if focusesOnAppear { isFocused = true }
         }
     }
 
