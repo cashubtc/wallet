@@ -175,7 +175,10 @@ private struct NearbyReceiverRow: View {
         let remembered = NearbyPresentation.trustMark(for: request.trustState) == .remembered
         let memo = request.description?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanMemo = (memo?.isEmpty == false) ? memo : nil
-        let stacked = dynamicTypeSize.isAccessibilitySize
+        // From xxLarge the amount moves under the name (Android's row does
+        // from 130% text), so neither the name nor "Any amount" is cut short
+        // on a narrow phone.
+        let stacked = dynamicTypeSize >= .xxLarge
 
         Button(action: onTap) {
             HStack(alignment: .center, spacing: 14) {
@@ -183,11 +186,12 @@ private struct NearbyReceiverRow: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
+                        // Limits go before the role, which sets its own.
                         Text(request.displayName)
-                            .cashuText(.bodyEmphasis)
-                            .foregroundStyle(.primary)
                             .lineLimit(stacked ? 2 : 1)
                             .truncationMode(.tail)
+                            .cashuText(.bodyEmphasis)
+                            .foregroundStyle(.primary)
 
                         NearbyTrustGlyph(trust: request.trustState)
                     }
@@ -221,9 +225,6 @@ private struct NearbyReceiverRow: View {
                             Text(amountLabel ?? NearbyCopy.anyAmount)
                                 .cashuText(.amountRow)
                                 .foregroundStyle(amountLabel == nil ? .secondary : .primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.5)
-                                .layoutPriority(1)
                                 .opacity(connecting ? 0 : 1)
                         }
                         if connecting {
@@ -232,6 +233,9 @@ private struct NearbyReceiverRow: View {
                                 .tint(.secondary)
                         }
                     }
+                    // The amount keeps its width; the name gives way.
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
                 }
             }
             .padding(.horizontal, 16)
@@ -257,9 +261,9 @@ private struct NearbyRowDetailLine: View {
 
     var body: some View {
         Text(text)
-            .cashuText(.callout)
-            .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.tail)
+            .cashuText(.callout)
+            .foregroundStyle(.secondary)
     }
 }
