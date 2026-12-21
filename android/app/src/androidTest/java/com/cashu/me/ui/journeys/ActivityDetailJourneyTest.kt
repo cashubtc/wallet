@@ -151,6 +151,33 @@ class ActivityDetailJourneyTest {
         robot.pressSystemBack().awaitTag(UiTestTags.HistoryScreen)
     }
 
+    @Test fun tappingTheTabAPageCameFromReturnsToItsMainScreen() {
+        launched = AppTestFixture.launch(FixtureMode.SeededWithMint)
+        val fixture = launched!!
+        robot.awaitTag(UiTestTags.WalletScreen)
+        val tx = WalletTransaction(id = "activity-tab-retap", amount = 2100,
+            type = TransactionType.Incoming, kind = TransactionKind.Lightning,
+            dateEpochMillis = System.currentTimeMillis(), status = TransactionStatus.Completed,
+            mintUrl = FakeWalletGateway.TestMintUrl)
+        fixture.fakeGateway!!.addTransaction(tx)
+        runBlocking { fixture.container.walletManager.loadTransactions() }
+        // As on iOS: the bar stays on the receipt, and its tab goes back to the list.
+        robot.tapText("History").tapTag(UiTestTags.transactionRow(tx.id))
+            .awaitTag(UiTestTags.TransactionReceiptSheet)
+        tapTab("History")
+        robot.awaitTag(UiTestTags.HistoryScreen).assertTagDoesNotExist(UiTestTags.TransactionReceiptSheet)
+        // A page opened from the wallet goes back to the wallet the same way.
+        tapTab("Wallet")
+        robot.awaitTag(UiTestTags.WalletScreen).tapDescription("Settings").awaitTag(UiTestTags.SettingsScreen)
+        tapTab("Wallet")
+        robot.awaitTag(UiTestTags.WalletScreen).assertTagDoesNotExist(UiTestTags.SettingsScreen)
+    }
+
+    private fun tapTab(label: String) {
+        compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag(UiTestTags.TabBar)), useUnmergedTree = true)
+            .performClick()
+    }
+
     @Test fun pendingEcashRowPushesPendingEcashPage() {
         launched = AppTestFixture.launch(FixtureMode.SeededWithMint)
         val fixture = launched!!

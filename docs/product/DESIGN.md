@@ -389,7 +389,8 @@ Ecash stacked sheets on top of it.
   the back arrow, system Back and predictive Back). No drag handle, scrim or
   backdrop blur. The tab bar (Android: the bottom bar) stays visible and in
   place on receipt pages and on every other pushed page, on both platforms;
-  only the Restore flow hides it.
+  only the Restore flow hides it. Tapping the tab a page came from goes
+  back to that tab's main screen, on both platforms.
 - Keep one trailing header control for shareable artifacts. Live on-chain and
   reusable Lightning requests use a menu containing Share and New address/invoice;
   one-shot invoices and receipts show Share directly. QR context-menu Copy/Share

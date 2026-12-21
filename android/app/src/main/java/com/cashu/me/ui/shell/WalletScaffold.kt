@@ -45,9 +45,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -63,6 +64,7 @@ import com.cashu.me.ui.navigation.LocalTabBarPadding
 import com.cashu.me.ui.navigation.Routes
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.navigation.navigateToTab
+import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 @Composable
@@ -104,7 +106,14 @@ fun WalletScaffold(
                     CashuNavigationBar(
                         selected = selectedTab ?: lastTab,
                         onSelect = { tab ->
-                            if (tab != selectedTab) navController.navigateToTab(tab)
+                            when {
+                                tab == selectedTab -> Unit
+                                // On a page opened from this tab, the tab goes
+                                // back to its main screen, as on iOS.
+                                selectedTab == null && tab == lastTab &&
+                                    navController.popBackStack(tab.route, inclusive = false) -> Unit
+                                else -> navController.navigateToTab(tab)
+                            }
                         },
                     )
                 }
@@ -159,6 +168,7 @@ internal fun CashuNavigationBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag(UiTestTags.TabBar)
             .padding(start = 16.dp, end = 16.dp, bottom = maxOf(TabBarBottomGap, navInset)),
         contentAlignment = Alignment.Center,
     ) {

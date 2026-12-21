@@ -9,6 +9,7 @@ package com.cashu.me.ui.testing
 object UiTestTags {
     const val ReceiveOnchainStatus = "cashu.receive.onchain-status"
     const val AppRoot = "cashu.app"
+    const val TabBar = "cashu.tabbar"
     const val ScannerRoot = "cashu.scanner"
     const val OnboardingRoot = "cashu.onboarding"
     const val CreateWallet = "cashu.onboarding.create"

@@ -143,7 +143,8 @@ like a port, make the Android-native choice instead.
   shell (`CashuApp.kt`). The tab bar stays where it is when a page pushes,
   as on iPhone, still showing the tab the page came from, and the page ends
   above it; only Restore hides it, with a fade so it never moves
-  (`WalletScaffold.kt`, 2026-12-21).
+  (`WalletScaffold.kt`, 2026-12-21). Tapping that tab pops back to its main
+  screen, as the iPhone tab bar does.
   The payment terminal's entrance splits by mount:
   processing/failure mounts fade + settle in as one unit
   (`PaymentStatusScreen.kt`'s root layer), while a terminal **mounted directly
