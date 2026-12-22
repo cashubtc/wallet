@@ -216,17 +216,30 @@ like a port, make the Android-native choice instead.
   cross-fades, and a terminal that shows its rows while processing
   (`showRowsDuringProcessing`) enters with the fade alone, without the 0.96
   settle, so those rows land where the review's were.)*
-- **Numbers are quiet**: `AmountText` cross-fades the whole string on change
-  (`Spring.StiffnessMedium`, no per-digit slide) — the same restrained
-  transition every other amount swap uses (`AmountFlipDisplay`, `BalanceDisplay`).
-  The earlier per-digit odometer roll read as too much and was retired
-  (2026-07-10). Home's received-delta beat still swaps into the fiat slot for
-  2.5s with the sanctioned celebration spring (`BalanceDisplay`).
-  *(2026-11-26, correction: the home balance and its fiat line are the
-  exception. Since the payment-arrival work they roll only the digits that
-  changed (`RollingAmountText`, a critically damped `Spring.StiffnessMediumLow`),
-  the twin of iOS `.numericText`, so an arriving payment reads as the balance
-  changing. A change of unit still cross-fades, as does every other amount.)*
+- **Numbers move as they do on iOS** *(rewritten 2026-12-22, replacing the rule
+  that every amount but Home's cross-fades)*. Timings are measured from iOS, and
+  `RollingAmountText` draws all of it:
+  - *Typing on a keypad* (`AmountHero(typed = true)`, iOS `isEntry`): each digit
+    keeps its place in the typing. The new one fades in at the end, a deleted one
+    fades out, the others slide aside, and a separator that moves fades from one
+    place to the other, on `quietSpec()`. A key pressed mid-change carries on
+    from what is drawn. A flip between bitcoin and fiat holds the digits both
+    share. `typedMoves` plans it.
+  - *The converted line under a typed amount* is simply there with each key. It
+    cross-fades only when the units trade places.
+  - *An amount that takes a new value while on screen* (`rollDigits = true`): only
+    the digits that changed roll, up as it grows and down as it shrinks, one after
+    another from the left, 80ms apart and never more than 240ms in all. Home's
+    balance and fiat line, amounts under a price flip, receipts, deposits, History
+    and request rows, and the request page's Amount and Total received.
+  - *Everything else* cross-fades (`quietSpec()`): hiding the balance, a flip
+    between bitcoin and fiat away from a keypad, and a long amount that auto-sizes
+    to another step. Reduced motion uses this for all of them, and rows then
+    change in place.
+  - The earlier odometer, which spun every digit, read as too much and stays
+    retired (2026-07-10). A digit that did not change never moves up or down.
+  - Home's received-delta beat still swaps into the fiat slot for 2.5s with the
+    sanctioned celebration spring (`BalanceDisplay`).
 - **Private balance** (2026-10-25): the home balance's tap cycle ends in a
   private step that masks the hero, Recent rows and History rows with fixed asterisks.
   It uses the same `AmountText` cross-fade as every other amount swap, and the

@@ -498,6 +498,7 @@ private fun HeroAmount(
         AmountHero(
             parts = display.primaryParts,
             scale = if (compact) AmountScale.Compact else AmountScale.Confirm,
+            rollDigits = true,
             accessibilityPrefix = "Amount",
         )
         display.secondary?.let { secondary ->
