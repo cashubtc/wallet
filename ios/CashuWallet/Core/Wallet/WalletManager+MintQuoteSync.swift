@@ -237,7 +237,7 @@ extension WalletManager {
         var reopenedQuoteIDs = Set<String>()
         if let db {
             do {
-                let quotes = try await db.getUnissuedMintQuotes()
+                let quotes = try await db.getRecoverableMintQuotes()
                 quoteIDs.formUnion(quotes.map(\.id))
                 reopenedQuoteIDs.formUnion(quotes.filter {
                     PaymentMethodKind.from($0.paymentMethod) == .onchain && $0.amountIssued.value == 0

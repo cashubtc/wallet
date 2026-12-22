@@ -40,6 +40,16 @@ object TransactionDisplay {
         // settles; the muted amount marks it pending, as for sent ecash.
         transaction.isPendingLightningPayment -> "Lightning payment"
         else -> when (transaction.kind) {
+            TransactionKind.Custom -> {
+                val label = transaction.paymentMethodLabel ?: transaction.paymentMethod?.displayName ?: "Payment"
+                val action = when (transaction.status) {
+                    TransactionStatus.Pending -> "pending"
+                    TransactionStatus.Failed -> "failed"
+                    TransactionStatus.Expired -> "expired"
+                    TransactionStatus.Completed -> if (transaction.type == TransactionType.Incoming) "received" else "paid"
+                }
+                "$label $action"
+            }
             TransactionKind.Lightning -> when {
                 transaction.type != TransactionType.Incoming -> "Lightning paid"
                 // Nothing has been received while the invoice awaits payment.
@@ -77,7 +87,7 @@ object TransactionDisplay {
         else -> when (transaction.status) {
             TransactionStatus.Completed -> when (transaction.kind) {
                 TransactionKind.Ecash -> "Claimed"
-                TransactionKind.Lightning -> "Paid"
+                TransactionKind.Lightning, TransactionKind.Custom -> "Paid"
                 TransactionKind.Onchain -> "Confirmed"
             }
             // An incoming deposit names its stage — the same words its History
@@ -92,17 +102,19 @@ object TransactionDisplay {
     }
 
     fun qrContent(transaction: WalletTransaction): String? =
-        transaction.token ?: transaction.invoice
+        if (transaction.kind == TransactionKind.Custom) transaction.quoteId else transaction.token ?: transaction.invoice
 
     /** Live incoming requests share Receive; funded addresses and payments retain receipts. */
     fun liveReceiveQuoteId(transaction: WalletTransaction): String? =
         (transaction.quoteId ?: transaction.id).takeIf {
             transaction.transfer == null && transaction.type == TransactionType.Incoming &&
-                transaction.kind != TransactionKind.Ecash && showsQr(transaction)
+                transaction.kind != TransactionKind.Ecash && transaction.status == TransactionStatus.Pending &&
+                showsQr(transaction)
         }
 
     /** Pending artifacts retain their QR. Settled offers live in request details, not receipts. */
     fun showsQr(transaction: WalletTransaction): Boolean = when (transaction.kind) {
+        TransactionKind.Custom -> transaction.quoteId != null
         TransactionKind.Ecash ->
             !transaction.token.isNullOrEmpty() &&
                 transaction.type == TransactionType.Outgoing &&
@@ -140,6 +152,7 @@ object TransactionDisplay {
         TransactionKind.Ecash -> "Ecash token"
         TransactionKind.Lightning -> "Payment request"
         TransactionKind.Onchain -> "Bitcoin address"
+        TransactionKind.Custom -> "Quote ID"
     }
 
     /** The toast after copying the receipt's QR. "Bitcoin" keeps its capital. */

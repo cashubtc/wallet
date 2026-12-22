@@ -104,5 +104,6 @@ internal fun meltUnavailableReason(
         }
         PaymentMethodKind.Bolt12 -> "Can't pay reusable invoices"
         PaymentMethodKind.Onchain -> "Can't send on-chain"
+        else -> "Can't pay with ${method.displayName}"
     }
 }

@@ -1,22 +1,35 @@
 package com.cashu.me.Core.CDK
 
+import com.cashu.me.Core.toDomainUnit
 import com.cashu.me.Models.Bolt11SatCapability
 import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.Models.AdvertisedPaymentMethod
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.Nuts as CdkNuts
 import org.cashudevkit.PaymentMethod as CdkPaymentMethod
 
-/**
- * NUT-04 mint rails exactly as reported by the mint: an empty list stays empty
- * (reported-absent — the detail screen hides the direction). The unknown /
- * never-fetched compatibility default lives on `MintInfo.effectiveMintMethods`,
- * not here. Unknown custom rails are dropped, never remapped (iOS `compactMap`).
- */
+/** Preserve reported-empty directions and method/unit identity. */
 internal fun CdkNuts.reportedMintMethods(): List<PaymentMethodKind> =
-    nut04.methods
-        .mapNotNull { it.method.toKnownPaymentMethodKind() }
-        .distinct()
-        .sortedBy { it.sortOrder }
+    PaymentMethodKind.ordered(reportedMintSettings().map { it.method })
+
+internal fun CdkNuts.reportedMintSettings(): List<AdvertisedPaymentMethod> =
+    if (nut04.disabled) emptyList() else nut04.methods.mapNotNull {
+        advertisedMethod(it.method, it.unit, it.methodName, it.minAmount, it.maxAmount)
+    }.distinctBy { it.method to it.unit }
+
+internal fun CdkNuts.reportedMeltSettings(): List<AdvertisedPaymentMethod> =
+    if (nut05.disabled) emptyList() else nut05.methods.mapNotNull {
+        advertisedMethod(it.method, it.unit, it.methodName, it.minAmount, it.maxAmount)
+    }.distinctBy { it.method to it.unit }
+
+private fun advertisedMethod(
+    method: CdkPaymentMethod, unit: CdkCurrencyUnit, name: String?,
+    min: org.cashudevkit.Amount?, max: org.cashudevkit.Amount?,
+): AdvertisedPaymentMethod? = method.toKnownPaymentMethodKind()?.let {
+    AdvertisedPaymentMethod(it, unit.toDomainUnit(), name,
+        min?.value?.coerceAtMost(Long.MAX_VALUE.toULong())?.toLong(),
+        max?.value?.coerceAtMost(Long.MAX_VALUE.toULong())?.toLong())
+}
 
 /**
  * True when any NUT-04 bolt12 method advertises `description: true`. Null or
@@ -40,16 +53,9 @@ internal fun CdkNuts.reportsAmountlessBolt11Melt(): Boolean =
             it.amountless == true
     }
 
-/**
- * NUT-05 melt rails exactly as reported, sat-only (pay-side non-sat is
- * deferred). Same reported-empty semantics as [reportedMintMethods].
- */
+/** Built-in payments remain sat-only; custom methods carry their advertised unit. */
 internal fun CdkNuts.reportedMeltMethods(): List<PaymentMethodKind> =
-    nut05.methods
-        .filter { it.unit == CdkCurrencyUnit.Sat }
-        .mapNotNull { it.method.toKnownPaymentMethodKind() }
-        .distinct()
-        .sortedBy { it.sortOrder }
+    PaymentMethodKind.ordered(reportedMeltSettings().filter { it.unit == "sat" || it.method.isCustom }.map { it.method })
 
 /**
  * The (bolt11, sat) pair under NUT-04 and NUT-05. A disabled NUT turns the

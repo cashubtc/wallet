@@ -105,6 +105,8 @@ internal class MintInfoRefresher(
                 // A live report is authoritative — including a reported-empty
                 // list (the mint dropped a rail); only an unknown (unfetched)
                 // value keeps the previously stored one.
+                mintMethodSettings = fetched.mintMethodSettings ?: existing.mintMethodSettings,
+                meltMethodSettings = fetched.meltMethodSettings ?: existing.meltMethodSettings,
                 supportedMintMethods = fetched.supportedMintMethods ?: existing.supportedMintMethods,
                 supportedMeltMethods = fetched.supportedMeltMethods ?: existing.supportedMeltMethods,
                 // Live NUT-04 advertisement is authoritative, including false

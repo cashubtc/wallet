@@ -685,6 +685,7 @@ private fun failedRailName(kind: TransactionKind): String = when (kind) {
     TransactionKind.Lightning -> "lightning"
     TransactionKind.Onchain -> "bitcoin"
     TransactionKind.Ecash -> "ecash"
+    TransactionKind.Custom -> "payment"
 }
 
 /**

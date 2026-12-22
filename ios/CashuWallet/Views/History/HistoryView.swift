@@ -730,6 +730,7 @@ enum HistorySearch {
         case .ecash: return "ecash"
         case .lightning: return "lightning"
         case .onchain: return "bitcoin"
+        case .custom: return "payment"
         }
     }
 

@@ -8,12 +8,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -92,3 +102,28 @@ fun PaymentDetailContent(
 }
 
 private enum class PaymentDetailSlot { Hero, Details }
+
+/** Copy the complete ID; emphasizing the suffix does not change the scanner payload. */
+@Composable
+fun QuoteReferenceDetails(quoteId: String, request: String = "") {
+    val copyAction = rememberCopyAction()
+    Column {
+        TextButton(
+            onClick = { copyAction.copy(quoteId, "Copied quote ID", label = "Quote ID") },
+            modifier = Modifier.semantics { contentDescription = "Quote ID: $quoteId. Copy the full quote ID" },
+        ) {
+            Column {
+                Text("Quote ID", style = MaterialTheme.typography.labelSmall)
+                Text(buildAnnotatedString {
+                    append(quoteId.dropLast(6))
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(quoteId.takeLast(6)) }
+                }, fontFamily = FontFamily.Monospace)
+            }
+        }
+        if (request.isNotEmpty() && request != quoteId) {
+            TextButton(onClick = { copyAction.copy(request, "Copied payment request", label = "Payment request") }) {
+                Text(request)
+            }
+        }
+    }
+}

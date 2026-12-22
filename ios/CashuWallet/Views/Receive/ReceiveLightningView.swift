@@ -171,6 +171,9 @@ struct ReceiveLightningView: View {
                     // keypad to host the spinner — show a dedicated overlay.
                     creatingOverlay
                         .transition(.opacity)
+                } else if availableMintMethods.isEmpty {
+                    ContentUnavailableView("No receive methods", systemImage: "creditcard",
+                        description: Text("This mint does not offer payments in the selected unit."))
                 } else {
                     // The keypad stops taking touches as it slides away, so a
                     // late digit cannot land on an amount already requested.
@@ -247,7 +250,7 @@ struct ReceiveLightningView: View {
                             }
                             .accessibilityLabel("More options")
                         } else {
-                            ShareLink(item: quote.request) {
+                            ShareLink(item: quote.paymentMethod.isCustom ? quote.id : quote.request) {
                                 Image(systemName: "square.and.arrow.up")
                                     .toolbarIconTapTarget()
                             }
@@ -274,7 +277,7 @@ struct ReceiveLightningView: View {
                         .disabled(isCreatingRequest)
                         // Both reusable options share title + glyph, so the
                         // descriptor is what tells "fixed" from "any amount".
-                        .accessibilityLabel("Receive method: \(selectedOption.friendlyTitle), \(selectedOption.friendlyDescriptor)")
+                        .accessibilityLabel("Receive method: \(receiveMint?.methodName(selectedMethod, unit: effectiveUnit) ?? selectedOption.friendlyTitle), \(selectedOption.friendlyDescriptor)")
                         .accessibilityHint("Opens the receive method picker")
                     }
                 }
@@ -318,6 +321,7 @@ struct ReceiveLightningView: View {
                 MethodPickerSheet(
                     selectedOption: selectedOption,
                     options: availableMethodOptions,
+                    methodName: { receiveMint?.methodName($0, unit: effectiveUnit) ?? $0.friendlyTitle },
                     onSelect: { applyMethodOption($0) }
                 )
             }
@@ -347,6 +351,12 @@ struct ReceiveLightningView: View {
             .onChange(of: effectiveUnit) {
                 offerDescriptionLoaded = false
                 loadStoredOfferDescriptionIfNeeded()
+            }
+            .onChange(of: availableMintMethods) {
+                if mintQuote == nil, !availableMintMethods.contains(selectedMethod), let next = availableMintMethods.first {
+                    selectedMethod = next
+                    isAmountless = next == .bolt12
+                }
             }
             .onChange(of: selectedMethod) {
                 requestFailure = nil
@@ -423,9 +433,7 @@ struct ReceiveLightningView: View {
     }
 
     private var availableMintMethods: [PaymentMethodKind] {
-        let methods = receiveMint?.supportedMintMethods ?? [.bolt11]
-        let orderedMethods = PaymentMethodKind.allCases.filter { methods.contains($0) }
-        return orderedMethods.isEmpty ? [.bolt11] : orderedMethods
+        PaymentMethodKind.ordered(receiveMint?.mintMethods(for: effectiveUnit) ?? [.bolt11])
     }
 
     /// Fail closed: only mints that advertised NUT-04 bolt12 description=true
@@ -459,7 +467,7 @@ struct ReceiveLightningView: View {
     }
 
     private var screenTitle: String {
-        let method = requestFailure?.retry.method ?? mintQuote?.paymentMethod
+        let method = requestFailure?.retry.method ?? mintQuote?.paymentMethod ?? (selectedMethod.isCustom ? selectedMethod : nil)
         guard let method else { return "Receive" }
 
         switch method {
@@ -473,11 +481,14 @@ struct ReceiveLightningView: View {
                 return "Receiving Bitcoin"
             }
             return "Bitcoin Address"
+        default:
+            let mint = walletManager.mints.first { $0.url == mintQuote?.mintURL } ?? receiveMint
+            return mint?.methodName(method, unit: mintQuote?.unit ?? effectiveUnit) ?? method.displayName
         }
     }
 
     private func requestFailureTitle(for method: PaymentMethodKind) -> String {
-        method == .onchain ? "Couldn't Create Address" : "Couldn't Create Invoice"
+        method.isCustom ? "Couldn't Create Request" : method == .onchain ? "Couldn't Create Address" : "Couldn't Create Invoice"
     }
 
     private func requestFailureView(_ failure: ReceiveRequestFailure) -> some View {
@@ -541,6 +552,10 @@ struct ReceiveLightningView: View {
 
     private func selectReceiveUnit(_ unit: String) {
         selectedReceiveUnit = unit
+        if !availableMintMethods.contains(selectedMethod), let next = availableMintMethods.first {
+            selectedMethod = next
+            isAmountless = next == .bolt12
+        }
         // The typed amount's meaning changes with the unit — clear it.
         amountString = ""
         requestFailure = nil
@@ -711,6 +726,7 @@ struct ReceiveLightningView: View {
     /// Receive and History share the QR, amount, status, details, and actions.
     @ViewBuilder
     private func requestDisplayView(quote: MintQuoteInfo) -> some View {
+        let code = quote.paymentMethod.isCustom ? quote.id : quote.request
         VStack(spacing: 0) {
             PaymentDetailContent(fitsContent: true) { qrSize in
                 // Once a deposit is seen its amount takes the QR's place, in
@@ -718,10 +734,10 @@ struct ReceiveLightningView: View {
                 let showsDeposit = showsDepositFace(for: quote)
                 ZStack {
                     PaymentCodeCard(
-                        content: quote.request, size: qrSize,
+                        content: code, size: qrSize,
                         isLoading: isCreatingRequest,
-                        onCopy: { copyRequest(quote.request) },
-                        onShare: { shareQuoteRequest(quote.request) }
+                        onCopy: { copyRequest(code) },
+                        onShare: { shareQuoteRequest(code) }
                     )
                     .opacity(showsDeposit ? 0 : 1)
                     .allowsHitTesting(!showsDeposit)
@@ -743,6 +759,12 @@ struct ReceiveLightningView: View {
                     // the QR's square, so no line appears or disappears here.
                     if quote.paymentMethod != .onchain, !quote.isAmountless { amountSummary(for: quote) }
                     if quote.paymentMethod != .onchain { statusBadge }
+                    if quote.paymentMethod.isCustom {
+                        QuoteReferenceDetails(quoteID: quote.id)
+                        if quote.amountPaid > 0 {
+                            PaymentMetadataRow(label: "Received", value: formatQuoteAmount(quote.amountPaid, unit: quote.unit))
+                        }
+                    }
 
                     if quote.paymentMethod == .bolt11, quote.amountPaid == 0,
                        !isPaid && !isExpired && expiryTimeRemaining > 0 {
@@ -917,7 +939,9 @@ struct ReceiveLightningView: View {
     }
 
     private func primaryAction(for quote: MintQuoteInfo) {
-        guard showsDepositFace(for: quote) else { return copyRequest(quote.request) }
+        guard showsDepositFace(for: quote) else {
+            return copyRequest(quote.paymentMethod.isCustom ? quote.id : quote.request)
+        }
         if depositStatus(for: quote).needsAttention {
             retryPendingMintQuote()
         } else {
@@ -1159,7 +1183,7 @@ struct ReceiveLightningView: View {
     }
 
     private func copyButtonTitle(for quote: MintQuoteInfo) -> String {
-        "Copy \(quote.paymentMethod.requestDisplayName)"
+        quote.paymentMethod.isCustom ? "Copy quote ID" : "Copy \(quote.paymentMethod.requestDisplayName)"
     }
 
     private func blockExplorerURL(for quote: MintQuoteInfo) -> URL? {
@@ -1251,7 +1275,7 @@ struct ReceiveLightningView: View {
         case .bolt12:
             rail = .bolt12
             reusable = true
-        case .bolt11, .onchain:
+        default:
             return
         }
 
@@ -1529,7 +1553,7 @@ struct ReceiveLightningView: View {
     private func copyRequest(_ request: String) {
         let copiedItem = mintQuote?.paymentMethod == .onchain
             ? "Bitcoin address"
-            : "payment request"
+            : mintQuote?.paymentMethod.isCustom == true ? "quote ID" : "payment request"
         Clipboard.copy(request, confirmation: "Copied \(copiedItem)")
     }
 
@@ -1557,7 +1581,7 @@ struct ReceiveLightningView: View {
             if expiryTimeRemaining <= 0 {
                 isExpired = true
                 expiryTimer?.invalidate()
-                if quote.paymentMethod != .onchain, (mintQuote?.mintableAmount ?? 0) == 0 {
+                if !(mintQuote ?? quote).shouldMonitorAfterExpiry {
                     quoteStatusTask?.cancel()
                 }
             }
@@ -1630,6 +1654,8 @@ struct ReceiveLightningView: View {
             case .onchain:
                 await refreshMintQuoteStatus()
                 await monitorMintQuoteViaSubscription(quoteId: quote.id, paymentMethod: .onchain)
+            default:
+                await pollMintQuote(quoteId: quote.id, initialInterval: 5, maxInterval: 15)
             }
         }
     }
@@ -1710,8 +1736,7 @@ struct ReceiveLightningView: View {
             try? await Task.sleep(nanoseconds: interval * 1_000_000_000)
 
             guard !Task.isCancelled, !isPaid, mintQuote?.id == quoteId,
-                  !isExpired || mintQuote?.paymentMethod == .onchain ||
-                    (mintQuote?.mintableAmount ?? 0) > 0 else { break }
+                  !isExpired || mintQuote?.shouldMonitorAfterExpiry == true else { break }
             await refreshMintQuoteStatus()
 
             if interval < maxInterval {
@@ -1723,7 +1748,7 @@ struct ReceiveLightningView: View {
     @MainActor
     private func refreshMintQuoteStatus(force: Bool = false) async {
         guard let quote = mintQuote, !isPaid, !isMinting, !isCheckingPayment,
-              force || !isExpired || quote.paymentMethod == .onchain || quote.mintableAmount > 0 else { return }
+              force || !isExpired || quote.shouldMonitorAfterExpiry else { return }
 
         isCheckingPayment = true
         isMinting = quote.mintableAmount > 0 && (force || walletManager.shouldAttemptMintQuote(quoteID: quote.id))
