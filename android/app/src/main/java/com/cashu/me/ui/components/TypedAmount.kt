@@ -9,6 +9,8 @@ package com.cashu.me.ui.components
  */
 internal data class TypedGlyph(val id: Id, val range: IntRange) {
     data class Id(val digitsBefore: Int, val text: String)
+
+    val isUnit: Boolean get() = id.digitsBefore == BeforeTheNumber || id.digitsBefore == AfterTheNumber
 }
 
 private const val BeforeTheNumber = -1
@@ -41,13 +43,15 @@ private fun Char.isDecimalMark(): Boolean =
 
 /**
  * A glyph where it is drawn right now, mid-change or at rest: [x] is its left
- * edge and [y] its baseline, which differs a little between units (₿ and $).
+ * edge, [y] its baseline, which differs a little between units (₿ and $), and
+ * [size] its text size, which steps down as a long amount runs out of room.
  */
 internal data class PlacedGlyph<L>(
     val layout: L,
     val glyph: TypedGlyph,
     val x: Float,
     val y: Float = 0f,
+    val size: Float = 1f,
     val alpha: Float = 1f,
 )
 
@@ -59,6 +63,8 @@ internal data class TypedMove<L>(
     val toX: Float,
     val fromY: Float,
     val toY: Float,
+    val fromSize: Float,
+    val toSize: Float,
     val fromAlpha: Float,
     val toAlpha: Float,
 ) {
@@ -67,6 +73,7 @@ internal data class TypedMove<L>(
         glyph = glyph,
         x = fromX + (toX - fromX) * progress,
         y = fromY + (toY - fromY) * progress,
+        size = fromSize + (toSize - fromSize) * progress,
         alpha = fromAlpha + (toAlpha - fromAlpha) * progress,
     )
 }
@@ -89,8 +96,8 @@ internal fun <L> typedMoves(onScreen: List<PlacedGlyph<L>>, next: List<PlacedGly
         return neighbour.second - neighbour.first
     }
 
-    val oldY = onScreen.first().y
-    val newY = next.first().y
+    val old = onScreen.first()
+    val new = next.first()
     val leaving = onScreen
         .filter { gone -> next.none { it.glyph.id == gone.glyph.id } }
         .map { gone ->
@@ -100,7 +107,9 @@ internal fun <L> typedMoves(onScreen: List<PlacedGlyph<L>>, next: List<PlacedGly
                 fromX = gone.x,
                 toX = gone.x + travelBeside(gone.x) { k -> k.first },
                 fromY = gone.y,
-                toY = newY,
+                toY = new.y,
+                fromSize = gone.size,
+                toSize = new.size,
                 fromAlpha = gone.alpha,
                 toAlpha = 0f,
             )
@@ -112,8 +121,10 @@ internal fun <L> typedMoves(onScreen: List<PlacedGlyph<L>>, next: List<PlacedGly
             glyph = target.glyph,
             fromX = current?.x ?: (target.x - travelBeside(target.x) { k -> k.second }),
             toX = target.x,
-            fromY = current?.y ?: oldY,
+            fromY = current?.y ?: old.y,
             toY = target.y,
+            fromSize = current?.size ?: old.size,
+            toSize = target.size,
             fromAlpha = current?.alpha ?: 0f,
             toAlpha = 1f,
         )

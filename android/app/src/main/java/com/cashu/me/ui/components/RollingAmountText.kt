@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
@@ -26,7 +27,9 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
@@ -149,6 +152,12 @@ private class AmountTransition(
      * screen instead of jumping to the amount that was arriving.
      */
     val interrupted: Interrupted? = null,
+    /**
+     * A change still running when this roll began. The roll draws it wherever it
+     * would draw [from], so a second value landing mid-roll turns only its own
+     * digits and the rest finish what they were doing.
+     */
+    val underway: AmountTransition? = null,
 )
 
 private class Interrupted(val transition: AmountTransition, val progress: Float)
@@ -165,7 +174,7 @@ private class DigitRollState(private val scope: CoroutineScope) {
     private var laidOut: TextLayoutResult? = null
     private var lastDrawnRootX = Float.NaN
     private var transition by mutableStateOf<AmountTransition?>(null)
-    private var job: Job? = null
+    private val jobs = mutableListOf<Job>()
 
     fun onTextLayout(result: TextLayoutResult) {
         val previous = laidOut
@@ -178,7 +187,7 @@ private class DigitRollState(private val scope: CoroutineScope) {
                     is AmountChange.Typed -> AmountChange.Typed(change.moves.settlingInto(it.to, result))
                     else -> change
                 }
-                transition = AmountTransition(it.from, result, change, it.fromRootX, it.progress, it.interrupted)
+                transition = AmountTransition(it.from, result, change, it.fromRootX, it.progress, it.interrupted, it.underway)
             }
             return
         }
@@ -187,28 +196,29 @@ private class DigitRollState(private val scope: CoroutineScope) {
     }
 
     private fun start(from: TextLayoutResult, to: TextLayoutResult) {
-        // A layout that auto-sized to another step, or ran out of room, has
-        // glyphs of another size or none at all: cross-fade it.
-        val sameSize = from.lineCount == 1 && to.lineCount == 1 &&
+        // A layout that ran out of room has no glyphs to move, and a roll needs
+        // them at one size too: cross-fade the rest.
+        val wholeLines = from.lineCount == 1 && to.lineCount == 1 &&
             !from.isLineEllipsized(0) && !to.isLineEllipsized(0) &&
-            from.textSize == to.textSize &&
             from.size.height == to.size.height
-        val sameLine = sameSize && from.getLineBaseline(0) == to.getLineBaseline(0)
-        if (typed && sameSize && startTyped(from, to)) return
+        val sameLine = wholeLines && from.textSize == to.textSize &&
+            from.getLineBaseline(0) == to.getLineBaseline(0)
+        if (typed && wholeLines && startTyped(from, to)) return
         val plan = digitRollPlan(from.layoutInput.text.text, to.layoutInput.text.text)
-        // Mid-change, what is on screen is neither amount: freeze it and fade
-        // it out under the new one rather than snapping to the arriving amount
-        // first (the hero's bitcoin, fiat and private taps in quick succession).
-        val interrupted = transition
-            ?.takeIf { it.progress.value < 1f }
-            ?.let { Interrupted(it, it.progress.value) }
-        if (plan != null && sameLine && interrupted == null) {
+        val current = transition?.takeIf { it.progress.value < 1f }
+        if (plan != null && sameLine) {
             val clock = RollClock(rolls = plan.pieces.count { it is DigitRollPiece.Roll })
             run(
-                AmountTransition(from, to, AmountChange.Roll(plan, clock), lastDrawnRootX, Animatable(0f)),
+                AmountTransition(
+                    from, to, AmountChange.Roll(plan, clock), lastDrawnRootX, Animatable(0f), underway = current,
+                ),
                 tween(clock.durationMs, easing = LinearEasing),
             )
         } else {
+            // Mid-change, what is on screen is neither amount: freeze it and fade
+            // it out under the new one rather than snapping to the arriving amount
+            // first (the hero's bitcoin, fiat and private taps in quick succession).
+            val interrupted = current?.let { Interrupted(it, it.progress.value) }
             run(
                 AmountTransition(from, to, AmountChange.CrossFade, lastDrawnRootX, Animatable(0f), interrupted),
                 CrossFadeSpec,
@@ -236,10 +246,12 @@ private class DigitRollState(private val scope: CoroutineScope) {
 
     private fun run(next: AmountTransition, spec: AnimationSpec<Float>) {
         transition = next
-        job?.cancel()
-        job = scope.launch {
+        // A change this one still draws keeps running to its own end.
+        if (next.underway == null) jobs.forEach(Job::cancel)
+        jobs.removeAll { !it.isActive }
+        jobs += scope.launch {
             next.progress.animateTo(1f, spec)
-            transition = null
+            if (transition?.progress === next.progress) transition = null
         }
     }
 
@@ -281,13 +293,18 @@ private class DigitRollState(private val scope: CoroutineScope) {
     private fun DrawScope.drawTyped(placed: PlacedGlyph<TextLayoutResult>) {
         if (placed.alpha <= 0f) return
         val band = placed.layout.band(placed.glyph.range)
-        val dx = placed.x - band.left
-        val dy = placed.y - placed.layout.getLineBaseline(0)
-        if (placed.alpha >= 1f) {
-            drawGlyphs(placed.layout, band, dx = dx, dy = dy)
-        } else {
-            // Through a layer, so a unit in its own ink fades with the rest.
-            withAlpha(placed.alpha) { drawGlyphs(placed.layout, band, dx = dx, dy = dy) }
+        val baseline = placed.layout.getLineBaseline(0)
+        val scale = placed.size / placed.layout.textSize
+        withTransform({
+            translate(left = placed.x - band.left, top = placed.y - baseline)
+            scale(scale, pivot = Offset(band.left, baseline))
+        }) {
+            when {
+                placed.alpha >= 1f -> drawGlyphs(placed.layout, band, dx = 0f)
+                // A unit may wear its own ink, which only a layer fades.
+                placed.glyph.isUnit -> withAlpha(placed.alpha) { drawGlyphs(placed.layout, band, dx = 0f) }
+                else -> drawGlyphs(placed.layout, band, dx = 0f, alpha = placed.alpha)
+            }
         }
     }
 
@@ -304,14 +321,18 @@ private class DigitRollState(private val scope: CoroutineScope) {
                     val from = t.from.band(piece.from)
                     val to = t.to.band(piece.to)
                     val x = lerp(from.left + shift, to.left, p)
-                    drawGlyphs(t.to, to, dx = x - to.left)
+                    if (t.underway != null) {
+                        drawOutgoing(t, from, dx = x - from.left)
+                    } else {
+                        drawGlyphs(t.to, to, dx = x - to.left)
+                    }
                 }
                 is DigitRollPiece.Roll -> {
                     val from = t.from.band(piece.from..piece.from)
                     val to = t.to.band(piece.to..piece.to)
                     val x = lerp(from.left + shift, to.left, p)
                     val roll = clock.progress(time, order++)
-                    drawGlyphs(t.from, from, dx = x - from.left, dy = -sign * travel * roll, alpha = 1f - roll)
+                    drawOutgoing(t, from, dx = x - from.left, dy = -sign * travel * roll, alpha = 1f - roll)
                     drawGlyphs(t.to, to, dx = x - to.left, dy = sign * travel * (1f - roll), alpha = roll)
                 }
                 is DigitRollPiece.Enter -> {
@@ -324,8 +345,24 @@ private class DigitRollState(private val scope: CoroutineScope) {
                     val anchorFrom = t.from.band(piece.anchor.from..piece.anchor.from)
                     val anchorTo = t.to.band(piece.anchor.to..piece.anchor.to)
                     val x = lerp(anchorFrom.left + shift, anchorTo.left, p)
-                    drawGlyphs(t.from, t.from.band(piece.from..piece.from), dx = x - anchorFrom.left, alpha = 1f - p)
+                    drawOutgoing(t, t.from.band(piece.from..piece.from), dx = x - anchorFrom.left, alpha = 1f - p)
                 }
+            }
+        }
+    }
+
+    /** [band] of what the roll [t] leaves behind: its old amount, or the change still arriving at it. */
+    private fun DrawScope.drawOutgoing(t: AmountTransition, band: Rect, dx: Float, dy: Float = 0f, alpha: Float = 1f) {
+        val underway = t.underway
+        if (underway == null) {
+            drawGlyphs(t.from, band, dx, dy, alpha)
+            return
+        }
+        if (alpha <= 0f) return
+        translate(left = dx, top = dy) {
+            clipRect(left = band.left, top = -size.height, right = band.right, bottom = size.height * 2) {
+                val picture: DrawScope.() -> Unit = { drawTransition(underway, underway.progress.value, rootX = t.fromRootX) }
+                if (alpha >= 1f) picture() else withAlpha(alpha, picture)
             }
         }
     }
@@ -376,12 +413,12 @@ private class DigitRollState(private val scope: CoroutineScope) {
 }
 
 /** The size this layout settled on, after any auto-sizing. */
-private val TextLayoutResult.textSize get() = layoutInput.style.fontSize
+private val TextLayoutResult.textSize: Float get() = layoutInput.style.fontSize.value
 
 /** This layout's glyphs at rest, or null when it holds no number. */
 private fun TextLayoutResult.placedGlyphs(): List<PlacedGlyph<TextLayoutResult>>? =
     typedGlyphs(layoutInput.text.text)
-        ?.map { PlacedGlyph(this, it, x = band(it.range).left, y = getLineBaseline(0)) }
+        ?.map { PlacedGlyph(this, it, x = band(it.range).left, y = getLineBaseline(0), size = textSize) }
 
 /** The same moves, ending in [fresh], a new layout of the amount [settled] holds. */
 private fun List<TypedMove<TextLayoutResult>>.settlingInto(
@@ -389,7 +426,12 @@ private fun List<TypedMove<TextLayoutResult>>.settlingInto(
     fresh: TextLayoutResult,
 ): List<TypedMove<TextLayoutResult>> = map { move ->
     if (move.layout !== settled || move.toAlpha == 0f) return@map move
-    move.copy(layout = fresh, toX = fresh.band(move.glyph.range).left, toY = fresh.getLineBaseline(0))
+    move.copy(
+        layout = fresh,
+        toX = fresh.band(move.glyph.range).left,
+        toY = fresh.getLineBaseline(0),
+        toSize = fresh.textSize,
+    )
 }
 
 /** The horizontal stretch [range] occupies in this layout. */

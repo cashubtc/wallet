@@ -87,6 +87,13 @@ class TypedAmountTest {
     }
 
     @Test
+    fun `an amount that runs out of room shrinks in place`() {
+        val moves = typedMoves(placed("₿215").map { it.copy(size = 64f) }, placed("₿2,150").map { it.copy(size = 56f) })
+        assertTrue(moves.all { it.fromSize == 64f && it.toSize == 56f })
+        assertEquals(60f, moves.first().at(0.5f).size, 0.001f)
+    }
+
+    @Test
     fun `a digit deleted and typed again comes back from where it was`() {
         val fading = typedMoves(placed("₿215"), placed("₿21")).map { it.at(0.5f) }
         val back = typedMoves(fading, placed("₿215")).of("5", 2)

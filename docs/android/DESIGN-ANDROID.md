@@ -224,17 +224,19 @@ like a port, make the Android-native choice instead.
     fades out, the others slide aside, and a separator that moves fades from one
     place to the other, on `quietSpec()`. A key pressed mid-change carries on
     from what is drawn. A flip between bitcoin and fiat holds the digits both
-    share. `typedMoves` plans it.
+    share, and an amount that runs out of room shrinks in place. `typedMoves`
+    plans it.
   - *The converted line under a typed amount* is simply there with each key. It
     cross-fades only when the units trade places.
   - *An amount that takes a new value while on screen* (`rollDigits = true`): only
     the digits that changed roll, up as it grows and down as it shrinks, one after
-    another from the left, 80ms apart and never more than 240ms in all. Home's
+    another from the left, 80ms apart and never more than 240ms in all. A second
+    value landing mid-roll turns only its own digits; the rest finish. Home's
     balance and fiat line, amounts under a price flip, receipts, deposits, History
     and request rows, and the request page's Amount and Total received.
   - *Everything else* cross-fades (`quietSpec()`): hiding the balance, a flip
-    between bitcoin and fiat away from a keypad, and a long amount that auto-sizes
-    to another step. Reduced motion uses this for all of them, and rows then
+    between bitcoin and fiat away from a keypad, and a value that auto-sizes to
+    another step off the keypad. Reduced motion uses this for all of them, and rows then
     change in place.
   - The earlier odometer, which spun every digit, read as too much and stays
     retired (2026-07-10). A digit that did not change never moves up or down.
