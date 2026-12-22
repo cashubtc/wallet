@@ -7,29 +7,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Guards the shipped Geist binaries.
+ * Guards the shipped font binaries.
  *
- * The failure this exists to prevent is silent. Geist is published in two
- * builds: the GitHub release carries the full OpenType table, and the Google
- * Fonts build strips it. Swap one for the other and nothing errors — but
- * `withMonoDigits()` stops resolving, digits lose their fixed advance, and
- * every amount column in the wallet starts jittering as values change. There is
- * no crash, no log, and no test failure anywhere else to catch it.
+ * The failure this exists to prevent is silent. Both families are published in
+ * more than one build, and some builds strip the OpenType tables. Swap one in
+ * and nothing errors, but `withMonoDigits()` stops resolving, digits lose their
+ * fixed advance, and every amount column in the wallet starts jittering as
+ * values change.
  *
- * So rather than measuring rendered text — which needs a device, and which a
- * face whose default figures happen to be tabular would pass trivially — this
- * reads the font tables directly and asserts the features are actually present.
+ * So rather than measuring rendered text, which needs a device, this reads the
+ * font tables directly and asserts the features are actually present.
  *
  * It also pins the metrics the amount lockup aligns against. The unit sits on
  * the value's cap line; if `capHeightRatio` drifts from the shipped face the
  * lockup mis-aligns with nothing to indicate why.
  */
-class GeistFontTest {
+class AppFontTest {
 
     private fun fontFile(name: String): File =
         sequenceOf(File("src/main/res/font/$name"), File("app/src/main/res/font/$name"))
             .firstOrNull { it.exists() }
-            ?: error("Geist font $name is missing from res/font — the bundle is incomplete")
+            ?: error("Font $name is missing from res/font — the bundle is incomplete")
 
     // -- Minimal TTF table reader. Enough to read the feature list and metrics,
     //    and no dependency to add for it.
@@ -61,6 +59,8 @@ class GeistFontTest {
             val header = tables.getValue("glyf") + offset
             return (s16(header + 4) + s16(header + 8)) / 2f / unitsPerEm
         }
+
+        fun hasGlyph(char: Char): Boolean = runCatching { glyphId(char.code) }.getOrDefault(0) != 0
 
         /** Looks [code] up in the format 4 (Unicode BMP) character map. */
         private fun glyphId(code: Int): Int {
@@ -103,85 +103,66 @@ class GeistFontTest {
         }
     }
 
-    private val sans get() = Ttf(fontFile("geist.ttf").readBytes())
+    private val sans get() = Ttf(fontFile("inter.ttf").readBytes())
     private val mono get() = Ttf(fontFile("geist_mono.ttf").readBytes())
 
     @Test
-    fun `Geist Sans ships tabular figures`() {
+    fun `Inter ships tabular figures`() {
         assertTrue(
-            "geist.ttf has no 'tnum' feature. This is the Google Fonts build, which strips " +
-                "the OpenType table — withMonoDigits() will silently no-op and every amount " +
-                "column will jitter. Ship the GitHub release TTF instead.",
+            "inter.ttf has no 'tnum' feature, so withMonoDigits() will silently no-op and " +
+                "every amount column will jitter. Ship the GitHub release TTF instead.",
             "tnum" in sans.features("GSUB"),
         )
     }
 
     /**
+     * Amounts are drawn in one face. Without its own Bitcoin sign the system
+     * would pick one from another font, a different one per device.
+     */
+    @Test
+    fun `Inter ships the Bitcoin sign`() {
+        assertTrue("inter.ttf has no U+20BF", sans.hasGlyph('\u20BF'))
+    }
+
+    /**
      * The slashed zero is reached through `ss09`, not the standard `zero`
-     * feature, which Geist does not ship. [TextStyle.withSlashedZero] depends
-     * on that being true of the bundled file.
+     * feature, which Geist Mono does not ship. [TextStyle.withSlashedZero]
+     * depends on that being true of the bundled file. If a future release adds
+     * a real `zero` feature this fails, and the helper should switch to it.
      */
     @Test
-    fun `both faces ship the ss09 slashed zero`() {
-        assertTrue("geist.ttf has no 'ss09'", "ss09" in sans.features("GSUB"))
+    fun `the mono face ships its slashed zero as ss09`() {
         assertTrue("geist_mono.ttf has no 'ss09'", "ss09" in mono.features("GSUB"))
+        assertFalse("geist_mono.ttf now has 'zero', prefer it over ss09", "zero" in mono.features("GSUB"))
     }
 
     /**
-     * Documents why `withSlashedZero()` uses `ss09`. If a future Geist release
-     * adds a real `zero` feature this fails, and the helper should switch to it.
+     * The text and display cuts are two settings of one file's `opsz` axis. A
+     * static build, or one without the axis, would draw both the same.
      */
     @Test
-    fun `neither face ships a standard zero feature`() {
-        assertFalse("geist.ttf now has 'zero' — prefer it over ss09", "zero" in sans.features("GSUB"))
-        assertFalse("geist_mono.ttf now has 'zero' — prefer it over ss09", "zero" in mono.features("GSUB"))
-    }
-
-    /**
-     * Geist varies on weight alone. Without an optical-size axis nothing
-     * compensates display sizes automatically, which is what makes the
-     * hand-authored [CashuTracking] table load-bearing rather than cosmetic.
-     */
-    @Test
-    fun `Geist varies on weight only`() {
-        assertEquals(setOf("wght"), sans.axes())
+    fun `Inter varies on weight and optical size`() {
+        assertEquals(setOf("wght", "opsz"), sans.axes())
         assertEquals(setOf("wght"), mono.axes())
     }
 
     /**
-     * Pins the metrics [CashuFonts.Geist] declares. The cap-aligned unit in the
+     * Pins the metrics [CashuFonts.App] declares. The cap-aligned unit in the
      * amount lockup is computed from these; a drift here mis-aligns it silently.
      */
     @Test
-    fun `declared metrics match the shipped faces`() {
-        assertEquals(CashuFonts.Geist.capHeightRatio, sans.capHeightRatio, 0.001f)
-        assertEquals(CashuFonts.Geist.ascentRatio, sans.ascentRatio, 0.001f)
-        assertEquals(CashuFonts.Geist.capHeightRatio, mono.capHeightRatio, 0.001f)
-        assertEquals(CashuFonts.Geist.ascentRatio, mono.ascentRatio, 0.001f)
+    fun `declared metrics match the shipped face`() {
+        assertEquals(CashuFonts.App.capHeightRatio, sans.capHeightRatio, 0.001f)
+        assertEquals(CashuFonts.App.ascentRatio, sans.ascentRatio, 0.001f)
     }
 
     /**
      * Pins [CashuFonts.asteriskDropRatio]: how far private mode's asterisks
      * drop for their centre to meet the digits' centre (half the cap height).
-     * Read from the shipped outline's default instance, which sits within a
-     * hundredth of an em of the weights amounts use, so a face whose `*` sits
-     * elsewhere (Roboto's needs 0.161) fails here instead of on screen.
      */
     @Test
     fun `declared asterisk drop matches the shipped face`() {
         val drop = sans.glyphMidRatio('*') - sans.capHeightRatio / 2f
-        assertEquals(CashuFonts.Geist.asteriskDropRatio, drop, 0.01f)
-    }
-
-    /**
-     * Records the finding that settled the tracking question: Geist and Roboto
-     * are metrically near-identical, so Material's Roboto-tuned reading
-     * tracking transfers unchanged instead of needing a Geist-specific table.
-     * If a future release moves these, revisit [CashuTracking.Geist].
-     */
-    @Test
-    fun `Geist stays metrically interchangeable with Roboto`() {
-        assertEquals(CashuFonts.System.capHeightRatio, sans.capHeightRatio, 0.005f)
-        assertEquals(0.528f, sans.xHeightRatio, 0.005f)
+        assertEquals(CashuFonts.App.asteriskDropRatio, drop, 0.01f)
     }
 }

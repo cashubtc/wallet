@@ -97,6 +97,7 @@ import com.cashu.me.ui.components.openInBrowser
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CapsuleShape
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
 import kotlinx.coroutines.CancellationException
 import com.cashu.me.ui.components.rememberCopyAction
@@ -719,7 +720,7 @@ internal fun NutRow(code: String, label: String, supported: Boolean) {
         // label takes what is left, so the tick always keeps its place.
         Text(
             text = code,
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero(),
+            style = MaterialTheme.typography.labelSmall.inMono(CashuTheme.fonts).withSlashedZero(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             softWrap = false,
             modifier = Modifier.widthIn(min = 56.dp),

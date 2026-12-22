@@ -59,6 +59,7 @@ import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.ToggleRow
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
 import kotlinx.coroutines.launch
 import com.cashu.me.ui.components.rememberCopyAction
@@ -296,7 +297,7 @@ private fun NwcConnectionRow(
         // The fixed 8…6 cut every opaque string uses, never as much as fits.
         Text(
             text = PaymentRequestDecoder.middleTruncated(uri),
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero(),
+            style = MaterialTheme.typography.bodyMedium.inMono(CashuTheme.fonts).withSlashedZero(),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
             maxLines = 1,

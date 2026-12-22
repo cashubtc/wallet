@@ -70,6 +70,7 @@ import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.security.rememberWalletAuthenticationLauncher
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.tracked
 import com.cashu.me.ui.theme.withSlashedZero
 import com.cashu.me.ui.components.rememberCopyAction
@@ -275,7 +276,7 @@ fun KeyCard(
             ) {
                 Text(
                     text = P2PKKeyDisplay.shortLabel(pubkey),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero(),
+                    style = MaterialTheme.typography.bodyMedium.inMono(CashuTheme.fonts).withSlashedZero(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
@@ -503,7 +504,7 @@ internal fun PrivateKeyRevealContent(
             Text(
                 text = revealedNsec,
                 style = MaterialTheme.typography.bodyMedium
-                    .copy(fontFamily = CashuTheme.fonts.mono)
+                    .inMono(CashuTheme.fonts)
                     .withSlashedZero(),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier

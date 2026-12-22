@@ -63,6 +63,7 @@ import com.cashu.me.ui.components.ToggleRow
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.formatRelativeRecency
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -379,7 +380,7 @@ private fun LightningAddressRow(
         ) {
             Text(
                 text = address,
-                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero(),
+                style = MaterialTheme.typography.bodyLarge.inMono(CashuTheme.fonts).withSlashedZero(),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis,

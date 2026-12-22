@@ -18,19 +18,19 @@ typography:
   # android .../ui/theme/Type.kt. Sizes are iOS pt at the default text size;
   # tracking is em, resolved against the live size. See DESIGN.md section 3.
   amountHero:
-    fontSize: "52px"
+    fontSize: "64px"
     fontWeight: 600
     lineHeight: 1.1
     letterSpacing: "-0.015em"
     fontFeature: "tnum"
   amountConfirm:
-    fontSize: "40px"
+    fontSize: "48px"
     fontWeight: 600
     lineHeight: 1.1
     letterSpacing: "-0.01em"
     fontFeature: "tnum"
   amountCompact:
-    fontSize: "28px"
+    fontSize: "36px"
     fontWeight: 600
     lineHeight: 1.15
     fontFeature: "tnum"
@@ -674,7 +674,8 @@ height and weight axis, so pairing them with any other family desynchronises
 icon-and-label alignment across every `Label`, settings row and the tab bar —
 and alerts, action sheets, the share sheet and the keyboard render in SF Pro
 regardless, so a bundled body face would leave the app permanently mixed-face.
-Android incurs neither cost and ships Geist; see DESIGN-ANDROID.md.
+Android incurs neither cost and ships Inter, the closest open face to SF Pro;
+see DESIGN-ANDROID.md.
 
 **Mono Font:** San Francisco Mono, used for token IDs, mnemonic words, and any
 place a hex/base58 string would otherwise blur.
@@ -693,9 +694,9 @@ Defined in `ios/CashuWallet/DesignSystem/CashuTextRole.swift`.
 
 | Role | Size | Weight | Tracking | Notes |
 |---|---|---|---|---|
-| `amountHero` | 52pt, scaled vs `.largeTitle`, capped 70 | semibold | −0.015em | balance, amount entry, payment review and success |
-| `amountConfirm` | 40pt, vs `.title`, capped 56 | semibold | −0.010em | transaction detail |
-| `amountCompact` | 28pt, vs `.title2`, capped 40 | semibold | −0.005em | Lightning, Cashu Request, QR-adjacent |
+| `amountHero` | 64pt, scaled vs `.largeTitle`, capped 84 | semibold | −0.015em | balance, amount entry, payment review and success |
+| `amountConfirm` | 48pt, vs `.title`, capped 64 | semibold | −0.010em | transaction detail |
+| `amountCompact` | 36pt, vs `.title2`, capped 48 | semibold | −0.005em | Lightning, Cashu Request, QR-adjacent |
 | `amountRow` | `.body` | medium | 0 | list rows, fee lines, sub-balances |
 | `numberPadKey` | `.title` | regular | 0 | tabular, so keys don't shift width |
 | `title` | `.title` | semibold | 0 | onboarding heroes, modal headings |
@@ -886,7 +887,8 @@ height and weight axis, so pairing them with any other family desynchronises
 icon-and-label alignment across every `Label`, settings row and the tab bar —
 and alerts, action sheets, the share sheet and the keyboard render in SF Pro
 regardless, so a bundled body face would leave the app permanently mixed-face.
-Android incurs neither cost and ships Geist; see DESIGN-ANDROID.md.
+Android incurs neither cost and ships Inter, the closest open face to SF Pro;
+see DESIGN-ANDROID.md.
 
 **Mono Font:** San Francisco Mono, used for token IDs, mnemonic words, and any
 place a hex/base58 string would otherwise blur.
@@ -905,9 +907,9 @@ Defined in `ios/CashuWallet/DesignSystem/CashuTextRole.swift`.
 
 | Role | Size | Weight | Tracking | Notes |
 |---|---|---|---|---|
-| `amountHero` | 52pt, scaled vs `.largeTitle`, capped 70 | semibold | −0.015em | balance, amount entry, payment review and success |
-| `amountConfirm` | 40pt, vs `.title`, capped 56 | semibold | −0.010em | transaction detail |
-| `amountCompact` | 28pt, vs `.title2`, capped 40 | semibold | −0.005em | Lightning, Cashu Request, QR-adjacent |
+| `amountHero` | 64pt, scaled vs `.largeTitle`, capped 84 | semibold | −0.015em | balance, amount entry, payment review and success |
+| `amountConfirm` | 48pt, vs `.title`, capped 64 | semibold | −0.010em | transaction detail |
+| `amountCompact` | 36pt, vs `.title2`, capped 48 | semibold | −0.005em | Lightning, Cashu Request, QR-adjacent |
 | `amountRow` | `.body` | medium | 0 | list rows, fee lines, sub-balances |
 | `numberPadKey` | `.title` | regular | 0 | tabular, so keys don't shift width |
 | `title` | `.title` | semibold | 0 | onboarding heroes, modal headings |
@@ -2452,8 +2454,7 @@ drags still scroll, so it adds nothing to either path's cost.
   tap-to-reveal affordance, not decoration. Do not generalize it.*
 - **Don't** introduce a display font, a serif pairing, or a custom-loaded
   `.otf` **on iOS**. SF system styles only — see §3 for why this is an
-  iOS-specific rule and why Android's Geist carve-out (2026-08-03,
-  user-directed) does not contradict it.
+  iOS-specific rule and why Android bundling Inter does not contradict it.
 - **Don't** write a bare `.system(size: N)`, a literal `.tracking()`, or a
   reserved height as a constant. Roles carry all three; `TypographyGuardTest`
   fails the build on the Android side and the same rule holds on iOS.

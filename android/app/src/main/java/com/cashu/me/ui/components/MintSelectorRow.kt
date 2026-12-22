@@ -258,7 +258,7 @@ private fun MintName(name: String) {
 @Composable
 private fun MintBalance(balanceText: String, modifier: Modifier = Modifier) {
     Text(
-        text = bitcoinAmountText(balanceText),
+        text = balanceText,
         modifier = modifier,
         style = CashuTheme.type.mintSelector,
         fontWeight = FontWeight.SemiBold,
@@ -326,7 +326,7 @@ fun AmountEntryMintSelector(
             ) {
                 Box(Modifier.heightIn(min = MinimumTouchTarget), contentAlignment = Alignment.Center) {
                     Text(
-                        text = bitcoinAmountText("$balanceText available"),
+                        text = "$balanceText available",
                         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,

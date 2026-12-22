@@ -388,37 +388,38 @@
         "note": "SF Symbols are metrically bound to SF Pro, and system-presented surfaces cannot be restyled, so a bundled face would leave the app permanently mixed-face."
       },
       "android": {
-        "sans": "Geist",
+        "sans": "Inter",
         "mono": "Geist Mono",
         "bundled": true,
         "license": "SIL OFL 1.1",
         "axes": [
-          "wght"
+          "wght",
+          "opsz"
         ],
-        "source": "vercel/geist-font GitHub release",
-        "note": "Not the Google Fonts build, which strips the OpenType table and would silently disable tabular figures."
+        "source": "rsms/inter 4.1 GitHub release; Geist Mono from the vercel/geist-font GitHub release",
+        "note": "Inter is the closest open face to SF Pro. Ship the release builds: one with the OpenType tables stripped would silently disable tabular figures."
       }
     },
     "platformParity": {
       "amountHero": {
-        "iosPt": 52,
-        "androidSp": 52
+        "iosPt": 64,
+        "androidSp": 64
       },
       "amountConfirm": {
-        "iosPt": 40,
-        "androidSp": 40
+        "iosPt": 48,
+        "androidSp": 48
       },
       "amountCompact": {
-        "iosPt": 28,
-        "androidSp": 28
+        "iosPt": 36,
+        "androidSp": 36
       },
       "amountRow": {
         "iosPt": 17,
-        "androidSp": 16
+        "androidSp": 17
       },
       "numberPadKey": {
         "iosPt": 28,
-        "androidSp": 24
+        "androidSp": 28
       },
       "title": {
         "iosPt": 28,
@@ -430,11 +431,11 @@
       },
       "bodyEmphasis": {
         "iosPt": 17,
-        "androidSp": 16
+        "androidSp": 17
       },
       "body": {
         "iosPt": 17,
-        "androidSp": 16
+        "androidSp": 17
       },
       "textLink": {
         "iosPt": 15,
@@ -442,7 +443,7 @@
       },
       "metadata": {
         "iosPt": 13,
-        "androidSp": 14
+        "androidSp": 13
       },
       "caption": {
         "iosPt": 12,
