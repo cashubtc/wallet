@@ -480,7 +480,12 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                         payerNonce: payerNonce,
                         receiverNonce: receiverNonce
                     )
-                    await self.runVerification(authenticated, emojiIndexes: indexes, payerNonce: payerNonce)
+                    await self.runVerification(
+                        authenticated,
+                        emojiIndexes: indexes,
+                        payerNonce: payerNonce,
+                        expectedRevealContext: revealCtx
+                    )
                 } else {
                     self.router.resetNoiseSession(peerId: selected.peerId)
                     self.updateState { current in
@@ -676,31 +681,37 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
     private func runVerification(
         _ authenticated: AuthenticatedOffer,
         emojiIndexes: [Int],
-        payerNonce: Data
+        payerNonce: Data,
+        expectedRevealContext: PendingRevealContext
     ) async {
         let offer = authenticated.request
         let began = lock.withLock { () -> Bool in
+            defer {
+                if pendingRevealContext === expectedRevealContext {
+                    pendingRevealContext = nil
+                }
+            }
             guard !Task.isCancelled,
+                  pendingRevealContext === expectedRevealContext,
+                  _state.phase == .handshaking,
                   activeRequestId == offer.requestId,
                   activeHandshakePeerId?.caseInsensitiveCompare(offer.peerId) == .orderedSame
             else { return false }
             verifyingOffer = authenticated
             verifyingPayerNonce = payerNonce
             justMatchedOffer = nil
+            _state.phase = .verifying
+            _state.selectedRequest = offer
+            _state.confirmedOffer = nil
+            _state.emojiIndexes = emojiIndexes
+            _state.message = nil
+            _state.error = nil
+            _state.rejection = nil
+            _state.verificationStop = nil
             return true
         }
         guard began else { return }
-
-        updateState { current in
-            current.phase = .verifying
-            current.selectedRequest = offer
-            current.confirmedOffer = nil
-            current.emojiIndexes = emojiIndexes
-            current.message = nil
-            current.error = nil
-            current.rejection = nil
-            current.verificationStop = nil
-        }
+        publishState()
 
         let intervalNs = UInt64(max(verifyRetryIntervalMs, 10)) * 1_000_000
         while !Task.isCancelled && isStillVerifying(authenticated) {
@@ -794,6 +805,15 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                   ctx.requestId == requestId
             else { return nil }
             pendingRevealContext = nil
+            if _state.phase == .handshaking {
+                _state.phase = .failure
+                _state.confirmedOffer = nil
+                _state.emojiIndexes = []
+                _state.message = nil
+                _state.error = nil
+                _state.rejection = nil
+                _state.verificationStop = .peer
+            }
             return ctx
         }
         if let pendingReveal {
@@ -801,16 +821,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             if router.handshakeHash(peerId) == pendingReveal.handshakeHash {
                 router.resetNoiseSession(peerId: peerId)
             }
-            updateState { current in
-                guard current.phase == .handshaking else { return }
-                current.phase = .failure
-                current.confirmedOffer = nil
-                current.emojiIndexes = []
-                current.message = nil
-                current.error = nil
-                current.rejection = nil
-                current.verificationStop = .peer
-            }
+            publishState()
             return
         }
 
@@ -1421,16 +1432,17 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
 
     private func setState(_ newState: BitchatSendState) {
         lock.withLock { _state = newState }
-        publishLock.withLock {
-            let snapshot = lock.withLock { _state }
-            stateSubject.send(snapshot)
-        }
+        publishState()
     }
 
     private func updateState(_ mutate: (inout BitchatSendState) -> Void) {
         lock.withLock {
             mutate(&_state)
         }
+        publishState()
+    }
+
+    private func publishState() {
         publishLock.withLock {
             let snapshot = lock.withLock { _state }
             stateSubject.send(snapshot)

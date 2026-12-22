@@ -873,6 +873,177 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         XCTAssertFalse(observer.payloads.contains { $0.type == .cashuPaymentOffer })
     }
 
+    func testReceiverRejectsVerifyStartedWithoutPriorSelectOrOnStaleSession() async throws {
+        final class FakeClock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var nowMs: Int64
+            init(_ initial: Int64) { self.nowMs = initial }
+            func now() -> Int64 { lock.withLock { nowMs } }
+            func advance(by deltaMs: Int64) { lock.withLock { nowMs += deltaMs } }
+        }
+        final class NoopCallbacks: MeshRouterCallbacks, @unchecked Sendable {}
+
+        let clock = FakeClock(10_000)
+        let receiverId = BitchatIdentity.generateRandom()
+        let peerId = BitchatIdentity.generateRandom()
+        let receiverTransport = FakeMeshTransport(frameLimit: 182)
+        let peerTransport = FakeMeshTransport(frameLimit: 182)
+        FakeMeshTransport.connect(receiverTransport, peerTransport, rssi: -50)
+
+        let receiveSession = BitchatReceiveSession(
+            identity: receiverId,
+            transport: receiverTransport,
+            settlementHandler: StubSettlementHandler(result: .rejected(message: "unused")),
+            maxVerifySessionAgeMs: 5_000,
+            clockMs: { clock.now() }
+        )
+        let noopCallbacks = NoopCallbacks()
+        let peerRouter = MeshPacketRouter(
+            identity: peerId,
+            transport: peerTransport,
+            callbacks: noopCallbacks,
+            clockMs: { clock.now() }
+        )
+        defer {
+            peerRouter.stop()
+            receiveSession.stop()
+        }
+
+        let reqId = "req-verify-freshness"
+        let creq = Nut18BitchatCodec.buildRequest(
+            id: reqId,
+            amount: 10,
+            unit: "sat",
+            mints: ["https://mint.example"],
+            noisePublicKeyHex: receiverId.noisePublicKeyHex,
+            signingPublicKeyHex: receiverId.signingPublicKeyHex
+        )
+        XCTAssertTrue(receiveSession.start(requestId: reqId, encodedRequest: creq, unit: "sat", nickname: "Merchant"))
+        XCTAssertTrue(peerRouter.start())
+        _ = try peerRouter.initiateNoiseHandshake(peerId: receiverId.peerId)
+        try await waitUntil(timeoutSeconds: 2.5) { peerRouter.hasEstablishedNoise(receiverId.peerId) }
+
+        let startedBody = try XCTUnwrap(
+            CashuPaymentVerifyPayload(
+                requestId: reqId,
+                status: .started,
+                nonce: NearbyEmojiCode.generateNonce()
+            ).encode()
+        )
+        peerRouter.sendNoisePayload(
+            peerId: receiverId.peerId,
+            payload: BitchatNoisePayload(type: .cashuPaymentVerify, body: startedBody)
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(receiveSession.currentState.phase, .broadcasting)
+
+        clock.advance(by: 6_000)
+        let selectBody = try XCTUnwrap(CashuPaymentSelectPayload(requestId: reqId).encode())
+        peerRouter.sendNoisePayload(
+            peerId: receiverId.peerId,
+            payload: BitchatNoisePayload(type: .cashuPaymentSelect, body: selectBody)
+        )
+        try await Task.sleep(nanoseconds: 100_000_000)
+        peerRouter.sendNoisePayload(
+            peerId: receiverId.peerId,
+            payload: BitchatNoisePayload(type: .cashuPaymentVerify, body: startedBody)
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertNotEqual(receiveSession.currentState.phase, .verifying)
+    }
+
+    func testSenderFailsEmojiCheckWhenReceiverRevealsMismatchedNonce() async throws {
+        final class BadRevealCallbacks: MeshRouterCallbacks, @unchecked Sendable {
+            let requestId: String
+            let encodedRequest: String
+            weak var router: MeshPacketRouter?
+
+            init(requestId: String, encodedRequest: String) {
+                self.requestId = requestId
+                self.encodedRequest = encodedRequest
+            }
+
+            func onNoisePayloadReceived(peerId: String, remoteStaticPublicKey: Data, payload: BitchatNoisePayload) {
+                guard let router else { return }
+                switch payload.type {
+                case .cashuPaymentSelect:
+                    guard let offerBody = CashuPaymentOfferPayload(
+                        requestId: requestId,
+                        encodedRequest: encodedRequest,
+                        sasCommit: Data(repeating: 0xAA, count: 32)
+                    ).encode() else { return }
+                    router.sendNoisePayload(
+                        peerId: peerId,
+                        payload: BitchatNoisePayload(type: .cashuPaymentOffer, body: offerBody)
+                    )
+                case .cashuPaymentVerify:
+                    guard let verify = CashuPaymentVerifyPayload.decode(payload.body),
+                          verify.status == .started,
+                          let revealBody = CashuPaymentVerifyPayload(
+                              requestId: requestId,
+                              status: .reveal,
+                              nonce: Data(repeating: 0xBB, count: 32)
+                          ).encode() else { return }
+                    router.sendNoisePayload(
+                        peerId: peerId,
+                        payload: BitchatNoisePayload(type: .cashuPaymentVerify, body: revealBody)
+                    )
+                default:
+                    break
+                }
+            }
+        }
+
+        let fakeReceiverId = BitchatIdentity.generateRandom()
+        let senderId = BitchatIdentity.generateRandom()
+        let receiverTransport = FakeMeshTransport(frameLimit: 182)
+        let senderTransport = FakeMeshTransport(frameLimit: 182)
+        FakeMeshTransport.connect(receiverTransport, senderTransport, rssi: -50)
+
+        let reqId = "req-bad-commit"
+        let creq = Nut18BitchatCodec.buildRequest(
+            id: reqId,
+            amount: 21,
+            unit: "sat",
+            mints: ["https://mint.example"],
+            noisePublicKeyHex: fakeReceiverId.noisePublicKeyHex,
+            signingPublicKeyHex: fakeReceiverId.signingPublicKeyHex
+        )
+        let callbacks = BadRevealCallbacks(requestId: reqId, encodedRequest: creq)
+        let fakeRouter = MeshPacketRouter(
+            identity: fakeReceiverId,
+            transport: receiverTransport,
+            callbacks: callbacks
+        )
+        callbacks.router = fakeRouter
+        let sendSession = BitchatSendSession(
+            identity: senderId,
+            transport: senderTransport,
+            rememberedPeers: RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence()),
+            handshakeTimeoutMs: 3_000,
+            handshakeRetryIntervalMs: 150
+        )
+        defer {
+            fakeRouter.stop()
+            sendSession.stop()
+            withExtendedLifetime(callbacks) {}
+        }
+
+        XCTAssertTrue(fakeRouter.start())
+        XCTAssertTrue(sendSession.startScanning(nickname: "Payer"))
+        fakeRouter.broadcastAnnounce()
+        let reqBody = try XCTUnwrap(CashuPaymentRequestBroadcast(requestId: reqId, encodedRequest: creq).encode())
+        fakeRouter.broadcastSignedCashuPacket(type: .cashuPaymentRequest, payload: reqBody)
+        try await waitUntil(timeoutSeconds: 2.5) {
+            sendSession.currentState.nearbyRequests.contains(where: { $0.requestId == reqId })
+        }
+
+        sendSession.selectReceiver(requestId: reqId)
+        try await waitUntil(timeoutSeconds: 2.5) { sendSession.currentState.phase == .failure }
+        XCTAssertTrue(sendSession.currentState.emojiIndexes.isEmpty)
+        XCTAssertNil(sendSession.currentState.confirmedOffer)
+    }
+
     // MARK: - Pair fixture
 
     private final class PhaseLog<Phase: Equatable>: @unchecked Sendable {
