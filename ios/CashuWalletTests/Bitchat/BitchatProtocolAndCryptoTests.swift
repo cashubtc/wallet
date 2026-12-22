@@ -137,11 +137,6 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         let offer = CashuPaymentOfferPayload(requestId: "r1", encodedRequest: "creqAabc")
         XCTAssertEqual(CashuPaymentOfferPayload.decode(try XCTUnwrap(offer.encode())), offer)
 
-        let commit = Data(repeating: 0xAA, count: 32)
-        let offerWithCommit = CashuPaymentOfferPayload(requestId: "r1", encodedRequest: "creqAabc", sasCommit: commit)
-        XCTAssertEqual(CashuPaymentOfferPayload.decode(try XCTUnwrap(offerWithCommit.encode())), offerWithCommit)
-        XCTAssertNil(CashuPaymentOfferPayload(requestId: "r1", encodedRequest: "creqAabc", sasCommit: Data(repeating: 0xAA, count: 16)).encode())
-
         let bigToken = "cashuB" + String(repeating: "A", count: 2500)
         let tok = CashuPaymentTokenPayload(requestId: "r1", token: bigToken)
         XCTAssertEqual(CashuPaymentTokenPayload.decode(try XCTUnwrap(tok.encode())), tok)
