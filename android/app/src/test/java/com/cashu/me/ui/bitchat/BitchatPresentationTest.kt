@@ -350,4 +350,18 @@ class BitchatPresentationTest {
         assertEquals("Recipient Tip Jar", BitchatCopy.recipient("Tip Jar", null))
         assertEquals("Recipient Tip Jar, Remembered", BitchatCopy.recipient("Tip Jar", "Remembered"))
     }
+
+    @Test
+    fun aPhoneThatLeavesClosesItsRowWhereItWas() {
+        val (a, b, c, d) = listOf("a", "b", "c", "d").map { request(it) }
+        fun order(shown: List<NearbyPaymentRequest>, current: List<NearbyPaymentRequest>) =
+            mergeReceiverRows(shown, current).map { it.requestId }
+
+        assertEquals(listOf("a", "b", "c"), order(listOf(a, b, c), listOf(a, c)))
+        assertEquals(listOf("a", "b", "c"), order(listOf(a, b, c), listOf(b, c)))
+        assertEquals(listOf("a", "b", "c"), order(listOf(a, b, c), listOf(a, b)))
+        // Two neighbours leaving together keep their order; an arrival takes its own place.
+        assertEquals(listOf("a", "b", "c", "d"), order(listOf(a, b, c), listOf(a, d)))
+        assertEquals(listOf("a", "b"), order(emptyList(), listOf(a, b)))
+    }
 }

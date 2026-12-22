@@ -2,12 +2,7 @@ package com.cashu.me.ui.bitchat
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
@@ -44,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.components.morphBlur
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.quietFade
+import com.cashu.me.ui.theme.fadeThrough
 import com.cashu.me.ui.theme.quietSizeSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
 import kotlin.math.cos
@@ -80,9 +75,6 @@ private const val PulseFadeIn = 0.08f
 private const val PayerDegrees = -35f
 private val PayerDotSize = 8.dp
 private val PayerGroundSize = 14.dp
-private const val PingPeriodMs = 1600
-private val PingReach = 28.dp
-private const val PingPeak = 0.35f
 
 /** How the rings look. */
 internal enum class NearbyRingsFace { Off, Visible, Connected }
@@ -149,15 +141,16 @@ internal fun NearbyReceiveRadar(
     val lineText: @Composable () -> Unit = {
         AnimatedContent(
             targetState = line,
-            transitionSpec = { quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
+            // The old words are gone before the new ones can be read over them.
+            transitionSpec = { fadeThrough() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
             label = "nearby-radar-line",
         ) { text ->
             Text(
                 text = text,
                 style = lineStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                // The app's text swaps blur through the crossfade, so the two lines read as one.
-                modifier = morphBlur().then(
+                // The app's text swaps blur as they go and come, so the two lines read as one.
+                modifier = morphBlur(exitSpec = tween(CashuMotion.SharedAxisOutMs)).then(
                     if (connectedLine != null) Modifier.testTag("bitchatReceiveConnected") else Modifier,
                 ),
             )
@@ -192,8 +185,9 @@ internal fun NearbyReceiveRadar(
  * Visible, a ring of ink leaves you and fades every 1.3 s (two rings, each
  * taking 2.6 s, half a period apart): the pay radar sweeps because the payer
  * is looking, these rings go out because you are being found. Connected, the
- * rings rest and the payer shows as a dot on the outer ring with a slow ping.
- * Reduced motion keeps every face and drops the rings and the ping.
+ * rings rest and the payer shows as a dot on the outer ring: movement is for
+ * looking, stillness for found. Reduced motion keeps every face and drops the
+ * rings that leave you.
  */
 @Composable
 internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modifier) {
@@ -202,7 +196,7 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
     val on by animateFloatAsState(if (face == NearbyRingsFace.Off) 0f else 1f, fade, label = "nearby-rings-on")
     val pulseStrength by animateFloatAsState(if (face == NearbyRingsFace.Visible) 1f else 0f, fade, label = "nearby-rings-pulse")
     val payer by animateFloatAsState(if (face == NearbyRingsFace.Connected) 1f else 0f, fade, label = "nearby-rings-payer")
-    // Each loop runs only while its part shows, fading out included. The
+    // The loop runs only while the rings show, fading out included. The
     // pulses count from the moment you turn visible, so the first ring leaves
     // you then and the second follows half a period later.
     val pulseMillis: State<Long>? = if (!still && pulseStrength > 0f) {
@@ -218,16 +212,6 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
     } else {
         null
     }
-    val pingPhase: State<Float>? = if (!still && payer > 0f) {
-        rememberInfiniteTransition(label = "nearby-rings-ping").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(PingPeriodMs, easing = LinearEasing), RepeatMode.Restart),
-            label = "nearby-rings-ping-phase",
-        )
-    } else {
-        null
-    }
     val ink = MaterialTheme.colorScheme.onSurface
     val ground = MaterialTheme.colorScheme.background
 
@@ -240,9 +224,9 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
         val scale = width / DrawnSize.toPx()
         val youDot = maxOf(5.dp.toPx(), YouDotSize.toPx() * scale)
         val youHalo = minOf(maxOf(10.dp.toPx(), YouHaloSize.toPx() * scale), width * RingFractions.first() - 1.5.dp.toPx())
-        val payerDot = maxOf(5.dp.toPx(), PayerDotSize.toPx() * scale)
-        val payerGround = maxOf(8.dp.toPx(), PayerGroundSize.toPx() * scale)
-        val pingReach = maxOf(14.dp.toPx(), PingReach.toPx() * scale)
+        // Smaller than you at every size, as on the pay radar's own scale.
+        val payerDot = maxOf(4.dp.toPx(), PayerDotSize.toPx() * scale)
+        val payerGround = maxOf(7.dp.toPx(), PayerGroundSize.toPx() * scale)
         val outer = width * RingFractions.last() / 2f
         val ringAlpha = RingAlphaOff + (RingAlphaLive - RingAlphaOff) * on
         val hairline = Stroke(RingWidth.toPx())
@@ -269,18 +253,8 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
         if (payer > 0f) {
             val radians = Math.toRadians(PayerDegrees.toDouble())
             val at = Offset(c.x + cos(radians).toFloat() * outer, c.y + sin(radians).toFloat() * outer)
-            val dot = payerDot
-            pingPhase?.value?.let { p ->
-                val eased = 1f - (1f - p).pow(4)
-                drawCircle(
-                    ink.copy(alpha = PingPeak * (1f - p) * payer),
-                    radius = (dot + (pingReach - dot) * eased) / 2f,
-                    center = at,
-                    style = Stroke(1.dp.toPx()),
-                )
-            }
             drawCircle(ground.copy(alpha = payer), radius = payerGround / 2f, center = at)
-            drawCircle(ink.copy(alpha = payer), radius = dot / 2f, center = at)
+            drawCircle(ink.copy(alpha = payer), radius = payerDot / 2f, center = at)
         }
     }
 }

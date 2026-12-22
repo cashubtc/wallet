@@ -24,6 +24,10 @@ struct NearbyListView: View {
         return min(300, max(200, pageHeight * 0.42))
     }
 
+    /// The empty line, the one phone's facts and the list land in one spot, so
+    /// what leaves is gone before what arrives can be read over it.
+    private var faceSwap: AnyTransition { SharedAxis.fadeThrough }
+
     var body: some View {
         let connecting = state.phase == .handshaking ? state.selectedRequest : nil
         // Rows come and go on the page's reflow; under Reduce Motion they only fade.
@@ -57,7 +61,7 @@ struct NearbyListView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 12)
                         .padding(.bottom, 4)
-                        .transition(.opacity)
+                        .transition(faceSwap)
 
                 case .single:
                     if let single {
@@ -65,31 +69,35 @@ struct NearbyListView: View {
                             request: single,
                             amountLabel: NearbyPresentation.amountLabel(for: single, useBitcoinSymbol: useBitcoinSymbol)
                         )
-                        .transition(.opacity)
+                        .transition(faceSwap)
                     }
 
                 case .list:
-                    DetailRowGroup {
-                        ForEach(requests) { request in
-                            let isConnecting = connecting?.requestId == request.requestId
-                            let enabled = connecting == nil || isConnecting
-                            NearbyReceiverRow(
-                                request: request,
-                                amountLabel: NearbyPresentation.amountLabel(for: request, useBitcoinSymbol: useBitcoinSymbol),
-                                connecting: isConnecting,
-                                enabled: enabled,
-                                onTap: {
-                                    HapticFeedback.selection()
-                                    if isConnecting {
-                                        onCancelConnect()
-                                    } else {
-                                        onSelect(request.requestId)
+                    // In a stack of its own: the box carries a plain fade that
+                    // would otherwise stand in for the swap.
+                    VStack(spacing: 0) {
+                        DetailRowGroup {
+                            ForEach(requests) { request in
+                                let isConnecting = connecting?.requestId == request.requestId
+                                let enabled = connecting == nil || isConnecting
+                                NearbyReceiverRow(
+                                    request: request,
+                                    amountLabel: NearbyPresentation.amountLabel(for: request, useBitcoinSymbol: useBitcoinSymbol),
+                                    connecting: isConnecting,
+                                    enabled: enabled,
+                                    onTap: {
+                                        HapticFeedback.selection()
+                                        if isConnecting {
+                                            onCancelConnect()
+                                        } else {
+                                            onSelect(request.requestId)
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
                     }
-                    .transition(.opacity)
+                    .transition(faceSwap)
                 }
             }
             // The footer's inset, so the boxes line up with Pay.
@@ -226,13 +234,18 @@ private struct NearbyReceiverRow: View {
                                 .cashuText(.amountRow)
                                 .foregroundStyle(amountLabel == nil ? .secondary : .primary)
                                 .opacity(connecting ? 0 : 1)
+                                .blur(radius: connecting && !reduceMotion ? 2 : 0)
                         }
                         if connecting {
                             ProgressView()
                                 .controlSize(.small)
                                 .tint(.secondary)
+                                .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
                         }
                     }
+                    // The amount and the spinner trade places as the Pay
+                    // button's words and spinner do (`LoadingButtonLabel`).
+                    .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: connecting)
                     // The amount keeps its width; the name gives way.
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(1)

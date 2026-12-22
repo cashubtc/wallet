@@ -191,7 +191,8 @@ extension AnyTransition {
 }
 
 /// Covers a view from its bottom edge up: at 0 nothing shows, at 1 all of it.
-/// The view keeps its size, so its text never squashes.
+/// The view keeps its size, so its text never squashes. The room over
+/// it is never covered: Nearby's line reaches up into the gap above its frame.
 private struct InspectorRevealMask: ViewModifier, Animatable {
     var progress: CGFloat
 
@@ -202,7 +203,11 @@ private struct InspectorRevealMask: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         content.mask(alignment: .top) {
-            Rectangle().scaleEffect(x: 1, y: max(progress, 0.0001), anchor: .top)
+            Rectangle()
+                .scaleEffect(x: 1, y: max(progress, 0.0001), anchor: .top)
+                .overlay(alignment: .top) {
+                    Rectangle().frame(height: 44).offset(y: -44)
+                }
         }
     }
 }

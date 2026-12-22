@@ -54,13 +54,14 @@ extension BitchatReceiveState {
 
 /// Nearby on the Cashu Request page, under the QR: one line saying whether
 /// payers can see this phone, with the pay screen's radar before it at the
-/// line's height (two hairline rings with you at the centre), so the QR keeps
-/// its full size. Visible, a ring leaves you every 1.3 s; once a payer
-/// connects they show as a dot on the outer ring, as the pay radar shows them,
-/// and their name takes the line. While Bluetooth needs permission or is off
-/// the rings are dim and still, and the rings and the line are one button that
-/// fixes it ("Nearby is off. Allow Bluetooth"). The face changes in place, so
-/// the page never jumps.
+/// line's height (two hairline rings with you at the centre), so the big
+/// picture never costs the QR its size. Visible, a ring leaves you every
+/// 1.3 s; once a payer connects the rings rest, they show as a dot on the
+/// outer ring, as the pay radar shows them, and their name takes the line.
+/// While Bluetooth needs permission or is off the rings are dim and still, and
+/// the rings and the line are one button that fixes it ("Nearby is off. Allow
+/// Bluetooth"). It is the same view in every state, so a change happens in
+/// place: the old words go out of focus as the new ones come into it.
 struct NearbyReceiveRadar: View {
     let model: NearbyReceiveRowModel
     let permissionDenied: Bool
@@ -71,9 +72,14 @@ struct NearbyReceiveRadar: View {
     /// The rings: the footnote line's height, growing with the text.
     @ScaledMetric(relativeTo: .footnote) private var ringsSize: CGFloat = 18
 
-    private var inPlace: Animation {
-        reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade
-    }
+    /// Room over and under the line. It is part of the button, and the room
+    /// over it runs up into the page's gap under the QR, so the button is at
+    /// least 44 pt tall and the page is laid out as if it weren't.
+    private static let roomAbove: CGFloat = 18
+    private static let roomBelow: CGFloat = 8
+    /// How far the room above reaches into the gap: all of it, and enough more
+    /// to keep the box where it was with 8 pt under the line.
+    private static let overlapAbove: CGFloat = 24
 
     /// What tapping the off face does, said on the line.
     private var actionTitle: String {
@@ -84,37 +90,55 @@ struct NearbyReceiveRadar: View {
         }
     }
 
+    /// The new words come into focus over the page's crossfade; the old ones
+    /// are gone in half of it, so the two are never read at once.
+    private var wordSwap: AnyTransition {
+        .asymmetric(
+            insertion: AnyTransition(.blurReplace).animation(CashuMotion.crossFade),
+            removal: AnyTransition(.blurReplace).animation(.easeOut(duration: 0.1))
+        )
+    }
+
     var body: some View {
-        if model.isSetup {
-            Button(action: handleSetupTap) { content }
-                .buttonStyle(NearbyRadarButtonStyle())
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(NearbyCopy.nearbyOffAccessibility)
-                .accessibilityHint(model.setupTitle)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityInputLabels([actionTitle, model.setupTitle, NearbyCopy.nearbyRowLabel])
-                .accessibilityIdentifier("bitchatNearbySetup")
-        } else {
-            content
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(lineText)
-                .accessibilityIdentifier("bitchatReceiveIndicator")
-        }
+        // Always the button, taking taps only when there is something to fix:
+        // trading a button for a plain view would swap the whole line.
+        Button(action: handleSetupTap) { content }
+            .buttonStyle(NearbyRadarButtonStyle())
+            .allowsHitTesting(model.isSetup)
+            .padding(.top, -Self.overlapAbove)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.isSetup ? NearbyCopy.nearbyOffAccessibility : lineText)
+            .accessibilityHint(model.isSetup ? model.setupTitle : "")
+            .accessibilityAddTraits(model.isSetup ? .isButton : [])
+            .accessibilityRemoveTraits(model.isSetup ? [] : .isButton)
+            .accessibilityInputLabels(
+                model.isSetup ? [actionTitle, model.setupTitle, NearbyCopy.nearbyRowLabel] : []
+            )
+            .accessibilityIdentifier(model.isSetup ? "bitchatNearbySetup" : "bitchatReceiveIndicator")
     }
 
     private var content: some View {
-        HStack(spacing: 8) {
-            NearbyReceiveRings(face: ringsFace, size: ringsSize)
-            line
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .contentTransition(.opacity)
-                .animation(inPlace, value: model.face)
-                .animation(inPlace, value: actionTitle)
+        ZStack {
+            HStack(spacing: 8) {
+                NearbyReceiveRings(face: ringsFace, size: ringsSize)
+                line
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .id(lineText)
+                    .transition(wordSwap)
+            }
+            // Under Reduce Motion the rings don't slide to meet a new line:
+            // the old line fades out, then the new one in, rings and all.
+            .id(reduceMotion ? lineText : "")
+            .transition(reduceMotion ? SharedAxis.fadeThrough : .identity)
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 2)
+        .padding(.top, Self.roomAbove)
+        .padding(.bottom, Self.roomBelow)
         .contentShape(Rectangle())
+        // A shorter line recentres, and the rings move to meet it on the
+        // words' own clock.
+        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: lineText)
     }
 
     private var ringsFace: NearbyReceiveRings.Face {
@@ -146,6 +170,7 @@ struct NearbyReceiveRadar: View {
     }
 
     private func handleSetupTap() {
+        guard model.isSetup else { return }
         HapticFeedback.selection()
         switch model.face {
         case .needsPermission:
@@ -182,8 +207,9 @@ private struct NearbyRadarButtonStyle: ButtonStyle {
 /// Visible, a ring of ink leaves you and fades every 1.3 s (two rings, each
 /// taking 2.6 s, half a period apart): the pay radar sweeps because the payer
 /// is looking, these rings go out because you are being found. Connected, the
-/// rings rest and the payer shows as a dot on the outer ring with a slow ping.
-/// Reduce Motion keeps every face and drops the rings and the ping.
+/// rings rest and the payer shows as a dot on the outer ring: movement is for
+/// looking, stillness for found. Reduce Motion keeps every face and drops the
+/// rings that leave you.
 struct NearbyReceiveRings: View {
     enum Face: Equatable { case off, visible, connected }
 
@@ -214,9 +240,6 @@ struct NearbyReceiveRings: View {
     static let payerDotSize: CGFloat = 8
     /// A ground of the page's colour, so the outer ring stops short of the payer.
     static let payerGroundSize: CGFloat = 14
-    static let pingPeriod: Double = 1.6
-    static let pingReach: CGFloat = 28
-    static let pingPeak: Double = 0.35
 
     private var live: Bool { face != .off }
 
@@ -232,9 +255,9 @@ struct NearbyReceiveRings: View {
         min(max(10, Self.youHaloSize * scale), size * (Self.ringFractions.first ?? 0.5) - 1.5)
     }
     private var pulseStartRadius: CGFloat { Self.pulseStart * scale }
-    private var payerDot: CGFloat { max(5, Self.payerDotSize * scale) }
-    private var payerGround: CGFloat { max(8, Self.payerGroundSize * scale) }
-    private var pingSide: CGFloat { max(14, Self.pingReach * scale) }
+    /// Smaller than you at every size, as on the pay radar's own scale.
+    private var payerDot: CGFloat { max(4, Self.payerDotSize * scale) }
+    private var payerGround: CGFloat { max(7, Self.payerGroundSize * scale) }
 
     var body: some View {
         ZStack {
@@ -244,8 +267,10 @@ struct NearbyReceiveRings: View {
                     .frame(width: size * fraction, height: size * fraction)
             }
 
-            if face == .visible && !reduceMotion {
-                pulses.transition(.opacity)
+            // The rings and the payer stay in the picture and only change
+            // strength, so they move with it when the line recentres.
+            if !reduceMotion {
+                pulses.opacity(face == .visible ? 1 : 0)
             }
 
             Circle()
@@ -257,9 +282,7 @@ struct NearbyReceiveRings: View {
                 .frame(width: youDot, height: youDot)
                 .opacity(live ? 1 : Self.youOffOpacity)
 
-            if face == .connected {
-                payer.transition(.opacity)
-            }
+            payer.opacity(face == .connected ? 1 : 0)
         }
         .frame(width: size, height: size)
         .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: face)
@@ -284,7 +307,7 @@ struct NearbyReceiveRings: View {
 
     /// Two rings of ink leaving you, easing out as they spread to the outer ring.
     private var pulses: some View {
-        TimelineView(.animation) { timeline in
+        TimelineView(.animation(paused: face != .visible)) { timeline in
             let laps = max(0, timeline.date.timeIntervalSince(pulsesSince)) / Self.pulsePeriod
             Canvas { context, canvasSize in
                 let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
@@ -302,32 +325,11 @@ struct NearbyReceiveRings: View {
         }
     }
 
-    /// The payer's dot on the outer ring, pinging slowly.
+    /// The payer's dot on the outer ring.
     private var payer: some View {
         let radians = Self.payerDegrees * .pi / 180
         let outer = size * (Self.ringFractions.last ?? 0.95) / 2
         return ZStack {
-            if !reduceMotion {
-                // Drawn, not laid out: only the canvas redraws each frame.
-                TimelineView(.animation) { timeline in
-                    let phase = (timeline.date.timeIntervalSinceReferenceDate / Self.pingPeriod).truncatingRemainder(dividingBy: 1)
-                    let eased = 1 - pow(1 - phase, 4)
-                    Canvas { context, canvasSize in
-                        let side = payerDot + (pingSide - payerDot) * eased
-                        let ring = CGRect(
-                            x: (canvasSize.width - side) / 2,
-                            y: (canvasSize.height - side) / 2,
-                            width: side,
-                            height: side
-                        )
-                        context.stroke(
-                            Path(ellipseIn: ring),
-                            with: .color(Color.primary.opacity(Self.pingPeak * (1 - phase))),
-                            lineWidth: 1
-                        )
-                    }
-                }
-            }
             Circle()
                 .fill(Color(.systemBackground))
                 .frame(width: payerGround, height: payerGround)
@@ -335,7 +337,6 @@ struct NearbyReceiveRings: View {
                 .fill(Color.primary)
                 .frame(width: payerDot, height: payerDot)
         }
-        .frame(width: pingSide, height: pingSide)
         .offset(x: cos(radians) * outer, y: sin(radians) * outer)
     }
 }

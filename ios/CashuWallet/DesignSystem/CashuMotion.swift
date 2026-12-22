@@ -67,10 +67,6 @@ enum CashuMotion {
 
     // MARK: Nearby
 
-    /// Something waiting to be found, breathing: the dot beside "Visible
-    /// nearby". One beat is Android's `CashuMotion.WaitingPulseMs`.
-    static let waitingPulse: Animation = .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
-
     /// The emoji check's emojis arriving one after another.
     static let emojiEntrance: Animation = .spring(response: 0.42, dampingFraction: 0.78)
 

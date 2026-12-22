@@ -98,6 +98,8 @@ like a port, make the Android-native choice instead.
   *(2026-12-18: the waiting pulse was named in this charter but missing from
   `CashuMotion`; it is now `CashuMotion.WaitingPulseMs`, first used by the
   Nearby radar.)*
+  *(2026-12-22: nothing waits with that pulse any more, so the constant is
+  gone. The Nearby rings keep their own period.)*
   *(2026-11-26: the two recipes that used to be typed at every call site are
   named there too. `quietSpec()` and `quietFade()` are the spring behind a
   value or label changing in place; `statusSwap()` is a sheet body giving way
@@ -462,7 +464,15 @@ like a port, make the Android-native choice instead.
     picture and line are one button. The name row shows only while visible.)*
     *(2026-12-22: the rings sit before the line on every phone, at the
     `bodyMedium` line's height and scaled with the text, instead of at 84dp
-    over it, so the QR keeps its full size; as on iOS.)*
+    over it, so they never take room from the QR; as on iOS. The line's
+    words fade through (`fadeThrough`, blurring), and the payer's slow ping
+    is gone: at this size it ran over your own dot.)*
+  - *The discover faces fade through.* The empty line, the one phone's facts
+    and the list land in one spot, so what leaves is gone before what arrives
+    shows (`fadeThrough`), while the height eases on `nearbySizeSpec`. In the
+    list a phone's row opens as it turns up and closes where it was as it
+    leaves; Pay fades with the one phone. A tapped row's amount goes before
+    its spinner comes. *(2026-12-22)*
   - *The radar is decoration.* At most 320dp, and 38% of the window height
     on a short phone, never under 200dp, so the rows and the caution clear
     the Pay button (2026-12-21). Two hairline rings

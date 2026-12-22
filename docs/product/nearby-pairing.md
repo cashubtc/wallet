@@ -101,6 +101,9 @@ connecting and on the later steps.
   four phones the names fade and the circles ease to the smaller size. While
   a phone is connecting, the sweep fades out and the other phones dim to
   match their rows. Reduce Motion hides the sweep and pings.
+- Under the radar the empty line, the one phone's facts and the list replace
+  each other with a fade through, so two are never read at once. In the list a
+  phone that turns up opens its row and one that leaves closes it.
 - The radar is at most 300 pt (320dp on Android) and gives up size on a
   short screen: 42% of the page height on iOS, 38% of the window height on
   Android, never under 200, so the rows and the caution clear the Pay button
@@ -145,8 +148,9 @@ ring once a payer connects. Then `"Nearby name"` as the first of the shared
 detail rows (tapping opens the name editor; disabled while connected). In the
 setup states (permission, Bluetooth off, or Location off on older Android) the
 field dims, the line reads `"Nearby is off."` and the fix, the radar is the
-button, and the name row goes. The rings grow with the text, so the QR
-keeps its full size.
+button, and the name row goes. The rings grow with the text and
+never take room from the QR. A change happens in place: the old words go, the
+new ones come, and the rings move with them.
 
 ## Copy
 

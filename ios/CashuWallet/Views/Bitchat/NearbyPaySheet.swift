@@ -195,12 +195,6 @@ struct NearbyPaySheet: View {
         }
     }
 
-    /// The name other phones see, as the session announces it.
-    private var localName: String {
-        let live = effectiveState.localNickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        return live.isEmpty ? coordinator.localNickname : live
-    }
-
     /// The sheet's first faces close it: it took the Send sheet's place, so
     /// there is nothing to go back to, and X closes like Send Ecash's. The
     /// steps inside it (connecting, the check, paying) go back a step.

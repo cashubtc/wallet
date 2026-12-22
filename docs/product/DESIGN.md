@@ -1473,8 +1473,8 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   Each ring spreads on a cubic ease-out, fades in over the first 8% of its run
   and fades as (1 − t)², so it grows out of you and is gone before it slows
   by the outer ring; the first leaves you as you turn visible.
-  Once a payer connects the rings rest, the payer shows as a dot on the outer
-  ring with a slow ping, their name takes the line ("Quiet Otter connected",
+  Once a payer connects the rings rest, the payer shows as a smaller dot on
+  the outer ring, their name takes the line ("Quiet Otter connected",
   or "Sender connected" with no name), and VoiceOver announces it. Then a "Nearby name"
   row with your name as payers see it, which opens the name sheet; it loses
   its pencil while a payer is connected, so the name can't change under them.
@@ -1482,7 +1482,9 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   hold still, the line reads "Nearby is off." and then the fix, underlined in
   primary ("Allow Bluetooth", "Turn on Bluetooth", or "Open Settings" once
   permission was refused), and the field and line are one button; the name
-  row goes. Under Reduce Motion the rings never run.
+  row goes. The button is 44 pt tall: the line's room runs up into the gap
+  under the QR, so the page is laid out as if it weren't. Under Reduce Motion
+  the rings never run.
   *(2026-12-20: replaces the status line and the setup row. A row whose value
   read "Allow Bluetooth" looked like a permission already granted, and when
   Bluetooth was missing the status line simply disappeared, so nothing said
@@ -1495,8 +1497,12 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   looking; these rings go out because you are being found.)*
   *(2026-12-22: the rings sit to the left of the line on every phone, at the
   line's height, instead of at 84 pt over it. The big radar cost the QR its
-  size, and the QR is what the page is for. The dots keep a floor so they
-  stay visible, and your halo stays inside the inner ring.)*
+  size, and the QR is what the page is for. The usual page keeps the code at
+  its full size whatever Nearby is doing; a description, a total or an error
+  still takes from it, as any row does. The dots keep a floor so they stay
+  visible, and your halo stays inside the inner ring. The payer's slow ping
+  went: at this size it ran over your own dot, and stillness says "found"
+  better than another loop.)*
 - **The request**: Amount (the amount, or "Set an amount" while any amount
   is accepted), Mint (its name, its host, or "Choose a mint" while any mint
   is), Unit, then Description and Total received when there
@@ -1515,8 +1521,11 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   opens or closes (`reflow`), uncovered from its top edge in step with the
   rows below moving (`AnyTransition.inspectorReveal`). Nothing slides in from
   a side, and the page never jumps.
-- The Nearby status line cross-fades in place on `crossFade` when a payer
-  connects or leaves.
+- The Nearby line is one view in every state, so it changes in place: the old
+  words blur out in 0.1 s, the new ones come into focus over `crossFade`, and
+  the rings move with them to the line's new centre. Android fades through
+  (`fadeThrough`). Two lines are never read at once. Under Reduce Motion
+  nothing slides: the old line fades out, then the new one in, rings and all.
 - New Request cross-fades the code on the same white card; the card never
   dims.
 - The page appears in place: changes animate only once it is up, so Nearby
