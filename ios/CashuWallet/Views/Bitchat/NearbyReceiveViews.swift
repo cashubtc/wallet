@@ -138,6 +138,8 @@ struct NearbyReceiveRow: View {
         }
         .sheet(isPresented: $showNameSheet) {
             NearbyNameEditSheet(name: model.name, onSave: onRename)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
         }
     }
 
@@ -199,24 +201,23 @@ struct NearbyBreathingDot: View {
     }
 }
 
-/// Edits your Nearby name. Sized to its field, on the same compact surface as
-/// the request's Mint and Unit sheets, with the keyboard up from the start.
 struct NearbyNameEditSheet: View {
     let name: String
     let onSave: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         NavigationStack {
-            NearbyNameField(name: name, focusesOnAppear: true) { saved in
-                onSave(saved)
-                dismiss()
+            VStack(spacing: 16) {
+                NearbyNameField(name: name) { saved in
+                    onSave(saved)
+                    dismiss()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-            .contentFitMeasured { contentHeight = $0 }
             .navigationTitle(NearbyCopy.sheetTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -226,9 +227,6 @@ struct NearbyNameEditSheet: View {
                 }
             }
         }
-        .contentFitDetent(contentHeight, estimate: 110)
-        .presentationDragIndicator(.visible)
-        .compactBottomSheetSurface()
         .accessibilityIdentifier("bitchatNameSheet")
     }
 }
