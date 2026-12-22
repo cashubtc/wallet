@@ -54,18 +54,18 @@ final class NearbyEmojiCodeTests: XCTestCase {
         let commit = NearbyEmojiCode.commitment(
             handshakeHash: hash,
             requestId: "req-1",
-            receiverNonce: receiverNonce
+            payerNonce: payerNonce
         )
         XCTAssertEqual(
             BitchatHex.encode(commit),
-            "0b995219fa519c8447d58ae5c2f03eeb96983c190a32758b72c2b135765af30a"
+            "72f238a55abec8dc7ad850e0b44e4bca3cd01466866c5d2bfebf7495242b405c"
         )
         XCTAssertTrue(
             NearbyEmojiCode.verifyCommitment(
                 commit,
                 handshakeHash: hash,
                 requestId: "req-1",
-                receiverNonce: receiverNonce
+                payerNonce: payerNonce
             )
         )
         XCTAssertFalse(
@@ -73,7 +73,7 @@ final class NearbyEmojiCodeTests: XCTestCase {
                 commit,
                 handshakeHash: hash,
                 requestId: "req-2",
-                receiverNonce: receiverNonce
+                payerNonce: payerNonce
             )
         )
         XCTAssertFalse(
@@ -81,7 +81,7 @@ final class NearbyEmojiCodeTests: XCTestCase {
                 commit,
                 handshakeHash: hash,
                 requestId: "req-1",
-                receiverNonce: payerNonce
+                payerNonce: receiverNonce
             )
         )
 

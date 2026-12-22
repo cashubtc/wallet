@@ -11,10 +11,11 @@ import java.security.SecureRandom
  *
  * Derivation (must match on every platform):
  *
- * 1. Receiver generates 32-byte `receiverNonce` and commits in `OFFER`:
- *    `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || receiverNonce || UTF-8(requestId))`
- * 2. Payer generates 32-byte `payerNonce` and sends it in `VERIFY(STARTED)`.
- * 3. Receiver reveals `receiverNonce` in `VERIFY(REVEAL)`; payer verifies `sasCommit`.
+ * 1. Payer generates 32-byte `payerNonce` and commits in `SELECT`:
+ *    `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || payerNonce || UTF-8(requestId))`
+ * 2. Receiver locks `sasCommit` for the handshake, generates 32-byte `receiverNonce`,
+ *    and sends it in `OFFER`.
+ * 3. Payer reveals `payerNonce` in `VERIFY(STARTED)`; receiver verifies `sasCommit`.
  * 4. Both sides compute:
  *    `digest = SHA-256(ASCII("cashu-nearby-sas-v2") || handshakeHash || payerNonce || receiverNonce || UTF-8(requestId))`
  *    and take `EMOJIS[digest[0]], EMOJIS[digest[1]], EMOJIS[digest[2]], EMOJIS[digest[3]]`
@@ -301,18 +302,18 @@ object NearbyEmojiCode {
     fun generateNonce(random: SecureRandom = secureRandom): ByteArray =
         ByteArray(NONCE_SIZE_BYTES).also(random::nextBytes)
 
-    /** Receiver's commitment sent in `CASHU_PAYMENT_OFFER` before learning the payer's nonce. */
+    /** Payer's commitment sent in `CASHU_PAYMENT_SELECT` before learning the receiver's nonce. */
     fun commitment(
         handshakeHash: ByteArray,
         requestId: String,
-        receiverNonce: ByteArray,
+        payerNonce: ByteArray,
     ): ByteArray {
         require(handshakeHash.size == 32) { "Handshake hash must be 32 bytes." }
-        require(receiverNonce.size == NONCE_SIZE_BYTES) { "Receiver nonce must be 32 bytes." }
+        require(payerNonce.size == NONCE_SIZE_BYTES) { "Payer nonce must be 32 bytes." }
         return MessageDigest.getInstance("SHA-256").run {
             update(COMMIT_DOMAIN_V2)
             update(handshakeHash)
-            update(receiverNonce)
+            update(payerNonce)
             update(requestId.toByteArray(Charsets.UTF_8))
             digest()
         }
@@ -322,15 +323,15 @@ object NearbyEmojiCode {
         expectedCommitment: ByteArray,
         handshakeHash: ByteArray,
         requestId: String,
-        receiverNonce: ByteArray,
+        payerNonce: ByteArray,
     ): Boolean {
         if (expectedCommitment.size != COMMITMENT_SIZE_BYTES ||
             handshakeHash.size != 32 ||
-            receiverNonce.size != NONCE_SIZE_BYTES
+            payerNonce.size != NONCE_SIZE_BYTES
         ) {
             return false
         }
-        val computed = commitment(handshakeHash, requestId, receiverNonce)
+        val computed = commitment(handshakeHash, requestId, payerNonce)
         return MessageDigest.isEqual(expectedCommitment, computed)
     }
 

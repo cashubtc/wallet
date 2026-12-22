@@ -43,10 +43,6 @@ internal class RetryingPacketSender(
         jobs[key] = job
     }
 
-    fun cancel(key: String) {
-        jobs.remove(key)?.cancel()
-    }
-
     fun cancelAll() {
         jobs.values.forEach { it.cancel() }
         jobs.clear()

@@ -68,14 +68,14 @@ class NearbyPairingProtocolTest {
         val counting = ByteArray(32) { it.toByte() }
         val payerNonce = ByteArray(32) { 0x11 }
         val receiverNonce = ByteArray(32) { 0x22 }
-        val commit = NearbyEmojiCode.commitment(counting, "req-1", receiverNonce)
+        val commit = NearbyEmojiCode.commitment(counting, "req-1", payerNonce)
         assertEquals(
-            "0b995219fa519c8447d58ae5c2f03eeb96983c190a32758b72c2b135765af30a",
+            "72f238a55abec8dc7ad850e0b44e4bca3cd01466866c5d2bfebf7495242b405c",
             BitchatHex.encode(commit),
         )
-        assertTrue(NearbyEmojiCode.verifyCommitment(commit, counting, "req-1", receiverNonce))
-        assertFalse(NearbyEmojiCode.verifyCommitment(commit, counting, "req-2", receiverNonce))
-        assertFalse(NearbyEmojiCode.verifyCommitment(commit, counting, "req-1", ByteArray(32) { 0x23 }))
+        assertTrue(NearbyEmojiCode.verifyCommitment(commit, counting, "req-1", payerNonce))
+        assertFalse(NearbyEmojiCode.verifyCommitment(commit, counting, "req-2", payerNonce))
+        assertFalse(NearbyEmojiCode.verifyCommitment(commit, counting, "req-1", ByteArray(32) { 0x12 }))
 
         assertEquals(
             listOf(0xa0, 0xc4, 0x0f, 0x87),
@@ -95,7 +95,6 @@ class NearbyPairingProtocolTest {
             CashuPaymentVerifyPayload("req-1", PaymentVerifyStatus.STARTED, nonce),
             CashuPaymentVerifyPayload("req-1", PaymentVerifyStatus.MATCHED),
             CashuPaymentVerifyPayload("req-1", PaymentVerifyStatus.STOPPED),
-            CashuPaymentVerifyPayload("req-1", PaymentVerifyStatus.REVEAL, nonce),
         )
         samples.forEach { payload ->
             val wire = payload.encode()!!
@@ -105,7 +104,6 @@ class NearbyPairingProtocolTest {
         assertEquals(0x01.toByte(), PaymentVerifyStatus.STARTED.code)
         assertEquals(0x02.toByte(), PaymentVerifyStatus.MATCHED.code)
         assertEquals(0x03.toByte(), PaymentVerifyStatus.STOPPED.code)
-        assertEquals(0x04.toByte(), PaymentVerifyStatus.REVEAL.code)
 
         val envelope = NoisePayload(NoisePayloadType.CASHU_PAYMENT_VERIFY, CashuPaymentVerifyPayload("r", PaymentVerifyStatus.MATCHED).encode()!!)
         val raw = envelope.encode()
@@ -119,17 +117,14 @@ class NearbyPairingProtocolTest {
 
         val validNonce = ByteArray(32) { 0x33 }
         assertNotNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x03)))
-        assertNotNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x04, 0x03, 32, *validNonce)))
-        // REVEAL without a 32-byte nonce is rejected.
-        assertNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x04)))
-        assertNull(CashuPaymentVerifyPayload("r1", PaymentVerifyStatus.REVEAL, null).encode())
+        assertNotNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x01, 0x03, 32, *validNonce)))
         // Nonce is rejected on MATCHED and STOPPED, and wrong nonce lengths are rejected.
         assertNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x02, 0x03, 32, *validNonce)))
         assertNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x03, 0x03, 32, *validNonce)))
         assertNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x01, 0x03, 16, *ByteArray(16))))
         // A status this build doesn't know is not read as one it does.
         assertNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x00)))
-        assertNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x05)))
+        assertNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x04)))
         assertNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x01, 0x7F)))
         // Status must be exactly one byte.
         assertNull(CashuPaymentVerifyPayload.decode(verifyWith(0x02, 0x02, 0x01, 0x01)))

@@ -72,19 +72,20 @@ class BitchatSendSession(
     private val controlRetryDelayMs: Long = 350L,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
-    /** An OFFER that arrived over Noise, with its session hash and SAS commitment. */
+    /** An OFFER that arrived over Noise, with its session hash and paired SAS nonces. */
     private data class AuthenticatedOffer(
         val request: NearbyPaymentRequest,
         val handshakeHash: ByteArray?,
-        val sasCommit: ByteArray?,
+        val payerNonce: ByteArray?,
+        val receiverNonce: ByteArray?,
     )
 
-    private class PendingRevealContext(
+    private class PendingSelectContext(
         val peerId: String,
         val requestId: String,
         val handshakeHash: ByteArray,
+        val payerNonce: ByteArray,
         val sasCommit: ByteArray,
-        val gate: CompletableDeferred<ByteArray>,
     )
 
     private val mutableState = MutableStateFlow(
@@ -108,12 +109,11 @@ class BitchatSendSession(
     @Volatile private var activeExpectedNoiseKeyHex: String? = null
     @Volatile private var activeRequestId: String? = null
     @Volatile private var pendingOfferGate: CompletableDeferred<AuthenticatedOffer>? = null
-    @Volatile private var pendingRevealContext: PendingRevealContext? = null
+    private var pendingSelectContext: PendingSelectContext? = null
     @Volatile private var pendingReceiptGate: CompletableDeferred<CashuPaymentReceiptPayload>? = null
     private val verifyLock = Any()
     /** The receiver whose emojis are on screen, while [BitchatSendPhase.Verifying]. */
     @Volatile private var verifyingOffer: NearbyPaymentRequest? = null
-    @Volatile private var verifyingPayerNonce: ByteArray? = null
     /** The key remembered by this session's [confirmMatch], until a payment starts. */
     @Volatile private var matchedNoiseKeyHex: String? = null
     /** Remembered peers removed by [RememberedPeerStore.forgetNamesakes] during a match, restored on crossing STOPPED. */
@@ -168,7 +168,6 @@ class BitchatSendSession(
             override fun onNoiseFailed(peerId: String, reason: String) {
                 if (peerId.equals(activeHandshakePeerId, ignoreCase = true)) {
                     pendingOfferGate?.completeExceptionally(IllegalStateException(reason))
-                    pendingRevealContext?.gate?.completeExceptionally(IllegalStateException(reason))
                     pendingReceiptGate?.completeExceptionally(IllegalStateException(reason))
                 }
             }
@@ -245,20 +244,13 @@ class BitchatSendSession(
         handshakeJob?.cancel()
         verifyJob?.cancel()
         verifyJob = null
-        val (abandoned, abandonedReveal) = synchronized(verifyLock) {
+        val abandoned = synchronized(verifyLock) {
             val prev = verifyingOffer?.takeIf { mutableState.value.phase == BitchatSendPhase.Verifying }
-            val prevReveal = pendingRevealContext
             verifyingOffer = null
-            verifyingPayerNonce = null
-            pendingRevealContext = null
+            pendingSelectContext = null
             matchedNoiseKeyHex = null
             forgottenNamesakesOnMatch = emptyList()
-            prev to prevReveal
-        }
-        abandonedReveal?.gate?.cancel()
-        if (abandonedReveal != null) {
-            runCatching { sendVerify(abandonedReveal.peerId, abandonedReveal.requestId, PaymentVerifyStatus.STOPPED) }
-            router.resetNoiseSession(abandonedReveal.peerId)
+            prev
         }
         // A check stopped a moment ago is still closing its session; a new
         // attempt starts from a fresh handshake, and so with fresh emojis.
@@ -295,7 +287,6 @@ class BitchatSendSession(
         }
 
         handshakeJob = sessionScope.launch {
-            val startedAtMs = clockMs()
             try {
                 // Announce first, so the receiver can name who is connecting
                 // without waiting for the next periodic announcement.
@@ -345,6 +336,7 @@ class BitchatSendSession(
                 }
 
                 if (offer != null && offer.request.trustState is PeerTrustState.Remembered) {
+                    synchronized(verifyLock) { pendingSelectContext = null }
                     // A remembered key was compared once already: straight to paying.
                     mutableState.update { current ->
                         current.copy(
@@ -358,86 +350,22 @@ class BitchatSendSession(
                     }
                 } else if (offer != null &&
                     offer.handshakeHash != null &&
-                    offer.sasCommit != null &&
-                    offer.sasCommit.size == NearbyEmojiCode.COMMITMENT_SIZE_BYTES
+                    offer.payerNonce != null &&
+                    offer.payerNonce.size == NearbyEmojiCode.NONCE_SIZE_BYTES &&
+                    offer.receiverNonce != null &&
+                    offer.receiverNonce.size == NearbyEmojiCode.NONCE_SIZE_BYTES
                 ) {
-                    val payerNonce = NearbyEmojiCode.generateNonce()
-                    val revealGate = CompletableDeferred<ByteArray>()
-                    val revealCtx = PendingRevealContext(
-                        peerId = offer.request.peerId,
+                    synchronized(verifyLock) { pendingSelectContext = null }
+                    val emojiCode = NearbyEmojiCode.indexesFor(
+                        handshakeHash = offer.handshakeHash,
                         requestId = offer.request.requestId,
-                        handshakeHash = offer.handshakeHash.copyOf(),
-                        sasCommit = offer.sasCommit.copyOf(),
-                        gate = revealGate,
+                        payerNonce = offer.payerNonce,
+                        receiverNonce = offer.receiverNonce,
                     )
-                    synchronized(verifyLock) { pendingRevealContext = revealCtx }
-                    val remainingTimeoutMs = (handshakeTimeoutMs - (clockMs() - startedAtMs))
-                        .coerceAtLeast(minOf(handshakeTimeoutMs, 3_000L))
-                    val receiverNonce = try {
-                        withTimeoutOrNull(remainingTimeoutMs) {
-                            coroutineScope {
-                                sendVerify(offer.request.peerId, offer.request.requestId, PaymentVerifyStatus.STARTED, payerNonce)
-                                val retryJob = launch {
-                                    while (isActive && !revealGate.isCompleted) {
-                                        delay(handshakeRetryIntervalMs)
-                                        if (revealGate.isCompleted) break
-                                        sendVerify(
-                                            offer.request.peerId,
-                                            offer.request.requestId,
-                                            PaymentVerifyStatus.STARTED,
-                                            payerNonce,
-                                        )
-                                    }
-                                }
-                                try {
-                                    revealGate.await()
-                                } finally {
-                                    retryJob.cancel()
-                                }
-                            }
-                        }
-                    } catch (e: Throwable) {
-                        synchronized(verifyLock) {
-                            if (pendingRevealContext === revealCtx) pendingRevealContext = null
-                        }
-                        throw e
-                    }
-                    if (receiverNonce != null) {
-                        val emojiCode = NearbyEmojiCode.indexesFor(
-                            handshakeHash = offer.handshakeHash,
-                            requestId = offer.request.requestId,
-                            payerNonce = payerNonce,
-                            receiverNonce = receiverNonce,
-                        )
-                        beginVerifying(offer.request, emojiCode, payerNonce, expectedRevealContext = revealCtx)
-                    } else {
-                        val stillWaiting = synchronized(verifyLock) {
-                            if (pendingRevealContext === revealCtx) {
-                                pendingRevealContext = null
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        if (stillWaiting && mutableState.value.phase == BitchatSendPhase.Handshaking) {
-                            runCatching {
-                                sendVerify(offer.request.peerId, offer.request.requestId, PaymentVerifyStatus.STOPPED)
-                            }
-                            router.resetNoiseSession(selected.peerId)
-                            mutableState.update { current ->
-                                if (current.phase != BitchatSendPhase.Handshaking) {
-                                    current
-                                } else {
-                                    current.copy(
-                                        phase = BitchatSendPhase.Failure,
-                                        error = "Timed out establishing a secure session. Make sure the receiver's request screen is open.",
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    beginVerifying(offer.request, emojiCode, offer.payerNonce)
                 } else if (offer != null) {
-                    // Missing handshake hash or SAS commitment: cannot run the emoji check.
+                    synchronized(verifyLock) { pendingSelectContext = null }
+                    // Missing handshake hash or SAS nonces: cannot run the emoji check.
                     router.resetNoiseSession(selected.peerId)
                     mutableState.update { current ->
                         current.copy(
@@ -446,6 +374,7 @@ class BitchatSendSession(
                         )
                     }
                 } else {
+                    synchronized(verifyLock) { pendingSelectContext = null }
                     router.resetNoiseSession(selected.peerId)
                     mutableState.update { current ->
                         current.copy(
@@ -457,6 +386,7 @@ class BitchatSendSession(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                synchronized(verifyLock) { pendingSelectContext = null }
                 router.resetNoiseSession(selected.peerId)
                 mutableState.update { current ->
                     if (current.phase == BitchatSendPhase.Failure && current.stoppedBy != null) {
@@ -486,7 +416,6 @@ class BitchatSendSession(
             val current = verifyingOffer ?: return false
             if (mutableState.value.phase != BitchatSendPhase.Verifying) return false
             verifyingOffer = null
-            verifyingPayerNonce = null
             matchedNoiseKeyHex = current.noisePublicKeyHex
             forgottenNamesakesOnMatch = emptyList()
             current
@@ -588,7 +517,6 @@ class BitchatSendSession(
             val current = verifyingOffer ?: return
             if (mutableState.value.phase != BitchatSendPhase.Verifying) return
             verifyingOffer = null
-            verifyingPayerNonce = null
             matchedNoiseKeyHex = null
             forgottenNamesakesOnMatch = emptyList()
             current
@@ -598,24 +526,18 @@ class BitchatSendSession(
 
     fun returnToNearbyList() {
         // Leaving the emojis is not a match: the receiver stops showing them too.
-        val (abandonedOffer, abandonedReveal) = synchronized(verifyLock) {
+        val abandonedOffer = synchronized(verifyLock) {
             val offer = verifyingOffer?.takeIf { mutableState.value.phase == BitchatSendPhase.Verifying }
-            val reveal = pendingRevealContext
             verifyingOffer = null
-            verifyingPayerNonce = null
-            pendingRevealContext = null
+            pendingSelectContext = null
             matchedNoiseKeyHex = null
             forgottenNamesakesOnMatch = emptyList()
-            offer to reveal
+            offer
         }
         verifyJob?.cancel()
         verifyJob = null
         abandonedOffer?.let { offer ->
             sendStopThenReset(offer.peerId, offer.requestId)
-        }
-        abandonedReveal?.let { ctx ->
-            ctx.gate.cancel()
-            sendStopThenReset(ctx.peerId, ctx.requestId)
         }
         handshakeJob?.cancel()
         handshakeJob = null
@@ -834,22 +756,16 @@ class BitchatSendSession(
 
     fun stop() {
         // Closing the sheet mid-check is not a match: tell the receiver once.
-        val (abandonedOffer, abandonedReveal) = synchronized(verifyLock) {
+        val abandonedOffer = synchronized(verifyLock) {
             val offer = verifyingOffer?.takeIf { mutableState.value.phase == BitchatSendPhase.Verifying }
-            val reveal = pendingRevealContext
             verifyingOffer = null
-            verifyingPayerNonce = null
-            pendingRevealContext = null
+            pendingSelectContext = null
             matchedNoiseKeyHex = null
             forgottenNamesakesOnMatch = emptyList()
-            offer to reveal
+            offer
         }
         abandonedOffer?.let { offer ->
             runCatching { sendVerify(offer.peerId, offer.requestId, PaymentVerifyStatus.STOPPED) }
-        }
-        abandonedReveal?.let { ctx ->
-            ctx.gate.cancel()
-            runCatching { sendVerify(ctx.peerId, ctx.requestId, PaymentVerifyStatus.STOPPED) }
         }
         verifyJob?.cancel()
         verifyJob = null
@@ -883,14 +799,10 @@ class BitchatSendSession(
     private fun handleBluetoothDisabled() {
         verifyJob?.cancel()
         verifyJob = null
-        val revealCtx = synchronized(verifyLock) {
+        synchronized(verifyLock) {
             verifyingOffer = null
-            verifyingPayerNonce = null
-            val ctx = pendingRevealContext
-            pendingRevealContext = null
-            ctx
+            pendingSelectContext = null
         }
-        revealCtx?.gate?.completeExceptionally(IllegalStateException("Bluetooth was turned off."))
         controlSender?.cancelAll()
         controlSender = null
         handshakeJob?.cancel()
@@ -1058,26 +970,31 @@ class BitchatSendSession(
                     lastSeenMs = clockMs(),
                 )
                 val handshakeHash = router.handshakeHash(peerId)
-                pendingOfferGate?.complete(AuthenticatedOffer(authenticated, handshakeHash, offer.sasCommit))
+                val payerNonce = if (handshakeHash != null) {
+                    synchronized(verifyLock) {
+                        pendingSelectContext?.takeIf { ctx ->
+                            ctx.peerId.equals(peerId, ignoreCase = true) &&
+                                ctx.requestId == offer.requestId &&
+                                ctx.handshakeHash.contentEquals(handshakeHash)
+                        }?.payerNonce?.copyOf()
+                    }
+                } else {
+                    null
+                }
+                pendingOfferGate?.complete(
+                    AuthenticatedOffer(
+                        request = authenticated,
+                        handshakeHash = handshakeHash,
+                        payerNonce = payerNonce,
+                        receiverNonce = offer.receiverNonce,
+                    ),
+                )
             }
             NoisePayloadType.CASHU_PAYMENT_VERIFY -> {
                 val verify = CashuPaymentVerifyPayload.decode(payload.body) ?: return
                 if (verify.requestId != activeRequestId) return
-                when (verify.status) {
-                    PaymentVerifyStatus.STOPPED -> handleReceiverStopped(peerId)
-                    PaymentVerifyStatus.REVEAL -> {
-                        val ctx = pendingRevealContext ?: return
-                        if (!ctx.peerId.equals(peerId, ignoreCase = true) || ctx.requestId != verify.requestId) return
-                        val currentHash = router.handshakeHash(peerId) ?: return
-                        if (!currentHash.contentEquals(ctx.handshakeHash)) return
-                        val receiverNonce = verify.nonce ?: return
-                        if (!NearbyEmojiCode.verifyCommitment(ctx.sasCommit, ctx.handshakeHash, ctx.requestId, receiverNonce)) {
-                            ctx.gate.completeExceptionally(SecurityException("Emoji check commitment verification failed."))
-                            return
-                        }
-                        ctx.gate.complete(receiverNonce)
-                    }
-                    else -> Unit
+                if (verify.status == PaymentVerifyStatus.STOPPED) {
+                    handleReceiverStopped(peerId)
                 }
             }
             NoisePayloadType.CASHU_PAYMENT_RECEIPT -> {
@@ -1094,20 +1011,15 @@ class BitchatSendSession(
         offer: NearbyPaymentRequest,
         emojiCode: List<Int>,
         payerNonce: ByteArray,
-        expectedRevealContext: PendingRevealContext,
     ) {
         val began = synchronized(verifyLock) {
-            val activeReveal = pendingRevealContext === expectedRevealContext
-            if (activeReveal) pendingRevealContext = null
-            if (!activeReveal ||
-                mutableState.value.phase != BitchatSendPhase.Handshaking ||
+            if (mutableState.value.phase != BitchatSendPhase.Handshaking ||
                 activeRequestId != offer.requestId ||
                 !activeHandshakePeerId.equals(offer.peerId, ignoreCase = true)
             ) {
                 false
             } else {
                 verifyingOffer = offer
-                verifyingPayerNonce = payerNonce.copyOf()
                 mutableState.update { current ->
                     current.copy(
                         phase = BitchatSendPhase.Verifying,
@@ -1125,7 +1037,8 @@ class BitchatSendSession(
         }
         if (!began) return
         verifyJob?.cancel()
-        // STARTED with the same payerNonce is idempotent: re-sent as keepalive while verifying.
+        // Reveal payerNonce in STARTED immediately, then re-send idempotently as keepalive.
+        sendVerify(offer.peerId, offer.requestId, PaymentVerifyStatus.STARTED, payerNonce)
         verifyJob = scope?.launch {
             while (isActive && verifyingOffer === offer) {
                 delay(verifyResendIntervalMs)
@@ -1137,43 +1050,12 @@ class BitchatSendSession(
 
     /** The receiver said the emojis don't match. */
     private fun handleReceiverStopped(peerId: String) {
-        val pendingReveal = synchronized(verifyLock) {
-            val ctx = pendingRevealContext
-            if (ctx != null && ctx.peerId.equals(peerId, ignoreCase = true)) {
-                pendingRevealContext = null
-                mutableState.update { current ->
-                    if (current.phase != BitchatSendPhase.Handshaking) {
-                        current
-                    } else {
-                        current.copy(
-                            phase = BitchatSendPhase.Failure,
-                            confirmedOffer = null,
-                            emojiCode = null,
-                            message = null,
-                            error = null,
-                            rejection = null,
-                            stoppedBy = NearbyCheckStop.Peer,
-                        )
-                    }
-                }
-                ctx
-            } else {
-                null
-            }
-        }
-        if (pendingReveal != null) {
-            pendingReveal.gate.cancel()
-            router.resetNoiseSession(peerId)
-            clearActive()
-            return
-        }
         val outcome = synchronized(verifyLock) {
             val phase = mutableState.value.phase
             val checking = verifyingOffer?.takeIf { phase == BitchatSendPhase.Verifying }
             if (checking != null) {
                 if (!checking.peerId.equals(peerId, ignoreCase = true)) return
                 verifyingOffer = null
-                verifyingPayerNonce = null
                 return@synchronized Triple(checking, null as String?, emptyList<com.cashu.me.bitchat.store.RememberedBitchatPeer>())
             }
             // A STOPPED that crossed the payer's own MATCHED (either mid-remember or once ReadyToConfirm).
@@ -1218,7 +1100,6 @@ class BitchatSendSession(
         verifyJob?.cancel()
         verifyJob = null
         verifyingOffer = null
-        verifyingPayerNonce = null
         if (stoppedBy == NearbyCheckStop.Local) {
             sendStopThenReset(offer.peerId, offer.requestId)
         } else {
@@ -1246,12 +1127,9 @@ class BitchatSendSession(
     private fun clearActive() {
         pendingOfferGate?.cancel()
         pendingOfferGate = null
-        val revealCtx = synchronized(verifyLock) {
-            val ctx = pendingRevealContext
-            pendingRevealContext = null
-            ctx
+        synchronized(verifyLock) {
+            pendingSelectContext = null
         }
-        revealCtx?.gate?.cancel()
         activeRequestId = null
         activeHandshakePeerId = null
         activeExpectedNoiseKeyHex = null
@@ -1307,7 +1185,33 @@ class BitchatSendSession(
     }
 
     private fun sendSelectRequest(peerId: String, requestId: String) {
-        val body = CashuPaymentSelectPayload(requestId).encode() ?: return
+        val handshakeHash = router.handshakeHash(peerId) ?: return
+        val sasCommit = synchronized(verifyLock) {
+            val existing = pendingSelectContext
+            if (existing != null &&
+                existing.peerId.equals(peerId, ignoreCase = true) &&
+                existing.requestId == requestId &&
+                existing.handshakeHash.contentEquals(handshakeHash)
+            ) {
+                existing.sasCommit
+            } else {
+                val payerNonce = NearbyEmojiCode.generateNonce()
+                val commit = NearbyEmojiCode.commitment(
+                    handshakeHash = handshakeHash,
+                    requestId = requestId,
+                    payerNonce = payerNonce,
+                )
+                pendingSelectContext = PendingSelectContext(
+                    peerId = peerId,
+                    requestId = requestId,
+                    handshakeHash = handshakeHash.copyOf(),
+                    payerNonce = payerNonce,
+                    sasCommit = commit,
+                )
+                commit
+            }
+        }
+        val body = CashuPaymentSelectPayload(requestId, sasCommit).encode() ?: return
         router.sendNoisePayload(
             peerId = peerId,
             payload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_SELECT, body),

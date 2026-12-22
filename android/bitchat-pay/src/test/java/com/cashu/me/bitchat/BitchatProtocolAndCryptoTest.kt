@@ -333,9 +333,14 @@ class BitchatProtocolAndCryptoTest {
     }
 
     @Test
-    fun `offer commitment payload round trips and rejects invalid lengths`() {
+    fun `select commitment and offer nonce payloads round trip and reject invalid lengths`() {
         val commit = ByteArray(32) { (it + 7).toByte() }
-        val offer = CashuPaymentOfferPayload("r1", "creqAabc", commit)
+        val select = CashuPaymentSelectPayload("r1", commit)
+        assertEquals(select, CashuPaymentSelectPayload.decode(select.encode()!!))
+        assertNull(CashuPaymentSelectPayload("r1", ByteArray(16)).encode())
+
+        val receiverNonce = ByteArray(32) { (it + 19).toByte() }
+        val offer = CashuPaymentOfferPayload("r1", "creqAabc", receiverNonce)
         assertEquals(offer, CashuPaymentOfferPayload.decode(offer.encode()!!))
         assertNull(CashuPaymentOfferPayload("r1", "creqAabc", ByteArray(16)).encode())
     }

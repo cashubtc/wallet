@@ -38,20 +38,21 @@ receiver remembers nothing.
 
 ## Emoji code (contract)
 
-The emoji code uses a three-move commit-reveal over the established Noise XX
+The emoji code uses a three-move commit-reveal piggybacked onto the existing
+`SELECT` → `OFFER` → `VERIFY(STARTED)` messages over the established Noise XX
 channel, binding both peers' fresh 32-byte nonces to the Noise handshake hash
-and the active request ID:
+and the active request ID with no extra roundtrips:
 
-1. On `CASHU_PAYMENT_SELECT`, the receiver generates a fresh 32-byte
-   `receiverNonce`, computes
-   `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || receiverNonce || UTF-8(requestId))`,
-   and includes `sasCommit` in `CASHU_PAYMENT_OFFER` (TLV `0x03`, 32 bytes).
-2. When the receiver is not remembered, the payer generates a fresh 32-byte
-   `payerNonce` and sends it in `CASHU_PAYMENT_VERIFY` (`STARTED`, TLV `0x03`,
-   32 bytes).
-3. The receiver locks `payerNonce` once for that session, sends
-   `CASHU_PAYMENT_VERIFY` (`REVEAL`, TLV `0x03`, `receiverNonce`), and enters
-   **Verifying**. The payer verifies `sasCommit` in constant time before
+1. In `CASHU_PAYMENT_SELECT`, the payer generates a fresh 32-byte `payerNonce`,
+   computes
+   `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || payerNonce || UTF-8(requestId))`,
+   and includes `sasCommit` in TLV `0x02` (32 bytes).
+2. The receiver locks `sasCommit` once for that `(handshakeHash, requestId)`,
+   generates a fresh 32-byte `receiverNonce`, and returns `receiverNonce` in
+   `CASHU_PAYMENT_OFFER` (TLV `0x03`, 32 bytes).
+3. When the receiver is not remembered, the payer enters **Verifying** and
+   reveals `payerNonce` in `CASHU_PAYMENT_VERIFY` (`STARTED`, TLV `0x03`,
+   32 bytes). The receiver verifies `sasCommit` in constant time before
    entering **Verifying**.
 4. Both sides compute:
    `digest = SHA-256(ASCII("cashu-nearby-sas-v2") || handshakeHash || payerNonce || receiverNonce || UTF-8(requestId))`
@@ -69,34 +70,36 @@ Test vector (v2 commit-reveal):
 - `requestId`: `"req-1"`
 - `payerNonce`: `11` × 32
 - `receiverNonce`: `22` × 32
-- `sasCommit`: `0b995219fa519c8447d58ae5c2f03eeb96983c190a32758b72c2b135765af30a`
+- `sasCommit`: `72f238a55abec8dc7ad850e0b44e4bca3cd01466866c5d2bfebf7495242b405c`
 - `digest[0..4]`: `a0 c4 0f 87` → 🎺 Trumpet, 📮 Mailbox, 🐔 Chicken, 🌋 Volcano
 
 ## Wire (contract)
 
-`CASHU_PAYMENT_OFFER (0x30)` adds optional TLV `0x03` (1-byte length = `0x20`,
-32-byte `sasCommit`). Unremembered payers require TLV `0x03` before starting
-verification.
+- `CASHU_PAYMENT_SELECT (0x33)` adds optional TLV `0x02` (1-byte length =
+  `0x20`, 32-byte `sasCommit`).
+- `CASHU_PAYMENT_OFFER (0x30)` adds optional TLV `0x03` (1-byte length =
+  `0x20`, 32-byte `receiverNonce`). Unremembered payers require TLV `0x03`
+  before starting verification.
 
 Noise payload `CASHU_PAYMENT_VERIFY (0x34)`, TLV body:
 
 | TLV | Length | Value |
 |---|---|---|
 | `0x01` request ID | 1-byte length | UTF-8 request ID |
-| `0x02` status | 1 | `0x01` STARTED, `0x02` MATCHED, `0x03` STOPPED, `0x04` REVEAL |
-| `0x03` nonce (optional) | 32 | 32-byte `payerNonce` on `STARTED` or `receiverNonce` on `REVEAL` (required for `REVEAL`; forbidden on `MATCHED`/`STOPPED`) |
+| `0x02` status | 1 | `0x01` STARTED, `0x02` MATCHED, `0x03` STOPPED |
+| `0x03` nonce (optional) | 32 | 32-byte `payerNonce` reveal on `STARTED` (forbidden on `MATCHED`/`STOPPED`) |
 
 Unknown TLVs or statuses make the payload invalid (ignored). No text travels.
 
-- Payer → receiver: `STARTED` (with `payerNonce`) to trigger `REVEAL` and
-  re-sent every 2 s while Verifying (idempotent with the same `payerNonce`).
-  `MATCHED` on confirm, `STOPPED` on "They don't match", each sent redundantly
-  like receipts.
-- Receiver → payer: `REVEAL` (with committed `receiverNonce`) once `payerNonce`
-  is locked, sent redundantly. `STOPPED` on "They don't match", sent redundantly.
+- Payer → receiver: `STARTED` (with `payerNonce` revealing the committed nonce
+  from `SELECT`) when it enters Verifying, re-sent every 2 s while Verifying
+  (idempotent with the same `payerNonce`). `MATCHED` on confirm, `STOPPED` on
+  "They don't match", each sent redundantly like receipts.
+- Receiver → payer: `STOPPED` on "They don't match", sent redundantly.
 - The receiver acts on VERIFY only for its active, armed request, from a peer
-  with a fresh `SELECT` on that exact Noise handshake. A TOKEN arriving while it
-  is Verifying counts as MATCHED.
+  with a fresh `SELECT` on that exact Noise handshake whose `payerNonce`
+  matches the locked `sasCommit`. A TOKEN arriving while it is Verifying counts
+  as MATCHED.
 - After STOPPED either side resets that Noise session; the receiver goes back
   to Broadcasting with the request still open.
 

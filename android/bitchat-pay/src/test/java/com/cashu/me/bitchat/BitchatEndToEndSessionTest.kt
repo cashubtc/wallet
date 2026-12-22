@@ -1132,10 +1132,13 @@ class BitchatEndToEndSessionTest {
         peerRouter.initiateNoiseHandshake(receiverId.peerId)
         waitUntil(2_000) { peerRouter.hasEstablishedNoise(receiverId.peerId) }
 
+        val payerNonce = NearbyEmojiCode.generateNonce()
+        val handshakeHash = peerRouter.handshakeHash(receiverId.peerId)!!
+        val sasCommit = NearbyEmojiCode.commitment(handshakeHash, reqId, payerNonce)
         val startedBody = CashuPaymentVerifyPayload(
             reqId,
             PaymentVerifyStatus.STARTED,
-            NearbyEmojiCode.generateNonce(),
+            payerNonce,
         ).encode()!!
         peerRouter.sendNoisePayload(receiverId.peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_VERIFY, startedBody))
         delay(150)
@@ -1144,7 +1147,7 @@ class BitchatEndToEndSessionTest {
         nowMs += 6_000L
         peerRouter.sendNoisePayload(
             receiverId.peerId,
-            NoisePayload(NoisePayloadType.CASHU_PAYMENT_SELECT, CashuPaymentSelectPayload(reqId).encode()!!),
+            NoisePayload(NoisePayloadType.CASHU_PAYMENT_SELECT, CashuPaymentSelectPayload(reqId, sasCommit).encode()!!),
         )
         delay(100)
         peerRouter.sendNoisePayload(receiverId.peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_VERIFY, startedBody))
@@ -1156,14 +1159,105 @@ class BitchatEndToEndSessionTest {
     }
 
     @Test
-    fun `sender fails emoji check when receiver reveals a nonce that does not match OFFER commitment`() = runBlocking {
+    fun `receiver rejects mismatched payer nonce reveal and ignores recommit on same handshake`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val peerId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val peerTransport = FakeMeshTransport()
+        receiverTransport.connectTo(peerTransport, rssi = -50)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ) = TokenSettlementResult.Rejected("unused")
+            },
+            dispatcher = Dispatchers.Default,
+        )
+        val receivedOffers = CopyOnWriteArrayList<CashuPaymentOfferPayload>()
+        val peerRouter = MeshPacketRouter(
+            identity = peerId,
+            transport = peerTransport,
+            callbacks = object : MeshRouterCallbacks {
+                override fun onNoisePayloadReceived(
+                    peerId: String,
+                    remoteStaticPublicKey: ByteArray,
+                    payload: NoisePayload,
+                ) {
+                    if (payload.type == NoisePayloadType.CASHU_PAYMENT_OFFER) {
+                        CashuPaymentOfferPayload.decode(payload.body)?.let(receivedOffers::add)
+                    }
+                }
+            },
+        )
+
+        val reqId = "req-payer-commit"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 21L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Merchant")
+        peerRouter.start()
+        peerRouter.initiateNoiseHandshake(receiverId.peerId)
+        waitUntil(2_000) { peerRouter.hasEstablishedNoise(receiverId.peerId) }
+
+        val handshakeHash = peerRouter.handshakeHash(receiverId.peerId)!!
+        val originalNonce = ByteArray(32) { 0x11 }
+        val alternateNonce = ByteArray(32) { 0x22 }
+        val originalCommit = NearbyEmojiCode.commitment(handshakeHash, reqId, originalNonce)
+        val alternateCommit = NearbyEmojiCode.commitment(handshakeHash, reqId, alternateNonce)
+
+        peerRouter.sendNoisePayload(
+            receiverId.peerId,
+            NoisePayload(NoisePayloadType.CASHU_PAYMENT_SELECT, CashuPaymentSelectPayload(reqId, originalCommit).encode()!!),
+        )
+        waitUntil(2_000) { receivedOffers.size == 1 }
+        val receiverNonce = receivedOffers[0].receiverNonce!!
+        assertEquals(32, receiverNonce.size)
+
+        // Attempting to overwrite the commitment on the same handshake must be ignored.
+        peerRouter.sendNoisePayload(
+            receiverId.peerId,
+            NoisePayload(NoisePayloadType.CASHU_PAYMENT_SELECT, CashuPaymentSelectPayload(reqId, alternateCommit).encode()!!),
+        )
+        delay(150)
+        assertEquals(1, receivedOffers.size)
+
+        // Revealing a nonce that does not match the locked commitment must not enter Verifying.
+        val badStarted = CashuPaymentVerifyPayload(reqId, PaymentVerifyStatus.STARTED, alternateNonce).encode()!!
+        peerRouter.sendNoisePayload(receiverId.peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_VERIFY, badStarted))
+        delay(150)
+        assertTrue(receiveSession.state.value.phase != BitchatReceivePhase.Verifying)
+
+        // Revealing the originally committed nonce enters Verifying with the expected emojis.
+        val goodStarted = CashuPaymentVerifyPayload(reqId, PaymentVerifyStatus.STARTED, originalNonce).encode()!!
+        peerRouter.sendNoisePayload(receiverId.peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_VERIFY, goodStarted))
+        waitUntil(2_000) { receiveSession.state.value.phase == BitchatReceivePhase.Verifying }
+        assertEquals(
+            NearbyEmojiCode.indexesFor(handshakeHash, reqId, originalNonce, receiverNonce),
+            receiveSession.state.value.emojiCode,
+        )
+
+        peerRouter.stop()
+        receiveSession.stop()
+    }
+
+    @Test
+    fun `sender fails emoji check when unremembered receiver omits receiverNonce in OFFER`() = runBlocking {
         val fakeReceiverId = BitchatIdentity.generateRandom()
         val senderId = BitchatIdentity.generateRandom()
         val receiverTransport = FakeMeshTransport()
         val senderTransport = FakeMeshTransport()
         receiverTransport.connectTo(senderTransport, rssi = -50)
 
-        val reqId = "req-bad-commit"
+        val reqId = "req-missing-nonce"
         val creq = Nut18BitchatCodec.buildRequest(
             id = reqId,
             amount = 21L,
@@ -1181,24 +1275,13 @@ class BitchatEndToEndSessionTest {
                     remoteStaticPublicKey: ByteArray,
                     payload: NoisePayload,
                 ) {
-                    when (payload.type) {
-                        NoisePayloadType.CASHU_PAYMENT_SELECT -> {
-                            val offerBody = CashuPaymentOfferPayload(
-                                requestId = reqId,
-                                encodedRequest = creq,
-                                sasCommit = ByteArray(32) { 0xAA.toByte() },
-                            ).encode()!!
-                            fakeRouter.sendNoisePayload(peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_OFFER, offerBody))
-                        }
-                        NoisePayloadType.CASHU_PAYMENT_VERIFY -> {
-                            val revealBody = CashuPaymentVerifyPayload(
-                                requestId = reqId,
-                                status = PaymentVerifyStatus.REVEAL,
-                                nonce = ByteArray(32) { 0xBB.toByte() },
-                            ).encode()!!
-                            fakeRouter.sendNoisePayload(peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_VERIFY, revealBody))
-                        }
-                        else -> Unit
+                    if (payload.type == NoisePayloadType.CASHU_PAYMENT_SELECT) {
+                        val offerBody = CashuPaymentOfferPayload(
+                            requestId = reqId,
+                            encodedRequest = creq,
+                            receiverNonce = null,
+                        ).encode()!!
+                        fakeRouter.sendNoisePayload(peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_OFFER, offerBody))
                     }
                 }
             },

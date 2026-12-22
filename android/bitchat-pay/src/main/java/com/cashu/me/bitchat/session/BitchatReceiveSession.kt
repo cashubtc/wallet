@@ -79,9 +79,8 @@ class BitchatReceiveSession(
         val handshakeHash: ByteArray,
         val requestId: String,
         val selectedAtMs: Long,
-        val receiverNonce: ByteArray,
-        val sasCommit: ByteArray,
-        @Volatile var lockedPayerNonce: ByteArray? = null,
+        val sasCommit: ByteArray?,
+        val receiverNonce: ByteArray?,
     )
 
     private val mutableState = MutableStateFlow(
@@ -107,7 +106,6 @@ class BitchatReceiveSession(
     private val stoppedVerifyHashes = ArrayDeque<ByteArray>()
     /** The payer comparing emojis with this phone, while [BitchatReceivePhase.Verifying]. */
     @Volatile private var verifyingPeerId: String? = null
-    @Volatile private var verifyingRequestId: String? = null
     @Volatile private var lastStartedAtMs: Long = 0L
     private var verifyWatchdog: Job? = null
     private val processingSlot = AtomicBoolean(false)
@@ -399,28 +397,31 @@ class BitchatReceiveSession(
                     val handshakeHash = router.handshakeHash(peerId) ?: return
                     router.pruneIdleNoiseSessions(idleUnselectedSessionMs)
                     val peerKey = peerId.lowercase()
-                    val existing = selectedSessions[peerKey]
-                    val selected = if (existing != null &&
-                        existing.requestId == req.requestId &&
-                        existing.handshakeHash.contentEquals(handshakeHash)
-                    ) {
-                        existing
-                    } else {
-                        val receiverNonce = NearbyEmojiCode.generateNonce()
-                        val sasCommit = NearbyEmojiCode.commitment(
-                            handshakeHash = handshakeHash,
-                            requestId = req.requestId,
-                            receiverNonce = receiverNonce,
-                        )
-                        SelectedSession(
-                            handshakeHash = handshakeHash.copyOf(),
-                            requestId = req.requestId,
-                            selectedAtMs = clockMs(),
-                            receiverNonce = receiverNonce,
-                            sasCommit = sasCommit,
-                        ).also { selectedSessions[peerKey] = it }
+                    val selected = synchronized(verifyLock) {
+                        val existing = selectedSessions[peerKey]
+                        if (existing != null &&
+                            existing.requestId == req.requestId &&
+                            existing.handshakeHash.contentEquals(handshakeHash)
+                        ) {
+                            val sameCommit = (existing.sasCommit == null && select.sasCommit == null) ||
+                                (existing.sasCommit != null &&
+                                    select.sasCommit != null &&
+                                    existing.sasCommit.contentEquals(select.sasCommit))
+                            if (!sameCommit) return
+                            existing
+                        } else {
+                            val commit = select.sasCommit?.copyOf()
+                            val receiverNonce = if (commit != null) NearbyEmojiCode.generateNonce() else null
+                            SelectedSession(
+                                handshakeHash = handshakeHash.copyOf(),
+                                requestId = req.requestId,
+                                selectedAtMs = clockMs(),
+                                sasCommit = commit,
+                                receiverNonce = receiverNonce,
+                            ).also { selectedSessions[peerKey] = it }
+                        }
                     }
-                    sendAuthenticatedOffer(peerId, req, selected.sasCommit)
+                    sendAuthenticatedOffer(peerId, req, selected.receiverNonce)
                     val senderHex = BitchatHex.encode(remoteStaticPublicKey)
                     val senderNickname = announcedNickname(peerId, remoteStaticPublicKey)
                     mutableState.update { current ->
@@ -491,13 +492,14 @@ class BitchatReceiveSession(
                 if (selected.requestId != req.requestId || !selected.handshakeHash.contentEquals(currentHash)) {
                     return
                 }
+                val sasCommit = selected.sasCommit ?: return
+                val receiverNonce = selected.receiverNonce ?: return
+                if (!NearbyEmojiCode.verifyCommitment(sasCommit, currentHash, req.requestId, payerNonce)) {
+                    return
+                }
                 when {
                     current.phase == BitchatReceivePhase.Verifying && fromCheckingPeer -> {
-                        val locked = synchronized(verifyLock) { selected.lockedPayerNonce }
-                        if (locked == null || !locked.contentEquals(payerNonce)) return
                         lastStartedAtMs = clockMs()
-                        // Reply with the committed receiver nonce in case the initial REVEAL dropped.
-                        sendVerify(peerId, req.requestId, PaymentVerifyStatus.REVEAL, selected.receiverNonce)
                     }
                     // A late STARTED from the payer that just matched changes nothing.
                     current.phase == BitchatReceivePhase.Connected && current.matched &&
@@ -511,27 +513,16 @@ class BitchatReceiveSession(
                         ) {
                             return
                         }
-                        val locked = synchronized(verifyLock) {
-                            val existing = selected.lockedPayerNonce
-                            if (existing != null && !existing.contentEquals(payerNonce)) {
-                                null
-                            } else {
-                                if (existing == null) selected.lockedPayerNonce = payerNonce.copyOf()
-                                selected.lockedPayerNonce
-                            }
-                        } ?: return
                         val code = NearbyEmojiCode.indexesFor(
                             handshakeHash = currentHash,
                             requestId = req.requestId,
-                            payerNonce = locked,
-                            receiverNonce = selected.receiverNonce,
+                            payerNonce = payerNonce,
+                            receiverNonce = receiverNonce,
                         )
                         beginVerifying(
                             peerId = peerId,
                             remoteStaticPublicKey = remoteStaticPublicKey,
                             code = code,
-                            requestId = req.requestId,
-                            receiverNonce = selected.receiverNonce,
                         )
                     }
                     // Another payer is already checking: one at a time.
@@ -556,7 +547,6 @@ class BitchatReceiveSession(
                 router.resetNoiseSession(peerId)
                 backToBroadcasting(req)
             }
-            PaymentVerifyStatus.REVEAL -> Unit
         }
     }
 
@@ -564,11 +554,8 @@ class BitchatReceiveSession(
         peerId: String,
         remoteStaticPublicKey: ByteArray,
         code: List<Int>,
-        requestId: String,
-        receiverNonce: ByteArray,
     ) {
         verifyingPeerId = peerId
-        verifyingRequestId = requestId
         lastStartedAtMs = clockMs()
         val senderHex = BitchatHex.encode(remoteStaticPublicKey)
         val senderNickname = announcedNickname(peerId, remoteStaticPublicKey)
@@ -591,10 +578,8 @@ class BitchatReceiveSession(
         }
         if (!began) {
             verifyingPeerId = null
-            verifyingRequestId = null
             return
         }
-        sendRevealRedundantly(peerId, requestId, receiverNonce)
         verifyWatchdog?.cancel()
         verifyWatchdog = scope?.launch {
             while (isActive) {
@@ -617,30 +602,9 @@ class BitchatReceiveSession(
     }
 
     private fun endVerifyTracking(cancelWatchdog: Boolean = true) {
-        val peer = verifyingPeerId
-        val reqId = verifyingRequestId
-        if (peer != null && reqId != null) {
-            controlSender?.cancel(revealRetryKey(peer, reqId))
-        }
         verifyingPeerId = null
-        verifyingRequestId = null
         if (cancelWatchdog) verifyWatchdog?.cancel()
         verifyWatchdog = null
-    }
-
-    private fun revealRetryKey(peerId: String, requestId: String): String =
-        "reveal:${peerId.lowercase()}:$requestId"
-
-    private fun sendRevealRedundantly(peerId: String, requestId: String, receiverNonce: ByteArray) {
-        if (!sendVerify(peerId, requestId, PaymentVerifyStatus.REVEAL, receiverNonce)) return
-        val sender = controlSender ?: return
-        sender.scheduleRetries(revealRetryKey(peerId, requestId)) {
-            if (verifyingPeerId?.equals(peerId, ignoreCase = true) == true &&
-                verifyingRequestId == requestId
-            ) {
-                sendVerify(peerId, requestId, PaymentVerifyStatus.REVEAL, receiverNonce)
-            }
-        }
     }
 
     private fun pruneStaleSelectedSessions() {
@@ -875,8 +839,8 @@ class BitchatReceiveSession(
         }
     }
 
-    private fun sendAuthenticatedOffer(peerId: String, req: ActiveRequest, sasCommit: ByteArray) {
-        val body = CashuPaymentOfferPayload(req.requestId, req.encodedRequest, sasCommit).encode() ?: return
+    private fun sendAuthenticatedOffer(peerId: String, req: ActiveRequest, receiverNonce: ByteArray?) {
+        val body = CashuPaymentOfferPayload(req.requestId, req.encodedRequest, receiverNonce).encode() ?: return
         router.sendNoisePayload(
             peerId = peerId,
             payload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_OFFER, body),

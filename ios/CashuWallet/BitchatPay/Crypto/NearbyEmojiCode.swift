@@ -9,10 +9,11 @@ import Security
 ///
 /// Derivation (must match on every platform):
 ///
-/// 1. Receiver generates 32-byte `receiverNonce` and commits in `OFFER`:
-///    `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || receiverNonce || UTF-8(requestId))`
-/// 2. Payer generates 32-byte `payerNonce` and sends it in `VERIFY(STARTED)`.
-/// 3. Receiver reveals `receiverNonce` in `VERIFY(REVEAL)`; payer verifies `sasCommit`.
+/// 1. Payer generates 32-byte `payerNonce` and commits in `SELECT`:
+///    `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || payerNonce || UTF-8(requestId))`
+/// 2. Receiver locks `sasCommit` for the handshake, generates 32-byte `receiverNonce`,
+///    and sends it in `OFFER`.
+/// 3. Payer reveals `payerNonce` in `VERIFY(STARTED)`; receiver verifies `sasCommit`.
 /// 4. Both sides compute:
 ///    `digest = SHA-256(ASCII("cashu-nearby-sas-v2") || handshakeHash || payerNonce || receiverNonce || UTF-8(requestId))`
 ///    and take `emojis[digest[0]], emojis[digest[1]], emojis[digest[2]], emojis[digest[3]]`
@@ -307,14 +308,14 @@ enum NearbyEmojiCode {
         return Data(bytes)
     }
 
-    /// Receiver's commitment sent in `CASHU_PAYMENT_OFFER` before learning the payer's nonce.
-    static func commitment(handshakeHash: Data, requestId: String, receiverNonce: Data) -> Data {
+    /// Payer's commitment sent in `CASHU_PAYMENT_SELECT` before learning the receiver's nonce.
+    static func commitment(handshakeHash: Data, requestId: String, payerNonce: Data) -> Data {
         precondition(handshakeHash.count == 32, "Handshake hash must be 32 bytes.")
-        precondition(receiverNonce.count == nonceSizeBytes, "Receiver nonce must be 32 bytes.")
+        precondition(payerNonce.count == nonceSizeBytes, "Payer nonce must be 32 bytes.")
         var hasher = SHA256()
         hasher.update(data: commitDomainV2)
         hasher.update(data: handshakeHash)
-        hasher.update(data: receiverNonce)
+        hasher.update(data: payerNonce)
         hasher.update(data: Data(requestId.utf8))
         return Data(hasher.finalize())
     }
@@ -323,16 +324,16 @@ enum NearbyEmojiCode {
         _ expectedCommitment: Data,
         handshakeHash: Data,
         requestId: String,
-        receiverNonce: Data
+        payerNonce: Data
     ) -> Bool {
         guard expectedCommitment.count == commitmentSizeBytes,
               handshakeHash.count == 32,
-              receiverNonce.count == nonceSizeBytes
+              payerNonce.count == nonceSizeBytes
         else { return false }
         let computed = commitment(
             handshakeHash: handshakeHash,
             requestId: requestId,
-            receiverNonce: receiverNonce
+            payerNonce: payerNonce
         )
         var diff: UInt8 = 0
         for (a, b) in zip(expectedCommitment, computed) {

@@ -173,20 +173,14 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         XCTAssertEqual(PaymentVerifyStatus.started.rawValue, 0x01)
         XCTAssertEqual(PaymentVerifyStatus.matched.rawValue, 0x02)
         XCTAssertEqual(PaymentVerifyStatus.stopped.rawValue, 0x03)
-        XCTAssertEqual(PaymentVerifyStatus.reveal.rawValue, 0x04)
 
         let nonce = Data(repeating: 0x22, count: 32)
         for status in PaymentVerifyStatus.allCases {
-            let payload = CashuPaymentVerifyPayload(
-                requestId: "r1",
-                status: status,
-                nonce: status == .reveal ? nonce : nil
-            )
+            let payload = CashuPaymentVerifyPayload(requestId: "r1", status: status)
             XCTAssertEqual(CashuPaymentVerifyPayload.decode(try XCTUnwrap(payload.encode())), payload)
         }
         let startedWithNonce = CashuPaymentVerifyPayload(requestId: "r1", status: .started, nonce: nonce)
         XCTAssertEqual(CashuPaymentVerifyPayload.decode(try XCTUnwrap(startedWithNonce.encode())), startedWithNonce)
-        XCTAssertNil(CashuPaymentVerifyPayload(requestId: "r1", status: .reveal, nonce: nil).encode())
         XCTAssertNil(CashuPaymentVerifyPayload(requestId: "r1", status: .matched, nonce: nonce).encode())
         XCTAssertNil(CashuPaymentVerifyPayload(requestId: "r1", status: .stopped, nonce: nonce).encode())
 
@@ -201,7 +195,7 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         let reordered = Data([0x02, 0x01, 0x03, 0x01, 0x02, UInt8(ascii: "r"), UInt8(ascii: "1")])
         XCTAssertEqual(CashuPaymentVerifyPayload.decode(reordered), CashuPaymentVerifyPayload(requestId: "r1", status: .stopped))
 
-        // Unknown statuses, unknown TLVs, REVEAL without nonce, a wrong status/nonce length,
+        // Unknown statuses, unknown TLVs, a wrong status/nonce length,
         // a missing field or a truncated value make the payload invalid. No text travels.
         let id: [UInt8] = [0x01, 0x02, UInt8(ascii: "r"), UInt8(ascii: "1")]
         for badStatus: UInt8 in [0x00, 0x04, 0x05, 0x7F, 0xFF] {
@@ -215,6 +209,24 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         XCTAssertNil(CashuPaymentVerifyPayload.decode(Data([0x01, 0x05, UInt8(ascii: "r"), 0x02, 0x01, 0x01])))
         XCTAssertNil(CashuPaymentVerifyPayload.decode(Data([0x01, 0x01, UInt8(ascii: " "), 0x02, 0x01, 0x01])))
         XCTAssertNil(CashuPaymentVerifyPayload(requestId: "", status: .started).encode())
+    }
+
+    func testSelectCommitmentAndOfferNoncePayloadsRoundTrip() throws {
+        let commit = Data(repeating: 0x17, count: 32)
+        let select = CashuPaymentSelectPayload(requestId: "r1", sasCommit: commit)
+        XCTAssertEqual(CashuPaymentSelectPayload.decode(try XCTUnwrap(select.encode())), select)
+        XCTAssertNil(CashuPaymentSelectPayload(requestId: "r1", sasCommit: Data(repeating: 0x17, count: 16)).encode())
+
+        let receiverNonce = Data(repeating: 0x29, count: 32)
+        let offer = CashuPaymentOfferPayload(requestId: "r1", encodedRequest: "creqAabc", receiverNonce: receiverNonce)
+        XCTAssertEqual(CashuPaymentOfferPayload.decode(try XCTUnwrap(offer.encode())), offer)
+        XCTAssertNil(
+            CashuPaymentOfferPayload(
+                requestId: "r1",
+                encodedRequest: "creqAabc",
+                receiverNonce: Data(repeating: 0x29, count: 16)
+            ).encode()
+        )
     }
 
     func testBothEndsOfANoiseHandshakeShareTheHandshakeHashAndEmojis() throws {
