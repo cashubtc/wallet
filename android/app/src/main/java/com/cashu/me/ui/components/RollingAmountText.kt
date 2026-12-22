@@ -153,12 +153,21 @@ private class AmountTransition(
      */
     val interrupted: Interrupted? = null,
     /**
-     * A change still running when this roll began. The roll draws it wherever it
+     * A roll still running when this one began. This one draws it wherever it
      * would draw [from], so a second value landing mid-roll turns only its own
-     * digits and the rest finish what they were doing.
+     * digits and the rest finish what they were doing. Only a roll whose digits
+     * stand still can be cut up by digit like that; see [canStayUnderway].
      */
     val underway: AmountTransition? = null,
 )
+
+/**
+ * Whether another roll can start on top. A change that is sliding or cross-fading
+ * has its glyphs away from where they settle, so cutting it at the settled digits
+ * would slice through them.
+ */
+private val AmountTransition.canStayUnderway: Boolean
+    get() = interrupted == null && (change as? AmountChange.Roll)?.plan?.keepsLength == true
 
 private class Interrupted(val transition: AmountTransition, val progress: Float)
 
@@ -206,7 +215,7 @@ private class DigitRollState(private val scope: CoroutineScope) {
         if (typed && wholeLines && startTyped(from, to)) return
         val plan = digitRollPlan(from.layoutInput.text.text, to.layoutInput.text.text)
         val current = transition?.takeIf { it.progress.value < 1f }
-        if (plan != null && sameLine) {
+        if (plan != null && sameLine && (current == null || current.canStayUnderway)) {
             val clock = RollClock(rolls = plan.pieces.count { it is DigitRollPiece.Roll })
             run(
                 AmountTransition(

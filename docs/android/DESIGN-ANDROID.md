@@ -231,7 +231,8 @@ like a port, make the Android-native choice instead.
   - *An amount that takes a new value while on screen* (`rollDigits = true`): only
     the digits that changed roll, up as it grows and down as it shrinks, one after
     another from the left, 80ms apart and never more than 240ms in all. A second
-    value landing mid-roll turns only its own digits; the rest finish. Home's
+    value landing mid-roll turns only its own digits and the rest finish, unless
+    the amount is changing length, which fades. Home's
     balance and fiat line, amounts under a price flip, receipts, deposits, History
     and request rows, and the request page's Amount and Total received.
   - *Everything else* cross-fades (`quietSpec()`): hiding the balance, a flip
