@@ -94,11 +94,6 @@ struct AddMintFormView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
 
-            if let errorMessage {
-                InlineNotice(message: errorMessage, severity: .error)
-                    .padding(.top, 12)
-            }
-
             HStack(spacing: 12) {
                 Button("Paste", action: pasteFromClipboard)
                     .flatSheetSecondaryButton()
@@ -116,6 +111,22 @@ struct AddMintFormView: View {
                 .accessibilityIdentifier("mints-add-submit-button")
             }
             .padding(.top, 24)
+
+            // Under the buttons: a failed add answers the tap on Add mint, and
+            // arriving here it moves neither button. Two lines are held for it
+            // from the first frame, enough for this form's messages at the
+            // usual text sizes, so the content-fit sheet keeps its height and
+            // nothing above the notice moves when it appears.
+            ZStack(alignment: .topLeading) {
+                Text(verbatim: "Reserved\nReserved")
+                    .font(.subheadline)
+                    .hidden()
+                    .accessibilityHidden(true)
+                if let errorMessage {
+                    InlineNotice(message: errorMessage, severity: .error)
+                }
+            }
+            .padding(.top, 12)
 
         }
         .padding(.horizontal, 20)
@@ -174,13 +185,17 @@ struct AddMintFormView: View {
         let candidates = raw.components(separatedBy: separators).filter { !$0.isEmpty }
         for rawCandidate in candidates {
             var candidate = rawCandidate.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-            if !candidate.hasPrefix("http://") && !candidate.hasPrefix("https://") {
+            if let scheme = RestoreFlowState.explicitScheme(in: candidate) {
+                guard scheme == "http" || scheme == "https" else { continue }
+            } else {
                 candidate = "https://" + candidate
             }
             if candidate.hasSuffix("/") {
                 candidate = String(candidate.dropLast())
             }
-            if let url = URL(string: candidate), url.host != nil {
+            if let url = URL(string: candidate),
+               let host = url.host,
+               !MintURLIdentity.isMistypedSchemeHost(host) {
                 return candidate
             }
         }
@@ -194,11 +209,16 @@ struct AddMintSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var contentHeight: CGFloat = 0
+    @State private var presence = SheetPresence()
 
     var body: some View {
+        let presence = self.presence
+        let dismiss = self.dismiss
         NavigationStack {
             AddMintFormView(
-                onAdded: { dismiss() },
+                // An add that finishes after the sheet was swiped away must not
+                // close the Add mint sheet opened again since.
+                onAdded: { if presence.isShown { dismiss() } },
                 onHeightChange: { contentHeight = $0 }
             )
         }
@@ -206,6 +226,7 @@ struct AddMintSheet: View {
         .contentFitDetent(contentHeight, estimate: 260)
         .presentationDragIndicator(.visible)
         .compactBottomSheetSurface()
+        .onDisappear { presence.isShown = false }
     }
 }
 

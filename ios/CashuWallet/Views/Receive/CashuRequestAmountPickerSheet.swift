@@ -26,9 +26,7 @@ struct CashuRequestAmountPickerSheet: View {
         // round-trips exactly — sats convert to the current display flip, other
         // units seed their minor-unit entry string directly.
         if unit.lowercased() == "sat" {
-            let entry: AmountDisplayPrimary =
-                (SettingsManager.shared.amountDisplayPrimary == .fiat && PriceService.shared.btcPriceUSD > 0)
-                    ? .fiat : .sats
+            let entry = PriceService.shared.entryUnit(preferred: SettingsManager.shared.amountDisplayPrimary)
             let seed = currentAmount.map {
                 AmountFormatter.entryConverted(raw: String($0), from: .sats, to: entry)
             } ?? ""
@@ -50,7 +48,7 @@ struct CashuRequestAmountPickerSheet: View {
     /// a price is loaded, else sats (mirrors `CurrencyAmountDisplay.effectivePrimary`).
     /// Unused for non-sat requests, which enter directly in their own unit.
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     /// The typed amount in the request's base units — sats for a sat request

@@ -147,6 +147,20 @@ extension CashuTextRole {
         minimumScaleFactor: 1
     )
 
+    /// `amountRow` in a row stacked at the accessibility sizes, where a
+    /// nine-digit amount has a line to itself and can still outrun it. It
+    /// scales down rather than being cut short, so it goes without the digit
+    /// transition (see `amountRow`): apply it with `cashuText`, not
+    /// `cashuAmount`.
+    static let amountRowFitted = CashuTextRole(
+        size: .style(.body),
+        weight: .medium,
+        trackingKey: \.amountRow,
+        isNumeric: true,
+        lineLimit: 1,
+        minimumScaleFactor: 0.5
+    )
+
     /// Keypad digits — same family and the same tabular treatment as the number
     /// they produce, so key labels don't shift width as digits change.
     static let numberPadKey = CashuTextRole(size: .style(.title), isNumeric: true)
@@ -265,5 +279,11 @@ extension View {
     /// Money. Pass the underlying numeric value so the digits roll on change.
     func cashuAmount(_ role: CashuTextRole, value: Double?) -> some View {
         modifier(CashuTextModifier(role: role, numericValue: value))
+    }
+
+    /// Only the digit roll, for money set in a shared row's own type (a
+    /// detail row's value). Nil leaves the text as it is.
+    func rollsDigits(of value: Double?) -> some View {
+        modifier(NumericTransitionModifier(value: value))
     }
 }

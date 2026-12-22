@@ -26,15 +26,18 @@ extension WalletManager {
         force: Bool = false,
         observingQuoteID: String? = nil
     ) async -> MintQuoteReconciliationResult? {
+        var shouldObserveOnchain = false
+        let result: MintQuoteReconciliationResult?
         do {
-            return try await operationCoordinator.perform(
+            result = try await operationCoordinator.perform(
                 kind: .mintQuote,
                 resourceID: quoteId
             ) {
                 guard let result = await self.reconcileMintQuoteAssumingLease(quoteId: quoteId, force: force) else {
                     await self.loadTransactionsAssumingWalletOperationLease(
-                        observingQuoteID: observingQuoteID
+                        includeRemoteObservations: false
                     )
+                    shouldObserveOnchain = observingQuoteID != nil
                     return nil
                 }
                 // A previous status observer may already have recovered the
@@ -47,14 +50,20 @@ extension WalletManager {
                     result: result
                 ) {
                     await self.loadTransactionsAssumingWalletOperationLease(
-                        observingQuoteID: observingQuoteID
+                        includeRemoteObservations: false
                     )
+                    shouldObserveOnchain = observingQuoteID != nil && result.quote.paymentMethod == .onchain
                 }
                 return result
             }
         } catch {
             return nil
         }
+
+        if shouldObserveOnchain, let observingQuoteID {
+            await refreshOnchainDepositObservations(observingQuoteID: observingQuoteID)
+        }
+        return result
     }
 
     /// Skip full SQLite + UserDefaults history rebuilds on unchanged unpaid
@@ -147,6 +156,23 @@ extension WalletManager {
         pendingQuotePollTask = nil
     }
 
+    struct MintQuoteSweepRefreshDecision: Equatable {
+        let shouldRefreshBalance: Bool
+        let shouldReloadTransactions: Bool
+    }
+
+    nonisolated static func sweepRefreshDecision(
+        force: Bool,
+        mintedAny: Bool,
+        recoveredAny: Bool,
+        selectedQuoteCount: Int
+    ) -> MintQuoteSweepRefreshDecision {
+        MintQuoteSweepRefreshDecision(
+            shouldRefreshBalance: force || mintedAny || recoveredAny,
+            shouldReloadTransactions: force || mintedAny || recoveredAny || selectedQuoteCount > 0
+        )
+    }
+
     /// Check every persisted, reconcilable quote and mint its outstanding
     /// counter delta. CDK keeps every BOLT12 quote in this list permanently,
     /// including fully-issued reusable offers, so later payments are still
@@ -156,29 +182,48 @@ extension WalletManager {
     func syncPendingMintQuotes(force: Bool = false) async {
         guard force || !focusedMintQuoteMonitor.isActive else { return }
         if force {
-            do {
-                try await operationCoordinator.perform(kind: .quotePoll) {
-                    await self.mintUnissuedQuotesAcrossWallets(force: true)
+            // Run in an unstructured task so SwiftUI `.refreshable` cancellation
+            // cannot abort a mid-flight mint before balance & history refresh.
+            let task = Task { @MainActor [weak self] in
+                guard let self else { return }
+                var shouldObserveOnchain = false
+                do {
+                    shouldObserveOnchain = try await self.operationCoordinator.perform(kind: .quotePoll) {
+                        await self.mintUnissuedQuotesAcrossWallets(force: true)
+                    }
+                } catch {
+                    // Best-effort: coordinator may reject if the wallet is shutting down.
                 }
-            } catch {
-                // Explicit refresh cancellation is expected when its view exits.
+                if shouldObserveOnchain {
+                    await self.refreshOnchainDepositObservations()
+                }
             }
+            await task.value
             return
         }
 
+        var shouldObserveOnchain = false
         do {
             try await operationCoordinator.performIfIdle(kind: .quotePoll) {
-                await self.mintUnissuedQuotesAcrossWallets(force: false)
+                shouldObserveOnchain = await self.mintUnissuedQuotesAcrossWallets(force: false)
             }
         } catch {
             // Passive maintenance is best effort and will run again next tick.
         }
+        if shouldObserveOnchain {
+            await refreshOnchainDepositObservations()
+        }
     }
 
-    private func mintUnissuedQuotesAcrossWallets(force: Bool) async {
-        guard walletRepository != nil else { return }
-        guard force || !focusedMintQuoteMonitor.isActive else { return }
+    private func mintUnissuedQuotesAcrossWallets(force: Bool) async -> Bool {
+        guard walletRepository != nil else { return false }
+        guard force || !focusedMintQuoteMonitor.isActive else { return false }
         lastMintQuoteSyncAt = Date()
+
+        var recoveredAny = false
+        if force {
+            recoveredAny = await recoverIncompleteSagasAssumingWalletOperationLease()
+        }
 
         await failEndedMintTransfersAssumingWalletOperationLease()
         let transfers = walletStore.loadMintTransfers()
@@ -215,7 +260,7 @@ extension WalletManager {
         // the user confirms.
         quoteIDs.subtract(transfers.draftMintQuoteIDs)
 
-        guard force || !focusedMintQuoteMonitor.isActive else { return }
+        guard force || !focusedMintQuoteMonitor.isActive else { return false }
         let selection = MintQuoteSchedulePolicy.select(
             quoteIDs: quoteIDs,
             existing: walletStore.loadMintQuoteSchedules(),
@@ -224,11 +269,10 @@ extension WalletManager {
             reopenedQuoteIDs: reopenedQuoteIDs
         )
         walletStore.saveMintQuoteSchedules(selection.records)
-        guard !selection.quoteIDs.isEmpty else { return }
 
         var mintedAny = false
         for quoteID in selection.quoteIDs {
-            guard !Task.isCancelled else { break }
+            if !force && Task.isCancelled { break }
             guard force || !focusedMintQuoteMonitor.isActive else { break }
             guard let result = await reconcileMintQuoteAssumingLease(quoteId: quoteID, force: force) else { continue }
             if result.newlyIssued > 0 {
@@ -246,13 +290,23 @@ extension WalletManager {
             if await operationCoordinator.hasWaitingUserOperation() { break }
         }
 
-        if mintedAny {
+        let decision = Self.sweepRefreshDecision(
+            force: force,
+            mintedAny: mintedAny,
+            recoveredAny: recoveredAny,
+            selectedQuoteCount: selection.quoteIDs.count
+        )
+
+        if decision.shouldRefreshBalance {
             await refreshBalanceAssumingWalletOperationLease()
         }
 
-        await loadTransactionsAssumingWalletOperationLease(
-            includeRemoteObservations: !focusedMintQuoteMonitor.isActive
-        )
+        if decision.shouldReloadTransactions {
+            await loadTransactionsAssumingWalletOperationLease(
+                includeRemoteObservations: false
+            )
+        }
+        return decision.shouldReloadTransactions && !focusedMintQuoteMonitor.isActive
     }
 
     /// Check → mint → verify one quote while the wallet operation lane is held.
@@ -339,12 +393,37 @@ extension WalletManager {
         do {
             try await operationCoordinator.perform(kind: .history) {
                 await self.loadTransactionsAssumingWalletOperationLease(
-                    includeRemoteObservations: includeRemoteObservations
+                    includeRemoteObservations: false
                 )
             }
         } catch {
             // History refresh is best effort and may be cancelled with its view.
+            return
         }
+        if includeRemoteObservations {
+            await refreshOnchainDepositObservations()
+        }
+    }
+
+    /// Observe unissued on-chain deposit addresses against the block explorer
+    /// without holding the wallet operation lane across network I/O. Reloads
+    /// local history only when a sighting or txid changed.
+    func refreshOnchainDepositObservations(observingQuoteID: String? = nil) async {
+        guard walletRepository != nil, db != nil else { return }
+        let candidates: [TransactionService.OnchainObservationCandidate]
+        do {
+            candidates = try await operationCoordinator.perform(kind: .history) {
+                await self.transactionService.unissuedOnchainQuoteCandidates(
+                    observingQuoteID: observingQuoteID
+                )
+            }
+        } catch {
+            return
+        }
+        guard !candidates.isEmpty, !Task.isCancelled else { return }
+        let changed = await transactionService.observeOnchainCandidates(candidates)
+        guard changed, !Task.isCancelled else { return }
+        await loadTransactions(includeRemoteObservations: false)
     }
 
     /// Internal form for workflows that already own the repository lease.
@@ -374,7 +453,7 @@ extension WalletManager {
 
         for tx in transactionService.transactions where tx.type == .incoming {
             guard let quoteId = tx.quoteId, ownedQuoteIds.contains(quoteId) else { continue }
-            store.attachPayment(quoteId: quoteId, transactionId: tx.id, amount: tx.amount)
+            store.attachPayment(quoteId: quoteId, transactionId: tx.id, amount: tx.amount, mintUrl: tx.mintUrl)
         }
     }
 

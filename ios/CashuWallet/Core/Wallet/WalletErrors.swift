@@ -18,6 +18,10 @@ struct WalletMessage {
     /// The payment left the wallet but the mint hasn't confirmed its outcome, so
     /// the funds are held rather than lost. The UI shows a waiting face, not a failure.
     var awaitsMintConfirmation = false
+    /// The payment failed and the mint returned the funds, so the failure face
+    /// offers Done beside Try Again: the money is safe, and leaving is as
+    /// reasonable as retrying on a fresh quote.
+    var fundsReturned = false
 
     /// The {what broke} sentence alone, for a slot that holds one line. The
     /// whole text when there is no second sentence.
@@ -41,6 +45,13 @@ struct WalletMessage {
     func awaitingMintConfirmation() -> WalletMessage {
         var message = self
         message.awaitsMintConfirmation = true
+        return message
+    }
+
+    /// Mark this message as a failed payment whose funds are back in the wallet.
+    func returnedFunds() -> WalletMessage {
+        var message = self
+        message.fundsReturned = true
         return message
     }
 }
@@ -109,7 +120,11 @@ enum WalletErrorMessage {
         if let meltRecoveryError = error as? MeltPaymentRecoveryError {
             switch meltRecoveryError {
             case .compensated:
-                return .error("The payment did not complete. Create a fresh quote and try again.")
+                // One face on both apps: a failure (red, Payment Failed),
+                // saying plainly that nothing was lost. Try Again fetches a
+                // fresh quote; the old one is never sent again.
+                return .error("The payment didn't go through, and your funds are back in your wallet.")
+                    .returnedFunds()
             case .unresolved:
                 return .caution("The mint hasn't confirmed this payment yet. Your funds are held until it's paid or refunded.")
                     .terminal()

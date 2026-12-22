@@ -15,6 +15,11 @@ struct TransactionAmountColumn: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let transaction: WalletTransaction
+    /// The row is stacked (the accessibility sizes): the amount sits under
+    /// the time, at the start, and scales down rather than being cut short.
+    var isStacked = false
+
+    private var alignment: HorizontalAlignment { isStacked ? .leading : .trailing }
 
     @ObservedObject var settings: SettingsManager = .shared
     @ObservedObject var priceService: PriceService = .shared
@@ -30,8 +35,8 @@ struct TransactionAmountColumn: View {
 
     private var amountStack: some View {
         let display = amountDisplay
-        return ZStack(alignment: .trailing) {
-            VStack(alignment: .trailing, spacing: 2) {
+        return ZStack(alignment: Alignment(horizontal: alignment, vertical: .center)) {
+            VStack(alignment: alignment, spacing: 2) {
                 // The Row rung of the amount ladder. It carries the tabular figures,
                 // the line limit, the digit transition and the deliberate absence of
                 // autoscale — see `CashuTextRole.amountRow`, which documents why
@@ -40,6 +45,11 @@ struct TransactionAmountColumn: View {
                     if settings.hideBalances {
                         HiddenDigitsText(role: .amountRow)
                             .cashuText(.amountRow)
+                    } else if isStacked {
+                        // No digit roll here: it can't share a Text with
+                        // scaling (`CashuTextRole.amountRowFitted`).
+                        Text(amountSign + display.primary)
+                            .cashuText(.amountRowFitted)
                     } else {
                         Text(amountSign + display.primary)
                             .cashuAmount(.amountRow, value: Double(transaction.amount))
@@ -51,6 +61,8 @@ struct TransactionAmountColumn: View {
                     Text(settings.hideBalances ? AmountFormatter.hiddenDigits : secondaryAmount)
                         .font(.subheadline)
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(isStacked ? 0.5 : 1)
                         .foregroundStyle(.secondary)
                         .opacity(settings.hideBalances ? 0 : 1)
                 }

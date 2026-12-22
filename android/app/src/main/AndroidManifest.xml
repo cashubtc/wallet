@@ -6,9 +6,26 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <uses-feature
         android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
         android:required="false" />
     <uses-feature
         android:name="android.hardware.nfc"
@@ -38,14 +55,18 @@
              as a configuration update instead of recreating the activity, so an
              open payment sheet keeps its step, draft and in-flight work (as iOS
              does across Dynamic Type changes). Theme and locale still recreate:
-             system bar styling and amount formatting read them once. -->
+             system bar styling and amount formatting read them once.
+             adjustResize: the keyboard reaches Compose as an inset that each
+             screen pads for. Left unset, Android panned the whole window up,
+             sliding the top bar under the status bar. -->
         <activity
             android:name=".App.MainActivity"
             android:configChanges="fontScale|fontWeightAdjustment|density|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.CashuWallet.Splash">
+            android:theme="@style/Theme.CashuWallet.Splash"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

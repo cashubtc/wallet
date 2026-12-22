@@ -72,6 +72,23 @@ internal fun CashuRequestFeeEstimate.amountEntryPresentation(
         else -> presentation(formatAmount)
     }
 
+/**
+ * The review's Fee row, or null for no row. A route that funds or adds a mint
+ * first pays a Lightning fee whose reserve is only known once the transfer is
+ * quoted, so it names that fee as iOS's review does, never "Unavailable".
+ * While the estimate loads the row holds its skeleton, so an unknown fee never
+ * reads as no fee. Only a fee known to be zero has no row: it closes once the
+ * estimate says so.
+ */
+internal fun CashuRequestFeeEstimate.reviewPresentation(
+    usesNetworkRoute: Boolean,
+    formatAmount: (Long) -> String,
+): CashuRequestFeePresentation? = when {
+    usesNetworkRoute -> CashuRequestFeePresentation(value = "Network fee")
+    this is CashuRequestFeeEstimate.NoFee -> null
+    else -> presentation(formatAmount)
+}
+
 internal suspend fun resolveCashuRequestFeeEstimate(
     key: CashuRequestFeeEstimateKey,
     estimate: suspend (amountSats: Long, mintUrl: String) -> Long,

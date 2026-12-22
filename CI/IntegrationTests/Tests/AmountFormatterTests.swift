@@ -130,16 +130,15 @@ final class AmountFormatterTests: XCTestCase {
         }
     }
 
-    /// Guards the one place the two conventions could diverge: a unit *word*
-    /// joins with a space, a trailing currency *symbol* joins without one. Every
-    /// currency the app offers is prefix-positioned under the pinned POSIX
-    /// locale, so this holds today — and fails loudly if that ever changes.
+    /// The region decides the spacing between symbol and number ("CHF 60.00",
+    /// "60,00 €"), which the lockup sets with its own gap, so the split must
+    /// match the full string up to whitespace for every currency offered.
     func testFiatPartsJoinMatchesFiat() {
         for code in SettingsManager.supportedFiatCurrencies {
             for amount in [0.0, 0.01, 60.0, 1_234.56] {
                 XCTAssertEqual(
-                    AmountFormatter.fiatParts(amount, currencyCode: code).joined,
-                    AmountFormatter.fiat(amount, currencyCode: code),
+                    AmountFormatter.fiatParts(amount, currencyCode: code).joined.filter { !$0.isWhitespace },
+                    AmountFormatter.fiat(amount, currencyCode: code).filter { !$0.isWhitespace },
                     "split diverged from fiat(\(amount), currencyCode: \(code))"
                 )
             }

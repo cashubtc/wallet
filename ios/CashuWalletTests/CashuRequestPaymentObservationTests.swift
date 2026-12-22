@@ -155,3 +155,136 @@ final class ReusableMintPaymentObservationTests: XCTestCase {
         XCTAssertEqual(observation.newlyIssuedAmount(28), 21)
     }
 }
+
+final class CashuRequestReceiptMintTests: XCTestCase {
+    private let mints = [
+        MintInfo(url: "https://first.example", name: "First Mint", isActive: true, balance: 0),
+        MintInfo(url: "https://second.example", name: "Second Mint", isActive: true, balance: 0),
+    ]
+
+    private func transaction(id: String, mintUrl: String?) -> WalletTransaction {
+        var tx = WalletTransaction(
+            id: id, amount: 21, type: .incoming, kind: .ecash,
+            date: Date(), memo: nil, status: .completed
+        )
+        tx.mintUrl = mintUrl
+        return tx
+    }
+
+    private func payment(_ id: String = "paid", mintUrl: String? = nil) -> CashuRequestPayment {
+        CashuRequestPayment(transactionId: id, amount: 21, receivedAt: Date(), mintUrl: mintUrl)
+    }
+
+    func testNamesTheMintRecordedOnThePaymentBeforeTransactionsLoad() {
+        let name = CashuRequestReceiptMint.displayName(
+            payment: payment("nostr-event-id", mintUrl: "https://second.example/"),
+            requestMints: [],
+            transactions: [],
+            mints: mints
+        )
+        XCTAssertEqual(name, "Second Mint", "A payment recorded under an event id still names its mint")
+    }
+
+    func testPaymentMintWinsOverTransactionAndRequestMints() {
+        let name = CashuRequestReceiptMint.displayName(
+            payment: payment(mintUrl: "https://second.example"),
+            requestMints: ["https://first.example"],
+            transactions: [transaction(id: "paid", mintUrl: "https://first.example")],
+            mints: mints
+        )
+        XCTAssertEqual(name, "Second Mint")
+    }
+
+    func testNamesTheMintThePaymentWasCreditedTo() {
+        let name = CashuRequestReceiptMint.displayName(
+            payment: payment(),
+            requestMints: ["https://first.example", "https://second.example"],
+            transactions: [transaction(id: "paid", mintUrl: "https://second.example")],
+            mints: mints
+        )
+        XCTAssertEqual(name, "Second Mint", "A multi-mint request must not name its first mint")
+    }
+
+    func testCreditedMintOutsideTheWalletShowsItsHost() {
+        let name = CashuRequestReceiptMint.displayName(
+            payment: payment(),
+            requestMints: [],
+            transactions: [transaction(id: "paid", mintUrl: "https://unknown.example/")],
+            mints: mints
+        )
+        XCTAssertEqual(name, "unknown.example")
+    }
+
+    func testFallsBackToTheRequestsOnlyMintBeforeTheTransactionLoads() {
+        let name = CashuRequestReceiptMint.displayName(
+            payment: payment(),
+            requestMints: ["https://first.example"],
+            transactions: [],
+            mints: mints
+        )
+        XCTAssertEqual(name, "First Mint")
+    }
+
+    func testBlankMintUrlsCountAsUnknown() {
+        XCTAssertEqual(CashuRequestReceiptMint.displayName(
+            payment: payment(mintUrl: "  "),
+            requestMints: ["https://first.example"],
+            transactions: [transaction(id: "paid", mintUrl: "")],
+            mints: mints
+        ), "First Mint", "Blank URLs fall through to the next source")
+        XCTAssertNil(CashuRequestReceiptMint.displayName(
+            payment: payment(mintUrl: ""),
+            requestMints: [" "],
+            transactions: [transaction(id: "paid", mintUrl: "\n")],
+            mints: mints
+        ), "A blank mint must hide the row, not show an empty value")
+    }
+
+    func testOmitsTheRowWhenTheCreditedMintIsUnknown() {
+        XCTAssertNil(CashuRequestReceiptMint.displayName(
+            payment: payment(),
+            requestMints: [],
+            transactions: [],
+            mints: mints
+        ), "An unlocked request must not show \"Any mint\" on a receipt")
+        XCTAssertNil(CashuRequestReceiptMint.displayName(
+            payment: payment(),
+            requestMints: ["https://first.example", "https://second.example"],
+            transactions: [transaction(id: "other", mintUrl: "https://first.example")],
+            mints: mints
+        ))
+    }
+
+    func testPaymentsStoredWithoutAMintStillDecode() throws {
+        let legacy = Data(#"{"transactionId":"old","amount":21,"receivedAt":0}"#.utf8)
+        let decoded = try JSONDecoder().decode(CashuRequestPayment.self, from: legacy)
+        XCTAssertEqual(decoded.transactionId, "old")
+        XCTAssertNil(decoded.mintUrl)
+
+        let recorded = CashuRequestPayment(
+            transactionId: "new", amount: 21, receivedAt: Date(timeIntervalSince1970: 0),
+            mintUrl: "https://second.example"
+        )
+        let roundTrip = try JSONDecoder().decode(
+            CashuRequestPayment.self, from: JSONEncoder().encode(recorded)
+        )
+        XCTAssertEqual(roundTrip, recorded)
+    }
+
+    @MainActor
+    func testStoreRecordsTheMintOnAttach() {
+        let suite = "CashuRequestReceiptMintTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CashuRequestStore(userDefaults: defaults)
+        let request = store.createNew(id: "mint-request", encoded: "creqAmint")
+        store.attachPayment(
+            requestId: request.id, transactionId: "event", amount: 21, mintUrl: "https://second.example"
+        )
+        let reopened = CashuRequestStore(userDefaults: defaults)
+        XCTAssertEqual(
+            reopened.request(withId: request.id)?.receivedPayments.first?.mintUrl,
+            "https://second.example"
+        )
+    }
+}

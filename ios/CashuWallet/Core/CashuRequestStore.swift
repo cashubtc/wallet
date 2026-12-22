@@ -184,23 +184,23 @@ class CashuRequestStore: ObservableObject {
         return requests[index]
     }
 
-    func attachPayment(requestId: String, transactionId: String, amount: UInt64) {
+    func attachPayment(requestId: String, transactionId: String, amount: UInt64, mintUrl: String? = nil) {
         guard let index = requests.firstIndex(where: { $0.id == requestId }) else { return }
-        attachPayment(at: index, transactionId: transactionId, amount: amount)
+        attachPayment(at: index, transactionId: transactionId, amount: amount, mintUrl: mintUrl)
     }
 
     /// Attach an incoming CDK transaction to the intent backing its mint quote
     /// (Lightning / on-chain rails). No-op when no intent owns the quote, so an
     /// out-of-band receive still renders as its own plain timeline row.
-    func attachPayment(quoteId: String, transactionId: String, amount: UInt64) {
+    func attachPayment(quoteId: String, transactionId: String, amount: UInt64, mintUrl: String? = nil) {
         guard let index = requests.firstIndex(where: { $0.quoteId == quoteId }) else { return }
-        attachPayment(at: index, transactionId: transactionId, amount: amount)
+        attachPayment(at: index, transactionId: transactionId, amount: amount, mintUrl: mintUrl)
     }
 
-    private func attachPayment(at index: Int, transactionId: String, amount: UInt64) {
+    private func attachPayment(at index: Int, transactionId: String, amount: UInt64, mintUrl: String?) {
         guard !requests[index].receivedPayments.contains(where: { $0.transactionId == transactionId }) else { return }
         requests[index].receivedPayments.append(
-            CashuRequestPayment(transactionId: transactionId, amount: amount, receivedAt: Date())
+            CashuRequestPayment(transactionId: transactionId, amount: amount, receivedAt: Date(), mintUrl: mintUrl)
         )
         persist()
     }

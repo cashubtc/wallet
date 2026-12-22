@@ -4,8 +4,9 @@ import com.cashu.me.Models.MintUrlIdentity
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.ui.send.PendingSendRecoveryContent
 
-import com.cashu.me.ui.components.PendingTokenClaimNotice
-import android.content.ClipData
+import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.DetailRowGroup
+import com.cashu.me.ui.components.detailNote
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -24,37 +24,33 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.cashu.me.ui.components.OnchainDepositProgress
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayText
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.PendingTokenClaimCheckResult
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.OnchainExplorer
@@ -80,9 +76,6 @@ import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.InspectorRowStyle
-import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.LocalConfirmationToastController
-import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.PaymentDetailContent
 import com.cashu.me.ui.components.QrCard
@@ -90,12 +83,12 @@ import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.openInBrowser
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.LeadingLabel
-import com.cashu.me.ui.theme.atSize
-import com.cashu.me.ui.theme.withMonoDigits
 import com.cashu.me.ui.testing.UiTestTags
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Text
+import com.cashu.me.ui.components.rememberCopyAction
+import com.cashu.me.ui.components.rememberAccessibilityAnnouncer
+import com.cashu.me.ui.components.spokenText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Content-fitting bottom sheet for any transaction, settled or live. Every
@@ -125,10 +118,9 @@ fun TransactionReceiptSheet(
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
     val context = LocalContext.current
-    val clipboard = LocalClipboard.current
+    val copyAction = rememberCopyAction()
     val scope = rememberCoroutineScope()
     val formatter = remember { AmountFormatter() }
-    val confirmationToastController = LocalConfirmationToastController.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Pending mint-quote rows use id == quoteId; after mint CDK swaps in a new
@@ -150,6 +142,7 @@ fun TransactionReceiptSheet(
     var recoveringSend by remember { mutableStateOf(false) }
     var checkingClaim by remember(transaction.id) { mutableStateOf(false) }
     var showTechnicalDetails by remember(transaction.id) { mutableStateOf(false) }
+    val announce = rememberAccessibilityAnnouncer()
     var manualCheckResult: PendingTokenClaimCheckResult? by remember(transaction.id) {
         mutableStateOf(null)
     }
@@ -185,7 +178,8 @@ fun TransactionReceiptSheet(
     LaunchedEffect(current.mintUrl, pendingDeposit != null) {
         if (pendingDeposit != null) current.mintUrl?.let(walletManager::refreshOnchainConfirmations)
     }
-    val fields = remember(current, walletState.mints) {
+    val uses24HourClock = DateDisplay.systemUses24HourClock
+    val fields = remember(current, walletState.mints, uses24HourClock) {
         TransactionDisplay.detailFields(current) { com.cashu.me.Core.mintDisplayName(it, walletState.mints) }
             .filterNot { it.label == "Memo" }
             .filterNot { it.label == "Status" && current.isPendingOnchainDeposit && current.onchainDeposit?.isSeen == true }
@@ -208,20 +202,20 @@ fun TransactionReceiptSheet(
                 size = qrSize,
                 staticOnly = current.kind != TransactionKind.Ecash,
                 shareSubject = title,
-                confirmationMessage =
-                    "Copied ${TransactionDisplay.qrLabel(current).replaceFirstChar { it.lowercase() }}",
+                confirmationMessage = TransactionDisplay.qrCopiedMessage(current),
             )
             current.status == TransactionStatus.Completed -> Icon(
                 imageVector = Icons.Filled.CheckCircle,
                 contentDescription = "Completed",
                 tint = CashuTheme.colors.received,
-                modifier = Modifier.size(COMPLETED_RECEIPT_GLYPH_SIZE),
+                // iOS sets the receipt's check 16pt under the title.
+                modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(COMPLETED_RECEIPT_GLYPH_SIZE),
             )
-            current.status == TransactionStatus.Failed -> Icon(
+            current.showsFailure -> Icon(
                 imageVector = Icons.Filled.Cancel,
                 contentDescription = "Failed",
                 tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(FAILED_GLYPH_SIZE),
+                modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(FAILED_GLYPH_SIZE),
             )
             else -> Unit
         }
@@ -268,52 +262,48 @@ fun TransactionReceiptSheet(
                 }
             }
 
+            // The receipt's rows in one box, in the sheet's 16dp margins, then
+            // the notes about them under it.
             Column(modifier = Modifier.fillMaxWidth()) {
-                fields.forEach { field ->
-                    InspectorRow(
-                        style = InspectorRowStyle.History,
-                        label = field.label,
-                        value = field.value,
-                        valueMonospaced = field.label !in MintNameLabels &&
-                            (field.value.length > 24 || field.label in MonospacedLabels),
-                        onClick = field.copyValue?.let { full ->
-                            {
-                                scope.launch {
-                                    clipboard.setClipEntry(
-                                        ClipEntry(ClipData.newPlainText(field.label, full)),
-                                    )
-                                    confirmationToastController?.show(
-                                        copyConfirmationMessage(field.label),
-                                    )
+                DetailRowGroup {
+                    fields.forEach { field ->
+                        InspectorRow(
+                            style = InspectorRowStyle.History,
+                            label = field.label,
+                            value = field.value,
+                            valueMonospaced = field.label !in MintNameLabels &&
+                                (field.value.length > 24 || field.label in MonospacedLabels),
+                            onClick = field.copyValue?.let { full ->
+                                {
+                                    copyAction.copy(full, copyConfirmationMessage(field.label), label = field.label)
                                 }
-                            }
-                        },
-                        trailingIcon = field.copyValue?.let { Icons.Outlined.ContentCopy },
-                    )
-                    if (field.label == "Mint" && description != null) {
+                            },
+                            trailingIcon = field.copyValue?.let { Icons.Outlined.ContentCopy },
+                        )
+                        if (field.label == "Mint" && description != null) {
+                            DescriptionDetailRow(description, style = InspectorRowStyle.History)
+                        }
+                    }
+                    if (fields.none { it.label == "Mint" } && description != null) {
                         DescriptionDetailRow(description, style = InspectorRowStyle.History)
                     }
+                    // Explorer link joins the detail rows (iOS parity) —
+                    // it's reference material, not an action.
+                    if (explorerUrl != null) {
+                        ExplorerLinkRow(onClick = { context.openInBrowser(explorerUrl) }, style = InspectorRowStyle.History)
+                    }
+                    // Last row: the identifiers behind the payment (quote ID,
+                    // request, proof) open in a nested full-height sheet, like the
+                    // description reader (iOS parity).
+                    DisclosureRow(
+                        label = "Details",
+                        onClick = { showTechnicalDetails = true },
+                        modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
+                    )
                 }
-                if (fields.none { it.label == "Mint" } && description != null) {
-                    DescriptionDetailRow(description, style = InspectorRowStyle.History)
-                }
-                // Explorer link joins the detail rows (iOS parity) —
-                // it's reference material, not an action.
-                if (explorerUrl != null) {
-                    ExplorerLinkRow(onClick = { context.openInBrowser(explorerUrl) }, style = InspectorRowStyle.History)
-                }
-                // Last row: the identifiers behind the payment (quote ID,
-                // request, proof) open in a nested full-height sheet, like the
-                // description reader (iOS parity).
-                DisclosureRow(
-                    label = "Details",
-                    onClick = { showTechnicalDetails = true },
-                    modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
+                DetailNotes(
+                    notes = listOfNotNull(manualCheckResult.detailNote().takeIf { offersManualClaimCheck }),
                 )
-            }
-
-            if (offersManualClaimCheck) {
-                PendingTokenClaimNotice(manualCheckResult)
             }
         }
     }
@@ -350,14 +340,7 @@ fun TransactionReceiptSheet(
                         text = "Copy",
                         compact = true,
                         onClick = {
-                            scope.launch {
-                                clipboard.setClipEntry(
-                                    ClipEntry(ClipData.newPlainText(title, copyableContent)),
-                                )
-                                confirmationToastController?.show(
-                                    "Copied ${TransactionDisplay.qrLabel(current).replaceFirstChar { it.lowercase() }}",
-                                )
-                            }
+                            copyAction.copy(copyableContent, TransactionDisplay.qrCopiedMessage(current), label = title)
                         },
                         modifier = Modifier.semantics {
                             liveRegion = LiveRegionMode.Polite
@@ -378,12 +361,14 @@ fun TransactionReceiptSheet(
                         text = if (checkingClaim) "Checking…" else "Check Status",
                         onClick = {
                             checkingClaim = true
-                            manualCheckResult = null
+                            // The last result stays until the new one arrives.
                             scope.launch {
                                 try {
-                                    manualCheckResult = runPendingTokenClaimCheck {
+                                    val outcome = runPendingTokenClaimCheck {
                                         walletManager.checkPendingTokenStatus(current)
                                     }
+                                    if (outcome == manualCheckResult) outcome.spokenText()?.let(announce)
+                                    manualCheckResult = outcome
                                 } finally {
                                     checkingClaim = false
                                 }
@@ -414,6 +399,14 @@ fun TransactionReceiptSheet(
         onDismissRequest = { if (!recoveringSend) onDismissRequest() },
         sheetState = sheetState,
         sheetGesturesEnabled = !dismiss.isDismissing && !recoveringSend,
+        // While a check or reclaim runs, a tap above the sheet (or Back) slid
+        // it away without closing it: the refused close left an invisible
+        // sheet over Home, eating every tap and holding arrivals, until a
+        // second Back. Refuse it before the sheet moves, as the drag is.
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = !recoveringSend,
+            shouldDismissOnClickOutside = !recoveringSend,
+        ),
         onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         onShare = if (showsQr && qrContent != null) {
             { context.shareText(qrContent, subject = title) }
@@ -513,10 +506,8 @@ private fun HeroAmount(
         display.secondary?.let { secondary ->
             AmountText(
                 text = secondary,
-                style = MaterialTheme.typography.bodyLarge
-                    .atSize(18.sp, leading = LeadingLabel)
-                    .copy(fontWeight = FontWeight.Medium)
-                    .withMonoDigits(),
+                // iOS `.bodyEmphasis`: 17pt semibold.
+                style = CashuTheme.type.amountSecondary,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 animated = false,
             )
@@ -550,3 +541,4 @@ internal fun WalletTransaction.explorerUrl(): String? {
         OnchainExplorer.addressWebUrl(address = it, mintUrl = mintUrl)
     }
 }
+

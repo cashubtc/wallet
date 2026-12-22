@@ -86,7 +86,7 @@ struct TransactionDetailView: View {
         switch transaction.kind {
         case .ecash:     return "ecash token"
         case .lightning: return "payment request"
-        case .onchain:   return "bitcoin address"
+        case .onchain:   return "Bitcoin address"
         case .custom:    return "quote ID"
         }
     }
@@ -105,6 +105,9 @@ struct TransactionDetailView: View {
         ActivityDetailSheet(
             title: transaction.displayTitle(mints: walletManager.mints),
             contentHeight: contentHeight,
+            // The QR, amount, receipt rows and actions already fill most
+            // of the screen before the scroll view reports its natural size.
+            openingEstimate: showsQR && transaction.kind == .ecash ? 750 : nil,
             fitsContent: !usesAdaptiveQR,
             onShare: showsQR ? { showShareSheet = true } : nil
         ) {
@@ -231,57 +234,59 @@ struct TransactionDetailView: View {
                 .padding(.top, heroSlotIsEmpty ? 16 : 0)
             }
 
-            // Detail rows on canvas, led by Status + Date. Type is
-            // omitted — the nav title names it.
+            // Detail rows in their grouped box, led by Status + Date. Type
+            // is omitted — the nav title names it.
             let rows = detailRows
             let visibleDescription = transaction.descriptionHash == nil ? transaction.displayDescription : nil
+            // The notes stay with the rows they follow, not a block apart.
             VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    if let copyValue = row.copyValue {
-                        PaymentMetadataRow(label: row.label, value: row.value, layout: .history,
-                                           symbol: "doc.on.doc", hint: "Copies the \(row.label.lowercased()) to clipboard") {
-                            UIPasteboard.general.string = copyValue
-                            HapticFeedback.notification(.success)
-                            ConfirmationToast.show(copyConfirmationMessage(for: row.label))
+                DetailRowGroup {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        if let copyValue = row.copyValue {
+                            PaymentMetadataRow(label: row.label, value: row.value,
+                                               symbol: "doc.on.doc", hint: "Copies the \(row.label.lowercased()) to clipboard") {
+                                Clipboard.copy(copyValue, confirmation: copyConfirmationMessage(for: row.label))
+                            }
+                        } else {
+                            PaymentMetadataRow(label: row.label, value: row.value)
                         }
-                    } else {
-                        PaymentMetadataRow(label: row.label, value: row.value, layout: .history)
+                        if row.label == "Mint", let description = visibleDescription {
+                            DescriptionDetailRow(description: description)
+                        }
                     }
-                    if row.label == "Mint", let description = visibleDescription {
-                        DescriptionDetailRow(description: description, layout: .history)
+                    if !rows.contains(where: { $0.label == "Mint" }),
+                       let description = visibleDescription {
+                        DescriptionDetailRow(description: description)
+                    }
+                    if let explorerURL = onchainExplorerURL {
+                        PaymentExplorerLink(label: "View in block explorer", url: explorerURL)
+                    }
+                    PaymentDetailsButton {
+                        HapticFeedback.selection()
+                        showTechnicalDetails = true
                     }
                 }
-                if !rows.contains(where: { $0.label == "Mint" }),
-                   let description = visibleDescription {
-                    DescriptionDetailRow(description: description, layout: .history)
-                }
-                if let explorerURL = onchainExplorerURL {
-                    PaymentExplorerLink(label: "View in block explorer", url: explorerURL, layout: .history)
-                }
-                PaymentDetailsButton(layout: .history) {
-                    HapticFeedback.selection()
-                    showTechnicalDetails = true
-                }
-            }
-            .padding(.horizontal, 4)
-            .padding(.top, transaction.isUnfundedAddress && heroSlotIsEmpty ? 16 : 0)
+                .padding(.top, transaction.isUnfundedAddress && heroSlotIsEmpty ? 16 : 0)
 
-            if offersManualClaimCheck {
-                switch manualClaimCheckResult {
-                case .notClaimed:
-                    InlineNotice(
-                        message: "This token has not been claimed yet.",
-                        title: "Status checked",
-                        severity: .info
-                    )
-                case .failed(let message):
-                    InlineNotice(
-                        message: message.text,
-                        title: "Couldn't check status",
-                        severity: message.severity
-                    )
-                case .claimed, nil:
-                    EmptyView()
+                DetailNotes {
+                    if offersManualClaimCheck {
+                        switch manualClaimCheckResult {
+                        case .notClaimed:
+                            InlineNotice(
+                                message: "This token has not been claimed yet.",
+                                title: "Status checked",
+                                severity: .info
+                            )
+                        case .failed(let message):
+                            InlineNotice(
+                                message: message.text,
+                                title: "Couldn't check status",
+                                severity: message.severity
+                            )
+                        case .claimed, nil:
+                            EmptyView()
+                        }
+                    }
                 }
             }
         }
@@ -333,19 +338,22 @@ struct TransactionDetailView: View {
 
                 if transaction.kind == .ecash, transaction.type == .outgoing,
                    transaction.status == .pending, transaction.sagaId != nil, transaction.mintUrl != nil {
+                    // A way into the recovery screen, not this receipt's commit:
+                    // the quiet button, as Android draws it and as Copy and
+                    // Check Status sit beside it.
                     Button("Manage pending ecash") { showSendRecovery = true }
-                        .glassButton()
+                        .flatSheetSecondaryButton()
                         .accessibilityIdentifier("cashu.history.manage-pending-send")
                 }
                 if offersManualClaimCheck {
                     Button(action: { startManualClaimCheck() }) {
-                        if isCheckingClaim {
-                            ProgressView()
-                        } else {
-                            Text("Check Status")
-                        }
+                        // Holds the label's size while the spinner stands in,
+                        // so the buttons above don't move.
+                        LoadingButtonLabel(title: "Check Status", isLoading: isCheckingClaim)
                     }
-                    .glassButton()
+                    // A helper on a token already sent, quiet as on Send's
+                    // own token screen.
+                    .flatSheetSecondaryButton()
                     .disabled(isCheckingClaim)
                     .accessibilityIdentifier("cashu.history.check-token-status")
                     .accessibilityLabel(isCheckingClaim ? "Checking claim status" : "Check Status")
@@ -383,7 +391,7 @@ struct TransactionDetailView: View {
                 .foregroundStyle(.green)
                 .padding(.top, 16)
                 .accessibilityLabel("Completed")
-        } else if transaction.status == .failed {
+        } else if transaction.showsFailure {
             Image(systemName: "xmark.circle.fill")
                 .font(.statusGlyph)
                 .foregroundStyle(ErrorSeverity.error.foreground)
@@ -396,7 +404,8 @@ struct TransactionDetailView: View {
     /// an expired invoice — deliberately quiet, no glyph), so the amount gets top
     /// breathing room instead of butting against the nav bar.
     private var heroSlotIsEmpty: Bool {
-        !showsQR && transaction.isUnsettled
+        // A reclaimed send has no glyph either: it neither failed nor paid.
+        !showsQR && (transaction.isUnsettled || transaction.isReclaimedEcash)
     }
 
     /// The lifecycle word for the Status row. Direction/rail come from the nav
@@ -422,7 +431,7 @@ struct TransactionDetailView: View {
                 return stage
             }
             return "Pending"
-        case .failed:  return "Failed"
+        case .failed:  return transaction.isReclaimedEcash ? "Reclaimed" : "Failed"
         case .expired: return "Expired"
         }
     }
@@ -479,7 +488,7 @@ struct TransactionDetailView: View {
     }
 
     private var formattedNativeFee: String {
-        if isSatUnit { return "\(transaction.fee) sat" }
+        if isSatUnit { return AmountFormatter.sats(transaction.fee, useBitcoinSymbol: false) }
         return CurrencyAmount(
             value: transaction.fee,
             currency: CurrencyRegistry.currency(forMintUnit: transaction.unit)
@@ -504,9 +513,7 @@ struct TransactionDetailView: View {
     // MARK: - Actions
 
     private func copyContent(_ content: String) {
-        UIPasteboard.general.string = content
-        HapticFeedback.notification(.success)
-        ConfirmationToast.show("Copied \(qrContentAccessibilityLabel)")
+        Clipboard.copy(content, confirmation: "Copied \(qrContentAccessibilityLabel)")
     }
 
     private func copyConfirmationMessage(for label: String) -> String {
@@ -521,8 +528,11 @@ struct TransactionDetailView: View {
     private func startManualClaimCheck() {
         manualClaimCheckTask?.cancel()
         manualClaimCheckTask = Task {
+            // The last result stays on screen until the new one replaces it,
+            // so the line doesn't vanish and come back while the check runs.
+            // The answer is announced every time, so VoiceOver hears it even
+            // when the text is unchanged.
             isCheckingClaim = true
-            manualClaimCheckResult = nil
             defer { isCheckingClaim = false }
 
             do {
@@ -551,7 +561,11 @@ struct TransactionDetailView: View {
         case .failed(let message):
             announcement = "Couldn't check status. \(message.text)"
         }
-        AccessibilityNotification.Announcement(announcement).post()
+        // High priority, so a result the same as the last one is still spoken
+        // rather than dropped behind the button's own change of label.
+        var spoken = AttributedString(announcement)
+        spoken.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(spoken).post()
     }
 }
 
@@ -618,9 +632,10 @@ struct TransactionReceiptAmountPair: View {
 }
 
 /// Prose belongs to the inspector, with a native reader for longer descriptions.
+/// A short one ("Coffee") sits beside its label like any other row; one that
+/// doesn't fit on that line goes under the label, with Read more when cut.
 struct DescriptionDetailRow: View {
     let description: String
-    var layout: PaymentDetailLayout = .flow
     @Environment(\.compactPaymentDetails) private var compactPaymentDetails
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -633,6 +648,43 @@ struct DescriptionDetailRow: View {
     }
 
     var body: some View {
+        content
+            .paymentDetailRow()
+            .sheet(isPresented: $showFullDescription) {
+                PaymentDescriptionView(description: description)
+                    .presentationDetents([.large])
+            }
+    }
+
+    /// Beside the label when the whole description fits there on one line,
+    /// as `PaymentDetailPair` places other values; stacked at accessibility
+    /// sizes and for text that breaks lines of its own.
+    @ViewBuilder
+    private var content: some View {
+        if dynamicTypeSize.isAccessibilitySize || description.contains(where: \.isNewline) {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                inline
+                stacked
+            }
+        }
+    }
+
+    private var inline: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Description")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 16)
+            Text(description)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("payment-description-preview")
+        }
+    }
+
+    private var stacked: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Description")
@@ -662,11 +714,6 @@ struct DescriptionDetailRow: View {
                         .accessibilityHidden(true)
                 }
                 .accessibilityIdentifier("payment-description-preview")
-        }
-        .paymentDetailRow(layout: layout)
-        .sheet(isPresented: $showFullDescription) {
-            PaymentDescriptionView(description: description)
-                .presentationDetents([.large])
         }
     }
 }

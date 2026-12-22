@@ -46,7 +46,7 @@ struct BackupSettingsSection: View {
                     backupRestoreRow(
                         title: "iCloud Backup",
                         subtitle: walletManager.iCloudBackupEnabled
-                            ? "On · Seed phrase synced to iCloud Keychain."
+                            ? "On. Seed phrase synced to iCloud Keychain."
                             : "Auto-backup your seed phrase and mints.",
                         systemImage: "icloud"
                     )

@@ -36,27 +36,26 @@ fun ExplorerLinkRow(
     label: String = "View in block explorer",
     style: InspectorRowStyle = InspectorRowStyle.Payment,
 ) {
+    // In a DetailRowGroup it takes the group's measures, whatever its style.
+    val grouped = LocalInDetailRowGroup.current
+    val payment = style == InspectorRowStyle.Payment && !grouped
     Row(
-        modifier = (if (style == InspectorRowStyle.Payment) modifier.paymentDetailWidth() else modifier.fillMaxWidth())
+        modifier = (if (payment) modifier.paymentDetailWidth() else modifier.fillMaxWidth())
             .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(
                 horizontal = CashuTheme.spacing.comfortable,
-                vertical = if (style == InspectorRowStyle.Payment) CashuTheme.spacing.snug else CashuTheme.spacing.default,
+                vertical = if (payment) CashuTheme.spacing.snug else CashuTheme.spacing.default,
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
     ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(EXPLORER_GLYPH_SIZE),
-        )
+        // iOS `PaymentExplorerLink`: a secondary label with one trailing
+        // external-link glyph.
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         Icon(

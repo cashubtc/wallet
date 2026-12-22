@@ -3,6 +3,7 @@ package com.cashu.me.ui.receive
 import java.net.IDN
 import java.net.URI
 import com.cashu.me.Core.normalizedMintUrlForSelection
+import com.cashu.me.Models.MintInfo
 
 /**
  * Trust context for the mint encoded in a received bearer token.
@@ -30,6 +31,19 @@ internal fun receiveMintTrust(
         host = normalizedMintHost(mintUrl),
         mintKnown = mintKnown,
     )
+}
+
+/**
+ * The trust check for the Receive Ecash page, or null for a token that didn't
+ * parse. It needs only the token and the wallet's mints, so it's settled on the
+ * page's first frame: the New mint notice doesn't wait for the mint's fee
+ * preview.
+ */
+internal fun receiveMintTrust(
+    parsed: TokenParseOutcome,
+    knownMints: List<MintInfo>,
+): ReceiveMintTrust? = (parsed as? TokenParseOutcome.Ok)?.let {
+    receiveMintTrust(mintUrl = it.info.mint, knownMintUrls = knownMints.map(MintInfo::url))
 }
 
 /** A stable, scheme/path-free host for the trust warning. */

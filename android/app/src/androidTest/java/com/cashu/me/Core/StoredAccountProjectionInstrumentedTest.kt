@@ -253,7 +253,9 @@ class StoredAccountProjectionInstrumentedTest {
                     assertEquals("bc1qhistoryfixture", row.invoice)
                     assertEquals("b".repeat(64), row.preimage)
                     val incomingTitle = if (row.isPendingOnchainDeposit) "Receiving Bitcoin" else "Bitcoin received"
-                    assertEquals(if (row.type == TransactionType.Incoming) incomingTitle else "Bitcoin sent", TransactionDisplay.title(row))
+                    // A failed send says so; the others say they were sent.
+                    val outgoingTitle = if (row.status == AppTransactionStatus.Failed) "Payment failed" else "Bitcoin sent"
+                    assertEquals(if (row.type == TransactionType.Incoming) incomingTitle else outgoingTitle, TransactionDisplay.title(row))
                 }
                 for (status in listOf(AppTransactionStatus.Pending, AppTransactionStatus.Completed, AppTransactionStatus.Failed)) {
                     assertEquals(2, rows.count { it.status == status })
@@ -529,5 +531,54 @@ class StoredAccountProjectionInstrumentedTest {
         assertEquals(listOf(pending.tokenId), relaunched.load(emptyList(), false).transactions.map { it.id })
         reopenedStore.savePendingReceiveTokens(emptyList())
         assertTrue(relaunched.load(emptyList(), false).transactions.isEmpty())
+    }
+
+    @Test fun localHistoryPublishesImmediatelyAndRemoteOnchainObservationsApplySeparately() = runBlocking {
+        val mint = "https://offline.example"
+        val fake = FakeWalletGateway()
+        fake.openWalletRepository("fixture", "unused")
+        val onchainQuote = fake.createMintQuote(
+            amount = null,
+            method = PaymentMethodKind.Onchain,
+            mintUrl = mint,
+            unit = "sat",
+            description = null,
+        )
+        val bolt11Quote = fake.createMintQuote(
+            amount = 50L,
+            method = PaymentMethodKind.Bolt11,
+            mintUrl = mint,
+            unit = "sat",
+            description = null,
+        )
+        val store = WalletStore(context, "local_first_onchain_" + UUID.randomUUID())
+        var explorerCalls = 0
+        val sighting = OnchainPaymentObservation("c".repeat(64), 42L, false, null)
+        val loader = WalletTransactionLoader(store, fake) { address, _, _, _ ->
+            explorerCalls++
+            assertEquals(onchainQuote.request, address)
+            sighting
+        }
+        val mints = listOf(MintInfo(mint))
+
+        val local = loader.load(mints, includeRemoteObservations = false).transactions
+        assertEquals(0, explorerCalls)
+        assertEquals(setOf(onchainQuote.id, bolt11Quote.id), local.map { it.id }.toSet())
+        assertTrue(local.single { it.id == onchainQuote.id }.isUnfundedAddress)
+
+        val observations = loader.observeUnissuedOnchainDeposits(mints)
+        assertEquals(1, explorerCalls)
+        assertEquals(mapOf(onchainQuote.id to sighting), observations)
+
+        val updated = loader.load(
+            mints = mints,
+            includeRemoteObservations = false,
+            precomputedObservations = observations,
+        ).transactions
+        assertEquals(1, explorerCalls)
+        val observedRow = updated.single { it.id == onchainQuote.id }
+        assertFalse(observedRow.isUnfundedAddress)
+        assertEquals(42L, observedRow.amount)
+        assertEquals(sighting.txid, observedRow.preimage)
     }
 }

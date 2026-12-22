@@ -9,6 +9,12 @@ data class CashuRequestPayment(
     val transactionId: String,
     val amount: Long,
     val receivedAtEpochMillis: Long,
+    /**
+     * Mint the payment was credited to, recorded as it is attached. Nostr
+     * payments are keyed by their event id, so the receipt cannot find the
+     * mint through the transaction list. Null for payments stored before this.
+     */
+    val mintUrl: String? = null,
 )
 
 @Serializable

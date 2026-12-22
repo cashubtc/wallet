@@ -32,7 +32,7 @@ class ReceiveP2PKLockReviewComposeTest {
         compose.onNodeWithText("Locked to").assertIsDisplayed()
         compose.onNodeWithText(P2PK_TARGET_LABEL).assertIsDisplayed()
         compose.onNodeWithText("Status").assertIsDisplayed()
-        compose.onNodeWithText("Claimable · Your key").assertIsDisplayed()
+        compose.onNodeWithText("Claimable, your key").assertIsDisplayed()
     }
 
     @Test
@@ -46,7 +46,7 @@ class ReceiveP2PKLockReviewComposeTest {
         compose.onNodeWithText("Locked to").assertIsDisplayed()
         compose.onNodeWithText(P2PK_TARGET_LABEL).assertIsDisplayed()
         compose.onNodeWithText("Status").assertIsDisplayed()
-        compose.onNodeWithText("Unclaimable · Key unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Unclaimable, key unavailable").assertIsDisplayed()
     }
 
     private fun setLockContent(lock: P2PKLockState.Locked) {
@@ -70,7 +70,7 @@ class ReceiveP2PKLockReviewComposeTest {
     private companion object {
         const val P2PK_TARGET =
             "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-        const val P2PK_TARGET_LABEL = "0279be667ef9…815b16f81798"
+        const val P2PK_TARGET_LABEL = "0279be66…f81798"
 
         // Cashu V3 fixture with one proof whose secret is locked to P2PK_TARGET.
         const val P2PK_TOKEN =

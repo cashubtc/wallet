@@ -90,8 +90,8 @@ class PaymentRecoveryJourneyTest {
     @Test fun historyFilterAndSearchComposeAndCanBeCleared() {
         launch()
         robot.awaitTag(UiTestTags.WalletScreen).tapText("History").tapDescription("Filter transactions")
-            .tapText("Pending").assertTagDoesNotExist(UiTestTags.transactionRow("fixture-incoming"))
-            .tapDescription("Filter transactions").tapText("Completed")
+            .tapText("Pending only").assertTagDoesNotExist(UiTestTags.transactionRow("fixture-incoming"))
+            .tapDescription("Filter transactions").tapText("Completed only")
             .awaitTag(UiTestTags.transactionRow("fixture-incoming"))
             .tapDescription("Search history").typeIntoTag(UiTestTags.HistorySearch, "deposit")
             .awaitTag(UiTestTags.transactionRow("fixture-incoming"))

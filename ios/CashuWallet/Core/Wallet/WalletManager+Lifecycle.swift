@@ -409,7 +409,12 @@ extension WalletManager {
                 }.value
 
                 await lightningService.captureAbandonedReservations(database: runtime.db)
-                installLaunchRuntime(runtime, mnemonic: storedMnemonic)
+                installLaunchRuntime(runtime, mnemonic: storedMnemonic, markRuntimeReady: false)
+                // Publish local SQLite balance and transaction history before
+                // opening the operation lane to background network maintenance
+                // (saga recovery, keyset refreshes, quote polling, pending-send checks).
+                await refreshLocalWalletStateForLaunch()
+                isRuntimeReady = true
                 // The app's initial listener start may have already returned
                 // without Nostr keys after a failed launch. Recover it here too.
                 resumeCashuRequestListener()
@@ -461,7 +466,11 @@ extension WalletManager {
         transactionService.loadCachedState()
     }
 
-    private func installLaunchRuntime(_ runtime: WalletLaunchRuntime, mnemonic: String) {
+    private func installLaunchRuntime(
+        _ runtime: WalletLaunchRuntime,
+        mnemonic: String,
+        markRuntimeReady: Bool = true
+    ) {
         db = runtime.db
         walletRepository = runtime.repository
         NostrMintBackupService.shared.walletRepository = runtime.repository
@@ -469,7 +478,23 @@ extension WalletManager {
         processedQuotes = Set(walletStore.loadProcessedNPCQuotes())
         initializeNostrKeypairLocally(mnemonic: mnemonic)
         setupNPCQuoteListener()
-        isRuntimeReady = true
+        if markRuntimeReady {
+            isRuntimeReady = true
+        }
+    }
+
+    private func refreshLocalWalletStateForLaunch() async {
+        do {
+            try await operationCoordinator.perform(kind: .history) {
+                await self.refreshBalanceAssumingWalletOperationLease()
+                await self.loadTransactionsAssumingWalletOperationLease(
+                    includeRemoteObservations: false
+                )
+            }
+        } catch {
+            // Best effort: deferred startup maintenance retries if cancelled
+            // before publishing local history.
+        }
     }
 
     // MARK: - Wallet Setup
@@ -532,8 +557,7 @@ extension WalletManager {
             // Perform NUT-09 restore - this derives proofs from the seed and checks their state with the mint
             _ = try await wallet.recoverIncompleteSagas()
             guard let db = self.db else { throw WalletError.notInitialized }
-            try await MintRestoreSafety.requireSafe(database: db, mintURL: normalizedUrl)
-            let restored = try await wallet.restore()
+            let restored = try await MintRestoreSafety.restore(database: db, wallet: wallet, mintURL: normalizedUrl)
 
             // Ensure mint is in our saved list
             await self.mintService.ensureMintTracked(url: normalizedUrl, name: mintName)
@@ -1203,15 +1227,12 @@ extension WalletManager {
             await Task.yield()
             guard let self, !Task.isCancelled else { return }
 
-            // `totalBalance()` is local CDK state and can correct an app-cache
-            // mismatch without requiring mint connectivity.
-            await self.refreshBalance()
-            guard !Task.isCancelled else { return }
-
-            // Ensure returning wallets (including zero-balance wallets with no
-            // unspent proofs or pending quotes) always load local history even
-            // when Home wasn't mounted yet (e.g., under App Lock).
+            // Ensure wallets that entered without performWalletStateLoad (e.g.,
+            // onboarding/restore completion) or after a cancelled launch load
+            // local balance and history before any network maintenance starts.
             if !self.hasLoadedTransactions {
+                await self.refreshBalance()
+                guard !Task.isCancelled else { return }
                 await self.loadTransactions(includeRemoteObservations: false)
                 guard !Task.isCancelled else { return }
             }
@@ -1221,6 +1242,7 @@ extension WalletManager {
 
             if recoveredWalletState {
                 await self.refreshBalance()
+                await self.loadTransactions(includeRemoteObservations: false)
             }
             guard !Task.isCancelled else { return }
 
@@ -1368,7 +1390,29 @@ extension WalletManager {
         }
     }
 
-    private func recoverIncompleteSagasIfNeeded(wallet: Wallet, mintUrl: String) async -> Bool {
+    func recoverIncompleteSagasAssumingWalletOperationLease() async -> Bool {
+        guard walletRepository != nil else { return false }
+        let mintUrls = trackedMintUrlsForWalletAccess()
+        guard !mintUrls.isEmpty else { return false }
+
+        var recoveredAny = false
+        let wallets = await trackedWalletsAssumingWalletOperationLease()
+        for mintUrlString in mintUrls {
+            guard !Task.isCancelled else { break }
+            let mintWallets = wallets.filter {
+                MintURLIdentity.normalized($0.mintUrl().url) == MintURLIdentity.normalized(mintUrlString)
+            }
+            for wallet in mintWallets {
+                guard !Task.isCancelled else { break }
+                if await recoverIncompleteSagasIfNeeded(wallet: wallet, mintUrl: mintUrlString) {
+                    recoveredAny = true
+                }
+            }
+        }
+        return recoveredAny
+    }
+
+    func recoverIncompleteSagasIfNeeded(wallet: Wallet, mintUrl: String) async -> Bool {
         do {
             let beforeSagaCount = (try? await db?.getIncompleteSagas().count) ?? -1
             let beforeReservedBalance = (try? await wallet.totalReservedBalance().value) ?? UInt64.max

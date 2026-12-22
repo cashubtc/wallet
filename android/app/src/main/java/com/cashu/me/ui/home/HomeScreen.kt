@@ -1,5 +1,9 @@
 package com.cashu.me.ui.home
 
+import androidx.compose.ui.unit.Constraints
+
+import androidx.compose.ui.layout.Layout
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -8,6 +12,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,14 +48,14 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,12 +64,14 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.testTag as semanticsTestTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.Core.HomeBalance
 import com.cashu.me.Core.HomeBalanceCycle
@@ -83,6 +92,7 @@ import com.cashu.me.ui.components.balanceHeroHeight
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.PrimaryButton
+import com.cashu.me.ui.components.LedgerRowHorizontalPadding
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.scrollEdgeFade
 import com.cashu.me.ui.components.TransactionRow
@@ -92,6 +102,8 @@ import com.cashu.me.ui.components.neutralActionButtonColors
 import com.cashu.me.ui.components.formatRelativeTimestamp
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 internal object HomeActionAccessibility {
     const val ReceiveClickLabel =
@@ -103,6 +115,11 @@ internal object HomeActionAccessibility {
 }
 
 internal const val PREPARING_WALLET_LABEL = "Preparing wallet…"
+
+internal fun shouldShowHomeNoActivityEmptyState(
+    hasMints: Boolean,
+    hasLoadedTransactions: Boolean,
+): Boolean = hasMints && hasLoadedTransactions
 
 internal data class HomePaymentActionAvailability(
     val isPreparingWallet: Boolean,
@@ -220,6 +237,11 @@ fun HomeScreen(
             // consume it so PinnedTop's statusBarsPadding() can't double-apply.
             .consumeWindowInsets(contentPadding),
     ) {
+        // Shared by the list and the pinned header: the header claims every
+        // touch (so a tap on its empty space never opens a row scrolled
+        // beneath it) and passes drags on to the list, so scrolling and
+        // pull-to-refresh still work from anywhere on the screen.
+        val recentListState = rememberLazyListState()
         SubcomposeLayout(modifier = Modifier.fillMaxSize()) { constraints ->
         // Pinned top section (balance + actions), measured first.
         val pinned = subcompose(HomeSlot.Pinned) {
@@ -237,6 +259,7 @@ fun HomeScreen(
                         onCycle = onBalanceCycle,
                         receivedDeltas = arrival.receivedDeltas,
                         formatter = formatter,
+                        useBitcoinSymbol = settings.useBitcoinSymbol,
                         statusMessage = PREPARING_WALLET_LABEL.takeIf {
                             paymentActions.isPreparingWallet
                         },
@@ -252,12 +275,18 @@ fun HomeScreen(
                         // ecash paths (paste/scan and an any-mint NUT-18 request).
                         receiveEnabled = paymentActions.receiveEnabled,
                         // iOS parity: Send is tappable at zero balance; the sheet shows
-                        // "Nothing to send yet" with a Receive CTA instead of disabling here.
+                        // a dim zero with a Receive button instead of disabling here.
                         sendEnabled = paymentActions.sendEnabled,
                     )
                 },
                 onOpenSettings = onOpenSettings,
                 onScan = onScan,
+                modifier = Modifier.scrollable(
+                    state = recentListState,
+                    orientation = Orientation.Vertical,
+                    // Same sense as the LazyColumn's own drag: finger up scrolls forward.
+                    reverseDirection = true,
+                ),
             )
         }.first().measure(constraints.copy(minHeight = 0))
 
@@ -269,7 +298,9 @@ fun HomeScreen(
         // top edge so rows dissolve into the pinned region as they scroll up,
         // matching the iOS LinearGradient scroll mask.
         val body = subcompose(HomeSlot.Body) {
+            val dates = DateDisplay()
             LazyColumn(
+                state = recentListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .scrollEdgeFade(top = pinnedTopDp),
@@ -285,7 +316,16 @@ fun HomeScreen(
                         enter = fadeIn(),
                         exit = fadeOut(),
                     ) {
-                        SectionHeader(text = "Recent")
+                        // iOS: 14pt under the Home header, 20pt in from the edge like the rows.
+                        SectionHeader(
+                            text = "Recent",
+                            contentPadding = PaddingValues(
+                                start = LedgerRowHorizontalPadding,
+                                end = LedgerRowHorizontalPadding,
+                                top = CashuTheme.spacing.comfortable,
+                                bottom = 14.dp,
+                            ),
+                        )
                     }
                 }
                 if (recentTransactions.isEmpty()) {
@@ -296,16 +336,31 @@ fun HomeScreen(
                         // sized from the measured header, not a hardcoded height.
                         val emptyHeight = (viewportHeight - pinnedTopDp - CashuTheme.spacing.section)
                             .coerceAtLeast(EMPTY_STATE_MIN_HEIGHT)
-                        EmptyState(
-                            icon = if (hasMints) Icons.Outlined.Inbox else Icons.Outlined.AccountBalance,
-                            title = if (hasMints) "No Activity Yet" else "Add a mint to get started",
-                            supporting = if (hasMints) "Your recent payments will show up here."
-                            else "Mints custody your ecash. Add one to begin.",
-                            actionLabel = if (!hasMints) "Add mint" else null,
-                            onAction = if (!hasMints) onAddMint else null,
-                            // Fades out as a wallet's first row fades in.
-                            modifier = Modifier.animateItem().height(emptyHeight),
-                        )
+                        if (!hasMints || shouldShowHomeNoActivityEmptyState(
+                                hasMints = hasMints,
+                                hasLoadedTransactions = walletState.hasLoadedTransactions,
+                            )
+                        ) {
+                            EmptyState(
+                                icon = if (hasMints) Icons.Outlined.Inbox else Icons.Outlined.AccountBalance,
+                                title = if (hasMints) "No Activity Yet" else "Add a mint to get started",
+                                supporting = if (hasMints) "Your recent payments will show up here."
+                                else "Mints custody your ecash. Add one to begin.",
+                                actionLabel = if (!hasMints) "Add mint" else null,
+                                onAction = if (!hasMints) onAddMint else null,
+                                // Fades out as a wallet's first row fades in. iOS insets
+                                // Home's empty state 16pt more than History's.
+                                modifier = Modifier
+                                    .animateItem()
+                                    .height(emptyHeight)
+                                    .padding(horizontal = CashuTheme.spacing.comfortable),
+                            )
+                        } else {
+                            // Match iOS MainWalletView: keep the pre-load slot quiet until
+                            // the local transaction read finishes so returning wallets with
+                            // an empty cache never flash "No Activity Yet".
+                            Spacer(modifier = Modifier.height(emptyHeight))
+                        }
                     }
                 } else {
                     items(
@@ -331,7 +386,7 @@ fun HomeScreen(
                                 model = TransactionRowModel(
                                     transaction = tx,
                                     title = TransactionDisplay.title(tx, walletState.mints),
-                                    timestamp = formatRelativeTimestamp(tx.dateEpochMillis),
+                                    timestamp = formatRelativeTimestamp(tx.dateEpochMillis, dates = dates),
                                     primaryAmount = amountDisplay.primary,
                                     secondaryAmount = amountDisplay.secondary,
                                     amountHidden = settings.hideBalances,
@@ -463,6 +518,7 @@ private fun HomeBalanceHero(
     receivedDeltas: Map<String, Long>,
     formatter: AmountFormatter,
     statusMessage: String?,
+    useBitcoinSymbol: Boolean = false,
 ) {
     val units = HomeBalance.homeBalanceUnits(balancesByUnit)
     val resolvedUnit = HomeBalance.resolvedUnit(persistedUnit, units)
@@ -518,6 +574,7 @@ private fun HomeBalanceHero(
                         hidden = hidden,
                         receivedDelta = receivedDeltas[unit.lowercase()],
                         formatter = formatter,
+                        useBitcoinSymbol = useBitcoinSymbol,
                         statusMessage = statusMessage,
                         onCycle = onCycle,
                     )
@@ -529,6 +586,7 @@ private fun HomeBalanceHero(
                     hidden = hidden,
                     receivedDelta = receivedDeltas["sat"],
                     formatter = formatter,
+                    useBitcoinSymbol = useBitcoinSymbol,
                     statusMessage = statusMessage,
                     onCycle = onCycle,
                 )
@@ -584,6 +642,7 @@ private fun UnitBalancePage(
     formatter: AmountFormatter,
     statusMessage: String?,
     onCycle: (HomeBalanceStep) -> Unit,
+    useBitcoinSymbol: Boolean = false,
 ) {
     val isSat = unit.equals("sat", ignoreCase = true)
     val current = HomeBalanceCycle.current(
@@ -603,13 +662,27 @@ private fun UnitBalancePage(
     )
     BalanceDisplay(
         amount = if (hidden) AmountFormatter.HiddenBalance else amount,
-        receivedDelta = receivedDelta?.let { receivedDeltaText(it, unit, formatter, hidden) },
+        receivedDelta = receivedDelta?.let { receivedDeltaText(it, unit, formatter, hidden, useBitcoinSymbol) },
         statusMessage = statusMessage,
         onPrimaryClick = { onCycle(next) },
         primaryClickLabel = phrase.replaceFirstChar { it.uppercase() },
         hidden = hidden,
+        primaryMaxWidth = homeBalanceMaxWidth(),
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/**
+ * Home's balance runs at most this share of the window's width. A short
+ * balance stays at full size well inside it; a long one shrinks to fit it
+ * instead of reaching the screen's edges (iOS `HomeBalanceColumn`, the same 80%).
+ */
+private const val HomeBalanceWidthFraction = 0.8f
+
+@Composable
+private fun homeBalanceMaxWidth(): Dp {
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    return with(LocalDensity.current) { windowWidth.toDp() } * HomeBalanceWidthFraction
 }
 
 private fun receivedDeltaText(
@@ -617,11 +690,13 @@ private fun receivedDeltaText(
     unit: String,
     formatter: AmountFormatter,
     hidden: Boolean,
+    useBitcoinSymbol: Boolean,
 ): String =
     if (hidden) {
         AmountFormatter.HiddenDelta
     } else if (unit.equals("sat", ignoreCase = true)) {
-        "+" + formatter.formatSats(amount, includeUnit = false)
+        // iOS `formatAmountShort`: the ₿ prefix when the symbol is on, no word.
+        "+" + formatter.formatSats(amount, includeUnit = false, useBitcoinSymbol = useBitcoinSymbol)
     } else {
         "+" + CurrencyAmount(
             amount,
@@ -644,16 +719,17 @@ internal fun ActionDuet(
     // chips) rather than the inverted-ink PrimaryButton default, which reads
     // as too strong for a pair of equally-weighted actions.
     val actionColors = neutralActionButtonColors()
-    Row(
+    // Side by side while both words fit whole in half the width; stacked,
+    // each full width, once they don't (a small phone at the largest text),
+    // so a label never breaks mid-word.
+    val gap = CashuTheme.spacing.default
+    Layout(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+        content = {
         PrimaryButton(
             text = "Receive",
             onClick = onReceive,
             modifier = Modifier
-                .weight(1f)
                 .homeActionSemantics(
                     label = "Receive",
                     onClickLabel = HomeActionAccessibility.ReceiveClickLabel,
@@ -668,7 +744,6 @@ internal fun ActionDuet(
             text = "Send",
             onClick = onSend,
             modifier = Modifier
-                .weight(1f)
                 .homeActionSemantics(
                     label = "Send",
                     onClickLabel = HomeActionAccessibility.SendClickLabel,
@@ -679,6 +754,32 @@ internal fun ActionDuet(
             enabled = sendEnabled,
             colors = actionColors,
         )
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val gapPx = gap.roundToPx()
+        val half = ((width - gapPx) / 2).coerceAtLeast(0)
+        val sideBySide = measurables.all { it.maxIntrinsicWidth(constraints.maxHeight) <= half }
+        val itemWidth = if (sideBySide) half else width
+        val placeables = measurables.map { it.measure(Constraints.fixedWidth(itemWidth)) }
+        val height = if (sideBySide) {
+            placeables.maxOf { it.height }
+        } else {
+            placeables.sumOf { it.height } + gapPx * (placeables.size - 1)
+        }
+        layout(width, height) {
+            var x = 0
+            var y = 0
+            placeables.forEach { placeable ->
+                if (sideBySide) {
+                    placeable.placeRelative(x, (height - placeable.height) / 2)
+                    x += placeable.width + gapPx
+                } else {
+                    placeable.placeRelative(0, y)
+                    y += placeable.height + gapPx
+                }
+            }
+        }
     }
 }
 

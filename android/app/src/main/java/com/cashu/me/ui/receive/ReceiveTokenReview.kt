@@ -1,13 +1,15 @@
 package com.cashu.me.ui.receive
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import com.cashu.me.Core.AmountFormatter
@@ -24,11 +26,15 @@ import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.ReceiveTokenPreview
 import com.cashu.me.Models.TokenInfo
+import com.cashu.me.ui.components.rememberLastNonNull
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
+import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.settings.P2PKKeyDisplay
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.fadeThrough
 
 /**
  * Shared review/claim core for ecash tokens — one implementation behind both
@@ -129,9 +135,9 @@ internal fun P2PKLockState.presentation(): P2PKLockPresentation? = when (this) {
     is P2PKLockState.Locked -> P2PKLockPresentation(
         targetLabels = targets.map(P2PKKeyDisplay::shortLabel),
         statusText = if (claimable) {
-            "Claimable · Your key"
+            "Claimable, your key"
         } else {
-            "Unclaimable · Key unavailable"
+            "Unclaimable, key unavailable"
         },
         claimable = claimable,
     )
@@ -283,9 +289,12 @@ internal fun pendingReceiveTokenFrom(token: String, info: TokenInfo): PendingRec
     )
 
 /**
- * Fee / Mint / P2PK / Memo inspector rows shared by the sheet Review face and
- * the full-screen detail page. A null [fee] renders the skeleton fill-in
- * (iOS: fee row spinner while the preview loads).
+ * Fee / Mint / P2PK / Memo inspector rows, in one grouped box, shared by the
+ * sheet Review face and the full-screen detail page. A null [fee] holds the
+ * Fee row's skeleton (iOS: its spinner), so a fee not yet known never reads as
+ * none; Receive waits for it. A fee known to be zero closes the row; one above
+ * zero fills it in place. When the fee can't be had, an Amount row takes its
+ * place.
  */
 @Composable
 internal fun TokenInspectorRows(
@@ -297,28 +306,45 @@ internal fun TokenInspectorRows(
     modifier: Modifier = Modifier,
     mintName: String = mintDisplayName(info.mint, emptyList()),
     feeFailure: ReceiveFeeFailure? = null,
+    // After a Retry, Amount gives way to Fee by fading through, in step with
+    // the hero above; otherwise the row changes in place.
+    fadesFeeOutcome: Boolean = false,
 ) {
     val isSatToken = info.unit.equals("sat", ignoreCase = true)
     val tokenCurrency = CurrencyRegistry.currencyForMintUnit(info.unit)
     val lockPresentation = p2pkLock?.presentation()
-    Column(modifier = modifier.fillMaxWidth()) {
-        if (feeFailure != null) {
-            InspectorRow(
-                label = "Amount",
-                value = if (isSatToken) formatter.formatWalletSats(info.amount, useBitcoinSymbol)
-                    else CurrencyAmount(info.amount, tokenCurrency).formatted(),
-            )
-        } else {
-            InspectorRow(
-                label = "Fee",
-                value = when {
-                    fee == null -> ""
-                    fee == 0L -> "No fee"
-                    isSatToken -> formatter.formatWalletSats(fee, useBitcoinSymbol)
-                    else -> CurrencyAmount(fee, tokenCurrency).formatted()
-                },
-                loading = fee == null,
-            )
+    DetailRowGroup(modifier = modifier) {
+        AnimatedContent(
+            targetState = feeFailure != null,
+            transitionSpec = {
+                if (fadesFeeOutcome) fadeThrough() else (EnterTransition.None togetherWith ExitTransition.None).using(null)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = "receive-fee-row",
+        ) { failed ->
+            if (failed) {
+                InspectorRow(
+                    label = "Amount",
+                    value = if (isSatToken) formatter.formatWalletSats(info.amount, useBitcoinSymbol)
+                        else CurrencyAmount(info.amount, tokenCurrency).formatted(),
+                )
+            } else {
+                // The last fee shown, so a closing row keeps its words; a row
+                // that closes from loading keeps its skeleton.
+                val chargedFee = rememberLastNonNull(fee?.takeIf { it > 0L }, key = info)
+                val loading = fee == null || chargedFee == null
+                QuietReveal(visible = fee == null || fee > 0L) {
+                    InspectorRow(
+                        label = "Fee",
+                        value = when {
+                            loading || chargedFee == null -> ""
+                            isSatToken -> formatter.formatWalletSats(chargedFee, useBitcoinSymbol)
+                            else -> CurrencyAmount(chargedFee, tokenCurrency).formatted()
+                        },
+                        loading = loading,
+                    )
+                }
+            }
         }
         InspectorRow(
             label = "Mint",
@@ -405,7 +431,7 @@ internal fun TokenClaimTerminal(
         // Terminal outcomes (already redeemed) can't be retried — offer Done;
         // anything else returns to Review for another attempt.
         doneLabel = if (status is TokenClaimStatus.Failed && !status.message.isTerminal) {
-            "Try again"
+            "Try Again"
         } else {
             "Done"
         },

@@ -15,22 +15,21 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -39,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.SettingsManager
@@ -47,7 +47,7 @@ import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.shortenMintUrl
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.components.GhostButton
-import com.cashu.me.ui.components.InlineNotice
+import com.cashu.me.ui.components.ReservedNoticeSlot
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.SectionHeader
@@ -59,6 +59,8 @@ import com.cashu.me.ui.navigation.connectMintBackAction
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Where the connect-a-mint sheet was opened from. Only the header differs: from
@@ -140,12 +142,17 @@ fun ConnectMintSheetContent(
         quickAddError = null
         isQuickAdding = true
         scope.launch {
+            // The add finishes even if the sheet is swiped away first (it runs
+            // on the wallet's scope); this coroutine ends with the sheet.
             runCatching { walletManager.addMint(url) }
                 .onSuccess {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onMintAdded()
                 }
-                .onFailure { quickAddError = it.userFacingWalletMessage }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    quickAddError = it.userFacingWalletMessage
+                }
             isQuickAdding = false
         }
     }
@@ -203,6 +210,8 @@ fun ConnectMintSheetContent(
                     allowCleartextLocalTestMints = allowCleartextLocalTestMints,
                     onAdded = onMintAdded,
                     modifier = Modifier
+                        // Reachable at the largest sizes, as on Add mint.
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = CashuTheme.spacing.loose)
                         .navigationBarsPadding()
                         // The Send sheet, which also hosts this face, keeps
@@ -283,12 +292,9 @@ internal fun SuggestedMintsFace(
             }
         }
 
-        if (error != null) {
-            Spacer(Modifier.height(CashuTheme.spacing.default))
-            InlineNotice(text = error, severity = NoticeSeverity.Error)
-        }
-
         Spacer(Modifier.height(CashuTheme.spacing.loose))
+        // Both footer links are grey, like onboarding's Add by URL and iOS's
+        // text links: they are minor ways in, not the sheet's main action.
         Column(verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default)) {
             GhostButton(
                 context = TextButtonContext.Screen,
@@ -298,6 +304,7 @@ internal fun SuggestedMintsFace(
                 text = "Add by URL",
                 onClick = onAddCustom,
                 leadingIcon = Icons.Outlined.Add,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag(UiTestTags.ConnectMintAddCustom),
@@ -310,12 +317,23 @@ internal fun SuggestedMintsFace(
                     text = "Discover mints",
                     onClick = onDiscover,
                     leadingIcon = Icons.Outlined.Search,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag(UiTestTags.ConnectMintDiscover),
                 )
             }
         }
+
+        // A failed add explains itself below the buttons, in room held for
+        // it, so the sheet keeps its height and neither the rows nor
+        // "Add by URL" move under the finger when it appears.
+        Spacer(Modifier.height(CashuTheme.spacing.default))
+        ReservedNoticeSlot(
+            text = error,
+            reserveText = AddMintErrorReserve,
+            severity = NoticeSeverity.Error,
+        )
     }
 }
 
@@ -362,7 +380,7 @@ private fun SuggestedMintRow(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.AddCircle,
+            imageVector = Icons.Filled.AddCircle,
             // The whole row is the target; the glyph is an indicator, not a control.
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,

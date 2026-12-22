@@ -40,6 +40,12 @@ struct OnboardingChassisModel {
 /// change; its content swaps in place (label cross-fades).
 struct OnboardingChassisView<Accessory: View>: View {
     let model: OnboardingChassisModel
+    /// The step the actions belong to. A slot that keeps its place while its
+    /// label changes for the next step waits out the swap before taking a tap.
+    var step: AnyHashable = 0
+    /// Stamped by the step change itself, so a second tap that lands before
+    /// the screen redraws can't run the next step's action (StepTapGate).
+    var gate: StepTapGate? = nil
     @ViewBuilder var accessory: Accessory
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -78,11 +84,16 @@ struct OnboardingChassisView<Accessory: View>: View {
 
     // MARK: Slots
 
+    private func fire(_ action: OnboardingChassisAction) {
+        guard gate?.isSettled ?? true else { return }
+        action.action()
+    }
+
     @ViewBuilder
     private func capsuleSlot(_ action: OnboardingChassisAction?) -> some View {
         if let action {
             let content = CapsuleContent(action)
-            Button(action: action.action) {
+            Button(action: { fire(action) }) {
                 ZStack {
                     // Footprint reservation — the capsule must not resize as
                     // the spinner takes over from the label. Same device as
@@ -107,6 +118,10 @@ struct OnboardingChassisView<Accessory: View>: View {
             }
             .glassButton()
             .disabled(action.isDisabled)
+            // A slot relabelled for the next step (Restore Wallet becoming Use
+            // Seed Phrase) sits under the finger that moved on, so it waits
+            // out the step swap: a double tap runs one step only.
+            .settlesBeforeTaps(after: step)
             // Pin the label. Mid-morph the Button briefly holds two Texts, and
             // the derived accessibility label would concatenate them — which
             // both garbles VoiceOver and breaks OnboardingChassisUITests, which
@@ -129,13 +144,14 @@ struct OnboardingChassisView<Accessory: View>: View {
         if let action {
             HStack {
                 Spacer(minLength: 0)
-                Button(action: action.action) {
+                Button(action: { fire(action) }) {
                     Text(action.label)
                         .id(action.label)
                         .transition(contentMorph(radius: 1.5))
                 }
                 .ctaStackTextLinkButton()
                 .disabled(action.isDisabled)
+                .settlesBeforeTaps(after: step)
                 // Same reason as the capsule slot above.
                 .accessibilityLabel(action.label)
                 .animation(.easeInOut(duration: 0.26), value: action.label)
@@ -180,7 +196,8 @@ struct OnboardingChassisView<Accessory: View>: View {
     /// These are Liquid Glass surfaces, so the entrance *materializes* (blur and
     /// scale together) rather than plainly fading: the surface should read as a
     /// real material arriving. The removal is opacity alone, per the same
-    /// "exits subtler" carve-out.
+    /// "exits subtler" carve-out. A leaving button stops taking touches as it
+    /// starts to go, so a quick tap cannot run the step it belonged to.
     ///
     /// Deliberately carries no `.animation(...)`: `advance(to:)` / `retreat(to:)`
     /// in `OnboardingView` already mutate `currentStep` inside
@@ -188,12 +205,12 @@ struct OnboardingChassisView<Accessory: View>: View {
     /// from it — inheriting that transaction is what makes the stack's height
     /// reflow and the button's materialize move as one thing rather than two.
     private var slotMorph: AnyTransition {
-        guard !reduceMotion else { return .opacity }
+        guard !reduceMotion else { return AnyTransition.opacity.combined(with: .leavesInert) }
         return .asymmetric(
             insertion: AnyTransition.scale(scale: 0.96)
                 .combined(with: .materializeBlur(radius: 4))
                 .combined(with: .opacity),
-            removal: .opacity
+            removal: AnyTransition.opacity.combined(with: .leavesInert)
         )
     }
 }
@@ -267,6 +284,9 @@ struct OnboardingBackButton: View {
             accessibilityIdentifier: "onboarding-back",
             action: action
         )
+        // Every step mounts its own Back in the same spot, so a double tap
+        // must go back one step only.
+        .settlesBeforeTaps()
     }
 }
 

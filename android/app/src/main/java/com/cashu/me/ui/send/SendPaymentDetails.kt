@@ -58,6 +58,21 @@ internal data class SendPaymentDetailRow(
     val label: String,
     val value: SendPaymentDetailValue,
     val valueMonospaced: Boolean = false,
+) {
+    /**
+     * A fee row whose fee is known to be zero (not a bound, not pending). It is
+     * left out on screen: a fee of zero has no row.
+     */
+    val isZeroFee: Boolean
+        get() = key in SendPaymentFeeKeys && (value as? SendPaymentDetailValue.Sats)?.let {
+            it.amount == 0L && !it.isUpperBound && !it.excludesMintFees
+        } == true
+}
+
+/** The rows that hold a fee: the Lightning network fee and a Cashu Request's input fee. */
+internal val SendPaymentFeeKeys = setOf(
+    SendPaymentDetailKey.NetworkFee,
+    SendPaymentDetailKey.InputFee,
 )
 
 /**
@@ -66,7 +81,8 @@ internal data class SendPaymentDetailRow(
  * The row keys are fixed when Pay is tapped. Values may become more precise
  * (a pending fallback fee can resolve, or a settled melt can replace its fee
  * upper bound with the actual fee), but rows are never inserted or removed
- * between terminal phases.
+ * between terminal phases. A fee that settles at zero keeps its row here; the
+ * screen leaves it out ([SendPaymentDetailRow.isZeroFee]).
  */
 internal data class SendPaymentDetails(
     val rows: List<SendPaymentDetailRow>,
@@ -135,6 +151,8 @@ internal fun buildSendPaymentDetails(
     mint: MintInfo?,
     meltQuote: MeltQuoteInfo?,
     cashuInputFeeSats: Long? = null,
+    cashuInputFeePending: Boolean = false,
+    heldMints: List<MintInfo> = emptyList(),
 ): SendPaymentDetails {
     val rows = when (rail) {
         is LockedRail.Melt -> buildMeltDetails(
@@ -149,6 +167,8 @@ internal fun buildSendPaymentDetails(
             amountSats = amountSats,
             mint = mint,
             inputFeeSats = cashuInputFeeSats,
+            inputFeePending = cashuInputFeePending,
+            heldMints = heldMints,
         )
     }
     return SendPaymentDetails(rows)
@@ -216,6 +236,8 @@ private fun buildCashuRequestDetails(
     amountSats: Long,
     mint: MintInfo?,
     inputFeeSats: Long?,
+    inputFeePending: Boolean,
+    heldMints: List<MintInfo>,
 ): List<SendPaymentDetailRow> = buildList {
     add(textRow(SendPaymentDetailKey.Method, "Method", "Cashu Request"))
     add(satsRow(SendPaymentDetailKey.Amount, "Amount", amountSats))
@@ -226,18 +248,17 @@ private fun buildCashuRequestDetails(
         SendPaymentDetailRow(
             key = if (networkRoute) SendPaymentDetailKey.NetworkFee else SendPaymentDetailKey.InputFee,
             label = if (networkRoute) "Network fee" else "Input fee",
-            value = if (networkRoute) {
-                SendPaymentDetailValue.Pending
-            } else {
-                inputFeeSats
-                    ?.let(SendPaymentDetailValue::Sats)
-                    ?: SendPaymentDetailValue.Unavailable
+            value = when {
+                networkRoute -> SendPaymentDetailValue.Pending
+                inputFeePending -> SendPaymentDetailValue.Pending
+                inputFeeSats != null -> SendPaymentDetailValue.Sats(inputFeeSats)
+                else -> SendPaymentDetailValue.Unavailable
             },
             valueMonospaced = true,
         ),
     )
 
-    cashuRequestMintValue(route, mint)?.let {
+    cashuRequestMintValue(route, mint, heldMints)?.let {
         add(
             SendPaymentDetailRow(
                 key = SendPaymentDetailKey.Mint,
@@ -270,11 +291,14 @@ private fun meltMethodName(
 private fun cashuRequestMintValue(
     route: CashuPaymentRequestRoute?,
     mint: MintInfo?,
+    heldMints: List<MintInfo>,
 ): SendPaymentDetailValue? = when (route) {
     is CashuPaymentRequestRoute.PayWithEcash ->
         SendPaymentDetailValue.Text(route.mint.name)
     is CashuPaymentRequestRoute.AcquireThenPay ->
-        route.targetMintUrl?.let(::mintDisplayName)?.let(SendPaymentDetailValue::Text)
+        route.targetMintUrl
+            ?.let { cashuRequestMintLabel(it, heldMints) }
+            ?.let(SendPaymentDetailValue::Text)
     is CashuPaymentRequestRoute.PayBolt11Fallback -> SendPaymentDetailValue.Pending
     is CashuPaymentRequestRoute.UnsupportedUnit,
     CashuPaymentRequestRoute.MissingAmount,

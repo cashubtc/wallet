@@ -59,11 +59,11 @@ class FailedTransactionRowComposeTest {
         compose.onNodeWithTag("transaction-failure-icon", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Failed", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Completed", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Lightning paid, Outgoing, Failed, 2,100 sat, Today")
+        compose.onNodeWithContentDescription("Payment failed, Outgoing, Failed, 2,100 sat, Today")
             .assertIsDisplayed()
         compose.onNodeWithContentDescription("Lightning paid, Outgoing, Completed, 2,100 sat, Today")
             .assertIsDisplayed()
-        val failed = compose.onNodeWithContentDescription("Lightning paid, Outgoing, Failed, 2,100 sat, Today")
+        val failed = compose.onNodeWithContentDescription("Payment failed, Outgoing, Failed, 2,100 sat, Today")
         val completed = compose.onNodeWithContentDescription("Lightning paid, Outgoing, Completed, 2,100 sat, Today")
         assertEquals(completed.fetchSemanticsNode().boundsInRoot.height,
             failed.fetchSemanticsNode().boundsInRoot.height, 1f)

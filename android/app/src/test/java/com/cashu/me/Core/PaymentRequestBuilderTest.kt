@@ -65,6 +65,27 @@ class PaymentRequestBuilderTest {
     }
 
     @Test
+    fun bitchatBuilderEncodesTransportKeysAndDecodesInSummary() {
+        val encoded = PaymentRequestBuilder.buildBitchat(
+            id = "ble-1",
+            amount = 500,
+            unit = "sat",
+            mints = listOf("https://testnut.cashu.space"),
+            description = "lunch",
+            noisePublicKeyHex = PUBLIC_KEY_HEX,
+            signingPublicKeyHex = PRIVATE_KEY_HEX,
+        )
+
+        val summary = PaymentRequestDecoder.cashuPaymentRequestSummary(encoded)!!
+        assertEquals(500L, summary.amount)
+        assertEquals("sat", summary.unit)
+        assertEquals("lunch", summary.description)
+        assertEquals(listOf("https://testnut.cashu.space"), summary.mints)
+        assertEquals(PUBLIC_KEY_HEX, summary.bitchatTransport?.noisePublicKeyHex)
+        assertEquals(PRIVATE_KEY_HEX, summary.bitchatTransport?.signingPublicKeyHex)
+    }
+
+    @Test
     fun cashuRequestLegacyPaymentIdsArePreservedAsZeroAmountPayments() {
         val request = CashuRequest(
             id = "abc",
@@ -117,7 +138,7 @@ class PaymentRequestBuilderTest {
 
         assertEquals(
             CashuRequestNostrReadiness.Blocked(
-                "Your Nostr key isn't ready. Check Settings → Nostr → Nostr key, then try again.",
+                "Your Nostr key isn't ready. Check it under Nostr in Settings, then try again.",
             ),
             readiness,
         )
@@ -135,7 +156,7 @@ class PaymentRequestBuilderTest {
 
         assertEquals(
             CashuRequestNostrReadiness.Blocked(
-                "No usable Nostr relay is configured. Add a ws:// or wss:// relay in Settings → Nostr → Relays, then try again.",
+                "No usable Nostr relay is configured. Add a ws:// or wss:// relay under Nostr in Settings, then try again.",
             ),
             readiness,
         )
@@ -153,7 +174,7 @@ class PaymentRequestBuilderTest {
 
         assertEquals(
             CashuRequestNostrReadiness.Blocked(
-                "Cashu Request listening is off. Turn on Settings → Privacy → Listen for payment requests, then try again.",
+                "Cashu Request listening is off. Turn on Listen for payment requests under Privacy in Settings, then try again.",
                 requestConfiguration = CashuRequestNostrReadiness.RequestConfiguration(
                     publicKeyHex = PUBLIC_KEY_HEX,
                     relays = listOf("wss://relay.example"),
@@ -176,7 +197,7 @@ class PaymentRequestBuilderTest {
         assertEquals(
             CashuRequestNostrReadiness.DeliveryNotice(
                 title = "Payment requests are off",
-                message = "You can share this request, but this wallet won't receive payments until you turn on Settings → Privacy → Listen for payment requests.",
+                message = "You can share this request, but this wallet won't receive payments until you turn on Listen for payment requests under Privacy in Settings.",
             ),
             readiness.deliveryNoticeOrNull(),
         )

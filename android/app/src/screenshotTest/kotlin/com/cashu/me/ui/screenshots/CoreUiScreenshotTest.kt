@@ -21,6 +21,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.Wallpapers
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
+import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
+import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
@@ -84,6 +86,28 @@ fun balanceHeaderDarkScreenshot() {
                 effectivePrimary = AmountDisplayPrimary.Sats,
             ),
             receivedDelta = "+500",
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * A nine-digit balance as Home shows it: in Home's 16 dp side padding, never
+ * wider than 80% of a 390 dp window (312 dp), so it shrinks to fit that rather
+ * than running to the edges (DESIGN.md, the Balance Column Rule).
+ */
+@PreviewTest
+@Preview(name = "balance-long", widthDp = 390, heightDp = 180, showBackground = true)
+@Composable
+fun balanceHeaderLongScreenshot() {
+    PreviewFrame(contentPadding = 16.dp) {
+        BalanceDisplay(
+            amount = AmountDisplayText(
+                primary = "₿123,456,789",
+                secondary = "\$63,638.47",
+                effectivePrimary = AmountDisplayPrimary.Sats,
+            ),
+            primaryMaxWidth = 312.dp,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -261,8 +285,28 @@ fun paymentFailureScreenshot() {
             phase = PaymentStatusPhase.Failure,
             title = "Payment failed",
             detail = "The mint is temporarily unavailable. Try again.",
-            doneLabel = "Try again",
+            doneLabel = "Try Again",
             onDone = {},
+        )
+    }
+}
+
+// A payment the mint failed and refunded: Try Again on a fresh quote, and
+// Done under it as the way out.
+@PreviewTest
+@Preview(name = "payment-refunded", widthDp = 390, heightDp = 640, showBackground = true)
+@Composable
+fun paymentRefundedScreenshot() {
+    val message = MeltPaymentRecoveryException("quote", null, unresolved = false).walletMessage
+    PreviewFrame(contentPadding = 0.dp) {
+        PaymentStatusScreen(
+            phase = PaymentStatusPhase.Failure,
+            title = checkNotNull(message.title),
+            detail = message.text,
+            doneLabel = "Try Again",
+            onDone = {},
+            failureAlternativeLabel = "Done",
+            onFailureAlternative = {},
         )
     }
 }
@@ -418,7 +462,7 @@ fun largeFontLongMintScreenshot() {
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(
-                text = "Connection Online · Balance 12,345 sat",
+                text = "Connection Online, Balance 12,345 sat",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

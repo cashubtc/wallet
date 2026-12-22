@@ -45,14 +45,24 @@ struct RestoreMintProgressRow: View {
                     Image(systemName: result.totalRecovered > 0 ? "checkmark.circle.fill" : "minus.circle")
                         .foregroundStyle(result.totalRecovered > 0 ? .green : .secondary)
                         .contentTransition(.symbolEffect(.replace))
-                    Text("\(result.unspent) sats")
+                    Text("\(AmountFormatter.grouped(result.unspent)) sats")
                         .font(.subheadline.weight(result.unspent > 0 ? .semibold : .regular))
                         .monospacedDigit()
                         .foregroundStyle(result.unspent > 0 ? .primary : .secondary)
                 }
             case .failed:
-                Button("Retry") { onRetry() }
-                    .textLinkButton()
+                // Stops taking touches as the spinner replaces it.
+                Button {
+                    onRetry()
+                } label: {
+                    // Padding expands the hit area to 44pt; the negative padding
+                    // outside the button keeps the row's height.
+                    Text("Retry")
+                        .padding(12)
+                }
+                .textLinkButton()
+                .padding(-12)
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
         }
         .padding(.horizontal, 4)

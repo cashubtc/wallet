@@ -98,9 +98,7 @@ final class ScannerViewModel: ObservableObject {
     @Published var scanProgress: Double = 0
     @Published var isScanning = true
     @Published var errorMessage: String?
-    /// Severity of `errorMessage`. `.error` paints the alarm-red toast; `.info`
-    /// renders a neutral material so a success confirmation (e.g. "copied") isn't
-    /// styled as a failure.
+    /// Severity of `errorMessage`. `.error` paints the alarm-red toast.
     // Caution, not error: a QR that isn't what we wanted didn't break
     // anything. Genuine failures raise this explicitly.
     @Published var noticeSeverity: ErrorSeverity = .caution
@@ -151,15 +149,6 @@ final class ScannerViewModel: ObservableObject {
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             self?.reset()
-        }
-    }
-
-    func scheduleDismiss(after duration: Duration, action: @escaping @MainActor () -> Void) {
-        scheduledTask?.cancel()
-        scheduledTask = Task {
-            try? await Task.sleep(for: duration)
-            guard !Task.isCancelled else { return }
-            action()
         }
     }
 
@@ -433,7 +422,7 @@ struct ScannerWrapperView: View {
                         if scannerModel.scanProgress > 0 && scannerModel.scanProgress < 1.0 {
                             // Progress UI for animated QR
                             VStack(spacing: 8) {
-                                Text("Scanning Animated QR...")
+                                Text("Scanning Animated QR…")
                                     .font(.headline)
                                     .foregroundStyle(.white)
 
@@ -444,6 +433,7 @@ struct ScannerWrapperView: View {
 
                                 Text("\(Int(scannerModel.scanProgress * 100))%")
                                     .font(.caption)
+                                    .monospacedDigit()
                                     .foregroundStyle(.white.opacity(0.8))
                             }
                             .padding()
@@ -542,6 +532,13 @@ struct ScannerWrapperView: View {
                 processCompleteContent(completed.content)
             }
         }
+        // The camera keeps reading while the scanner closes. A code that lands
+        // then (the last frames of an animated QR) is dropped, so nothing
+        // opens after the user has put the scanner away; a swipe let go of
+        // arms it again, as a scanner that reappears always is.
+        .onSheetClosingChange { closing in
+            if closing { scannerModel.disarm() } else { scannerModel.reset() }
+        }
     }
 
     private func refreshCameraAuthorization() {
@@ -589,14 +586,11 @@ struct ScannerWrapperView: View {
             HapticFeedback.notification(.error)
             scannerModel.scheduleReset(after: .seconds(2))
         case .notice(let message):
-            let generator = UINotificationFeedbackGenerator()
-            generator.notificationOccurred(.success)
-            // A confirmation, not a failure — render it on a neutral toast.
-            scannerModel.noticeSeverity = .info
-            scannerModel.errorMessage = message
-            scannerModel.scheduleDismiss(after: .milliseconds(1500)) {
-                dismiss()
-            }
+            // A copy, confirmed the way every copy is: the app's toast, which
+            // stays up above the scanner as it closes. The copy itself gave
+            // the haptic.
+            ConfirmationToast.show(message)
+            dismiss()
         }
     }
 }
@@ -637,6 +631,10 @@ struct CashuPaymentRequestPayView: View {
     @State private var paymentPhase: PaymentStatusView.Phase?
     /// The failed payment left the wallet but the mint hasn't confirmed it yet.
     @State private var paymentAwaitsMint = false
+    /// The failed payment's funds are back, so the failure face offers Done.
+    @State private var paymentFundsReturned = false
+    /// The melt quote the Waiting for Mint face follows until it is final.
+    @State private var awaitedMeltQuoteID: String?
     @State private var sendRecovery: PendingSendRecovery?
     @State private var activeRouteExplanation: CashuRequestRouteExplanation?
     @State private var showingMintPicker = false
@@ -648,9 +646,16 @@ struct CashuPaymentRequestPayView: View {
     @State private var addMintChooserPresented = false
     /// Set when no held mint can fund the transfer — drives the Lightning top-up QR.
     @State private var topUpContext: TopUpContext?
+    /// The top-up that paid the request; the success face reads its amount
+    /// and mint, since the request's own route has moved on by then.
+    @State private var paidTopUp: TopUpContext?
+    /// The fee of the transfer that funded the target mint, for the receipt.
+    /// Nil unless this attempt funded a mint first.
+    @State private var fundingFee: CashuRequestFundingFee?
 
     @State private var feeState: FeeState = .idle
     @State private var feeTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Cache of each mint's input-fee ppk so live amount entry doesn't refetch
     /// keysets on every keystroke; ppk doesn't depend on the amount.
     @State private var feePpkByMint: [String: UInt64] = [:]
@@ -669,10 +674,22 @@ struct CashuPaymentRequestPayView: View {
         NavigationStack {
             Group {
               if let sendRecovery {
-                PendingSendRecoveryView(recovery: sendRecovery, onDone: { dismiss() }, onWorkingChanged: { isPaying = $0 })
+                PendingSendRecoveryView(recovery: sendRecovery, onDone: {
+                    // Blocked before paying: back to the request with its
+                    // amount kept, rather than closing the scanner flow.
+                    if sendRecovery.preventedNewSend {
+                        withAnimation(CashuMotion.reflow) {
+                            self.sendRecovery = nil
+                            errorMessage = nil
+                            paymentPhase = nil
+                        }
+                    } else {
+                        dismiss()
+                    }
+                }, onWorkingChanged: { isPaying = $0 })
               } else if let paymentPhase {
                 statusView(paymentPhase)
-                    .transition(.opacity)
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
               } else {
                 // Keep the source selector with the amount, as in Receive.
                 // Amount entry reserves its keypad in the footer.
@@ -693,24 +710,31 @@ struct CashuPaymentRequestPayView: View {
                         }
                     }
                 } details: {
-                    requestDetailsSection
+                    VStack(spacing: 0) {
+                        requestDetailsSection
 
-                    // Transient warnings sit below the request facts (flexible zone)
-                    // so they never push the details anchor.
-                    if !request.isSatUnit {
-                        InlineNotice(
-                            message: "This wallet can only pay sat-denominated Cashu Requests.",
-                            severity: .caution
-                        )
-                        .padding(.top, 12)
-                        .padding(.horizontal)
-                    }
+                        // Transient warnings sit below the request facts (flexible zone)
+                        // so they never push the details anchor.
+                        DetailNotes {
+                            if !request.isSatUnit {
+                                InlineNotice(
+                                    message: "This wallet can only pay sat-denominated Cashu Requests.",
+                                    severity: .caution
+                                )
+                            }
 
-                    if let errorMessage {
-                        InlineNotice(message: errorMessage, severity: errorSeverity)
-                            .padding(.top, 12)
-                            .padding(.horizontal)
+                            if let errorMessage {
+                                InlineNotice(message: errorMessage, severity: errorSeverity)
+                            }
+                        }
                     }
+                    .padding(.horizontal)
+                    // A fee that turns out to be zero closes its row, and the
+                    // notes under the box move with it.
+                    .animation(
+                        reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow,
+                        value: request.amount != nil && showsFeesRow
+                    )
                 } footer: {
                     VStack(spacing: 16) {
                         if request.amount == nil {
@@ -735,10 +759,16 @@ struct CashuPaymentRequestPayView: View {
                         .disabled(!canPay)
                         .accessibilityLabel(payButtonTitle)
                         .accessibilityValue(isPaying ? "In progress" : "")
+                        // Comes back where Try Again was: the second tap of a
+                        // double tap must not pay again.
+                        .settlesBeforeTaps()
                         .padding(.horizontal)
                         .padding(.bottom, 16)
                         .sheet(isPresented: $addMintChooserPresented) {
                             AddMintToPaySheet(mints: request.mints) { mintURL in
+                                // A cheap guard: once a payment is under way, a pick
+                                // cannot change the mint the button and route name.
+                                guard !isPaying else { return }
                                 selectedAddMintURL = mintURL
                                 if let amount = paymentAmount, amount > 0 {
                                     runAcquireAndPay(targetMintURL: mintURL, amount: amount)
@@ -748,6 +778,10 @@ struct CashuPaymentRequestPayView: View {
                         }
                     }
                 }
+                // The pay face stops taking touches as the status face takes
+                // over, so the keypad and mint picker cannot change a payment
+                // already on its way.
+                .transition(AnyTransition.opacity.combined(with: .leavesInert))
               }
             }
             .animation(CashuMotion.reflow, value: paymentPhase != nil)
@@ -776,9 +810,7 @@ struct CashuPaymentRequestPayView: View {
             }
             .sheet(item: $topUpContext) { context in
                 CashuTopUpInvoiceSheet(context: context, onComplete: {
-                    topUpContext = nil
-                    onComplete?()
-                    dismiss()
+                    paidByTopUp(context)
                 })
                 .environmentObject(walletManager)
                 .canvasSheetBackground()
@@ -804,6 +836,30 @@ struct CashuPaymentRequestPayView: View {
             }
             .onDisappear {
                 feeTask?.cancel()
+            }
+            .task(id: awaitedMeltQuoteID) {
+                guard let quoteID = awaitedMeltQuoteID,
+                      let outcome = await walletManager.awaitMeltFinalOutcome(quoteID: quoteID),
+                      awaitedMeltQuoteID == quoteID,
+                      paymentAwaitsMint
+                else { return }
+                // The payment the face waited on is final: a failure takes the
+                // same face as one that fails at once, a success the success face.
+                withAnimation(CashuMotion.reflow) {
+                    awaitedMeltQuoteID = nil
+                    paymentAwaitsMint = false
+                    switch outcome {
+                    case .paid:
+                        errorMessage = nil
+                        paymentPhase = .success
+                    case .failed:
+                        let message = MeltPaymentRecoveryError.compensated(operationID: quoteID).walletMessage
+                        errorMessage = message.text
+                        errorSeverity = message.severity
+                        paymentFundsReturned = message.fundsReturned
+                        paymentPhase = .failure(message: message.text, isCaution: false, isTerminal: false)
+                    }
+                }
             }
         }
         // Preserve native swipe-to-dismiss everywhere except the brief interval
@@ -853,7 +909,7 @@ struct CashuPaymentRequestPayView: View {
             )
         } else if let amount = request.amount {
             VStack(spacing: 6) {
-                Text("\(amount)")
+                Text(AmountFormatter.grouped(amount))
                     .cashuAmount(.amountHero, value: Double(amount))
                 Text(request.unit ?? "unknown unit")
                     .font(.headline)
@@ -967,19 +1023,18 @@ struct CashuPaymentRequestPayView: View {
         if request.isSatUnit {
             let memo = requestMemo
 
-            VStack(spacing: 0) {
+            DetailRowGroup {
                 if let routeExplanation {
                     CashuRequestRouteExplanationRow(explanation: routeExplanation)
                 }
                 if let memo {
                     detailRow(label: "Memo", value: memo)
                 }
-                if request.amount != nil {
+                if request.amount != nil, showsFeesRow {
                     feesRow
                 }
             }
             .padding(.top, 16)
-            .padding(.horizontal)
         }
     }
 
@@ -1027,8 +1082,19 @@ struct CashuPaymentRequestPayView: View {
         }
     }
 
-    /// Fee row. "No fee" is exact (the mint charges no swap fee); a sat value is
-    /// the exact fee for a fee-charging mint; "—" before an amount exists.
+    /// Whether the Fees row shows. Not once the payment is known to cost
+    /// nothing. While the fee is still being worked out the row holds a
+    /// spinner, so an unknown fee never reads as no fee.
+    private var showsFeesRow: Bool {
+        if needsAcquire { return true }
+        switch feeState {
+        case .free: return false
+        case .loading, .amount, .idle, .unavailable: return true
+        }
+    }
+
+    /// Fee row: the exact fee for a fee-charging mint; "—" before an amount
+    /// exists. A free payment has none (`showsFeesRow`).
     private var feesRow: some View {
         PaymentDetailPair(label: "Fees") {
             feeValueText
@@ -1169,7 +1235,18 @@ struct CashuPaymentRequestPayView: View {
         return selectedAddMintURL ?? request.mints.first
     }
 
-    private var acquireTargetHost: String? { acquireTargetURL.map(extractMintHost) }
+    /// The target mint as the wallet names it: by its held name, so the pay
+    /// button and the Mint row agree, and by its host only while the wallet
+    /// doesn't hold it (a payment that adds the mint picks up its name).
+    private var acquireTargetName: String? {
+        guard let url = acquireTargetURL else { return nil }
+        let target = MintURLIdentity.normalized(url)
+        if let mint = walletManager.mints.first(where: { MintURLIdentity.normalized($0.url) == target }),
+           !mint.name.isEmpty {
+            return mint.name
+        }
+        return extractMintHost(url)
+    }
 
     /// The dead-end is recoverable — we can add/fund the target mint and pay.
     private var needsAcquire: Bool { acquireTargetURL != nil }
@@ -1196,9 +1273,9 @@ struct CashuPaymentRequestPayView: View {
             if request.mints.count > 1 && selectedAddMintURL == nil {
                 return "Add a mint & pay"
             }
-            return acquireTargetHost.map { "Add \($0) & pay" } ?? "Add mint & pay"
+            return acquireTargetName.map { "Add \($0) & pay" } ?? "Add mint & pay"
         }
-        return acquireTargetHost.map { "Fund \($0) & pay" } ?? "Fund mint & pay"
+        return acquireTargetName.map { "Fund \($0) & pay" } ?? "Fund mint & pay"
     }
 
     private var canPay: Bool {
@@ -1212,7 +1289,7 @@ struct CashuPaymentRequestPayView: View {
     /// The unit the keypad is entering in: fiat only when fiat is primary AND a
     /// price is loaded, else sats (mirrors `CurrencyAmountDisplay.effectivePrimary`).
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     /// Satoshis represented by the typed custom amount, interpreted per `entryUnit`.
@@ -1299,7 +1376,10 @@ struct CashuPaymentRequestPayView: View {
         isPaying = true
         errorMessage = nil
         HapticFeedback.impact(.medium)
-        withAnimation(CashuMotion.reflow) { paymentPhase = .processing }
+        withAnimation(CashuMotion.reflow) {
+            fundingFee = nil
+            paymentPhase = .processing
+        }
 
         Task { @MainActor in
             do {
@@ -1317,6 +1397,10 @@ struct CashuPaymentRequestPayView: View {
                 errorMessage = walletMessage.text
                 errorSeverity = walletMessage.severity
                 paymentAwaitsMint = walletMessage.awaitsMintConfirmation
+                paymentFundsReturned = walletMessage.fundsReturned
+                // A Cashu Request pay never settles solely via a melt quote;
+                // do not promote a funding melt's settlement to request success.
+                awaitedMeltQuoteID = nil
                 withAnimation(CashuMotion.reflow) {
                     paymentPhase = .failure(
                         message: walletMessage.text,
@@ -1330,48 +1414,98 @@ struct CashuPaymentRequestPayView: View {
         }
     }
 
+    /// The top-up sheet paid the request: it slides down as the success face
+    /// takes the pay face's place, and Done closes the flow as after any payment.
+    private func paidByTopUp(_ context: TopUpContext) {
+        // A payment started since (the sheet swiped away mid-pay, then Pay)
+        // reports its own outcome.
+        guard !isPaying, paymentPhase == nil else {
+            topUpContext = nil
+            return
+        }
+        // One transaction: a change made outside it in the same update would
+        // turn the face swap into a cut.
+        withAnimation(CashuMotion.reflow) {
+            topUpContext = nil
+            paidTopUp = context
+            fundingFee = nil
+            activeRouteExplanation = context.routeExplanation
+            paymentPhase = .success
+        }
+    }
+
     /// Add/fund the target mint over Lightning, then pay the request. Falls back
     /// to a top-up QR (`NeedsExternalTopUp`) when no held mint can bankroll it.
     private func runAcquireAndPay(targetMintURL: String, amount: UInt64) {
+        // One payment at a time. Taps skip the closing chooser and land on the
+        // pay screen beneath it, so a quick second Pay must not start a second
+        // payment over the first.
+        guard !isPaying else { return }
         activeRouteExplanation = routeExplanation
         isPaying = true
         errorMessage = nil
         HapticFeedback.impact(.medium)
-        withAnimation(CashuMotion.reflow) { paymentPhase = .processing }
+        withAnimation(CashuMotion.reflow) {
+            fundingFee = .awaiting
+            paymentPhase = .processing
+        }
 
         Task { @MainActor in
             do {
-                try await walletManager.addMintAndPayCashuRequest(
+                let funding = try await walletManager.addMintAndPayCashuRequest(
                     request,
                     amount: amount,
                     targetMintURL: targetMintURL,
                     onStage: { _ in }
                 )
-                withAnimation(CashuMotion.reflow) { paymentPhase = .success }
+                withAnimation(CashuMotion.reflow) {
+                    fundingFee = .finished(funding)
+                    paymentPhase = .success
+                }
             } catch let topUp as NeedsExternalTopUp {
                 // No held mint can fund it — clear the status screen first, then show
-                // the Lightning top-up invoice sheet.
-                withAnimation(CashuMotion.reflow) { paymentPhase = nil }
+                // the Lightning top-up invoice sheet. The payment attempt is over
+                // here, so Pay and the swipe to close are back with the face
+                // rather than held for the beat before the sheet rises.
+                withAnimation(CashuMotion.reflow) {
+                    fundingFee = nil
+                    paymentPhase = nil
+                    isPaying = false
+                }
                 try? await Task.sleep(nanoseconds: 350_000_000)
+                // A second Pay in that beat has moved on from this answer.
+                guard paymentPhase == nil, !isPaying else { return }
                 topUpContext = TopUpContext(
                     summary: request,
                     amount: amount,
                     targetMintURL: topUp.targetMintURL,
                     quote: topUp.targetQuote
                 )
-            } catch is MintSettling {
+                return
+            } catch let settling as MintSettling {
                 let text = "Still settling — your balance will update shortly. Try again in a moment."
                 errorMessage = text
                 errorSeverity = .caution
                 paymentAwaitsMint = false
-                withAnimation(CashuMotion.reflow) { paymentPhase = .failure(message: text, isCaution: true) }
+                paymentFundsReturned = false
+                awaitedMeltQuoteID = nil
+                withAnimation(CashuMotion.reflow) {
+                    fundingFee = .finished(settling.funding)
+                    paymentPhase = .failure(message: text, isCaution: true)
+                }
             } catch {
                 sendRecovery = error as? PendingSendRecovery
                 let walletMessage = error.walletMessage
                 errorMessage = walletMessage.text
                 errorSeverity = walletMessage.severity
                 paymentAwaitsMint = walletMessage.awaitsMintConfirmation
+                paymentFundsReturned = walletMessage.fundsReturned
+                // Never treat a funding melt settling as paying the Cashu Request
+                // recipient: proofs still need to be minted and sent to the payee.
+                awaitedMeltQuoteID = nil
                 withAnimation(CashuMotion.reflow) {
+                    // A failure after the funding transfer loses its result.
+                    fundingFee = .finished(nil)
                     paymentPhase = .failure(
                         message: walletMessage.text,
                         isCaution: walletMessage.severity == .caution,
@@ -1388,15 +1522,19 @@ struct CashuPaymentRequestPayView: View {
     /// facts (amount / mint / fee / memo) as rows. onDone completes like the old
     /// overlay's onDismiss did; onRetry returns to the confirm screen.
     private func statusView(_ phase: PaymentStatusView.Phase) -> some View {
-        // Fixed slot order — every row is present from the first frame, so values that
-        // resolve late (the fee, or the mint in the acquire path) fill their reserved
-        // slot in place instead of inserting and shoving the rows below them.
+        // Fixed slot order: the rows are present from the first frame, so a value that
+        // resolves late (the mint in the acquire path) fills its reserved slot in place
+        // instead of inserting and shoving the rows below it. A payment that cost
+        // nothing has no Fees row.
+        let amount = paidTopUp?.amount ?? paymentAmount
         var rows: [PaymentStatusView.DetailRow] = [
             .init(
                 label: "Amount",
                 isAmount: true,
-                value: paymentAmount.map { "\($0) sat" } ?? "",
-                isPending: paymentAmount == nil
+                value: amount.map {
+                    AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
+                } ?? "",
+                isPending: amount == nil
             ),
             statusMintRow,
         ]
@@ -1406,7 +1544,9 @@ struct CashuPaymentRequestPayView: View {
                 value: explanation.localizedValue
             ))
         }
-        rows.append(statusFeeRow)
+        if let feeRow = statusFeeRow {
+            rows.append(feeRow)
+        }
         if let memo = requestMemo {
             rows.append(.init(label: "Memo", value: memo))
         }
@@ -1414,6 +1554,7 @@ struct CashuPaymentRequestPayView: View {
             details: rows,
             phase: phase,
             awaitingMint: paymentAwaitsMint,
+            fundsReturned: paymentFundsReturned,
             onViewHistory: onViewHistory,
             onDone: {
                 onComplete?()
@@ -1427,27 +1568,42 @@ struct CashuPaymentRequestPayView: View {
     /// the held mint's name; in the acquire path (mint not held yet) it shows the
     /// target host so the slot still has a real value, and only spins if neither is known.
     private var statusMintRow: PaymentStatusView.DetailRow {
+        if let paidTopUp {
+            return .init(label: "Mint", value: paidTopUp.mintName(in: walletManager.mints))
+        }
         if let mint = selectedPaymentMint {
             return .init(label: "Mint", value: mint.name)
         }
-        if let host = acquireTargetHost {
+        if let host = acquireTargetName {
             return .init(label: "Mint", value: host)
         }
         return .init(label: "Mint", value: "", isPending: true)
     }
 
-    /// The swap fee as a detail row, always present so its slot is reserved. Mirrors
-    /// the confirm screen's `feeValueText`: a spinner while the fee computes, then the
-    /// value; acquiring a mint routes over Lightning, whose reserve is confirmed later.
-    private var statusFeeRow: PaymentStatusView.DetailRow {
-        if needsAcquire {
-            return .init(label: "Fees", value: "Network fee")
+    /// The swap fee as a detail row. Nil once the payment is known to cost
+    /// nothing, as on the confirm (`showsFeesRow`); a spinner while the estimate is
+    /// still being worked out. A payment that funded its mint first shows
+    /// that transfer's fee once it is known, with a spinner while the transfer runs,
+    /// since a Lightning transfer nearly always costs something; an external top-up
+    /// was paid from another wallet, whose fee this wallet never sees.
+    private var statusFeeRow: PaymentStatusView.DetailRow? {
+        if paidTopUp != nil {
+            return .init(label: "Fees", value: "Unavailable")
+        }
+        if let fundingFee {
+            if fundingFee.isFree { return nil }
+            guard let text = fundingFee.text(format: {
+                AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
+            }) else {
+                return .init(label: "Fees", value: "", isPending: true)
+            }
+            return .init(label: "Fees", value: text)
         }
         switch feeState {
         case .loading:
             return .init(label: "Fees", value: "", isPending: true)
         case .free:
-            return .init(label: "Fees", value: "No fee")
+            return nil
         case .amount(let fee):
             return .init(
                 label: "Fees",
@@ -1817,12 +1973,29 @@ struct TopUpContext: Identifiable {
     let amount: UInt64
     let targetMintURL: String
     let quote: MintQuoteInfo
+
+    /// The topped-up mint as the receipt names it: its name once the wallet
+    /// holds it, else its host.
+    func mintName(in mints: [MintInfo]) -> String {
+        let target = MintURLIdentity.normalized(targetMintURL)
+        if let mint = mints.first(where: { MintURLIdentity.normalized($0.url) == target }) {
+            return mint.name
+        }
+        return URL(string: targetMintURL)?.host ?? targetMintURL
+    }
+
+    /// The route the receipt shows: the payment went through this mint's top-up.
+    var routeExplanation: CashuRequestRouteExplanation? {
+        CashuRequestRouteExplanation(state: .topUpTargetMint(targetMintURL: targetMintURL))
+    }
 }
 
 /// Presents the target mint's bolt11 as a QR so the user can top up over
 /// Lightning from an external wallet. Polls the quote; once paid, mints the
-/// proofs and pays the Cashu request, then calls `onComplete`. Used when no held
-/// mint can bankroll the transfer (the `NeedsExternalTopUp` fallback).
+/// proofs and pays the Cashu request, then calls `onComplete` at once: the
+/// presenting flow closes this sheet and shows its own payment success face,
+/// the same ending as every other payment. Used when no held mint can bankroll
+/// the transfer (the `NeedsExternalTopUp` fallback).
 struct CashuTopUpInvoiceSheet: View {
     let context: TopUpContext
     var onComplete: () -> Void
@@ -1842,7 +2015,6 @@ struct CashuTopUpInvoiceSheet: View {
     private enum Phase: Equatable {
         case awaitingPayment   // showing the QR, polling the quote
         case paying            // payment detected — minting + paying the request
-        case done
     }
 
     private var host: String { URL(string: context.targetMintURL)?.host ?? context.targetMintURL }
@@ -1877,7 +2049,12 @@ struct CashuTopUpInvoiceSheet: View {
                                 ShareSheet(items: [context.quote.request])
                             }
 
-                        CurrencyAmountDisplay(sats: context.amount, primary: $settings.amountDisplayPrimary)
+                        // The invoice's own amount: a held mint is topped up
+                        // only by what its balance is missing, not the request.
+                        CurrencyAmountDisplay(
+                            sats: context.quote.amount ?? context.amount,
+                            primary: $settings.amountDisplayPrimary
+                        )
 
                         if let explanation = CashuRequestRouteExplanation(
                             state: .topUpTargetMint(targetMintURL: context.targetMintURL)
@@ -1899,8 +2076,10 @@ struct CashuTopUpInvoiceSheet: View {
                     .frame(maxWidth: .infinity)
                 }
 
+                // Copying an invoice is a helper action, quiet like Copy under
+                // every Receive invoice; solid ink is kept for a commit.
                 Button("Copy Invoice", action: copyInvoice)
-                .glassButton()
+                .flatSheetSecondaryButton()
                 .disabled(phase != .awaitingPayment)
                 .padding(.horizontal)
                 .padding(.bottom, 16)
@@ -1947,20 +2126,11 @@ struct CashuTopUpInvoiceSheet: View {
                     .foregroundStyle(.secondary)
             }
             .transition(.opacity)
-        case .done:
-            // Monochrome, not green — green is reserved for the 64pt hero success
-            // checks (DESIGN.md retired the small worded green ✓ badge).
-            Label("Sent", systemImage: "checkmark.circle.fill")
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .transition(.opacity)
         }
     }
 
     private func copyInvoice() {
-        UIPasteboard.general.string = context.quote.request
-        HapticFeedback.notification(.success)
-        ConfirmationToast.show("Copied payment request")
+        Clipboard.copy(context.quote.request, confirmation: "Copied payment request")
     }
 
     /// Poll the target mint quote until it's paid, then mint + pay the request.
@@ -1991,9 +2161,8 @@ struct CashuTopUpInvoiceSheet: View {
                         targetMintURL: context.targetMintURL,
                         targetQuoteId: context.quote.id
                     )
-                    withAnimation(CashuMotion.reflow) { phase = .done }
-                    HapticFeedback.notification(.success)
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    // No success of its own here: the flow beneath shows its
+                    // payment success face, check and haptic included.
                     onComplete()
                 } catch {
                     let walletMessage = error.walletMessage

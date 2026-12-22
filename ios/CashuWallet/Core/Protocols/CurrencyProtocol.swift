@@ -118,16 +118,27 @@ struct CurrencyAmount: Equatable {
         return Double(value) / pow(10.0, Double(currency.decimals))
     }
     
-    /// Formatted string for display
-    func formatted(showSymbol: Bool = true) -> String {
+    /// Formatted the way the device's region writes numbers. A fiat unit
+    /// (USD, EUR) takes the region's whole currency format, symbol placement
+    /// included, matching converted fiat elsewhere in the app.
+    func formatted(showSymbol: Bool = true, locale: Locale = .current) -> String {
+        if showSymbol, Self.regionFormattedCodes.contains(currency.code.uppercased()) {
+            return AmountFormatter.fiat(
+                displayValue,
+                currencyCode: currency.code.uppercased(),
+                locale: locale,
+                fractionDigits: currency.decimals
+            )
+        }
         let formattedValue = CurrencyAmountFormatterCache.shared.format(
             displayValue,
-            currencyCode: currency.code,
+            locale: locale,
             fractionDigits: currency.decimals
         )
-        
+
         guard showSymbol else { return formattedValue }
-        
+
+
         switch currency.symbolPosition {
         case .before:
             return "\(currency.symbol)\(formattedValue)"
@@ -136,6 +147,8 @@ struct CurrencyAmount: Equatable {
         }
     }
     
+    private static let regionFormattedCodes: Set<String> = ["USD", "EUR"]
+
     // MARK: - Equatable
     
     static func == (lhs: CurrencyAmount, rhs: CurrencyAmount) -> Bool {
@@ -148,7 +161,6 @@ private final class CurrencyAmountFormatterCache: @unchecked Sendable {
     static let shared = CurrencyAmountFormatterCache()
 
     private struct Key: Hashable {
-        let currencyCode: String
         let localeIdentifier: String
         let fractionDigits: Int
     }
@@ -160,12 +172,10 @@ private final class CurrencyAmountFormatterCache: @unchecked Sendable {
 
     func format(
         _ value: Double,
-        currencyCode: String,
-        locale: Locale = Locale(identifier: "en_US_POSIX"),
+        locale: Locale,
         fractionDigits: Int
     ) -> String {
         let key = Key(
-            currencyCode: currencyCode.uppercased(),
             localeIdentifier: locale.identifier,
             fractionDigits: fractionDigits
         )
@@ -180,8 +190,6 @@ private final class CurrencyAmountFormatterCache: @unchecked Sendable {
                 created.minimumFractionDigits = fractionDigits
                 created.maximumFractionDigits = fractionDigits
                 created.usesGroupingSeparator = true
-                created.groupingSeparator = ","
-                created.decimalSeparator = "."
                 formatters[key] = created
                 formatter = created
             }

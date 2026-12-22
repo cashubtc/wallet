@@ -70,7 +70,6 @@ struct NativeEmptyState: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPresented = false
-    @State private var symbolTrigger = false
 
     private var allowsEntranceMotion: Bool {
         switch style {
@@ -82,12 +81,16 @@ struct NativeEmptyState: View {
     var body: some View {
         VStack(spacing: style.spacing) {
             VStack(spacing: style.spacing) {
-                animatedIcon
+                icon
 
                 VStack(spacing: 4) {
+                    // Wraps rather than truncates, as the description does: in
+                    // Home's fixed-height slot at the largest text sizes the
+                    // title was cut to "No Activit…".
                     Text(title)
                         .font(style.titleFont)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if let description {
                         Text(description)
@@ -117,8 +120,10 @@ struct NativeEmptyState: View {
         .offset(
             y: reduceMotion || !allowsEntranceMotion ? 0 : (isPresented ? 0 : 8)
         )
+        // The standard block arrival: no overshoot, so the block settles
+        // rather than springs, and the icon holds still.
         .animation(
-            allowsEntranceMotion ? .spring(response: 0.36, dampingFraction: 0.82) : nil,
+            allowsEntranceMotion ? (reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow) : nil,
             value: isPresented
         )
         // Centering frame lives OUTSIDE the .animation scope: on a fresh mount
@@ -126,29 +131,18 @@ struct NativeEmptyState: View {
         // full-screen frame's origin, or the whole block flies in from the
         // top-left corner while layout settles. Only the content fades/rises.
         .frame(maxWidth: .infinity, maxHeight: style.maxHeight)
-        .task {
-            isPresented = true
-            // Full-tab empty states remount during ordinary navigation. Keep
-            // those still; reserve the one-shot entrance for rarer section
-            // and compact states caused by an explicit user action.
-            guard allowsEntranceMotion, !reduceMotion else { return }
-            symbolTrigger.toggle()
-        }
+        // Full-tab empty states remount during ordinary navigation, so they
+        // stay still; the one-shot entrance is for the rarer section and
+        // compact states an explicit action causes.
+        .task { isPresented = true }
     }
 
-    @ViewBuilder
-    private var animatedIcon: some View {
-        let icon = Image(systemName: systemImage)
+    private var icon: some View {
+        Image(systemName: systemImage)
             .font(.system(size: style.iconSize, weight: .semibold))
             .symbolRenderingMode(.hierarchical)
             .foregroundStyle(.secondary)
             .opacity(0.62)
-
-        if #available(iOS 17.0, macOS 14.0, *) {
-            icon.symbolEffect(.bounce, value: symbolTrigger)
-        } else {
-            icon
-        }
     }
 }
 

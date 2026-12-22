@@ -36,14 +36,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,13 +76,16 @@ import com.cashu.me.Models.MintTransferException
 import com.cashu.me.Models.MintTransferOutcome
 import com.cashu.me.Models.MintTransferPlan
 import com.cashu.me.Models.MintTransferStage
+import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.AmountNoteStyle
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.EmptyStateSize
 import com.cashu.me.ui.components.FlowSheetTitle
-import com.cashu.me.ui.components.InlineNotice
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.NoticeSeverity
@@ -98,6 +99,7 @@ import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.SpinnerRing
 import com.cashu.me.ui.components.TwoFaceScreen
 import com.cashu.me.ui.components.amountHeroHeight
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.numberPadFooterHeight
 import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.send.ConfirmGlyphSize
@@ -118,6 +120,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import com.cashu.me.Core.FiatDecimals
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private enum class TransferStep { Entry, Review }
 
@@ -226,6 +231,8 @@ fun MintTransferScreen(
     var backProgress by remember { mutableFloatStateOf(0f) }
     var backSettle by remember { mutableStateOf<Job?>(null) }
     val backSettleSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    // Whether the review face is composed: shown, or still sliding out.
+    var reviewOnScreen by remember { mutableStateOf(false) }
 
     val mints = walletState.mints
     fun mint(url: String): MintInfo? = mints.firstOrNull { mintRemovalUrlsMatch(it.url, url) }
@@ -247,6 +254,7 @@ fun MintTransferScreen(
     val entryContext = UnifiedSendAmountEntry.context(
         preferredPrimary = settings.amountDisplayPrimary,
         btcPrice = entryFiatPrice ?: 0.0,
+        fiatCurrencyCode = priceState.currencyCode,
     )
     var previousEntryContext by remember { mutableStateOf(entryContext) }
     LaunchedEffect(entryContext.primary, entryContext.btcPrice) {
@@ -440,7 +448,16 @@ fun MintTransferScreen(
         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
         reviewFailure = null
         // A review that last left on a back gesture would arrive still leaning.
-        backProgress = 0f
+        // One still sliding out is that same face turning back, so it rights
+        // itself from where it is instead of jumping upright.
+        backSettle?.cancel()
+        if (reviewOnScreen && backProgress > 0f) {
+            backSettle = scope.launch {
+                animate(backProgress, 0f, animationSpec = backSettleSpec) { value, _ -> backProgress = value }
+            }
+        } else {
+            backProgress = 0f
+        }
         val held = maxPlan
         if (held != null && !held.isExpired()) {
             // Already quoted: nothing to wait for.
@@ -476,6 +493,9 @@ fun MintTransferScreen(
     }
 
     fun transfer() {
+        // The first press moved the sheet to the status screen; the review is
+        // still fading out under it and must not start a second transfer.
+        if (status != null) return
         val current = plan ?: return
         val currentRoute = route ?: return
         if (current.isExpired()) {
@@ -544,9 +564,12 @@ fun MintTransferScreen(
     // closing the sheet.
     PredictiveBackHandler(enabled = step == TransferStep.Review && status == null) { gesture ->
         backSettle?.cancel()
+        // A gesture that catches the review still settling leans on from
+        // where it is, rather than snapping upright for its first frame.
+        val leanFrom = backProgress
         try {
             gesture.collect { event ->
-                if (!reducedMotion) backProgress = event.progress
+                if (!reducedMotion) backProgress = leanFrom + (1f - leanFrom) * event.progress
             }
             // The review keeps its lean as it leaves; the next one starts at rest.
             backToEntry()
@@ -581,7 +604,7 @@ fun MintTransferScreen(
                 // The plan this screen is about. Try Again clears it while the
                 // screen is still fading out, and the rows must fade with it.
                 val shownPlan = remember { plan }
-                Column(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().then(inertWhileLeaving())) {
                     FlowSheetTitle(title = "Transfer")
                     StatusFace(
                         status = shownStatus,
@@ -596,7 +619,9 @@ fun MintTransferScreen(
                     )
                 }
             } else {
-                Column(modifier = Modifier.fillMaxSize()) {
+                // Whichever side is leaving keeps no live controls while it
+                // fades (the review's swap, mints and Max under the status screen).
+                Column(modifier = Modifier.fillMaxSize().then(inertWhileLeaving())) {
                     // One header for both steps: SheetHeader fades its chevron
                     // in and out, whereas swapping it for FlowSheetTitle popped
                     // the chevron in one frame on Continue and on Back.
@@ -619,8 +644,7 @@ fun MintTransferScreen(
                                     title = "Add another mint",
                                     supporting = "A transfer moves ecash between two of your mints.",
                                     icon = Icons.Outlined.SwapHoriz,
-                                    // Sheet scale, as Send's "Nothing to send
-                                    // yet": FullScreen is for tabs.
+                                    // Sheet scale: FullScreen is for tabs.
                                     size = EmptyStateSize.Section,
                                 )
                                 mints.all { it.balance == 0L } -> EmptyState(
@@ -674,6 +698,10 @@ fun MintTransferScreen(
                             }
 
                             TransferStep.Review -> {
+                                DisposableEffect(Unit) {
+                                    reviewOnScreen = true
+                                    onDispose { reviewOnScreen = false }
+                                }
                                 val live = ReviewContent(
                                     plan = plan ?: requotingFrom,
                                     pending = plan == null && requotingFrom != null,
@@ -733,9 +761,10 @@ fun MintTransferScreen(
                         if (MintTransferEligibility.canReceive(mint)) null else "Can't receive over Lightning"
                 }
             },
+            // Applied on the tap, so the route shows the new mint while the
+            // sheet slides away; the sheet closes itself through onDismiss.
             onSelect = { picked ->
                 if (picked != null) route?.let { changeRoute(it.choosing(picked.url, slot)) }
-                picking = null
             },
             onDismiss = { picking = null },
         )
@@ -748,8 +777,9 @@ private fun WalletMessageSeverity.toNoticeSeverity(): NoticeSeverity = when (thi
     WalletMessageSeverity.Info -> NoticeSeverity.Info
 }
 
+// Internal so the screenshot test can render it.
 @Composable
-private fun EntryFace(
+internal fun EntryFace(
     source: MintInfo,
     destination: MintInfo,
     amount: String,
@@ -935,10 +965,11 @@ private fun EntryFace(
                 onAmountChange = onAmountChange,
                 buttonText = "Continue",
                 onButtonClick = onContinue,
-                decimals = if (entryPrimary == com.cashu.me.Core.AmountDisplayPrimary.Fiat) 2 else 0,
+                decimals = if (entryPrimary == com.cashu.me.Core.AmountDisplayPrimary.Fiat) FiatDecimals.of(fiatCurrencyCode) else 0,
                 buttonEnabled = entryState == MintTransferEntry.Ready && !isFindingMax,
                 modifier = if (scrolls) Modifier else footerModifier,
-                buttonModifier = Modifier.testTag(UiTestTags.MintTransferContinue),
+                // Arrives where Change Amount was tapped on the review face.
+                buttonModifier = Modifier.testTag(UiTestTags.MintTransferContinue).settlesBeforePresses(),
             )
         }
     }
@@ -974,7 +1005,9 @@ private fun ReviewFace(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
+                    .padding(bottom = CashuTheme.spacing.section),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
@@ -1036,11 +1069,7 @@ private fun ReviewFace(
                             // The snug gap under the hero, as Send's confirm and
                             // the status screen have: the status screen's rows
                             // land exactly on these at commit.
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = CashuTheme.spacing.snug),
-                            ) {
+                            DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
                                 TransferDetailRow(label = "From", value = mintName(shownPlan.sourceMintUrl))
                                 TransferDetailRow(label = "To", value = mintName(shownPlan.destinationMintUrl))
                                 // Pending while the quote is asked for again;
@@ -1061,20 +1090,19 @@ private fun ReviewFace(
                         }
                     }
                 }
-            }
-            // Beside the button just pressed: the commit found its quotes
-            // lapsed and this is the fee that applies now. The notice's own
-            // polite live region announces it.
-            AnimatedVisibility(
-                visible = content.requoted && content.plan != null && !content.pending && content.failure == null,
-                enter = fadeIn(quietSpec()),
-                exit = fadeOut(quietSpec()),
-            ) {
-                InlineNotice(
-                    text = "The fee was updated. Check it and transfer again.",
-                    severity = NoticeSeverity.Info,
-                    centered = true,
-                    modifier = Modifier.padding(bottom = CashuTheme.spacing.snug),
+                // The commit found its quotes lapsed and this is the fee that
+                // applies now: said under the rows whose fee it is about, in
+                // their column, as iOS places it. The note's own polite live
+                // region announces it.
+                DetailNotes(
+                    notes = listOfNotNull(
+                        DetailNote(
+                            text = "The fee was updated. Check it and transfer again.",
+                            severity = NoticeSeverity.Info,
+                        ).takeIf {
+                            content.requoted && content.plan != null && !content.pending && content.failure == null
+                        },
+                    ),
                 )
             }
             // The button fades with the hero, keyed on which button it is.
@@ -1096,12 +1124,19 @@ private fun ReviewFace(
             ) { shown ->
                 val shownPlan = shown.plan
                 val shownFailure = shown.failure
+                // Each of these arrives where Continue (or the button before
+                // it) was just tapped, so it settles before it takes a press.
                 when {
                     shownFailure != null && shownFailure.isShortfall -> SecondaryButton(
                         text = "Change Amount",
                         onClick = onChangeAmount,
+                        modifier = Modifier.settlesBeforePresses(),
                     )
-                    shownFailure != null -> SecondaryButton(text = "Retry Quote", onClick = onRetryQuote)
+                    shownFailure != null -> SecondaryButton(
+                        text = "Retry Quote",
+                        onClick = onRetryQuote,
+                        modifier = Modifier.settlesBeforePresses(),
+                    )
                     // Names the amount that arrives. Tonal, like Continue: moving
                     // between your own mints is no payment (iOS parity). Held
                     // off, as it was, while a lapsed quote is replaced.
@@ -1109,7 +1144,7 @@ private fun ReviewFace(
                         text = "Transfer ${formatter.formatWalletSats(shownPlan.amount, useBitcoinSymbol)}",
                         onClick = onTransfer,
                         enabled = !shown.pending,
-                        modifier = Modifier.testTag(UiTestTags.MintTransferSubmit),
+                        modifier = Modifier.testTag(UiTestTags.MintTransferSubmit).settlesBeforePresses(),
                     )
                     // The hero spinner owns the wait; the button's footprint is
                     // reserved so nothing moves when the quote lands.
@@ -1181,7 +1216,7 @@ private fun StatusFace(
         settlementPending = settling != null,
         successAmount = successAmount,
         // A terminal outcome can't be retried; anything else re-quotes.
-        doneLabel = if (status is TransferStatus.Failed && !status.isTerminal) "Try again" else "Done",
+        doneLabel = if (status is TransferStatus.Failed && !status.isTerminal) "Try Again" else "Done",
         onDone = when (status) {
             TransferStatus.Transferring -> null
             is TransferStatus.Done -> onDone

@@ -70,6 +70,10 @@ struct MintTransferView: View {
     /// The leg in flight while the transfer runs.
     @State private var stage: MintTransferStage?
 
+    private var faceTransition: AnyTransition {
+        AnyTransition.opacity.combined(with: .leavesInert)
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -78,16 +82,17 @@ struct MintTransferView: View {
                 // change makes all of its state changes inside one
                 // `withAnimation`: anything changed outside it in the same
                 // update turns the swap into a cut (measured in the simulator).
+                // The outgoing face stops taking touches as it starts to go.
                 switch step {
                 case .entry:
                     entryFace
-                        .transition(.opacity)
+                        .transition(faceTransition)
                 case .review:
                     reviewFace
-                        .transition(.opacity)
+                        .transition(faceTransition)
                 case .status:
                     statusFace
-                        .transition(.opacity)
+                        .transition(faceTransition)
                 }
             }
             .animation(CashuMotion.reflow, value: step)
@@ -98,7 +103,10 @@ struct MintTransferView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     switch step {
                     case .entry:
+                        // Takes Back's spot as the amount returns; a double
+                        // tap on Back must not close the transfer.
                         SheetCloseButton()
+                            .settlesBeforeTaps()
                     case .review:
                         ConnectMintBackButton(action: backToEntry)
                     case .status:
@@ -140,7 +148,16 @@ struct MintTransferView: View {
             activeMintURL: walletManager.activeMint?.url,
             openedFromMintURL: openedFromMintURL
         )
+        #if DEBUG
+        if let amount = Self.catalogAmount { amountString = amount }
+        #endif
     }
+
+    #if DEBUG
+    /// An amount the debug component catalog opens the sheet with, as if typed,
+    /// so a screenshot can show a note under the amount. Nil everywhere else.
+    static var catalogAmount: String?
+    #endif
 
     /// With only two mints there is nothing to pick: the arrow is the control.
     private var canChooseMint: Bool { walletManager.mints.count > 2 }
@@ -155,7 +172,7 @@ struct MintTransferView: View {
     /// The unit the keypad enters: fiat only when fiat is primary and a price
     /// is loaded (mirrors `CurrencyAmountDisplay.effectivePrimary`).
     private var entryUnit: AmountDisplayPrimary {
-        (settings.amountDisplayPrimary == .fiat && priceService.btcPriceUSD > 0) ? .fiat : .sats
+        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
     }
 
     /// A Max amount is the quote's, exactly. Fiat entry is too coarse to carry
@@ -281,6 +298,9 @@ struct MintTransferView: View {
                 .flatSheetSecondaryButton()
                 .disabled(entryState != .ready || isFindingMax)
                 .accessibilityIdentifier("mints-transfer-continue")
+                // The review's Transfer and Change Amount take this spot, so
+                // each arriving button waits out the swap.
+                .settlesBeforeTaps()
                 .padding(.horizontal)
                 .padding(.top, 16)
                 .padding(.bottom, 16)
@@ -500,10 +520,14 @@ struct MintTransferView: View {
         guard entryState == .ready, let route else { return }
         // A step within the sheet, as Send's amount → confirm.
         HapticFeedback.selection()
+        // A review opened from the amount is a fresh quote, never a re-quote:
+        // a Continue inside Back's fade finds the last review's notice still
+        // set, since Back clears it only once that face has gone.
         if let maxPlan, !maxPlan.isExpired() {
             // Already quoted: nothing to wait for.
             withAnimation(CashuMotion.reflow) {
                 reviewFailure = nil
+                requoted = false
                 plan = maxPlan
                 step = .review
             }
@@ -513,6 +537,7 @@ struct MintTransferView: View {
         let amount = amountSats
         withAnimation(CashuMotion.reflow) {
             reviewFailure = nil
+            requoted = false
             dropMaxPlan()
             plan = nil
             step = .review
@@ -620,14 +645,15 @@ struct MintTransferView: View {
                 VStack(spacing: 0) {
                     reviewRows(shown, isRequoting: plan == nil)
                     // Under the rows whose fee it is about, as Send's confirm
-                    // places its notice.
-                    if requoted, plan != nil {
-                        InlineNotice(message: Self.requotedNotice, severity: .info, isCentered: true)
-                            .padding(.top, 12)
-                            .padding(.horizontal)
-                            .transition(.opacity)
+                    // places its notice, in the rows' column.
+                    DetailNotes {
+                        if requoted, plan != nil {
+                            InlineNotice(message: Self.requotedNotice, severity: .info)
+                        }
                     }
                 }
+                // PaymentStatusView's details inset.
+                .padding(.horizontal)
             }
         } footer: {
             reviewAction(shown: shown)
@@ -648,6 +674,7 @@ struct MintTransferView: View {
             if reviewFailure.isShortfall {
                 Button(action: backToEntry) { Text("Change Amount") }
                     .flatSheetSecondaryButton()
+                    .settlesBeforeTaps()
             } else {
                 Button(action: retryQuote) { Text("Retry Quote") }
                     .flatSheetSecondaryButton()
@@ -661,6 +688,7 @@ struct MintTransferView: View {
                 .flatSheetSecondaryButton()
                 .disabled(plan == nil)
                 .accessibilityIdentifier("mints-transfer-commit")
+                .settlesBeforeTaps()
         } else {
             // Reserve the button's footprint while the spinner owns the
             // wait — no second spinner in the button.
@@ -675,7 +703,8 @@ struct MintTransferView: View {
     /// The rows the status face carries over unchanged while the transfer
     /// runs (`statusRows`): same order, same words, same block.
     private func reviewRows(_ plan: MintTransferPlan, isRequoting: Bool) -> some View {
-        VStack(spacing: 0) {
+        // PaymentStatusView's details box.
+        DetailRowGroup {
             mintRow(label: "From", mintURL: plan.sourceMintURL)
             mintRow(label: "To", mintURL: plan.destinationMintURL)
             PaymentDetailTextRow(label: "Network fee", value: formatSats(plan.feeUpperBound), isPending: isRequoting)
@@ -683,9 +712,6 @@ struct MintTransferView: View {
         }
         // The new quote's values replace the old in place.
         .contentTransition(.opacity)
-        // PaymentStatusView's details block.
-        .frame(maxWidth: PaymentDetailMetrics.maxWidth)
-        .padding(.horizontal, 24)
     }
 
     private func mintRow(label: String, mintURL: String) -> some View {
@@ -709,7 +735,10 @@ struct MintTransferView: View {
     // MARK: - Transfer
 
     private func transfer() {
-        guard let plan, let route else { return }
+        // A second tap can arrive before the review face has gone inert.
+        // Running the same plan twice made the second run fail while the
+        // first was still moving the money, so only the review commits.
+        guard step == .review, let plan, let route else { return }
         guard !plan.isExpired() else {
             // The quotes lapsed while the review was open. Quote again and
             // show the fee that now applies instead of failing the commit,

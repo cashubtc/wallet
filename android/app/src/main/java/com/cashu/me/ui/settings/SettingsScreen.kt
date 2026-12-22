@@ -1,5 +1,7 @@
 package com.cashu.me.ui.settings
 
+import com.cashu.me.ui.bitchat.BitchatCopy
+import com.cashu.me.ui.bitchat.NearbyIcon
 import com.cashu.me.ui.components.openExternal
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -19,6 +21,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Contactless
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
@@ -79,6 +82,9 @@ fun SettingsScreen(
     onOpenLicenses: () -> Unit,
     contentPadding: PaddingValues,
     onOpenContactless: () -> Unit = {},
+    onOpenNearby: () -> Unit = {},
+    // Nearby needs Bluetooth LE; a phone without it has nothing to set.
+    showsNearby: Boolean = false,
 ) {
     val context = LocalContext.current
     val settings by settingsManager.state.collectAsState()
@@ -162,7 +168,12 @@ fun SettingsScreen(
 
             item("payments-header") { SectionHeader("Payments") }
             item("contactless") {
-                NavRow(title = "Contactless", leadingIcon = Icons.Outlined.Payments, onClick = onOpenContactless)
+                NavRow(title = "Contactless", leadingIcon = Icons.Outlined.Contactless, onClick = onOpenContactless)
+            }
+            if (showsNearby) {
+                item("nearby") {
+                    NavRow(title = BitchatCopy.SettingsTitle, leadingIcon = NearbyIcon, onClick = onOpenNearby)
+                }
             }
             item("lightning") {
                 NavRow(
@@ -238,9 +249,9 @@ fun SettingsScreen(
             item("footer") {
                 Spacer(Modifier.height(CashuTheme.spacing.section))
                 Text(
-                    text = "Cashu Wallet · ${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "Cashu Wallet ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )

@@ -88,9 +88,9 @@ struct NWCSettingsView: View {
         }
         .navigationTitle("Wallet Connect")
         .toolbarBackground(.hidden, for: .navigationBar)
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: nwc.isEnabled)
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: nwc.connectionUri)
-        .animation(reduceMotion ? nil : CashuMotion.crossFade, value: nwc.errorMessage)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: nwc.isEnabled)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: nwc.connectionUri)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: nwc.errorMessage)
         .backdropSheet(isPresented: $showMintPicker) {
             MintPickerSheet(
                 title: "Mint",
@@ -108,7 +108,12 @@ struct NWCSettingsView: View {
                 .presentationDragIndicator(.visible)
         }
         .backdropSheet(isPresented: $showConnectionQR) {
-            QRCodeDetailSheet(title: "Wallet Connect", content: nwc.connectionUri ?? "")
+            QRCodeDetailSheet(
+                title: "Wallet Connect",
+                content: nwc.connectionUri ?? "",
+                copiedMessage: "Copied connection code",
+                secret: true
+            )
         }
         .backdropSheet(isPresented: $showRegenerateConfirm) {
             ActionConfirmationSheet(
@@ -137,11 +142,12 @@ struct NWCSettingsView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(uri)
+                    // The fixed 8…6 cut every opaque string uses, so the
+                    // row reads the same at every width.
+                    Text(PaymentRequestDecoder.middleTruncated(uri))
                         .font(.system(.body, design: .monospaced))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                        .truncationMode(.middle)
                     Text(nwc.isRunning ? "Connected" : "Connecting")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -162,9 +168,8 @@ struct NWCSettingsView: View {
         .accessibilityHint("Shows QR code. Long-press for copy and share.")
         .contextMenu {
             Button {
-                UIPasteboard.general.string = uri
-                HapticFeedback.selection()
-                ConfirmationToast.show("Copied connection code")
+                // The code carries a key that can spend, so it is copied like one.
+                Clipboard.copySecret(uri, confirmation: "Copied connection code")
             } label: {
                 Label("Copy code", systemImage: "doc.on.doc")
             }

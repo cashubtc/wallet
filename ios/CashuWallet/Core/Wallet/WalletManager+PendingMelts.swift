@@ -53,3 +53,52 @@ extension WalletManager {
         }
     }
 }
+
+/// Where a payment the wallet is still waiting on has ended up.
+enum MeltFinalOutcome: Equatable {
+    case paid(amount: UInt64, fee: UInt64)
+    case failed
+}
+
+extension WalletManager {
+    /// The final outcome of the outgoing payment for `quoteID`, read from the
+    /// same ledger History shows, or nil while it is still pending or not yet
+    /// listed. Rows are newest-first, so a retried quote resolves to its
+    /// latest attempt.
+    nonisolated static func meltFinalOutcome(
+        quoteID: String,
+        in transactions: [WalletTransaction]
+    ) -> MeltFinalOutcome? {
+        guard let row = transactions.first(where: { $0.type == .outgoing && $0.quoteId == quoteID }) else {
+            return nil
+        }
+        switch row.status {
+        case .pending: return nil
+        case .completed: return .paid(amount: row.amount, fee: row.fee)
+        case .failed, .expired: return .failed
+        }
+    }
+
+    /// Follow a payment the mint hasn't confirmed until its outcome is final,
+    /// so a status screen left open moves on by itself instead of waiting
+    /// forever. Each pass asks the mint through the shared pending-melt
+    /// reconciliation and reloads the ledger, because a saga settled during
+    /// the payment's own recovery is already final in the database while
+    /// the in-memory list still says pending. Returns nil when cancelled.
+    func awaitMeltFinalOutcome(
+        quoteID: String,
+        pollInterval: TimeInterval = 5
+    ) async -> MeltFinalOutcome? {
+        while !Task.isCancelled {
+            if let outcome = Self.meltFinalOutcome(quoteID: quoteID, in: transactions) {
+                return outcome
+            }
+            try? await Task.sleep(nanoseconds: UInt64(pollInterval * 1_000_000_000))
+            guard !Task.isCancelled else { return nil }
+            await syncPendingMeltQuotes()
+            guard !Task.isCancelled else { return nil }
+            await loadTransactions(includeRemoteObservations: false)
+        }
+        return nil
+    }
+}

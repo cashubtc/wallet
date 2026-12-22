@@ -26,6 +26,31 @@ enum BottomSheetSurfaceStyle {
 /// tokens (onSurface at 12% / 38%). A deliberate grey pair, not a translucency
 /// wash of the enabled colors — dimming inverse ink over a dark sheet
 /// collapsed the fill and label into nearly the same grey.
+/// Return in a multi-line machine-string field: see `returnClosesKeyboard(_:)`.
+struct ReturnClosesKeyboard: ViewModifier {
+    @Binding var text: String
+    @FocusState private var isFocused: Bool
+
+    /// True when `new` is `old` with one line break typed into it, which is
+    /// what pressing Return does. A paste inserts more than one character.
+    nonisolated static func isTypedReturn(old: String, new: String) -> Bool {
+        new.count == old.count + 1
+            && new.filter { $0 == "\n" }.count == old.filter { $0 == "\n" }.count + 1
+            && new.replacingOccurrences(of: "\n", with: "") == old.replacingOccurrences(of: "\n", with: "")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .focused($isFocused)
+            .submitLabel(.done)
+            .onChange(of: text) { old, new in
+                guard Self.isTypedReturn(old: old, new: new) else { return }
+                text = old
+                isFocused = false
+            }
+    }
+}
+
 enum DisabledControlOpacity {
     static let fill: Double = 0.12
     static let content: Double = 0.38
@@ -72,6 +97,14 @@ extension View {
                     .stroke(Color(uiColor: .separator), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
+    }
+
+    /// For a field that grows to several lines only to show a long machine
+    /// string (a token, an invoice): Return closes the keyboard instead of
+    /// typing a line break, which such a string never holds. A paste that
+    /// carries line breaks is left as it is; the routing trims it.
+    func returnClosesKeyboard(_ text: Binding<String>) -> some View {
+        modifier(ReturnClosesKeyboard(text: text))
     }
 
     /// Full-width CTA capsule. Outside a flat bottom sheet it matches the
@@ -189,6 +222,8 @@ extension View {
     ///   - navigationBar: whether the sheet hosts a `NavigationStack` with an
     ///     inline title. Pass `false` for a bare sheet, or its detent carries
     ///     44pt of chrome for a navigation bar that isn't there.
+    ///   - stabilizeOpening: coalesce initial navigation and body measurements
+    ///     while presenting a compact sheet. Later changes apply immediately.
     ///   - step: identity of the face that currently owns the height. Only
     ///     meaningful alongside `stepResize`.
     ///   - stepResize: how long the sheet takes to change height when `step`
@@ -200,6 +235,7 @@ extension View {
         enabled: Bool = true,
         estimate: CGFloat = ContentFitSheetMetrics.bodyEstimate,
         navigationBar: Bool = true,
+        stabilizeOpening: Bool = false,
         step: AnyHashable? = nil,
         stepResize: Duration? = nil
     ) -> some View {
@@ -208,6 +244,7 @@ extension View {
             enabled: enabled,
             estimate: estimate,
             navigationBar: navigationBar,
+            stabilizeOpening: stabilizeOpening,
             step: step,
             stepResize: stepResize
         ))
@@ -227,10 +264,16 @@ extension View {
     /// One mask with one stop list, never two stacked masks — overlapping masks
     /// multiply their alpha and the shared band comes out twice as dark as
     /// either edge alone. Android mirrors this in `Modifier.scrollEdgeFade`.
+    ///
+    /// `underTabBar`: the content runs on under a tab bar, which draws iOS's
+    /// own scroll edge effect over it. The mask reaches down under the bar
+    /// with it; without that it stopped at the bar's edge and cut the rows
+    /// there (Home). Leave `bottom` nil with it: the bar is the bottom edge.
     func scrollEdgeFade(
         top: CGFloat? = nil,
         bottom: CGFloat? = nil,
-        band: CGFloat = ScrollFadeMetrics.band
+        band: CGFloat = ScrollFadeMetrics.band,
+        underTabBar: Bool = false
     ) -> some View {
         mask {
             GeometryReader { proxy in
@@ -245,6 +288,7 @@ extension View {
                     endPoint: .bottom
                 )
             }
+            .ignoresSafeArea(.container, edges: underTabBar ? .bottom : [])
         }
     }
 
@@ -448,7 +492,7 @@ enum SharedAxis {
     private static let incomingFade: TimeInterval = 0.21
 
     static func transition(forward: Bool, reduceMotion: Bool) -> AnyTransition {
-        guard !reduceMotion else { return .opacity }
+        guard !reduceMotion else { return .opacity.combined(with: .leavesInert) }
         // The fades are staged, not crossed: the outgoing face is gone in 90ms
         // and the incoming one only starts after that. A plain symmetric
         // cross-dissolve leaves both legible at once and the two sets of rows
@@ -462,6 +506,7 @@ enum SharedAxis {
                 .combined(with: .opacity.animation(incoming)),
             removal: .offset(x: forward ? -slide : slide).animation(travel)
                 .combined(with: .opacity.animation(out))
+                .combined(with: .leavesInert)
         )
     }
 
@@ -470,10 +515,15 @@ enum SharedAxis {
     /// one status title and the next. Crossed, they shared a slot mid-swap
     /// ("Processing…" over the amount, then over "Payment Sent!"). Nothing
     /// moves, so Reduce Motion keeps it.
-    static let fadeThrough: AnyTransition = .asymmetric(
-        insertion: .opacity.animation(.easeOut(duration: incomingFade).delay(outgoingFade)),
-        removal: .opacity.animation(.easeIn(duration: outgoingFade))
-    )
+    static let fadeThrough: AnyTransition = .asymmetric(insertion: fadeThroughIn, removal: fadeThroughOut)
+
+    /// `fadeThrough`'s two halves, for a face that only ever arrives or only
+    /// ever leaves that way. A transition chosen at run time sticks to the view
+    /// from when it appeared, so one that appeared without a fade leaves
+    /// without one unless its leaving half is fixed (Receive Ecash's warning).
+    static let fadeThroughIn: AnyTransition = .opacity.animation(.easeOut(duration: incomingFade).delay(outgoingFade))
+    static let fadeThroughOut: AnyTransition = AnyTransition.opacity.animation(.easeIn(duration: outgoingFade))
+        .combined(with: .leavesInert)
 
     /// Drives the swap — the content transition *and* the sheet detent moving
     /// alongside it, so they are one motion rather than two.
@@ -613,9 +663,15 @@ private struct ContentFitDetent: ViewModifier {
     let navigationBar: Bool
     let step: AnyHashable?
     let stepResize: Duration?
+    /// The newest height for the step the sheet is moving to, held until the
+    /// move ends (see `apply`). State, because the settle task runs on the
+    /// view value it started with, whose `contentHeight` is the one from
+    /// before the step measured itself.
+    @State private var heldDetent: PresentationDetent?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var stabilizing: Bool
     @State private var selection: PresentationDetent
     /// The step `selection` was last chosen for, so a height change can be told
     /// apart from a step change. See ``apply(_:)``.
@@ -635,6 +691,7 @@ private struct ContentFitDetent: ViewModifier {
         enabled: Bool,
         estimate: CGFloat,
         navigationBar: Bool,
+        stabilizeOpening: Bool,
         step: AnyHashable?,
         stepResize: Duration?
     ) {
@@ -644,6 +701,7 @@ private struct ContentFitDetent: ViewModifier {
         self.navigationBar = navigationBar
         self.step = step
         self.stepResize = stepResize
+        _stabilizing = State(initialValue: stabilizeOpening && enabled)
         // Seeded, not left nil: the first measurement to land after presentation
         // belongs to the step the sheet opened on, not a move to a new one.
         _lastStep = State(initialValue: step)
@@ -679,7 +737,7 @@ private struct ContentFitDetent: ViewModifier {
         ))
     }
 
-    private var detent: PresentationDetent {
+    private var measuredDetent: PresentationDetent {
         Self.detent(
             for: contentHeight,
             enabled: enabled,
@@ -687,6 +745,12 @@ private struct ContentFitDetent: ViewModifier {
             navigationBar: navigationBar,
             measuredChrome: measuredChrome
         )
+    }
+
+    // Keep the opening estimate as the only target while the inline bar
+    // lays out. Its top inset can report 0 → 122 → 70 in adjacent frames.
+    private var detent: PresentationDetent {
+        stabilizing && enabled && step == lastStep ? selection : measuredDetent
     }
 
     /// What the detent has to add to the body, from the sheet's own layout.
@@ -745,7 +809,9 @@ private struct ContentFitDetent: ViewModifier {
     /// frame in. Measured: one intermediate height instead of twenty-plus.
     private var detents: Set<PresentationDetent> {
         guard stepResize != nil, moving else { return [detent, selection] }
-        return Set(knownPerStep.values).union([detent, selection])
+        var members = Set(knownPerStep.values).union([detent, selection])
+        if let heldDetent { members.insert(heldDetent) }
+        return members
     }
 
     func body(content: Content) -> some View {
@@ -757,13 +823,37 @@ private struct ContentFitDetent: ViewModifier {
                 rootInsets = insets
             }
             .presentationDetents(detents, selection: $selection)
+            .task(id: stabilizing && contentHeight > 0 ? measuredDetent : nil) {
+                guard stabilizing, contentHeight > 0 else { return }
+                try? await Task.sleep(for: .milliseconds(40))
+                guard !Task.isCancelled else { return }
+                stabilizing = false
+            }
             .onAppear { apply(detent) }
             .onChange(of: detent) { _, newDetent in apply(newDetent) }
+            // Keep `lastStep` current even when two steps resolve to the same detent.
+            .onChange(of: step) { apply(detent) }
+            // A height can change in the same update as the step (the request
+            // growing as its rows arrive); make sure it reaches `apply`.
+            .onChange(of: contentHeight) { apply(detent) }
             // Keyed on the move counter so a second push/pop cancels the first
             // one's settle instead of pruning the set out from under it.
             .task(id: moves) {
                 guard moving, let stepResize else { return }
                 try? await Task.sleep(for: stepResize + .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                // A height that arrived mid-move was held (see `apply`): move
+                // onto it now, with the old height still in the set so the
+                // animation runs, and drain any further updates that arrive
+                // before this settle finishes.
+                while let held = heldDetent {
+                    heldDetent = nil
+                    guard held != selection else { continue }
+                    withAnimation(CashuMotion.stepResize(duration: stepResize.seconds)) { selection = held }
+                    try? await Task.sleep(for: stepResize + .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                    knownPerStep[step] = held
+                }
                 moving = false
             }
     }
@@ -774,17 +864,29 @@ private struct ContentFitDetent: ViewModifier {
     /// sliding up, so animating it would make every content-fit sheet in the app
     /// visibly grow as it opens.
     private func apply(_ newDetent: PresentationDetent) {
+        if step != lastStep || !enabled { stabilizing = false }
+        // The step's own height can change while the sheet is still moving to
+        // it (Receive's request grows as its expiry row appears). UIKit drops a
+        // new selection mid-move and the sheet settled short, its last row
+        // under the button. Hold it; the move's settle (see `body`) moves on.
+        if moving, stepResize != nil, step == lastStep {
+            heldDetent = newDetent
+            return
+        }
         defer {
             lastStep = step
             if stepResize != nil { knownPerStep[step] = newDetent }
         }
         guard let stepResize, step != lastStep, !reduceMotion else {
+            moving = false
+            heldDetent = nil
             selection = newDetent
             return
         }
         moving = true
         moves += 1
-        withAnimation(.smooth(duration: stepResize.seconds)) { selection = newDetent }
+        heldDetent = nil
+        withAnimation(CashuMotion.stepResize(duration: stepResize.seconds)) { selection = newDetent }
     }
 }
 
@@ -906,12 +1008,15 @@ enum ContentFitSheetMetrics {
 struct SettingsRowIcon: View {
     let systemName: String
     var tint: Color = .secondary
+    /// Grows with the text: a fixed 28pt column let the glyph run into its
+    /// label at the accessibility sizes (Privacy's crossed-out eye).
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 28
 
     var body: some View {
         Image(systemName: systemName)
             .font(.body.weight(.semibold))
             .foregroundStyle(tint)
-            .frame(width: 28)
+            .frame(width: width)
             .accessibilityHidden(true)
     }
 }
@@ -1178,9 +1283,182 @@ extension AnyTransition {
     }
 }
 
+// MARK: - Leaving faces stop taking touches
+
+extension AnyTransition {
+    /// A face that is leaving stops answering touches the moment it starts to
+    /// go. SwiftUI keeps a removed view hit-testable for its whole removal
+    /// transition, even once it has faded to nothing, so without this a tap
+    /// meant for the arriving face could press a button or focus a field on the
+    /// one that is already on its way out. The arriving face answers at once.
+    static let leavesInert: AnyTransition = .asymmetric(
+        insertion: .identity,
+        removal: .modifier(
+            active: HitTestingModifier(enabled: false),
+            identity: HitTestingModifier(enabled: true)
+        )
+    )
+}
+
+private struct HitTestingModifier: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        content.allowsHitTesting(enabled)
+    }
+}
+
+// MARK: - Arriving controls settle before taking touches
+
+extension View {
+    /// A control that arrives where the user just tapped ignores touches for
+    /// the length of a face swap, so the second tap of a double tap cannot
+    /// press it. It looks as it always does; only hit testing waits. Reduce
+    /// Motion keeps the wait, since the double tap is just as likely there.
+    func settlesBeforeTaps(when enabled: Bool = true) -> some View {
+        modifier(SettlesBeforeTaps(trigger: true, waitOnAppear: enabled))
+    }
+
+    /// The same wait for a control that stays in place while its job changes
+    /// (a Back that becomes a leave, a button relabelled for the next step):
+    /// it starts again each time `trigger` changes.
+    func settlesBeforeTaps<Trigger: Hashable>(after trigger: Trigger) -> some View {
+        modifier(SettlesBeforeTaps(trigger: trigger, waitOnAppear: false))
+    }
+}
+
+/// The same wait, kept by the action rather than by hit testing. A fast
+/// second tap can be hit-tested against the screen before it redraws and
+/// still run the action of the control that replaced it, so a control whose
+/// job changes with the step also checks this gate when it fires. The step
+/// change stamps it at the moment the state changes, not when the screen
+/// catches up.
+@MainActor
+final class StepTapGate {
+    private var changedAt: ContinuousClock.Instant?
+
+    func stepChanged() {
+        changedAt = .now
+    }
+
+    var isSettled: Bool {
+        if IntegrationTestConfig.shouldDisableAnimations { return true }
+        guard let changedAt else { return true }
+        return ContinuousClock.now - changedAt >= SharedAxis.duration
+    }
+}
+
+private struct SettlesBeforeTaps<Trigger: Hashable>: ViewModifier {
+    let trigger: Trigger
+    let waitOnAppear: Bool
+    /// The trigger the control has settled for. A new trigger reads as
+    /// unsettled in the same update that brings it, so no touch slips through
+    /// before the wait starts.
+    @State private var settledFor: Trigger?
+
+    init(trigger: Trigger, waitOnAppear: Bool) {
+        self.trigger = trigger
+        self.waitOnAppear = waitOnAppear
+        let skipWait = !waitOnAppear || IntegrationTestConfig.shouldDisableAnimations
+        _settledFor = State(initialValue: skipWait ? trigger : nil)
+    }
+
+    func body(content: Content) -> some View {
+        let settled = IntegrationTestConfig.shouldDisableAnimations || settledFor == trigger
+        content
+            .allowsHitTesting(settled)
+            .onChange(of: trigger) { _, _ in
+                if IntegrationTestConfig.shouldDisableAnimations {
+                    settledFor = trigger
+                } else {
+                    settledFor = nil
+                }
+            }
+            .task(id: trigger) {
+                guard settledFor != trigger else { return }
+                if IntegrationTestConfig.shouldDisableAnimations {
+                    settledFor = trigger
+                    return
+                }
+                try? await Task.sleep(for: SharedAxis.duration)
+                guard !Task.isCancelled else { return }
+                settledFor = trigger
+            }
+    }
+}
+
 private struct BlurMaterializeModifier: ViewModifier {
     let radius: CGFloat
     func body(content: Content) -> some View {
         content.blur(radius: radius)
+    }
+}
+
+// MARK: - Edge swipe back with a custom Back button
+
+extension View {
+    /// Keeps the system's edge swipe back on a pushed page that draws its own
+    /// Back button. Hiding the system button turns the swipe off; turn it back
+    /// on only where the custom Back simply leaves the page, never where it
+    /// steps back inside the page.
+    func edgeSwipeBack(enabled: Bool) -> some View {
+        background(EdgeSwipeBack(enabled: enabled).frame(width: 0, height: 0))
+    }
+}
+
+private struct EdgeSwipeBack: UIViewControllerRepresentable {
+    let enabled: Bool
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.enabled = enabled
+        controller.apply()
+    }
+
+    /// Stands in as the pop gesture's delegate while the page shows, and hands
+    /// the gesture back to its own delegate when the page goes.
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        var enabled = false
+        /// True between appearing and starting to leave. The gesture is taken
+        /// only then: a SwiftUI update that lands after the page has started
+        /// to go must not take it again, since nothing would hand it back and
+        /// the stack would be left without a delegate once this page is freed.
+        private var isShowing = false
+        private weak var navigation: UINavigationController?
+        private weak var originalDelegate: UIGestureRecognizerDelegate?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            isShowing = true
+            apply()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            isShowing = false
+            release()
+        }
+
+        func apply() {
+            guard isShowing,
+                  let navigation = navigationController ?? navigation,
+                  let pop = navigation.interactivePopGestureRecognizer else { return }
+            if pop.delegate !== self {
+                originalDelegate = pop.delegate
+                pop.delegate = self
+            }
+            self.navigation = navigation
+            pop.isEnabled = true
+        }
+
+        private func release() {
+            guard let pop = navigation?.interactivePopGestureRecognizer,
+                  pop.delegate === self else { return }
+            pop.delegate = originalDelegate
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            enabled && (navigation?.viewControllers.count ?? 0) > 1
+        }
     }
 }

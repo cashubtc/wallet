@@ -118,6 +118,7 @@ struct CashuWalletApp: App {
                             SentryService.initialize()
                         }
                         await walletManager.initialize()
+                        BitchatPaymentCoordinator.shared.attach(walletManager: walletManager)
                         // Start price refresh deterministically on cold launch
                         // once initial wallet state is loaded; scenePhase
                         // resume is gated on returning from background.

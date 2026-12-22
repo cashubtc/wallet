@@ -27,6 +27,12 @@ object TokenParser {
         }
     }
 
+    /** Whether [raw] is a token that decodes, not just one with a token's prefix. */
+    fun decodes(raw: String): Boolean {
+        val token = extractToken(raw) ?: return false
+        return runCatching { CdkToken.decode(token) }.isSuccess
+    }
+
     fun tokenInfo(from: String): TokenInfo? {
         val token = extractToken(from) ?: return null
         val decoded = runCatching { CdkToken.decode(token) }.getOrNull() ?: return null

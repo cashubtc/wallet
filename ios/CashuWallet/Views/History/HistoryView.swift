@@ -6,6 +6,7 @@ struct HistoryView: View {
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var requestStore = CashuRequestStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum FilterMode: String, CaseIterable, Identifiable {
         case all
@@ -88,8 +89,18 @@ struct HistoryView: View {
                     // an empty Group detaches every modifier below, including
                     // the .task that performs the initial load, deadlocking a
                     // fresh wallet on a blank screen.
-                    if didInitialLoad {
-                        emptyStateView
+                    if Self.showsEmptyState(
+                        didInitialLoad: didInitialLoad,
+                        hasLoadedTransactions: walletManager.hasLoadedTransactions
+                    ) {
+                        ScrollView {
+                            emptyStateView
+                                .containerRelativeFrame([.horizontal, .vertical])
+                        }
+                        .scrollIndicators(.hidden)
+                        .refreshable {
+                            await performRefresh()
+                        }
                     } else {
                         Color.clear
                     }
@@ -180,17 +191,17 @@ struct HistoryView: View {
                     destructive: true
                 ) {
                     walletManager.removePendingReceiveToken(tokenId: transaction.id)
-                    Task { await walletManager.loadTransactions() }
+                    Task { await walletManager.loadTransactions(includeRemoteObservations: false) }
                 }
             }
-            .task {
-                // Show the current ledger immediately, then quietly re-check
-                // pending mint quotes (throttled) so a paid BOLT12 offer lands
-                // in history just by opening the tab — no pull-to-refresh.
-                // Held payments get the same check, so "View in History" from
-                // a payment the mint hasn't confirmed asks the mint right away.
-                await walletManager.loadTransactions()
+            .task(id: walletManager.isRuntimeReady) {
+                guard walletManager.isRuntimeReady else { return }
+                // Show the current local ledger immediately without waiting on
+                // block-explorer or mint HTTP calls, then refresh on-chain
+                // observations and pending quotes in the background.
+                await walletManager.loadTransactions(includeRemoteObservations: false)
                 didInitialLoad = true
+                await walletManager.refreshOnchainDepositObservations()
                 await walletManager.syncPendingMintQuotesIfStale()
                 await walletManager.syncPendingMeltQuotes()
             }
@@ -272,9 +283,7 @@ struct HistoryView: View {
                 value: timelineKey
             )
             .refreshable {
-                await walletManager.syncPendingMintQuotes(force: true)
-                await walletManager.syncPendingMeltQuotes()
-                await walletManager.checkAllPendingTokens()
+                await performRefresh()
             }
             .onChange(of: scrollResetToken) { _, _ in
                 if let firstId = visible.first?.id {
@@ -288,6 +297,18 @@ struct HistoryView: View {
                 }
             }
         }
+    }
+
+    private func performRefresh() async {
+        // Run in an unstructured task so that if syncPendingMintQuotes(force: true)
+        // causes the empty-state ScrollView to be replaced by historyList (cancelling
+        // its .refreshable), checkAllPendingTokens() still completes. Saga recovery
+        // already runs inside syncPendingMintQuotes(force: true).
+        let task = Task { @MainActor in
+            await walletManager.syncPendingMintQuotes(force: true)
+            await walletManager.checkAllPendingTokens()
+        }
+        await task.value
     }
 
     private func extendWindow() {
@@ -496,6 +517,13 @@ struct HistoryView: View {
 
     // MARK: - Empty State
 
+    nonisolated static func showsEmptyState(
+        didInitialLoad: Bool,
+        hasLoadedTransactions: Bool
+    ) -> Bool {
+        didInitialLoad || hasLoadedTransactions
+    }
+
     @ViewBuilder
     private var emptyStateView: some View {
         if !searchText.isEmpty {
@@ -536,26 +564,55 @@ struct HistoryView: View {
             isSearchFocused = false
             selectedRequest = request
         } label: {
-            HStack(spacing: 14) {
-                TransactionIcon(direction: .incoming)
+            // The transaction rows' layout (`TransactionRowView`): beside the
+            // title the amount and time are never cut short and the title
+            // gives way; at the accessibility sizes the amount moves under
+            // the time, at the start.
+            Group {
+                if typeSize.isAccessibilitySize {
+                    HStack(alignment: .top, spacing: 14) {
+                        TransactionIcon(direction: .incoming)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(request.displayTitle)
+                                .font(.body.weight(.medium))
+                                .lineLimit(2)
+                            Text(TransactionRowView.formatRelativeDate(activity))
+                                .cashuText(.metadata)
+                                .foregroundStyle(.secondary)
+                            CashuRequestAmountColumn(
+                                request: request,
+                                received: isReceived,
+                                receivedAmount: receivedAmount,
+                                isStacked: true
+                            )
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    HStack(spacing: 14) {
+                        TransactionIcon(direction: .incoming)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(request.displayTitle)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(request.displayTitle)
+                                .font(.body.weight(.medium))
+                                .lineLimit(1)
 
-                    Text(TransactionRowView.formatRelativeDate(activity))
-                        .cashuText(.metadata)
-                        .foregroundStyle(.secondary)
+                            Text(TransactionRowView.formatRelativeDate(activity))
+                                .cashuText(.metadata)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        CashuRequestAmountColumn(
+                            request: request,
+                            received: isReceived,
+                            receivedAmount: receivedAmount
+                        )
+                        .fixedSize()
+                        .layoutPriority(1)
+                    }
                 }
-
-                Spacer(minLength: 8)
-
-                CashuRequestAmountColumn(
-                    request: request,
-                    received: isReceived,
-                    receivedAmount: receivedAmount
-                )
             }
             .padding(.horizontal, rowHorizontalPadding)
             .padding(.vertical, rowVerticalPadding)
@@ -571,6 +628,8 @@ struct HistoryView: View {
             )
         )
         .accessibilityHint("Opens request details")
+        // A full swipe asks to remove; the confirmation that follows is
+        // what removes.
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button {
                 requestPendingDeletion = request
@@ -649,6 +708,8 @@ enum HistorySearch {
         let query = normalized(query)
         guard !query.isEmpty else { return true }
         if transaction.displayTitle(mints: mints).lowercased().contains(query) { return true }
+        // "Payment failed" doesn't name its rail, so the rail still finds it.
+        if transaction.status == .failed, railName(transaction.kind).contains(query) { return true }
         if !transaction.isUnfundedAddress, "\(transaction.amount)".contains(query) { return true }
         if let memo = transaction.displayDescription, memo.lowercased().contains(query) { return true }
         return false
@@ -662,6 +723,15 @@ enum HistorySearch {
         if receivedTotal > 0, "\(receivedTotal)".contains(query) { return true }
         if let memo = request.displayDescription, memo.lowercased().contains(query) { return true }
         return false
+    }
+
+    private static func railName(_ kind: WalletTransaction.TransactionKind) -> String {
+        switch kind {
+        case .ecash: return "ecash"
+        case .lightning: return "lightning"
+        case .onchain: return "bitcoin"
+        case .custom: return "payment"
+        }
     }
 
     private static func normalized(_ query: String) -> String {

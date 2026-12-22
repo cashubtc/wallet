@@ -126,4 +126,11 @@ class ContactlessSpendPolicyTest {
             cancel = { fail("cancel") }, reclaim = { fail("reclaim") }, deliver = { assertEquals("token", it) })
         assertEquals("token", token)
     }
+
+    @Test fun cancellingTheLimitsPromptSaysNothing() {
+        assertNull(ContactlessErrors.limitsAuthenticationMessage(deviceAuthenticationAvailable = true))
+        val noLock = ContactlessErrors.limitsAuthenticationMessage(deviceAuthenticationAvailable = false)
+        assertEquals(ContactlessErrors.LimitsNeedScreenLock, noLock)
+        assertFalse(noLock!!.contains("Payment"))
+    }
 }

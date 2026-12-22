@@ -81,7 +81,7 @@ final class CashuRequestNostrReadinessTests: XCTestCase {
             ),
             .blocked(
                 recoveryMessage:
-                    "Your Nostr key isn't ready. Check Settings → Nostr → Nostr key, then try again.",
+                    "Your Nostr key isn't ready. Check it under Nostr in Settings, then try again.",
                 requestConfiguration: nil
             )
         )
@@ -92,7 +92,7 @@ final class CashuRequestNostrReadinessTests: XCTestCase {
             evaluate(relays: ["", "https://relay.example", "wss://"]),
             .blocked(
                 recoveryMessage:
-                    "No usable Nostr relay is configured. Add a ws:// or wss:// relay in Settings → Nostr → Relays, then try again.",
+                    "No usable Nostr relay is configured. Add a ws:// or wss:// relay under Nostr in Settings, then try again.",
                 requestConfiguration: nil
             )
         )
@@ -103,7 +103,7 @@ final class CashuRequestNostrReadinessTests: XCTestCase {
             evaluate(listenerEnabled: false),
             .blocked(
                 recoveryMessage:
-                    "Cashu Request listening is off. Turn on Settings → Privacy → Listen for payment requests, then try again.",
+                    "Cashu Request listening is off. Turn on Listen for payment requests under Privacy in Settings, then try again.",
                 requestConfiguration: .init(
                     publicKeyHex: publicKeyHex,
                     relays: ["wss://relay.example"]
@@ -117,7 +117,7 @@ final class CashuRequestNostrReadinessTests: XCTestCase {
             evaluate(listenerEnabled: false).deliveryNotice,
             .init(
                 title: "Payment requests are off",
-                message: "You can share this request, but this wallet won't receive payments until you turn on Settings → Privacy → Listen for payment requests."
+                message: "You can share this request, but this wallet won't receive payments until you turn on Listen for payment requests under Privacy in Settings."
             )
         )
     }
@@ -629,5 +629,73 @@ final class CashuRequestListenerWorkGateTests: XCTestCase {
         gate.resume()
         XCTAssertTrue(gate.begin())
         gate.end()
+    }
+}
+
+final class CashuRequestTopUpTests: XCTestCase {
+    func testNewMintIsToppedUpByTheWholeRequest() {
+        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 8_500, inputFeePpk: 0, heldBalance: 0), 8_500)
+    }
+
+    func testHeldMintIsToppedUpOnlyByItsShortfall() {
+        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 8_500, inputFeePpk: 0, heldBalance: 7_986), 514)
+    }
+
+    func testShortfallKeepsTheInputFeeBuffer() {
+        // 32 proofs at 100 ppk round up to a 4 sat buffer.
+        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 100, inputFeePpk: 100, heldBalance: 60), 44)
+        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 42, inputFeePpk: 1, heldBalance: 0), 43)
+        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 42, inputFeePpk: 1_000, heldBalance: 0), 74)
+    }
+
+    func testTopUpNeverAsksForZero() {
+        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 10, inputFeePpk: 0, heldBalance: 10), 1)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: 0, heldBalance: 10), 0)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: 100, heldBalance: 14), 0)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: 100, heldBalance: 13), 1)
+    }
+
+    func testHugeAdvertisedFeeSaturatesInsteadOfTrapping() {
+        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 10, inputFeePpk: .max, heldBalance: 0), .max)
+    }
+}
+
+final class CashuRequestFundingFeeTests: XCTestCase {
+    private func format(_ sats: UInt64) -> String { "\(sats) sat" }
+
+    private func result(fee: UInt64?, settlement: MeltPaymentResult.Settlement = .settled) -> MeltPaymentResult {
+        MeltPaymentResult(preimage: nil, amount: 514, feePaid: fee, mintUrl: "https://source.example", settlement: settlement)
+    }
+
+    func testAwaitingKeepsTheSpinner() {
+        XCTAssertNil(CashuRequestFundingFee.awaiting.text(format: format))
+        XCTAssertFalse(CashuRequestFundingFee.awaiting.isFree)
+    }
+
+    func testSettledTransferShowsItsFee() {
+        XCTAssertEqual(CashuRequestFundingFee.finished(result(fee: 3)).text(format: format), "3 sat")
+        XCTAssertFalse(CashuRequestFundingFee.finished(result(fee: 3)).isFree)
+    }
+
+    func testSettledTransferThatCostNothingHasNoRow() {
+        XCTAssertTrue(CashuRequestFundingFee.finished(result(fee: 0)).isFree)
+    }
+
+    func testPendingTransferShowsAnUpperBound() {
+        XCTAssertEqual(
+            CashuRequestFundingFee.finished(result(fee: 5, settlement: .pending)).text(format: format),
+            "Up to 5 sat"
+        )
+        XCTAssertFalse(
+            CashuRequestFundingFee.finished(result(fee: 0, settlement: .pending)).isFree,
+            "A bound of zero is still a bound, not a fee known to be zero"
+        )
+    }
+
+    func testUnknownFeeIsUnavailableNeverANetworkLabel() {
+        XCTAssertEqual(CashuRequestFundingFee.finished(nil).text(format: format), "Unavailable")
+        XCTAssertEqual(CashuRequestFundingFee.finished(result(fee: nil)).text(format: format), "Unavailable")
+        XCTAssertFalse(CashuRequestFundingFee.finished(nil).isFree)
+        XCTAssertFalse(CashuRequestFundingFee.finished(result(fee: nil)).isFree)
     }
 }

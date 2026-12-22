@@ -6,6 +6,29 @@ enum PaymentRequestBuilder {
         case nprofileEncodeFailed
     }
 
+    /// Bitchat BLE mesh variant: advertises the `bitchat` transport bound to Noise + Ed25519 keys.
+    static func buildBitchat(
+        id: String,
+        amount: Int64?,
+        unit: String?,
+        singleUse: Bool? = nil,
+        mints: [String],
+        description: String?,
+        noisePublicKeyHex: String,
+        signingPublicKeyHex: String
+    ) -> String {
+        Nut18BitchatCodec.buildRequest(
+            id: id,
+            amount: amount,
+            unit: unit,
+            singleUse: singleUse,
+            mints: mints,
+            description: description,
+            noisePublicKeyHex: noisePublicKeyHex,
+            signingPublicKeyHex: signingPublicKeyHex
+        )
+    }
+
     /// Build a NUT-18 creqA-encoded payment request.
     /// Wire format: "creqA" + base64url(no padding)(CBOR(payload)).
     static func build(
@@ -103,11 +126,11 @@ enum CashuRequestNostrReadiness: Equatable {
     case blocked(recoveryMessage: String, requestConfiguration: RequestConfiguration?)
 
     static let nostrKeyRecovery =
-        "Your Nostr key isn't ready. Check Settings → Nostr → Nostr key, then try again."
+        "Your Nostr key isn't ready. Check it under Nostr in Settings, then try again."
     static let relayRecovery =
-        "No usable Nostr relay is configured. Add a ws:// or wss:// relay in Settings → Nostr → Relays, then try again."
+        "No usable Nostr relay is configured. Add a ws:// or wss:// relay under Nostr in Settings, then try again."
     static let listenerRecovery =
-        "Cashu Request listening is off. Turn on Settings → Privacy → Listen for payment requests, then try again."
+        "Cashu Request listening is off. Turn on Listen for payment requests under Privacy in Settings, then try again."
 
     var recoveryMessage: String? {
         guard case .blocked(let recoveryMessage, _) = self else { return nil }
@@ -135,17 +158,17 @@ enum CashuRequestNostrReadiness: Equatable {
         case Self.nostrKeyRecovery:
             return DeliveryNotice(
                 title: "Nostr key unavailable",
-                message: "This wallet can't receive payments for this request. Check Settings → Nostr → Nostr key."
+                message: "This wallet can't receive payments for this request. Check your Nostr key under Nostr in Settings."
             )
         case Self.relayRecovery:
             return DeliveryNotice(
                 title: "No usable relay",
-                message: "This wallet can't receive payments for this request. Add a ws:// or wss:// relay in Settings → Nostr → Relays."
+                message: "This wallet can't receive payments for this request. Add a ws:// or wss:// relay under Nostr in Settings."
             )
         default:
             return DeliveryNotice(
                 title: "Payment requests are off",
-                message: "You can share this request, but this wallet won't receive payments until you turn on Settings → Privacy → Listen for payment requests."
+                message: "You can share this request, but this wallet won't receive payments until you turn on Listen for payment requests under Privacy in Settings."
             )
         }
     }

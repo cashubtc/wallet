@@ -140,7 +140,7 @@ class CashuRequestStore(
         )
     }
 
-    fun attachPayment(requestId: String, transactionId: String, amount: Long) {
+    fun attachPayment(requestId: String, transactionId: String, amount: Long, mintUrl: String? = null) {
         val current = mutableState.value
         val updated = current.requests.map { request ->
             if (request.id != requestId || request.receivedPayments.any { it.transactionId == transactionId }) {
@@ -151,6 +151,7 @@ class CashuRequestStore(
                         transactionId = transactionId,
                         amount = amount,
                         receivedAtEpochMillis = System.currentTimeMillis(),
+                        mintUrl = mintUrl,
                     ),
                 )
             }
@@ -170,9 +171,9 @@ class CashuRequestStore(
                 it.unit.equals(unit, ignoreCase = true)
         }.maxByOrNull { it.lastPresentedAtEpochMillis ?: it.createdAtEpochMillis }
 
-    fun attachPaymentByQuoteId(quoteId: String, transactionId: String, amount: Long) {
+    fun attachPaymentByQuoteId(quoteId: String, transactionId: String, amount: Long, mintUrl: String? = null) {
         val request = mutableState.value.requests.firstOrNull { it.quoteId == quoteId } ?: return
-        attachPayment(request.id, transactionId, amount)
+        attachPayment(request.id, transactionId, amount, mintUrl)
     }
 
     /**
@@ -202,6 +203,7 @@ class CashuRequestStore(
                         transactionId = transaction.id,
                         amount = transaction.amount,
                         receivedAtEpochMillis = transaction.dateEpochMillis,
+                        mintUrl = transaction.mintUrl,
                     )
                     changed = true
                 } else if (

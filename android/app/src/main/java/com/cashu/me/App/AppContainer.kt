@@ -1,11 +1,13 @@
 package com.cashu.me.App
 
 import android.content.Context
+import android.text.format.DateFormat
 import androidx.compose.material3.SnackbarHostState
 import java.security.MessageDigest
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.CashuRequestListener
 import com.cashu.me.Core.CashuRequestStore
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.NPCService
 import com.cashu.me.Core.Navigation.NavigationManager
@@ -13,6 +15,7 @@ import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.NwcManager
 import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
+import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
 import com.cashu.me.Core.Platform.AndroidConnectivityObserver
 import com.cashu.me.Core.Platform.WalletDatabasePathManager
 import com.cashu.me.Core.PriceService
@@ -85,6 +88,12 @@ class AppContainer(
         walletManager = walletManager,
         requestStore = cashuRequestStore,
     )
+    val bitchatPaymentCoordinator = BitchatPaymentCoordinator(
+        context = appContext,
+        walletManager = walletManager,
+        requestStore = cashuRequestStore,
+        secureStorage = secureStorage,
+    )
 
     init {
         walletManager.cashuRequestListener = cashuRequestListener
@@ -101,5 +110,15 @@ class AppContainer(
                 .takeIf { it.length == 64 } ?: return@provider null
             PrimaryP2PKKey(publicKey = "02$publicKeyHex", privateKeyHex = privateKeyHex)
         }
+        readPhoneClockFormat()
+    }
+
+    /**
+     * Whether the phone shows a 24-hour clock, for every time the app writes.
+     * Read on launch and on every return to the foreground, since it may have
+     * been switched in Settings meanwhile.
+     */
+    fun readPhoneClockFormat() {
+        DateDisplay.systemUses24HourClock = DateFormat.is24HourFormat(appContext)
     }
 }

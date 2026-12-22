@@ -83,6 +83,38 @@ final class ReceiveUITests: UITestBase {
             "Lightning receive view should open"
         )
     }
+
+    /// At the largest text size on a small phone the amount column was taller
+    /// than the sheet, and the squeezed stack drew the amount over the title
+    /// and the mint row over the amount. It scrolls instead now.
+    func testLargestTextKeepsTheAmountClearOfTitleAndMint() throws {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        waitForMainTab()
+        openReceiveSheet()
+        if !receiveBitcoinOption.isHittable { app.swipeUp() }
+        tapWhenReady(receiveBitcoinOption, timeout: 10)
+
+        let amount = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Request amount")).firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 10), "The request amount should show")
+        let title = app.navigationBars["Receive"]
+        let firstKey = app.buttons["1"]
+        XCTAssertTrue(title.exists, "The sheet title should show")
+        XCTAssertTrue(firstKey.exists, "The number pad should show")
+        XCTAssertGreaterThanOrEqual(amount.frame.minY, title.frame.maxY - 1, "The amount must not sit under the title")
+        XCTAssertLessThanOrEqual(amount.frame.maxY, firstKey.frame.minY + 1, "The amount must not sit over the pad")
+        // The mint row, when shown, sits between the amount and the pad.
+        let mint = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "To ")).firstMatch
+        if mint.exists {
+            XCTAssertGreaterThanOrEqual(mint.frame.minY, amount.frame.maxY - 1, "The mint row must not sit over the amount")
+        }
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "receive-amount-largest-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 }
 
 /// Explicitly enabled live-mint UI coverage. Creates no payments and uses a fresh wallet.
@@ -105,12 +137,13 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         editDescription("Updated coffee note")
         assertDescription("Updated coffee note")
         editDescription("   ")
-        assertDescription("None")
+        assertNoDescription()
         dismissOffer()
         openOffer()
-        assertDescription("None")
+        assertNoDescription()
+        // An offer for any amount: the row reads as its action until one is set.
+        tapWhenReady(app.buttons["Set an amount"])
         let amountRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Amount")).firstMatch
-        tapWhenReady(amountRow)
         tapWhenReady(app.buttons["2"])
         tapWhenReady(app.buttons["1"])
         tapWhenReady(app.buttons["Done"])
@@ -119,7 +152,7 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         assertDescription("Fixed amount coffee")
         assertAmount(amountRow)
         editDescription("   ")
-        assertDescription("None")
+        assertNoDescription()
         assertAmount(amountRow)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Live BOLT12 offer after clearing and reopening"
@@ -134,8 +167,11 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         XCTAssertTrue(screen("receive-lightning-screen").waitForNonExistence(timeout: 10))
     }
 
+    /// The Description row, or "Add a description" while there is none.
     private var descriptionRow: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Description")).firstMatch
+        app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH %@ OR label == %@", "Description", "Add a description"
+        )).firstMatch
     }
 
     private func openOffer() {
@@ -171,6 +207,12 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         let updated = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label CONTAINS %@", text), object: descriptionRow)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 30), .completed)
+    }
+
+    /// With no description the row reads as its action, with no value.
+    private func assertNoDescription() {
+        XCTAssertTrue(app.buttons["Add a description"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.staticTexts["None"].exists)
     }
 
     private func assertAmount(_ row: XCUIElement) {

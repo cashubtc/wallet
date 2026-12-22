@@ -167,10 +167,13 @@ class SettingsManager internal constructor(
         /** The relay list a fresh install starts with, and what "reset" restores. */
         val defaultNostrRelays: List<String> get() = SettingsStore.defaultNostrRelays
 
+        // Every code here must be one Coinbase's spot price endpoint answers.
         val supportedFiatCurrencies = listOf(
-            "USD", "EUR", "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "GBP",
-            "HKD", "HUF", "ILS", "INR", "JPY", "KRW", "MXN", "NZD", "NOK", "PLN",
-            "RUB", "SEK", "SGD", "THB", "TRY", "ZAR",
+            "USD", "EUR", "AED", "ARS", "AUD", "BRL", "CAD", "CHF", "CLP", "CNY",
+            "COP", "CZK", "DKK", "EGP", "GBP", "HKD", "HUF", "IDR", "ILS", "INR",
+            "JPY", "KES", "KRW", "MXN", "MYR", "NGN", "NZD", "NOK", "PEN", "PHP",
+            "PKR", "PLN", "RON", "RUB", "SAR", "SEK", "SGD", "THB", "TRY", "TWD",
+            "UAH", "VND", "ZAR",
         )
 
         fun normalizeP2PKPublicKeyForSend(pubkey: String?): String? {

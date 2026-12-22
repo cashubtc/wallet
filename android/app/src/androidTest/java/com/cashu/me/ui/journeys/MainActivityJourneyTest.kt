@@ -156,7 +156,7 @@ class MainActivityJourneyTest {
             .awaitText("Mint needed")
         compose.onNodeWithContentDescription("Bitcoin. Receive over Lightning or on-chain").assertIsNotEnabled()
         robot.tapDescription("Ecash. Create a Cashu request")
-            .awaitText("Any mint")
+            .awaitText("Choose a mint")
     }
 
     @Test
@@ -167,7 +167,7 @@ class MainActivityJourneyTest {
             .tapText("Receive")
             .awaitTag(UiTestTags.ReceiveSheet)
             .tapDescription("Ecash. Create a Cashu request")
-            .awaitText("Any mint")
+            .awaitText("Choose a mint")
     }
 
     @Test

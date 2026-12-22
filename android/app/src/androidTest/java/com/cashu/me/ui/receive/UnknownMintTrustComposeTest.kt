@@ -25,9 +25,9 @@ class UnknownMintTrustComposeTest {
             UnknownMintTrustNotice(trust)
         }
 
-        compose.onNodeWithText("New mint: mint.example.com").assertIsDisplayed()
+        compose.onNodeWithText("New mint").assertIsDisplayed()
         compose.onNodeWithText(
-            "Receiving this token will add the mint to your wallet. Continue only if you trust it.",
+            "You haven't used mint.example.com before. Receiving adds it to your wallet, so only continue if you trust it.",
         ).assertIsDisplayed()
     }
 }

@@ -192,7 +192,7 @@ object TransactionTechnicalDetails {
         }
         add(plain("Method", methodLabel(transaction, quoteMethod)))
         add(plain("Direction", if (transaction.type == TransactionType.Incoming) "Incoming" else "Outgoing"))
-        add(plain("Status", transaction.status.displayText))
+        add(plain("Status", if (transaction.isReclaimedEcash) "Reclaimed" else transaction.status.displayText))
         transaction.statusNote
             ?.takeIf { transaction.status == TransactionStatus.Pending && it.isNotEmpty() }
             ?.let { add(plain("Status detail", it)) }
@@ -211,14 +211,12 @@ object TransactionTechnicalDetails {
     private fun reference(label: String, value: String) =
         TechnicalDetailRow(label, TransactionDisplay.middleTruncated(value), value, copyable = true)
 
-    // Localized with seconds on screen; ISO 8601 UTC in Copy all, so a pasted
-    // report lines up with mint and CDK logs regardless of the reader's locale.
+    // With seconds on screen, on the phone's clock; ISO 8601 UTC in Copy all, so
+    // a pasted report lines up with mint and CDK logs regardless of the reader's
+    // locale.
     private fun dateRow(label: String, epochMillis: Long) = TechnicalDetailRow(
         label = label,
-        value = java.text.DateFormat.getDateTimeInstance(
-            java.text.DateFormat.MEDIUM,
-            java.text.DateFormat.MEDIUM,
-        ).format(java.util.Date(epochMillis)),
+        value = DateDisplay().dateAndTimeWithSeconds(epochMillis),
         fullValue = Instant.ofEpochMilli(epochMillis).truncatedTo(ChronoUnit.SECONDS).toString(),
     )
 

@@ -892,6 +892,16 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         } else {
             XCTFail("A compensated payment should permit a fresh-quote retry")
         }
+        // One face on both apps: a red failure that says the funds are back,
+        // with Done offered beside Try Again.
+        XCTAssertEqual(message.severity, .error)
+        XCTAssertTrue(message.fundsReturned)
+        XCTAssertEqual(
+            message.text,
+            "The payment didn't go through, and your funds are back in your wallet."
+        )
+        XCTAssertEqual(PaymentStatusView.paymentFailedTitle, "Payment Failed")
+        XCTAssertEqual(error.walletOperationFailureOutcome, .definiteFailure)
     }
 
     func testUnresolvedMeltBlocksRetryAndKeepsQuoteForReconciliation() {
@@ -913,6 +923,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         XCTAssertEqual(error.walletOperationFailureOutcome, .ambiguousFailure)
         // Held, not failed: the UI shows the waiting face and says the funds are held.
         XCTAssertTrue(message.awaitsMintConfirmation)
+        XCTAssertFalse(message.fundsReturned)
         XCTAssertEqual(message.severity, .caution)
         XCTAssertTrue(message.text.contains("held"))
     }

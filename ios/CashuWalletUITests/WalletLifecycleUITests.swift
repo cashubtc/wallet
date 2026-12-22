@@ -31,7 +31,7 @@ final class WalletLifecycleUITests: UITestBase {
             .waitForExistence(timeout: 10))
         tapWhenReady(app.buttons["mints-add-clear-button"])
         app.textFields["mints-add-url-field"].typeText(cdkMintURL)
-        tapWhenReady(app.buttons["mints-add-submit-button"])
+        submitForm(app.buttons["mints-add-submit-button"], field: app.textFields["mints-add-url-field"])
         // Adding a new mint can queue behind startup/recovery and fetch its
         // keysets. CI can still show "Adding mint" after the row's old 30s
         // deadline, so wait for successful addition before navigating.
@@ -243,9 +243,8 @@ final class WalletLifecycleUITests: UITestBase {
         }
         tapWhenReady(privacy)
         let polling = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Check sent ecash")).firstMatch
-        if (polling.value as? String) != "0" {
-            polling.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        }
+        XCTAssertTrue(polling.waitForExistence(timeout: 10), "Privacy settings should appear")
+        setSwitch(polling, toOn: false)
         tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
         tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
         openSendEcash()
@@ -280,9 +279,9 @@ final class WalletLifecycleUITests: UITestBase {
         }
         tapWhenReady(row)
         let quickLock = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Quick lock to my key")).firstMatch
-        if (quickLock.value as? String) != "1" {
-            quickLock.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        }
+        XCTAssertTrue(quickLock.waitForExistence(timeout: 10), "Locked Ecash settings should appear")
+        // The relaunch below kills the app, so the switch must read on first.
+        setSwitch(quickLock, toOn: true)
         relaunchPreservingWallet()
         openSendEcash()
         tapWhenReady(app.buttons["2"])
@@ -409,7 +408,11 @@ final class WalletLifecycleUITests: UITestBase {
     }
 
     private func mintRow(url: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", url)).firstMatch
+        // The Mints row shows a mint's address without its scheme.
+        let address = url
+            .replacingOccurrences(of: "https://", with: "")
+            .replacingOccurrences(of: "http://", with: "")
+        return app.buttons.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
     }
 
     private func addMint(url: String) {
@@ -417,7 +420,7 @@ final class WalletLifecycleUITests: UITestBase {
         let field = app.textFields["mints-add-url-field"]
         tapWhenReady(field)
         field.typeText(url)
-        tapWhenReady(app.buttons["mints-add-submit-button"])
+        submitForm(app.buttons["mints-add-submit-button"], field: field)
     }
 
     private func scrollTo(_ title: String) {

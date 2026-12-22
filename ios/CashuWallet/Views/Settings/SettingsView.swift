@@ -3,6 +3,7 @@ import LocalAuthentication
 
 struct SettingsView: View {
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject var npcService = NPCService.shared
     @ObservedObject var nwc = NWCManager.shared
@@ -40,6 +41,9 @@ struct SettingsView: View {
                 }
 
                 sectionGroup(title: "Payments") {
+                    navRow(NearbyCopy.settingsTitle, icon: NearbyIcon.systemName) {
+                        NearbyPaymentsView()
+                    }
                     navRow("Contactless", icon: "wave.3.right") {
                         ContactlessSettingsView()
                     }
@@ -121,7 +125,7 @@ struct SettingsView: View {
     /// metadata so a version bump never leaves Settings showing a stale literal.
     private var versionFooter: String {
         if let version = AppVersion.displayString() {
-            return "Cashu Wallet · \(version)"
+            return "Cashu Wallet \(version)"
         }
         return "Cashu Wallet"
     }
@@ -171,22 +175,16 @@ struct SettingsView: View {
         NavigationLink {
             destination()
         } label: {
-            HStack(spacing: 14) {
+            rowLayout {
                 SettingsRowIcon(systemName: icon)
 
-                Text(title)
-                    .font(.body)
-                    .foregroundStyle(.primary)
+                HStack(spacing: 14) {
+                    titleAndValue(title, value: value)
 
-                Spacer(minLength: 8)
-
-                Text(value)
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 14)
@@ -203,6 +201,15 @@ struct SettingsView: View {
         .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
     }
 
+    /// A row's icon beside the rest, or above it at the accessibility sizes,
+    /// as the Mints actions do, so a title gets the row's width: beside the
+    /// icon a single long word broke mid-word ("Contact-less").
+    private var rowLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 14))
+    }
+
     private func settingsRow(
         _ title: String,
         icon: String,
@@ -210,19 +217,22 @@ struct SettingsView: View {
         isExternal: Bool = false,
         isDestructive: Bool = false
     ) -> some View {
-        HStack(spacing: 14) {
+        rowLayout {
             SettingsRowIcon(systemName: icon, tint: isDestructive ? .red : .secondary)
 
-            Text(title)
-                .font(.body)
-                .foregroundStyle(isDestructive ? .red : .primary)
+            HStack(spacing: 14) {
+                Text(title)
+                    .font(.body)
+                    .foregroundStyle(isDestructive ? .red : .primary)
+                    .multilineTextAlignment(.leading)
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 8)
 
-            if showChevron {
-                Image(systemName: isExternal ? "arrow.up.right" : "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                if showChevron {
+                    Image(systemName: isExternal ? "arrow.up.right" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
         .padding(.horizontal, 4)
@@ -246,11 +256,22 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    /// A row with a trailing value + chevron (a tap target that opens a sheet).
-    private func valueRow(_ title: String, icon: String, value: String) -> some View {
-        HStack(spacing: 14) {
-            SettingsRowIcon(systemName: icon)
-
+    /// A row's title and its trailing value ("USD", "On"). The value is
+    /// never broken mid-word: at the accessibility sizes it moves under the
+    /// title, as in the system Settings app; beside it, the title gives way.
+    @ViewBuilder
+    private func titleAndValue(_ title: String, value: String) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                Text(value)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+        } else {
             Text(title)
                 .font(.body)
                 .foregroundStyle(.primary)
@@ -260,10 +281,23 @@ struct SettingsView: View {
             Text(value)
                 .font(.body)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+        }
+    }
 
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+    /// A row with a trailing value + chevron (a tap target that opens a sheet).
+    private func valueRow(_ title: String, icon: String, value: String) -> some View {
+        rowLayout {
+            SettingsRowIcon(systemName: icon)
+
+            HStack(spacing: 14) {
+                titleAndValue(title, value: value)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 14)
@@ -277,24 +311,26 @@ struct SettingsView: View {
         icon: String,
         isOn: Binding<Bool>
     ) -> some View {
-        HStack(spacing: 14) {
+        rowLayout {
             SettingsRowIcon(systemName: icon)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.body)
-                    .foregroundStyle(.primary)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+
+                Spacer(minLength: 8)
+
+                Toggle(title, isOn: isOn)
+                    .labelsHidden()
             }
-
-            Spacer(minLength: 8)
-
-            Toggle(title, isOn: isOn)
-                .labelsHidden()
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 14)
@@ -494,6 +530,9 @@ struct QRPayload: Identifiable {
     let id = UUID()
     let title: String
     let content: String
+    /// The toast after Copy names what was copied ("Copied key"), since the
+    /// sheet's title ("Your Key", "Receive Locked Ecash") doesn't read as one.
+    let copiedMessage: String
 }
 
 // MARK: - Restore Wallet View
@@ -505,10 +544,14 @@ struct RestoreWalletView: View {
 
     @State private var restore = RestoreFlowState()
     @State private var step: RestoreStep = .seed
+    /// Back's job changes with the step in the same spot; see StepTapGate.
+    @State private var backGate = StepTapGate()
     @State private var seedFieldFocused = false
     @State private var isRestoringSeed = false
     @State private var seedError: String?
     @State private var completionError: String?
+    /// Set on the Continue tap until the restore is finished or has failed.
+    @State private var isFinishing = false
 
     @State private var mintError: String?
     @State private var mintNoticeSeverity: ErrorSeverity = .info
@@ -532,23 +575,29 @@ struct RestoreWalletView: View {
             // Quiet cross-fade between restore steps — no lateral slide. This mirrors
             // OnboardingView's restore twin (which documents the horizontal push as
             // "jarring here"), and honors DESIGN.md rule #6: an in-place flow swap
-            // cross-fades; only cross-screen pushes slide.
+            // cross-fades; only cross-screen pushes slide. The outgoing step
+            // stops taking touches as it starts to go, so a quick tap cannot
+            // focus its field and raise the keyboard over the arriving step.
             switch step {
             case .seed:
                 seedStep
-                    .transition(.opacity)
+                    .transition(stepTransition)
             case .mints:
                 mintStep
-                    .transition(.opacity)
+                    .transition(stepTransition)
             case .progress:
                 progressStep
-                    .transition(.opacity)
+                    .transition(stepTransition)
             }
         }
         .animation(CashuMotion.stepSwap, value: step)
         .navigationTitle("Restore")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
+        // On the seed step Back simply leaves Restore, so the edge swipe that
+        // leaves a page works there too. The later steps go back a step, not
+        // out, so they take no swipe.
+        .edgeSwipeBack(enabled: step == .seed && !isRestoringSeed)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
@@ -561,9 +610,16 @@ struct RestoreWalletView: View {
                     }
                     .disabled(isRestoringSeed)
                     .accessibilityLabel(step == .seed ? "Back" : "Back to seed phrase")
+                    // Back from the mints becomes the leave on the seed step,
+                    // in the same spot; a double tap goes back one step only.
+                    .settlesBeforeTaps(after: step)
                 }
             }
         }
+    }
+
+    private var stepTransition: AnyTransition {
+        AnyTransition.opacity.combined(with: .leavesInert)
     }
 
     private var seedStep: some View {
@@ -649,6 +705,7 @@ struct RestoreWalletView: View {
                             .keyboardType(.URL)
                             .textContentType(.URL)
                             .focused($mintFieldFocused)
+                            .submitLabel(.done)
                             .onSubmit(addMintUrl)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 14)
@@ -711,6 +768,9 @@ struct RestoreWalletView: View {
                 }
                 .glassButton()
                 .disabled(restore.mintsToRestore.isEmpty)
+                // Each step's CTA sits where the last step's was, so it waits
+                // out the step swap, as onboarding's restore does.
+                .settlesBeforeTaps()
                 .padding(.horizontal)
             }
             .padding(.horizontal)
@@ -803,7 +863,7 @@ struct RestoreWalletView: View {
                     .padding(.horizontal)
 
                 if restoreTotalRecovered > 0 {
-                    Label("Recovered: \(restoreTotalRecovered) sats", systemImage: "checkmark.circle.fill")
+                    Label("Recovered: \(AmountFormatter.grouped(restoreTotalRecovered)) sats", systemImage: "checkmark.circle.fill")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.green)
@@ -846,6 +906,7 @@ struct RestoreWalletView: View {
                 }
                 .glassButton()
                 .disabled(!restoreAllSettled)
+                .settlesBeforeTaps()
                 .padding(.horizontal)
             }
             .padding(.horizontal)
@@ -897,6 +958,7 @@ struct RestoreWalletView: View {
 
             do {
                 try await walletManager.initializeRestoredWallet(mnemonic: cleanedMnemonic)
+                backGate.stepChanged()
                 step = .mints
             } catch {
                 seedError = "Couldn't open the wallet. \(error.userFacingWalletMessage)"
@@ -1034,8 +1096,11 @@ struct RestoreWalletView: View {
     }
 
     private func retry(_ url: String) {
+        // One restore per tap: a second tap on the leaving Retry finds the
+        // mint already restoring.
+        guard case .failed = restore.restorePhases[url] else { return }
+        withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
         Task { @MainActor in
-            withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
             do {
                 let result = try await walletManager.restoreFromMint(url: url)
                 withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .recovered(result) }
@@ -1047,14 +1112,22 @@ struct RestoreWalletView: View {
     }
 
     private func finishRestore() {
+        // One finish per tap: a second Continue while the first is still
+        // finishing would run the wallet switch again and close the page twice.
+        guard !isFinishing else { return }
+        isFinishing = true
+        completionError = nil
         Task { @MainActor in
-            completionError = nil
             if await walletManager.completeRestore() { dismiss() }
-            else { completionError = walletManager.errorMessage }
+            else {
+                completionError = walletManager.errorMessage
+                isFinishing = false
+            }
         }
     }
 
     private func handleBackNavigation() {
+        guard backGate.isSettled else { return }
         HapticFeedback.selection()
         if step == .seed {
             dismiss()
@@ -1066,6 +1139,7 @@ struct RestoreWalletView: View {
     private func goBackToSeed() {
         restore.mintsToRestore.removeAll()
         mintError = nil
+        backGate.stepChanged()
         step = .seed
     }
 
@@ -1099,6 +1173,12 @@ struct RestoreWalletView: View {
 struct QRCodeDetailSheet: View {
     let title: String
     let content: String
+    /// Names what was copied ("Copied connection code"). The title can't stand
+    /// in for it: "Copied wallet connect" or "Copied your key" read wrong.
+    let copiedMessage: String
+    /// The content can spend or sign (a Wallet Connect code), so a copy stays
+    /// on this phone and expires, as seed phrases and private keys do.
+    var secret = false
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {
@@ -1113,11 +1193,27 @@ struct QRCodeDetailSheet: View {
                     .frame(width: 280, height: 280)
                     .background(Color.white)
                     .clipShape(.rect(cornerRadius: 16))
+                    // Every shareable QR answers a long press with Copy and
+                    // Share, as the payment QRs do (`PaymentCodeCard`).
+                    .contextMenu {
+                        Button(action: copyToClipboard) {
+                            Label("Copy", systemImage: "doc.on.doc")
+                        }
+                        ShareLink(item: content) {
+                            Label("Share", systemImage: "square.and.arrow.up")
+                        }
+                    }
                     .padding(.top, 24)
 
-                Text(content)
+                // The fixed 8…6 cut every opaque string uses; Copy and
+                // Share carry the whole value.
+                Text(PaymentRequestDecoder.middleTruncated(content))
                     .cashuText(.monoDisplay)
-                    .truncationMode(.middle)
+                    // Two codes can share their first 8 and last 6 characters
+                    // (a Wallet Connect code before and after a reset), so
+                    // automation tells them apart by a short fingerprint. The
+                    // value itself stays off the screen and out of the tree.
+                    .accessibilityIdentifier("qr-sheet-content-" + contentFingerprint)
                     .padding(.top, 16)
 
                 HStack(spacing: 12) {
@@ -1144,9 +1240,16 @@ struct QRCodeDetailSheet: View {
         .presentationDragIndicator(.visible)
     }
 
+    private var contentFingerprint: String {
+        String(Data(content.utf8).sha256().hexEncodedString.prefix(12))
+    }
+
     private func copyToClipboard() {
-        UIPasteboard.general.string = content
-        ConfirmationToast.show("Copied \(title.lowercased())")
+        if secret {
+            Clipboard.copySecret(content, confirmation: copiedMessage)
+        } else {
+            Clipboard.copy(content, confirmation: copiedMessage)
+        }
     }
 }
 
@@ -1158,6 +1261,7 @@ struct ImportP2PKSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var nsecText = ""
     @State private var validationError: String?
+    @State private var submitted = false
 
     private var trimmed: String {
         nsecText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1177,8 +1281,11 @@ struct ImportP2PKSheet: View {
                 HStack(spacing: 10) {
                     TextField("nsec1…", text: $nsecText)
                         .font(.system(.body, design: .monospaced))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                        // ASCII keyboard, and nothing the keyboard can learn
+                        // the key from or offer it back later.
+                        .privateKeyEntry()
+                        // Return imports, as Import Nostr Key's return submits.
+                        .onSubmit { if !trimmed.isEmpty { importKey() } }
 
                     Button(action: { nsecText.isEmpty ? paste() : clear() }) {
                         // Padding expands the hit area; the negative outer
@@ -1240,9 +1347,12 @@ struct ImportP2PKSheet: View {
     }
 
     private func importKey() {
-        guard validate() else { return }
+        // One import per sheet: a cheap guard against a second submit
+        // importing the key again and failing as a duplicate.
+        guard !submitted, validate() else { return }
         do {
             try onImport(trimmed)
+            submitted = true
             dismiss()
         } catch {
             validationError = ActionErrorMessages.message(for: error, context: .keyImport)
@@ -1287,18 +1397,27 @@ struct BackupView: View {
                     RecoveryWordGrid(words: words, boxed: true)
                 }
                 .frame(maxHeight: 260)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                // Reduce Motion keeps the fade and drops the rise.
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
 
-            Button(showWords ? "Copy Recovery Phrase" : "Reveal Recovery Phrase") {
-                if showWords {
-                    copyToClipboard()
-                } else {
-                    revealWords()
-                }
+            // Reveal is the sheet's one primary action; once the words are
+            // showing, Copy is a quieter follow-up and drops to the secondary
+            // style, as on the private-key sheet.
+            if showWords {
+                // Arrives where Reveal was: the second tap of a double tap
+                // must not copy the phrase.
+                Button("Copy Recovery Phrase") { copyToClipboard() }
+                    .flatSheetSecondaryButton()
+                    .settlesBeforeTaps()
+            } else {
+                // Copy takes this spot once the words show; the leaving Reveal
+                // stops taking touches, so a tap meant for Copy is not taken
+                // as a second Reveal.
+                Button("Reveal Recovery Phrase") { revealWords() }
+                    .glassButton()
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
-            .flatSheetSecondaryButton()
-            .contentTransition(.opacity)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 20)
@@ -1312,7 +1431,7 @@ struct BackupView: View {
         )
         .presentationDragIndicator(.visible)
         .flatBottomSheetSurface()
-        .animation(reduceMotion ? nil : CashuMotion.flip, value: showWords)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip, value: showWords)
     }
 
     /// Revealing always requires authentication, regardless of the App Lock setting.
@@ -1328,9 +1447,7 @@ struct BackupView: View {
         Task {
             guard await AppLockManager.shared.authenticate(reason: "Copy your seed phrase") else { return }
             let words = walletManager.getMnemonicWords().joined(separator: " ")
-            UIPasteboard.general.string = words
-            HapticFeedback.notification(.success)
-            ConfirmationToast.show("Copied recovery phrase")
+            Clipboard.copySecret(words, confirmation: "Copied recovery phrase")
         }
     }
 }
@@ -1350,12 +1467,12 @@ struct ICloudBackupSettingsView: View {
             Section {
                 iCloudRow(
                     title: "Seed phrase",
-                    detail: "iCloud Keychain · End-to-end encrypted",
+                    detail: "iCloud Keychain, end-to-end encrypted",
                     systemImage: "key.fill"
                 )
                 iCloudRow(
                     title: "Mint list",
-                    detail: "iCloud · Apple-encrypted",
+                    detail: "iCloud, Apple-encrypted",
                     systemImage: "bitcoinsign.bank.building"
                 )
             } header: {
@@ -1506,7 +1623,12 @@ struct MintPickerSheet: View {
                                   subtitle: mintSubtitle?(mint) ?? (SettingsManager.shared.formatAmountBalance(mint.balance) + " sat"),
                                   isSelected: selectedMintUrl == mint.url,
                                   truncatesSubtitle: mintSubtitle != nil,
-                                  usesMonogram: true)
+                                  usesMonogram: true,
+                                  subtitleIsAmount: mintSubtitle == nil,
+                                  // A subtitle that is already the address
+                                  // isn't repeated under the name.
+                                  address: mintSubtitle == nil
+                                      ? MintInfo.distinguishingAddress(for: mint, among: mints) : nil)
                     .contentShape(Rectangle())
                 }
                 .listRowSeparator(.hidden)
@@ -1571,8 +1693,18 @@ struct ImportNsecSheet: View {
         )
         .presentationDragIndicator(.visible)
         .flatBottomSheetSurface()
-        .animation(reduceMotion ? nil : CashuMotion.flip, value: step)
-        .animation(reduceMotion ? nil : CashuMotion.flip, value: errorMessage)
+        // The faces swap on the same staged fade as the other sheets that
+        // change face, and the sheet resizes on the same beat.
+        .animation(SharedAxis.animation(reduceMotion: reduceMotion), value: step)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip, value: errorMessage)
+    }
+
+    /// The outgoing face is gone before the next one fades in, so the two are
+    /// never legible at once. It stops taking touches as it leaves, so a
+    /// second tap on Import cannot run the import again on the field it just
+    /// cleared. Nothing moves, so Reduce Motion keeps it.
+    private var faceTransition: AnyTransition {
+        SharedAxis.fadeThrough
     }
 
     @ViewBuilder private var entryFace: some View {
@@ -1591,8 +1723,9 @@ struct ImportNsecSheet: View {
                     TextField("nsec1…", text: $nsecText)
                         .font(.system(.body, design: .monospaced))
                         .accessibilityLabel("Nostr private key")
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                        // ASCII keyboard, and nothing the keyboard can learn
+                        // the key from or offer it back later.
+                        .privateKeyEntry()
                         .focused($fieldFocused)
                         .onSubmit(review)
                         .onChange(of: nsecText) {
@@ -1604,11 +1737,16 @@ struct ImportNsecSheet: View {
                             nsecText = ""
                             errorMessage = nil
                         } label: {
+                            // Padding expands the hit area to 44pt; the negative
+                            // padding outside the button keeps the row's height.
                             Image(systemName: "xmark.circle.fill")
                                 .font(.body)
                                 .foregroundStyle(.secondary)
+                                .padding(12)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
+                        .padding(-12)
                         .accessibilityLabel("Clear")
                     }
                 }
@@ -1616,11 +1754,6 @@ struct ImportNsecSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-
-                if let errorMessage {
-                    InlineNotice(message: errorMessage, severity: .error)
-                        .transition(.opacity)
-                }
             }
 
             HStack(spacing: 12) {
@@ -1632,8 +1765,18 @@ struct ImportNsecSheet: View {
                     .glassButton()
                     .disabled(!canImport)
             }
+            // Back from the confirm face, Paste and Review Import land where
+            // Cancel and Import were, so they wait out the swap.
+            .settlesBeforeTaps()
+
+            // Under the buttons: the error answers a tap on Paste or Review
+            // Import, and arriving here it moves neither.
+            if let errorMessage {
+                InlineNotice(message: errorMessage, severity: .error)
+                    .transition(.opacity)
+            }
         }
-        .transition(.opacity)
+        .transition(faceTransition)
     }
 
     @ViewBuilder private var confirmFace: some View {
@@ -1652,8 +1795,11 @@ struct ImportNsecSheet: View {
                 Button("Import", action: confirmImport)
                     .glassButton()
             }
+            // Import sits where Review Import was: the second tap of a double
+            // tap must not replace the key.
+            .settlesBeforeTaps()
         }
-        .transition(.opacity)
+        .transition(faceTransition)
     }
 
     @ViewBuilder private var successFace: some View {
@@ -1672,8 +1818,10 @@ struct ImportNsecSheet: View {
 
             Button("Done") { dismiss() }
                 .flatSheetSecondaryButton()
+                // Arrives under the finger that pressed Import.
+                .settlesBeforeTaps()
         }
-        .transition(.opacity)
+        .transition(faceTransition)
     }
 
     private func pasteFromClipboard() {
@@ -1695,6 +1843,8 @@ struct ImportNsecSheet: View {
     }
 
     private func confirmImport() {
+        // The key is imported once; the confirm face is gone after that.
+        guard step == .confirm else { return }
         if let failure = onImport() {
             // Import failed: morph back to the entry face with the error
             // inline, where the field is available to fix it.

@@ -86,8 +86,11 @@ class UITestBase: XCTestCase {
         let create = app.buttons["onboarding-create-wallet"]
         tapWhenReady(create, timeout: 30)
 
+        // Creating the wallet is local work that takes 1-2 s, but the first
+        // launch after the CI simulator boots has taken over 20 s while the
+        // simulator was still busy. Waiting longer costs nothing when it's fast.
         let ack = app.buttons["onboarding-ack-seed"]
-        tapWhenReady(ack, timeout: 15)
+        tapWhenReady(ack, timeout: 60)
 
         let saved = app.buttons["onboarding-saved-seed"]
         tapWhenReady(saved)
@@ -132,8 +135,8 @@ class UITestBase: XCTestCase {
 
     /// CI has returned from typeText with only a URL prefix and no keyboard,
     /// without XCTest reporting an input error. Verify the value, and allow
-    /// one refocus to complete a verified prefix; never submit partial input
-    /// or append to unexpected text. This does not retry the test or payment.
+    /// one refocus that clears the field and types the URL again; never submit
+    /// partial input or append to unexpected text. This does not retry the test or payment.
     func enterMintURL(
         _ url: String,
         into field: XCUIElement,
@@ -155,12 +158,21 @@ class UITestBase: XCTestCase {
 
             XCTContext.runActivity(named: "Enter complete mint URL (attempt \(attempt))") { _ in
                 focusTextField(field, file: file, line: line)
-                field.typeText(String(url.dropFirst(prefix.count)))
+                if attempt == 1 {
+                    field.typeText(String(url.dropFirst(prefix.count)))
+                } else {
+                    // The value read can lag what the field holds: CI read "h"
+                    // after the whole URL was typed, and appending the rest
+                    // doubled it. Clear from the end and type the URL whole.
+                    field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+                    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: url.count * 2))
+                    field.typeText(url)
+                }
             }
             let complete = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "value == %@", url), object: field
             )
-            if XCTWaiter.wait(for: [complete], timeout: 3) == .completed { return }
+            if XCTWaiter.wait(for: [complete], timeout: 5) == .completed { return }
         }
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.lifetime = .keepAlways
@@ -284,6 +296,86 @@ class UITestBase: XCTestCase {
             app.keyboards.element.waitForExistence(timeout: 10),
             "Tapping the text field should raise the keyboard", file: file, line: line
         )
+    }
+
+    /// CI has dropped a tap on a form's submit button made right after typing:
+    /// the form stayed exactly as typed, nothing was sent and no error showed.
+    /// Tap once more only when the form shows no reaction at all (it is still
+    /// there, the button reads the same and no new text appeared), so a form
+    /// that did react is never submitted twice.
+    func submitForm(
+        _ submit: XCUIElement,
+        field: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let idleLabel = submit.label
+        let textsBefore = app.staticTexts.allElementsBoundByIndex.map(\.label)
+        tapWhenReady(submit, file: file, line: line)
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if !field.exists || !submit.exists || submit.label != idleLabel { return }
+            if app.staticTexts.allElementsBoundByIndex.map(\.label) != textsBefore { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTContext.runActivity(named: "Submit again: the first tap left the form unchanged") { _ in
+            tapWhenReady(submit, file: file, line: line)
+        }
+    }
+
+    /// Sets a SwiftUI settings switch and waits until its value reflects the
+    /// request. Never relaunch or navigate away on an unobserved toggle tap.
+    func setSwitch(_ element: XCUIElement, toOn: Bool) {
+        XCTAssertTrue(element.waitUntilEnabledAndHittable(timeout: 10))
+        let isOn = (element.value as? String) == "1"
+        let expectedValue = toOn ? "1" : "0"
+        if isOn != toOn {
+            tapSwitchControl(element)
+            let changed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value == %@", expectedValue), object: element
+            )
+            if XCTWaiter.wait(for: [changed], timeout: 5) != .completed {
+                // A touch can be swallowed while the scroll view settles. Retry
+                // only after observing that the switch still has its old value.
+                XCTAssertEqual(element.value as? String, toOn ? "0" : "1")
+                tapSwitchControl(element)
+            }
+        }
+        let finalState = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", expectedValue), object: element
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [finalState], timeout: 5), .completed,
+                       "Switch must reach the requested state before continuing")
+    }
+
+    /// SwiftUI can replace the nested native switch while the settings page
+    /// settles. Wait for its geometry to stabilize before delivering a touch.
+    func tapSwitchControl(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitUntilEnabledAndHittable(timeout: 10))
+        let control = element.switches.firstMatch
+        let target = control.exists ? control : element
+        XCTAssertTrue(target.waitUntilEnabledAndHittable(timeout: 10))
+        var previousFrame = CGRect.null
+        var stableSince = Date()
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard target.exists, target.isEnabled, target.isHittable else {
+                previousFrame = .null
+                stableSince = Date()
+                return false
+            }
+            let frame = target.frame
+            guard !frame.isEmpty, !frame.isInfinite, frame == previousFrame else {
+                previousFrame = frame
+                stableSince = Date()
+                return false
+            }
+            return Date().timeIntervalSince(stableSince) >= 0.5
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed,
+                       "Switch must settle before interaction")
+        // A short press gives the enclosing scroll view time to deliver the
+        // touch to the switch. The caller observes the value before any retry.
+        target.press(forDuration: 0.1)
     }
 
     func tapWhenReady(

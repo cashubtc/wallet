@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cashu.me.ui.components.inertWhileLeaving
+import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
@@ -208,7 +210,10 @@ fun OnboardingChassis(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = HeaderPadding)
-                        .padding(top = CashuTheme.spacing.comfortable),
+                        .padding(top = CashuTheme.spacing.comfortable)
+                        // The seed acknowledgement fading out takes no tap:
+                        // it would flip the box found on coming back.
+                        .then(inertWhileLeaving()),
                 ) {
                     shown()
                 }
@@ -234,9 +239,10 @@ fun OnboardingChassis(
             // Per-slot top padding lives inside each slot's visible branch, so
             // absent actions contribute zero height and the stack hugs the
             // bottom (design review 2026-08-05 — no reserved slots).
+            // iOS stacks the chassis actions 12pt apart.
             ChassisSlot(model.primary, topPadding = 0.dp)
-            ChassisSlot(model.secondary, topPadding = CashuTheme.spacing.snug)
-            ChassisSlot(model.tertiary, topPadding = CashuTheme.spacing.snug)
+            ChassisSlot(model.secondary, topPadding = CashuTheme.spacing.default)
+            ChassisSlot(model.tertiary, topPadding = CashuTheme.spacing.default)
         }
     }
 }
@@ -318,7 +324,12 @@ private fun ChassisSlot(action: ChassisAction?, topPadding: Dp) {
             // fire a stale step.
             val live = action?.style == style
             val onClick = if (live) shown.onClick else fun() {}
-            val tagModifier = shown.testTag?.let { Modifier.testTag(it) } ?: Modifier
+            // A step's button lands where the last step's was just tapped,
+            // often in the same slot with only its label changed, and so does
+            // Continue after Add mint clears its field. Each new label settles
+            // before it takes a press, so a double tap moves one step only.
+            val tagModifier = (shown.testTag?.let { Modifier.testTag(it) } ?: Modifier)
+                .settlesBeforePresses(key = shown.label)
             // Blur mask across the whole capsule: a Primary→Secondary restyle
             // otherwise shows two stacked buttons mid-fade. A full button needs
             // more bridging than a label, hence the wider radius.
@@ -409,7 +420,9 @@ fun OnboardingBackButton(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    IconButton(onClick = onBack, modifier = modifier, colors = barButtonColors()) {
+    // Every step's Back sits in the same spot, so a new step's Back settles
+    // before it takes a press: a double tap goes back one step only.
+    IconButton(onClick = onBack, modifier = modifier.settlesBeforePresses(), colors = barButtonColors()) {
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
             contentDescription = "Back",

@@ -29,6 +29,16 @@ object TransactionDisplay {
             "Transfer to ${heldMintName(url, mints) ?: mintHost(url.trim())}"
         }
         transaction.isPendingReceiveToken -> "Ecash to claim"
+        // A failed Lightning or on-chain payment never left the wallet, so its
+        // title says it failed rather than "paid" or "sent" (iOS matches).
+        transaction.status == TransactionStatus.Failed &&
+            transaction.type == TransactionType.Outgoing &&
+            transaction.kind != TransactionKind.Ecash -> "Payment failed"
+        transaction.isReclaimedEcash -> "Ecash reclaimed"
+        // Still with the mint: "paid" would claim a settlement that hasn't
+        // happened. It becomes "Lightning paid" or "Payment failed" once it
+        // settles; the muted amount marks it pending, as for sent ecash.
+        transaction.isPendingLightningPayment -> "Lightning payment"
         else -> when (transaction.kind) {
             TransactionKind.Custom -> {
                 val label = transaction.paymentMethodLabel ?: transaction.paymentMethod?.displayName ?: "Payment"
@@ -86,7 +96,7 @@ object TransactionDisplay {
                 transaction.statusNote?.takeIf {
                     transaction.kind == TransactionKind.Onchain && transaction.type == TransactionType.Incoming
                 } ?: "Pending"
-            TransactionStatus.Failed -> "Failed"
+            TransactionStatus.Failed -> if (transaction.isReclaimedEcash) "Reclaimed" else "Failed"
             TransactionStatus.Expired -> "Expired"
         }
     }
@@ -145,6 +155,12 @@ object TransactionDisplay {
         TransactionKind.Custom -> "Quote ID"
     }
 
+    /** The toast after copying the receipt's QR. "Bitcoin" keeps its capital. */
+    fun qrCopiedMessage(transaction: WalletTransaction): String = when (transaction.kind) {
+        TransactionKind.Onchain -> "Copied Bitcoin address"
+        else -> "Copied ${qrLabel(transaction).replaceFirstChar { it.lowercase() }}"
+    }
+
     // Detail rows follow the iOS canon: Status first (monochrome), Date, then
     // conditional essentials — Fee when > 0, Mint, Lightning payment proof,
     // or on-chain Address/Transaction ID. Type/Direction/Unit rows stay dropped;
@@ -198,16 +214,13 @@ object TransactionDisplay {
 
     internal fun formatNativeAmount(amount: Long, unit: String): String =
         if (CurrencyRegistry.isSatoshiUnit(unit)) {
-            "$amount sat"
+            AmountFormatter().formatSats(amount, includeUnit = true, useBitcoinSymbol = false)
         } else {
             CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
         }
 
-    private fun formatDetailDate(epochMillis: Long): String =
-        java.text.DateFormat.getDateTimeInstance(
-            java.text.DateFormat.MEDIUM,
-            java.text.DateFormat.SHORT,
-        ).format(java.util.Date(epochMillis))
+    // "Dec 30, 2026 at 2:09 PM", on the phone's clock (iOS TransactionDetailView).
+    private fun formatDetailDate(epochMillis: Long): String = DateDisplay().dateAndTime(epochMillis)
 
     private fun mintHost(url: String): String =
         runCatching { URI.create(url).host }

@@ -63,6 +63,38 @@ final class TransactionServiceTests: XCTestCase {
         )
     }
 
+    func testPendingLightningPaymentIsNotTitledPaidUntilItSettles() {
+        var payment = WalletTransaction(id: "melt", amount: 21, type: .outgoing, kind: .lightning,
+                                        date: Date(), memo: nil, status: .pending)
+        XCTAssertTrue(payment.isPendingLightningPayment)
+        XCTAssertEqual(payment.displayTitle, "Lightning payment")
+        XCTAssertEqual(payment.displayStatusText, "Pending")
+        XCTAssertTrue(payment.isUnsettled, "The muted amount marks it pending")
+        payment.status = .completed
+        XCTAssertEqual(payment.displayTitle, "Lightning paid")
+        payment.status = .failed
+        XCTAssertEqual(payment.displayTitle, "Payment failed")
+        XCTAssertTrue(payment.showsFailure)
+        // A Lightning invoice waiting to be paid to the wallet keeps its own title.
+        let invoice = WalletTransaction(id: "mint", amount: 21, type: .incoming, kind: .lightning,
+                                        date: Date(), memo: nil, status: .pending)
+        XCTAssertFalse(invoice.isPendingLightningPayment)
+    }
+
+    func testReclaimedEcashReadsAsReclaimedNotFailed() {
+        let reclaimed = WalletTransaction(id: "send", amount: 21, type: .outgoing, kind: .ecash,
+                                          date: Date(), memo: nil, status: .failed)
+        XCTAssertTrue(reclaimed.isReclaimedEcash)
+        XCTAssertFalse(reclaimed.showsFailure)
+        XCTAssertEqual(reclaimed.displayTitle, "Ecash reclaimed")
+        XCTAssertEqual(reclaimed.displayStatusText, "Reclaimed")
+        XCTAssertTrue(HistorySearch.matches(query: "reclaimed", transaction: reclaimed))
+        let failedPayment = WalletTransaction(id: "melt", amount: 21, type: .outgoing, kind: .lightning,
+                                              date: Date(), memo: nil, status: .failed)
+        XCTAssertFalse(failedPayment.isReclaimedEcash)
+        XCTAssertEqual(failedPayment.displayStatusText, "Failed")
+    }
+
     func testRecentIncludesPendingOnchainInBothDirections() {
         let deposit = WalletTransaction(id: "deposit", amount: 42, type: .incoming, kind: .onchain,
                                         date: Date(), memo: nil, status: .pending)
@@ -831,16 +863,16 @@ final class OnchainDepositStatusTests: XCTestCase {
     func testSheetValuesCarryTheAmountAndHistoryTextNeverDoes() {
         XCTAssertEqual(OnchainDepositStatus.waiting.sheetValue(amount: sats).text, "Waiting for deposit")
         XCTAssertEqual(OnchainDepositStatus.expired.sheetValue(amount: sats).text, "Expired")
-        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 2_317).sheetValue(amount: sats).text, "2,317 sat · in mempool")
+        XCTAssertEqual(OnchainDepositStatus.inMempool(amount: 2_317).sheetValue(amount: sats).text, "2,317 sat, in mempool")
         XCTAssertEqual(OnchainDepositStatus.confirming(amount: 2_317, confirmations: 1).sheetValue(amount: sats).text,
-                       "2,317 sat · 1 confirmation")
+                       "2,317 sat, 1 confirmation")
         XCTAssertEqual(OnchainDepositStatus.confirming(amount: 2_317, confirmations: 2).sheetValue(amount: sats).text,
-                       "2,317 sat · 2 confirmations")
+                       "2,317 sat, 2 confirmations")
         XCTAssertEqual(OnchainDepositStatus.adding(amount: 2_317).sheetValue(amount: sats).text, "Adding 2,317 sat to wallet…")
         XCTAssertEqual(OnchainDepositStatus.retrying(amount: 2_317, needsAttention: false).sheetValue(amount: sats).text,
-                       "2,317 sat · retrying")
+                       "2,317 sat, retrying")
         let attention = OnchainDepositStatus.retrying(amount: 2_317, needsAttention: true).sheetValue(amount: sats)
-        XCTAssertEqual(attention.text, "2,317 sat · not added yet")
+        XCTAssertEqual(attention.text, "2,317 sat, not added yet")
         XCTAssertEqual(attention.spoken,
                        "2,317 sat, not added to your wallet yet. It's safe and we'll keep trying.",
                        "The reassurance the screen leaves to the retry glyph is spoken")
@@ -848,7 +880,7 @@ final class OnchainDepositStatusTests: XCTestCase {
         let symbol = OnchainDepositStatus.inMempool(amount: 2_317).sheetValue {
             AmountFormatter.satsParts($0, useBitcoinSymbol: true)
         }
-        XCTAssertEqual(symbol.text, "₿2,317 · in mempool")
+        XCTAssertEqual(symbol.text, "₿2,317, in mempool")
         XCTAssertEqual(symbol.spoken, "2,317 sats, in mempool", "VoiceOver never reads a bare ₿")
 
         XCTAssertEqual(OnchainDepositStatus.waiting.historyText, "Waiting for deposit")
@@ -917,6 +949,117 @@ final class OnchainDepositStatusTests: XCTestCase {
         XCTAssertTrue(
             MainWalletView.showsNoActivityEmptyState(hasMints: true, hasLoadedTransactions: true)
         )
+    }
+
+    func testHistoryEmptyStateWaitsForInitialLoadOrWalletHistoryRead() {
+        XCTAssertFalse(
+            HistoryView.showsEmptyState(didInitialLoad: false, hasLoadedTransactions: false)
+        )
+        XCTAssertTrue(
+            HistoryView.showsEmptyState(didInitialLoad: true, hasLoadedTransactions: false)
+        )
+        XCTAssertTrue(
+            HistoryView.showsEmptyState(didInitialLoad: false, hasLoadedTransactions: true)
+        )
+        XCTAssertTrue(
+            HistoryView.showsEmptyState(didInitialLoad: true, hasLoadedTransactions: true)
+        )
+    }
+
+    @MainActor
+    func testLocalHistoryPublishesImmediatelyAndRemoteOnchainObservationsRunSeparately() async throws {
+        let mintURL = "https://mint.example.com"
+        let database = try WalletSqliteDatabase.newInMemory()
+        let repository = try WalletRepository(
+            mnemonic: try generateMnemonic(),
+            store: customWalletStore(db: database)
+        )
+        let onchainQuote = MintQuote(
+            id: "onchain-1",
+            amount: nil,
+            unit: .sat,
+            request: "bc1qlocalfirst",
+            state: .unpaid,
+            expiry: 0,
+            mintUrl: MintUrl(url: mintURL),
+            amountIssued: Amount(value: 0),
+            amountPaid: Amount(value: 0),
+            updatedAt: 100,
+            estimatedBlocks: nil,
+            paymentMethod: .onchain,
+            secretKey: nil,
+            usedByOperation: nil,
+            version: 0
+        )
+        let bolt11Quote = MintQuote(
+            id: "bolt11-1",
+            amount: Amount(value: 50),
+            unit: .sat,
+            request: "lnbc1localfirst",
+            state: .unpaid,
+            expiry: 0,
+            mintUrl: MintUrl(url: mintURL),
+            amountIssued: Amount(value: 0),
+            amountPaid: Amount(value: 0),
+            updatedAt: 200,
+            estimatedBlocks: nil,
+            paymentMethod: .bolt11,
+            secretKey: nil,
+            usedByOperation: nil,
+            version: 0
+        )
+        try await database.addMintQuote(quote: onchainQuote)
+        try await database.addMintQuote(quote: bolt11Quote)
+
+        var explorerCalls = 0
+        let sighting = OnchainPaymentObservation(
+            txid: "tx-observed",
+            amount: 42,
+            confirmed: false,
+            confirmations: nil
+        )
+        let service = TransactionService(
+            walletRepository: { repository },
+            walletDatabase: { database },
+            getTrackedMintUrls: { [mintURL] },
+            walletStore: WalletStore(storage: InMemoryStorage()),
+            observeOnchainPayment: { address, _, _, _ in
+                explorerCalls += 1
+                XCTAssertEqual(address, onchainQuote.request)
+                return sighting
+            }
+        )
+
+        // Local history publishes immediately without invoking the block explorer.
+        await service.loadTransactions(includeRemoteObservations: false)
+        XCTAssertTrue(service.hasLoadedTransactions)
+        XCTAssertEqual(explorerCalls, 0)
+        XCTAssertEqual(Set(service.transactions.map(\.id)), ["onchain-1", "bolt11-1"])
+        XCTAssertEqual(
+            service.transactions.first(where: { $0.id == "onchain-1" })?.isUnfundedAddress,
+            true
+        )
+
+        // Candidate discovery selects only tracked unissued on-chain quotes.
+        let candidates = await service.unissuedOnchainQuoteCandidates()
+        XCTAssertEqual(candidates.map(\.id), ["onchain-1"])
+
+        // Remote observation runs separately, persists once, and is idempotent.
+        let firstChanged = await service.observeOnchainCandidates(candidates)
+        XCTAssertTrue(firstChanged)
+        XCTAssertEqual(explorerCalls, 1)
+
+        let repeatChanged = await service.observeOnchainCandidates(candidates)
+        XCTAssertFalse(repeatChanged)
+        XCTAssertEqual(explorerCalls, 2)
+
+        // A local reload reflects the persisted sighting with zero explorer calls.
+        await service.loadTransactions(includeRemoteObservations: false)
+        XCTAssertEqual(explorerCalls, 2)
+        let updated = try XCTUnwrap(service.transactions.first(where: { $0.id == "onchain-1" }))
+        XCTAssertFalse(updated.isUnfundedAddress)
+        XCTAssertEqual(updated.amount, 42)
+        XCTAssertEqual(updated.preimage, "tx-observed")
     }
 
     func testOnchainExplorerSkipsTipHeightWhenAddressHasNoTransactions() async {

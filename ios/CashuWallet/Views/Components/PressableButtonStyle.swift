@@ -10,6 +10,9 @@ struct PressableButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(!reduceMotion && configuration.isPressed ? 0.97 : 1.0)
+            // Reduce Motion drops the scale, not the feedback: the press dims
+            // instead, as a text link's does, so a touch is still acknowledged.
+            .opacity(reduceMotion && configuration.isPressed ? 0.6 : 1)
             .animation(
                 reduceMotion
                     ? nil

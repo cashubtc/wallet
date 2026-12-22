@@ -1,6 +1,8 @@
 package com.cashu.me.ui.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -25,9 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.util.Currency
@@ -40,9 +43,13 @@ import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.components.formatRelativeRecency
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private val CheckSize = 20.dp
 private val ProgressSize = 16.dp
+// The Material icon button's own size, so the spinner holds its place.
+private val RefreshSlotSize = 48.dp
 
 /**
  * The Settings → Currency sheet (iOS CurrencyPickerSheet): "Off / Sats only"
@@ -61,6 +68,10 @@ fun CurrencyPickerSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismissAction(sheetState)
     val fiatOn = settings.showFiatBalance
+    // The price footer keeps the sheet's height while it slides away with a
+    // choice already applied: turning fiat off or on mid-slide resized it.
+    var footerShown by remember { mutableStateOf(fiatOn) }
+    if (!dismiss.isDismissing) footerShown = fiatOn
 
     CashuModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -83,12 +94,16 @@ fun CurrencyPickerSheet(
                                 modifier = Modifier.size(CashuTheme.spacing.loose),
                             )
                         },
+                        // The choice applies on the tap, so Settings shows it
+                        // while the sheet slides away (iOS).
                         onClick = {
-                            dismiss {
-                                settingsManager.setShowFiatBalance(false)
-                                priceService.syncFromSettings(refresh = false)
-                                onDismiss()
-                            }
+                            dismiss.choose(
+                                choice = {
+                                    settingsManager.setShowFiatBalance(false)
+                                    priceService.syncFromSettings(refresh = false)
+                                },
+                                afterDismiss = onDismiss,
+                            )
                         },
                     )
                 }
@@ -105,17 +120,19 @@ fun CurrencyPickerSheet(
                             )
                         },
                         onClick = {
-                            dismiss {
-                                settingsManager.setShowFiatBalance(true)
-                                settingsManager.setBitcoinPriceCurrency(code)
-                                priceService.syncFromSettings(refresh = true)
-                                onDismiss()
-                            }
+                            dismiss.choose(
+                                choice = {
+                                    settingsManager.setShowFiatBalance(true)
+                                    settingsManager.setBitcoinPriceCurrency(code)
+                                    priceService.syncFromSettings(refresh = true)
+                                },
+                                afterDismiss = onDismiss,
+                            )
                         },
                     )
                 }
             }
-            if (fiatOn) {
+            if (footerShown) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -150,18 +167,26 @@ fun CurrencyPickerSheet(
                         )
                         Spacer(Modifier.size(CashuTheme.spacing.comfortable))
                     }
-                    if (price.isFetching) {
-                        LoadingIndicator(
-                            modifier = Modifier.size(ProgressSize),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        IconButton(onClick = priceService::refresh) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "Refresh price",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // One fixed box for the refresh button and its spinner: the
+                    // spinner is smaller than the button, so swapping them
+                    // nudged "Updated" sideways and changed the row's height.
+                    Box(
+                        modifier = Modifier.size(RefreshSlotSize),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (price.isFetching) {
+                            LoadingIndicator(
+                                modifier = Modifier.size(ProgressSize),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        } else {
+                            IconButton(onClick = priceService::refresh) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = "Refresh price",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -191,16 +216,20 @@ private fun CurrencyRow(
     ) {
         leading()
         Spacer(Modifier.size(CashuTheme.spacing.comfortable))
-        Column(modifier = Modifier.weight(1f)) {
+        // iOS: a medium-weight code over a subheadline name, 2pt apart.
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (subtitle != null && !subtitle.equals(title, ignoreCase = true)) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

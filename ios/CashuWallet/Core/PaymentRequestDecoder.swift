@@ -8,6 +8,7 @@ struct CashuPaymentRequestSummary: Equatable, Sendable {
     let unit: String?
     let description: String?
     let mints: [String]
+    var bitchatTransport: Nut18BitchatTransport? = nil
 
     var isSatUnit: Bool {
         guard let unit else { return true }
@@ -365,17 +366,28 @@ enum PaymentRequestDecoder {
     }
 
     static func cashuPaymentRequestSummary(from raw: String) -> CashuPaymentRequestSummary? {
-        guard let encoded = encodedCashuPaymentRequest(from: raw),
-              let request = try? decodePaymentRequest(encoded: encoded) else {
+        guard let encoded = encodedCashuPaymentRequest(from: raw) else {
             return nil
         }
-
+        let bitchatDecoded = Nut18BitchatCodec.decodeRequest(encoded)
+        if let request = try? decodePaymentRequest(encoded: encoded) {
+            return CashuPaymentRequestSummary(
+                encoded: encoded,
+                amount: request.amount()?.value,
+                unit: request.unit().map(unitDescription),
+                description: request.description(),
+                mints: request.mints(),
+                bitchatTransport: bitchatDecoded?.bitchatTransport
+            )
+        }
+        guard let bitchatDecoded, bitchatDecoded.bitchatTransport != nil else { return nil }
         return CashuPaymentRequestSummary(
             encoded: encoded,
-            amount: request.amount()?.value,
-            unit: request.unit().map(unitDescription),
-            description: request.description(),
-            mints: request.mints()
+            amount: bitchatDecoded.amount.map { UInt64(max($0, 0)) },
+            unit: bitchatDecoded.unit,
+            description: bitchatDecoded.description,
+            mints: bitchatDecoded.mints,
+            bitchatTransport: bitchatDecoded.bitchatTransport
         )
     }
 

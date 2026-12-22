@@ -1,8 +1,6 @@
 package com.cashu.me.ui.mints
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -22,8 +20,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SignalCellularConnectedNoInternet0Bar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,12 +38,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -54,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.quietSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -65,11 +64,14 @@ import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.canonicalDiscoveredMintUrl
 import com.cashu.me.Core.shortenMintUrl
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.CashuSearchBar
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.MintMethodChips
 import com.cashu.me.ui.theme.CashuTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private val DiscoveryActionGlyphSize = 28.dp
 
@@ -119,6 +121,10 @@ fun MintDiscoveryContent(
             }
         }
     }
+    // The list as it stands at the moment of a tap. A row the search has just
+    // filtered out stays on screen while it fades, with the list it was last
+    // composed with, so its Add would still add a mint the user had moved past.
+    val currentDiscoverable by rememberUpdatedState(discoverableMints)
 
     LaunchedEffect(settings.useWebsockets) {
         if (settings.useWebsockets &&
@@ -169,7 +175,7 @@ fun MintDiscoveryContent(
             EmptyState(
                 icon = Icons.Outlined.SignalCellularConnectedNoInternet0Bar,
                 title = "WebSockets Required",
-                supporting = "Discovery uses Nostr relays over WebSockets. Enable them in Settings → Privacy.",
+                supporting = "Discovery uses Nostr relays over WebSockets. Turn them on under Privacy in Settings.",
             )
             return@Column
         }
@@ -190,14 +196,17 @@ fun MintDiscoveryContent(
                     when {
                         query.isNotBlank() -> EmptyState(
                             icon = Icons.Outlined.SearchOff,
-                            title = "No Results",
+                            title = "No results",
                             supporting = "No mint matches \"$query\".",
                             fillHeight = false,
                         )
                         discoveryState.hasCompletedDiscovery -> EmptyState(
-                            icon = Icons.Outlined.SearchOff,
+                            // A plain magnifying glass, as on iOS. Retry stays a
+                            // button: pull to refresh alone is hard to reach
+                            // with TalkBack or switch access.
+                            icon = Icons.Outlined.Search,
                             title = "No mints found",
-                            supporting = "Mints announced on Nostr show up here as they arrive. Pull down to refresh or tap Retry.",
+                            supporting = "Pull down to refresh, or tap Retry.",
                             actionLabel = "Retry",
                             onAction = refreshDiscovery,
                             fillHeight = false,
@@ -216,9 +225,46 @@ fun MintDiscoveryContent(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = CashuTheme.spacing.section),
                 ) {
-                    if (discoveryState.isDiscovering) {
-                        item(key = "discovering", contentType = "discovering") {
-                            DiscoveringRow(modifier = Modifier.animateItem())
+                    // Discovered first and Added after it, with the status
+                    // line at the end: rows above it don't move when it goes.
+                    if (discoverableMints.isNotEmpty()) {
+                        item(key = "discovered-header", contentType = "section-header") {
+                            DiscoverySectionHeader("Discovered", modifier = Modifier.animateItem())
+                        }
+                        items(
+                            items = discoverableMints,
+                            key = { "mint-${it.url}" },
+                            contentType = { "discovery-row" },
+                        ) { mint ->
+                            Column(modifier = Modifier.animateItem()) {
+                                DiscoveryRow(
+                                    mint = mint,
+                                    state = addStates[mint.url] ?: DiscoveryRowState.Ready,
+                                    onAdd = {
+                                        if (addStates[mint.url] != DiscoveryRowState.Adding &&
+                                            currentDiscoverable.any { it.url == mint.url }
+                                        ) {
+                                            addStates[mint.url] = DiscoveryRowState.Adding
+                                            scope.launch {
+                                                try {
+                                                    walletManager.addMint(mint.url)
+                                                    addStates[mint.url] = DiscoveryRowState.Added
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onMintAdded()
+                                                } catch (error: CancellationException) {
+                                                    addStates.remove(mint.url)
+                                                    throw error
+                                                } catch (error: Throwable) {
+                                                    addStates[mint.url] = DiscoveryRowState.Failed(
+                                                        error.userFacingWalletMessage,
+                                                    )
+                                                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
 
@@ -241,42 +287,9 @@ fun MintDiscoveryContent(
                         }
                     }
 
-                    if (discoverableMints.isNotEmpty()) {
-                        item(key = "discovered-header", contentType = "section-header") {
-                            DiscoverySectionHeader("Discovered", modifier = Modifier.animateItem())
-                        }
-                        items(
-                            items = discoverableMints,
-                            key = { "mint-${it.url}" },
-                            contentType = { "discovery-row" },
-                        ) { mint ->
-                            Column(modifier = Modifier.animateItem()) {
-                                DiscoveryRow(
-                                    mint = mint,
-                                    state = addStates[mint.url] ?: DiscoveryRowState.Ready,
-                                    onAdd = {
-                                        if (addStates[mint.url] != DiscoveryRowState.Adding) {
-                                            addStates[mint.url] = DiscoveryRowState.Adding
-                                            scope.launch {
-                                                try {
-                                                    walletManager.addMint(mint.url)
-                                                    addStates[mint.url] = DiscoveryRowState.Added
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onMintAdded()
-                                                } catch (error: CancellationException) {
-                                                    addStates.remove(mint.url)
-                                                    throw error
-                                                } catch (error: Throwable) {
-                                                    addStates[mint.url] = DiscoveryRowState.Failed(
-                                                        error.userFacingWalletMessage,
-                                                    )
-                                                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                                                }
-                                            }
-                                        }
-                                    },
-                                )
-                            }
+                    if (discoveryState.isDiscovering) {
+                        item(key = "discovering", contentType = "discovering") {
+                            DiscoveringRow(modifier = Modifier.animateItem())
                         }
                     }
                 }
@@ -305,7 +318,7 @@ private fun DiscoveryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
     ) {
-        MintAvatar(mint = displayMint, size = 40.dp)
+        MintAvatar(mint = displayMint, size = 36.dp)
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -348,10 +361,7 @@ private fun DiscoveryRow(
                 (
                     fadeIn(quietSpec()) +
                         scaleIn(
-                            animationSpec = spring(
-                                dampingRatio = 0.7f,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
+                            animationSpec = successGrowSpec(),
                             initialScale = 0.9f,
                         )
                     ).togetherWith(fadeOut(quietSpec()))
@@ -371,10 +381,11 @@ private fun DiscoveryRow(
                 IconButton(
                     onClick = { if (!isAdded) onAdd() },
                     enabled = !isAdded,
-                    modifier = Modifier.size(48.dp),
+                    // Leaving under the spinner, Add takes no second tap.
+                    modifier = Modifier.size(48.dp).then(inertWhileLeaving()),
                 ) {
                     Icon(
-                        imageVector = if (isAdded) Icons.Filled.CheckCircle else Icons.Outlined.AddCircle,
+                        imageVector = if (isAdded) Icons.Filled.CheckCircle else Icons.Filled.AddCircle,
                         contentDescription = when {
                             isAdded -> "Added"
                             rowState is DiscoveryRowState.Failed -> "Retry adding $displayName"

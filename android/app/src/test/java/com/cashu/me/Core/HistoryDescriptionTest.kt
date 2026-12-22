@@ -11,9 +11,14 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 
 class HistoryDescriptionTest {
+    // Detail rows carry a date, which needs ICU.
+    @get:Rule
+    val icu = IcuDatePatternsRule()
+
     private val offer = "lno1pg95xmmxvejk2g8sn7xtz93pqfumuen7l8wthtz45p3ftn58pvrs9xlumvkuu2xet8egzkcklqtes"
     private val description = "Coffee 🌱"
     private val request = CashuRequest(

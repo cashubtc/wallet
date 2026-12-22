@@ -3,18 +3,14 @@ package com.cashu.me.ui.receive
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.IosShare
@@ -27,32 +23,24 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.platform.testTag
-import com.cashu.me.ui.testing.UiTestTags
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.cashu.me.ui.theme.statusSwap
-import java.text.DateFormat
-import java.util.Date
 import java.net.URI
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.CashuRequestStore
@@ -63,6 +51,7 @@ import com.cashu.me.Core.NfcReceive.NfcReceivePhase
 import com.cashu.me.Core.NfcReceive.shouldOfferNfcReceive
 import com.cashu.me.Core.PaymentRequestBuilder
 import com.cashu.me.Core.ReceiveConfirmationOwner
+import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
@@ -70,36 +59,47 @@ import com.cashu.me.Core.UnitAmountEntry
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.CashuRequestPayment
+import com.cashu.me.Models.MintInfo
+import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.ActivityDetailSheet
+import com.cashu.me.ui.components.rememberEntranceSettled
+import com.cashu.me.ui.components.rememberSheetDismissAction
+import com.cashu.me.ui.components.KeepSheetUpWhileLocked
 import com.cashu.me.ui.components.AmountEntryHero
-import com.cashu.me.ui.components.AmountText
-import com.cashu.me.ui.components.DetailActionFooter
 import com.cashu.me.ui.components.GhostButton
-import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.InlineNoticeHost
-import com.cashu.me.ui.components.LocalConfirmationToastController
-import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.history.RequestTechnicalDetailsSheet
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import com.cashu.me.ui.components.InspectorRow
+import com.cashu.me.ui.components.inertWhileLeaving
+import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.NumberPadFooter
-import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
-import com.cashu.me.ui.components.PaymentDetailContent
-import com.cashu.me.ui.components.QrCard
-import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.UnitPickerSheet
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.withMonoDigits
-import com.cashu.me.ui.receive.nfc.NfcReceiveIndicator
 import com.cashu.me.ui.receive.nfc.NfcReceiveLifecycle
+import com.cashu.me.ui.receive.nfc.TapReceiveLook
+import com.cashu.me.ui.receive.nfc.openNfcSettings
+import com.cashu.me.ui.receive.nfc.rememberTapReceiveLook
 import com.cashu.me.ui.receive.nfc.NfcReceiveOverlay
+import com.cashu.me.Core.Bitchat.BitchatBleAvailability
+import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
+import com.cashu.me.Core.Bitchat.shouldOfferBitchatReceive
+import com.cashu.me.bitchat.session.BitchatReceivePhase
+import com.cashu.me.ui.bitchat.BitchatReceiveLifecycle
+import com.cashu.me.ui.bitchat.rememberNearbyReceiveActions
+import com.cashu.me.ui.bitchat.rememberNearbyReceiveLook
+import com.cashu.me.ui.bitchat.BitchatReceiveOverlay
+import com.cashu.me.ui.bitchat.BitchatReceiveVerifyOverlay
+import com.cashu.me.ui.bitchat.isBitchatTransferActive
+import com.cashu.me.ui.bitchat.shouldKeepBitchatSessionMounted
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,6 +109,7 @@ fun CashuRequestDetailScreen(
     nostrService: NostrService,
     cashuRequestStore: CashuRequestStore,
     nfcReceiveCoordinator: NfcReceiveCoordinator,
+    bitchatPaymentCoordinator: BitchatPaymentCoordinator,
     requestId: String,
     onClose: () -> Unit,
     onNfcSuccessDone: () -> Unit,
@@ -120,10 +121,10 @@ fun CashuRequestDetailScreen(
     val settings by settingsManager.state.collectAsState()
     val nostrState by nostrService.state.collectAsState()
     val nfcState by nfcReceiveCoordinator.state.collectAsState()
+    val bitchatState by bitchatPaymentCoordinator.receiveState.collectAsState()
     val formatter = remember { AmountFormatter() }
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var displayedRequestId by rememberSaveable(requestId) { mutableStateOf(requestId) }
@@ -147,9 +148,37 @@ fun CashuRequestDetailScreen(
     val offerNfcReceive = request?.shouldOfferNfcReceive() == true
     val keepNfcSessionMounted = shouldKeepNfcSessionMounted(offerNfcReceive, nfcState.phase)
     val nfcTransferActive = keepNfcSessionMounted && nfcState.phase.isNfcTransferActive()
+    val offerBitchatReceive = request?.shouldOfferBitchatReceive() == true
+    val keepBitchatSessionMounted = shouldKeepBitchatSessionMounted(offerBitchatReceive, bitchatState.phase)
+    val bitchatTransferActive = keepBitchatSessionMounted && bitchatState.phase.isBitchatTransferActive()
+    val transferActive = nfcTransferActive || bitchatTransferActive
 
-    // Block back dismissal in the full-screen host while an NFC exchange is in flight.
-    BackHandler(enabled = nfcTransferActive) {}
+    // What Nearby and the Tap pill show. Each keeps its look across the
+    // gap between two sessions, so an edit or a trip to Settings doesn't
+    // close and reopen it.
+    val tapLook = rememberTapReceiveLook(
+        coordinator = nfcReceiveCoordinator,
+        offered = offerNfcReceive,
+        hasAmount = request?.amount?.let { it > 0L } == true,
+    )
+    val nearbyLook = rememberNearbyReceiveLook(
+        state = bitchatState,
+        offered = offerBitchatReceive,
+        locationOff = bitchatState.phase == BitchatReceivePhase.BluetoothOff &&
+            bitchatPaymentCoordinator.bleAvailability() == BitchatBleAvailability.LocationOff,
+    )
+    val nearbyActions = rememberNearbyReceiveActions(
+        coordinator = bitchatPaymentCoordinator,
+        onPermissionGranted = {
+            request?.let { bitchatPaymentCoordinator.activateReceive(it, walletState.activeMint?.url) }
+        },
+    )
+    // What settles while the page is still arriving (the transports switching
+    // on) lands in place rather than animating in behind the entrance.
+    val entranceSettled = rememberEntranceSettled()
+
+    // Block back dismissal in the full-screen host while an NFC or Bitchat exchange is in flight.
+    BackHandler(enabled = transferActive) {}
 
     // Edits share an identity within one currency. A unit change preserves the
     // old intent and displays the new one, including after a mint changes unit.
@@ -159,6 +188,7 @@ fun CashuRequestDetailScreen(
         nextUnit: String? = null,
     ) {
         if (nfcReceiveCoordinator.state.value.phase.isNfcTransferActive()) return
+        if (bitchatPaymentCoordinator.receiveState.value.phase.isBitchatTransferActive()) return
         val req = request ?: return
         val readiness = CashuRequestNostrReadiness.current(nostrService, settingsManager)
         val configuration = readiness.requestConfigurationOrNull()
@@ -198,8 +228,8 @@ fun CashuRequestDetailScreen(
     // A tap may begin while an editor sheet is open. Once the peer connects,
     // settle the sheet away so the full-screen keep-together state is visible
     // and the signed request cannot change during the exchange.
-    LaunchedEffect(nfcTransferActive) {
-        if (nfcTransferActive) {
+    LaunchedEffect(transferActive) {
+        if (transferActive) {
             mintPickerOpen = false
             amountPickerOpen = false
             unitPickerOpen = false
@@ -210,22 +240,44 @@ fun CashuRequestDetailScreen(
         mutableStateOf(request?.receivedPayments?.map { it.transactionId })
     }
     var successPaymentId by rememberSaveable(displayedRequestId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(displayedRequestId, request?.receivedPayments, successPaymentId) {
-        if (successPaymentId != null) return@LaunchedEffect
+    val nearbyOverlayOwnsReceipt = bitchatTransferActive || bitchatState.phase == BitchatReceivePhase.Success
+    LaunchedEffect(displayedRequestId, request?.receivedPayments, successPaymentId, nearbyOverlayOwnsReceipt) {
         val currentPayments = request?.receivedPayments ?: return@LaunchedEffect
+        if (nearbyOverlayOwnsReceipt) {
+            // The Nearby overlay is already showing this payment; advance our
+            // watermark without presenting a second receipt underneath it.
+            observedPaymentIds = currentPayments.map { it.transactionId }
+            return@LaunchedEffect
+        }
+        if (successPaymentId != null) return@LaunchedEffect
         newestUnseenPayment(observedPaymentIds, currentPayments)?.let { payment ->
             successPaymentId = payment.transactionId
         }
         observedPaymentIds = currentPayments.map { it.transactionId }
     }
 
+    // As a sheet, the buttons inside it close it on its way down, as every
+    // other sheet's own buttons do: dropping it from composition took the
+    // window away in one frame. As a page, the pop animates by itself.
+    val detailSheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    val sheetDismiss = rememberSheetDismissAction(detailSheetState)
+    val close: () -> Unit = if (asActivitySheet) ({ sheetDismiss(onClose) }) else onClose
+
     fun finishPayment() {
         if (request?.isReusable == true) {
-            successPaymentId = null
+            // A payment that landed while this receipt showed takes its place
+            // straight away, arriving as the first one did, rather than after
+            // the request face had begun to come back.
+            val next = newestUnseenPayment(observedPaymentIds, request.receivedPayments)
+            successPaymentId = next?.transactionId
+            if (next != null) observedPaymentIds = request.receivedPayments.map { it.transactionId }
             nfcReceiveCoordinator.clearResult()
         } else {
             nfcReceiveCoordinator.deactivate()
-            onClose()
+            close()
         }
     }
 
@@ -235,7 +287,8 @@ fun CashuRequestDetailScreen(
     val successPayment = request?.receivedPayments
         ?.firstOrNull { it.transactionId == successPaymentId }
     val showSuccessTerminal = request != null && successPayment != null &&
-        nfcState.phase != NfcReceivePhase.Success
+        nfcState.phase != NfcReceivePhase.Success &&
+        bitchatState.phase != BitchatReceivePhase.Success
 
     val monitoredQuoteId = request?.quoteId.takeUnless { successPayment != null }
     LaunchedEffect(monitoredQuoteId, lifecycleOwner, walletState.isRuntimeReady) {
@@ -250,306 +303,273 @@ fun CashuRequestDetailScreen(
         }
     }
 
-    // One gate keeps the detail and the receipt in the same composition so
-    // the swap fades through instead of hard-cutting (iOS:
-    // .animation(.smooth(duration: 0.3)) on the same beat).
-    AnimatedContent(
-        targetState = showSuccessTerminal,
-        transitionSpec = { statusSwap() },
-        label = "creq-detail-terminal",
-    ) { terminal ->
-        if (terminal && request != null && successPayment != null) {
-            val isSatRequest = request.unit.equals("sat", ignoreCase = true)
-            val requestCurrency = CurrencyRegistry.currencyForMintUnit(request.unit)
-            val amountLabel = successPayment.amount.takeIf { it > 0L }?.let {
-                if (isSatRequest) formatter.formatWalletSats(it, settings.useBitcoinSymbol)
-                else CurrencyAmount(it, requestCurrency).formatted()
-            }
-            val transactionMintUrl = walletState.transactions
-                .firstOrNull { it.id == successPayment.transactionId }
-                ?.mintUrl
-            val creditedMintUrl = transactionMintUrl
-                ?: nfcState.settlementMint.takeIf { nfcState.phase == NfcReceivePhase.Success }
-                ?: request.mints.singleOrNull()
-            val mintName = creditedMintUrl?.let { url ->
-                walletState.mints.firstOrNull { it.url == url }?.name ?: url
-            }
-            CashuRequestDetailContainer(
-                title = request.displayTitle,
-                onClose = onClose,
-                onShare = { context.shareText(request.encoded, subject = request.displayTitle) },
-                asActivitySheet = asActivitySheet,
-                onBackdropVisibilityChanged = onBackdropVisibilityChanged,
-            ) { padding ->
-                CashuRequestSuccessTerminal(
-                    amountLabel = amountLabel,
-                    mintName = mintName,
-                    onDone = ::finishPayment,
-                    modifier = Modifier.padding(padding),
-                )
-            }
-        } else {
+    val dismissLocked = !showSuccessTerminal && transferActive
+    // A payer's phone can connect while the sheet slides away; the close is
+    // then refused at its end, which left the sheet hidden over History,
+    // taking every tap. It comes back up to show the payment arriving instead.
+    if (asActivitySheet) KeepSheetUpWhileLocked(detailSheetState, dismissLocked)
 
-        CashuRequestDetailContainer(
-            title = request?.displayTitle ?: "Cashu Request",
-            onClose = onClose,
-            onShare = request?.let { current ->
-                { context.shareText(current.encoded, subject = current.displayTitle) }
-            },
-            asActivitySheet = asActivitySheet,
-            dismissLocked = nfcTransferActive,
-            onBackdropVisibilityChanged = onBackdropVisibilityChanged,
-        ) { padding ->
-            if (request == null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = "Request not found",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Spacer(Modifier.height(CashuTheme.spacing.comfortable))
-                    GhostButton(context = TextButtonContext.Screen, text = "Back", onClick = onClose)
-                }
-                return@CashuRequestDetailContainer
+    // One sheet (or page) holds both faces, so a payment landing fades the
+    // body inside it. Each face used to bring its own container: from History
+    // that put a second sheet window up over the first, which then vanished
+    // in one frame, and Done on a reusable request did the same in reverse.
+    CashuRequestDetailContainer(
+        title = request?.displayTitle ?: "Cashu Request",
+        onClose = onClose,
+        onShare = request?.let { current ->
+            { context.shareText(current.encoded, subject = current.displayTitle) }
+        },
+        asActivitySheet = asActivitySheet,
+        sheetState = detailSheetState,
+        sheetDismissing = sheetDismiss.isDismissing,
+        dismissLocked = dismissLocked,
+        onBackdropVisibilityChanged = onBackdropVisibilityChanged,
+    ) { padding ->
+        // One gate keeps the detail and the receipt in the same composition so
+        // the swap fades through instead of hard-cutting (iOS:
+        // .animation(.smooth(duration: 0.3)) on the same beat).
+        //
+        // Each receipt is its own face, keyed by its payment: a second payment
+        // on a reusable request arrives with its own check and haptic, and a
+        // receipt on its way out keeps showing its own payment.
+        AnimatedContent(
+            targetState = successPayment?.transactionId?.takeIf { showSuccessTerminal },
+            transitionSpec = { statusSwap() },
+            label = "creq-detail-terminal",
+        ) { shownPaymentId ->
+            val shownPayment = shownPaymentId?.let { id ->
+                request?.receivedPayments?.firstOrNull { it.transactionId == id }
             }
-
-            if (keepNfcSessionMounted) {
-                NfcReceiveLifecycle(
-                    coordinator = nfcReceiveCoordinator,
-                    request = request,
-                    settlementMintUrl = walletState.activeMint?.url,
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            ) {
-                PaymentDetailContent(
-                    modifier = Modifier.weight(1f),
-                    hero = { qrSize ->
-                        QrCard(
-                            content = request.encoded,
-                            size = qrSize,
-                            shareSubject = request.displayTitle,
-                            staticOnly = true,
-                            confirmationMessage = "Copied payment request",
-                        )
-                    },
-                ) {
-                    // Request amounts render in the request's own unit.
+            // The face being left keeps no live controls while it fades.
+            Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+                if (request != null && shownPayment != null) {
                     val isSatRequest = request.unit.equals("sat", ignoreCase = true)
                     val requestCurrency = CurrencyRegistry.currencyForMintUnit(request.unit)
-                    fun formatRequestAmount(amount: Long): String = if (isSatRequest) {
-                        formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
+                    val amountLabel = shownPayment.amount.takeIf { it > 0L }?.let {
+                        if (isSatRequest) formatter.formatWalletSats(it, settings.useBitcoinSymbol)
+                        else CurrencyAmount(it, requestCurrency).formatted()
+                    }
+                    val mintName = receiptMintName(
+                        payment = shownPayment,
+                        transactions = walletState.transactions,
+                        nfcSettlementMint = nfcState.settlementMint.takeIf { nfcState.phase == NfcReceivePhase.Success },
+                        requestMints = request.mints,
+                        mints = walletState.mints,
+                    )
+                    CashuRequestSuccessTerminal(
+                        amountLabel = amountLabel,
+                        mintName = mintName,
+                        onDone = ::finishPayment,
+                        modifier = Modifier.padding(padding),
+                    )
+                } else {
+                    if (request == null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(padding),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "Request not found",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+                            GhostButton(context = TextButtonContext.Screen, text = "Back", onClick = close)
+                        }
                     } else {
-                        CurrencyAmount(amount, requestCurrency).formatted()
-                    }
+                        if (keepNfcSessionMounted) {
+                            NfcReceiveLifecycle(
+                                coordinator = nfcReceiveCoordinator,
+                                request = request,
+                                settlementMintUrl = walletState.activeMint?.url,
+                            )
+                        }
+                        if (keepBitchatSessionMounted) {
+                            BitchatReceiveLifecycle(
+                                coordinator = bitchatPaymentCoordinator,
+                                request = request,
+                                settlementMintUrl = walletState.activeMint?.url,
+                            )
+                        }
 
-                    if (request.amount != null && request.amount > 0L) {
-                        AmountText(
-                            text = formatRequestAmount(request.amount),
-                            style = MaterialTheme.typography.headlineMedium
-                                .copy(fontWeight = FontWeight.Bold)
-                                .withMonoDigits(),
-                            modifier = Modifier.padding(vertical = 5.dp),
-                        )
-                    }
-
-                    if (offerNfcReceive) {
-                        NfcReceiveIndicator(coordinator = nfcReceiveCoordinator)
-                    }
-
-                    val deliveryNotice = requestReadiness.deliveryNoticeOrNull()
-                    if (request.isEcashRequest && request.receivedPayments.isEmpty() && deliveryNotice != null) {
-                        InlineNotice(
-                            text = deliveryNotice.title,
-                            detail = deliveryNotice.message,
-                            severity = NoticeSeverity.Caution,
-                        )
-                    }
-
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // Request amounts render in the request's own unit.
+                        val isSatRequest = request.unit.equals("sat", ignoreCase = true)
+                        val requestCurrency = CurrencyRegistry.currencyForMintUnit(request.unit)
+                        fun formatRequestAmount(amount: Long): String = if (isSatRequest) {
+                            formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
+                        } else {
+                            CurrencyAmount(amount, requestCurrency).formatted()
+                        }
                         val activeMintUrl = request.mints.firstOrNull()
-                        val requestMint = activeMintUrl?.let { url ->
+                        val requestMint = activeMintUrl?.let { url -> walletState.mints.firstOrNull { it.url == url } }
+                        val requestEditable = request.isEcashRequest && !transferActive
+                        val amountEditable = requestEditable
+                        val unitEditable = requestEditable && requestMint?.supportsMultipleMintUnits == true
+                        val deliveryNotice = requestReadiness.deliveryNoticeOrNull()
+                            ?.takeIf { request.isEcashRequest && request.receivedPayments.isEmpty() }
+                        CashuRequestDetailBody(
+                            model = CashuRequestDetailModel(
+                                encoded = request.encoded,
+                                shareSubject = request.displayTitle,
+                                tap = tapLook,
+                                tapAction = when {
+                                    tapLook == TapReceiveLook.NeedsAmount && amountEditable -> TapAction.AddAmount
+                                    tapLook == TapReceiveLook.NfcOff -> TapAction.OpenNfcSettings
+                                    else -> TapAction.None
+                                },
+                                nearby = nearbyLook,
+                                nearbyState = bitchatState,
+                                deliveryNoticeTitle = deliveryNotice?.title,
+                                deliveryNoticeMessage = deliveryNotice?.message,
+                                amount = request.amount?.takeIf { it > 0L }?.let(::formatRequestAmount),
+                                amountEditable = amountEditable,
+                                mint = activeMintUrl?.let { url ->
+                                    requestMint?.name ?: runCatching { URI(url).host }.getOrNull() ?: url
+                                },
+                                mintEditable = requestEditable,
+                                unit = request.unit.uppercase().takeIf { request.isEcashRequest },
+                                unitEditable = unitEditable,
+                                description = request.displayDescription,
+                                totalReceived = request.totalReceived.takeIf { it > 0L }?.let(::formatRequestAmount),
+                                regenerateError = regenerateError,
+                                canRegenerate = request.isEcashRequest,
+                                regenerateEnabled = !transferActive,
+                            ),
+                            actions = CashuRequestDetailActions(
+                                onEditAmount = { amountPickerOpen = true },
+                                onEditMint = { mintPickerOpen = true },
+                                onEditUnit = { unitPickerOpen = true },
+                                onOpenNfcSettings = { context.openNfcSettings() },
+                                nearby = nearbyActions,
+                                onOpenDetails = { technicalDetailsOpen = true },
+                                onCopy = {
+                                    copyAction.copy(request.encoded, "Copied Cashu request", label = "Cashu request")
+                                },
+                                onNewRequest = { regenerate() },
+                            ),
+                            animate = entranceSettled,
+                            modifier = Modifier.padding(padding),
+                        )
+                    }
+
+                    if (mintPickerOpen && request?.isEcashRequest == true) {
+                        val activeMintUrl = request.mints.firstOrNull()
+                        MintPickerSheet(
+                            mints = walletState.mints,
+                            activeMintUrl = activeMintUrl,
+                            title = "Mint",
+                            allowAnyMint = true,
+                            onSelect = { mint ->
+                                regenerate(nextMints = listOfNotNull(mint?.url))
+                            },
+                            onDismiss = { mintPickerOpen = false },
+                        )
+                    }
+
+                    if (amountPickerOpen && request?.isEcashRequest == true) {
+                        val isSatRequest = request.unit.equals("sat", ignoreCase = true)
+                        val requestCurrency = CurrencyRegistry.currencyForMintUnit(request.unit)
+                        CashuRequestAmountEditSheet(
+                            initialAmount = request.amount,
+                            isSat = isSatRequest,
+                            unit = request.unit,
+                            decimals = requestCurrency.decimals,
+                            useBitcoinSymbol = settings.useBitcoinSymbol,
+                            formatter = formatter,
+                            onDone = { value ->
+                                regenerate(nextAmount = value)
+                                amountPickerOpen = false
+                            },
+                            onDismiss = { amountPickerOpen = false },
+                        )
+                    }
+
+                    if (unitPickerOpen && request?.isEcashRequest == true) {
+                        val requestMint = request.mints.firstOrNull()?.let { url ->
                             walletState.mints.firstOrNull { it.url == url }
                         }
-                        val mintLabel = activeMintUrl?.let { url ->
-                            requestMint?.name ?: runCatching { URI(url).host }.getOrNull() ?: url
-                        } ?: "Any mint"
-                        val requestEditable = request.isEcashRequest && !nfcTransferActive
-                        InspectorRow(
-                            label = "Mint",
-                            value = mintLabel,
-                            editable = requestEditable,
-                            onClick = if (requestEditable) ({ mintPickerOpen = true }) else null,
-                        )
-                        request.displayDescription?.let { DescriptionDetailRow(it) }
-                        if (request.isEcashRequest || request.amount == null) {
-                            InspectorRow(
-                                label = "Amount",
-                                value = request.amount?.takeIf { it > 0L }?.let(::formatRequestAmount) ?: "Any",
-                                valueMonospaced = true,
-                                editable = requestEditable,
-                                onClick = if (requestEditable) ({ amountPickerOpen = true }) else null,
+                        if (requestMint != null && requestMint.supportsMultipleMintUnits) {
+                            UnitPickerSheet(
+                                units = requestMint.effectiveMintUnits,
+                                selectedUnit = request.unit,
+                                title = "Unit",
+                                onSelect = { unit ->
+                                    regenerate(nextUnit = unit)
+                                },
+                                onDismiss = { unitPickerOpen = false },
                             )
+                        } else {
+                            LaunchedEffect(Unit) { unitPickerOpen = false }
                         }
-                        if (request.isEcashRequest) {
-                            InspectorRow(
-                                label = "Unit",
-                                value = request.unit.uppercase(),
-                                editable = requestEditable && requestMint?.supportsMultipleMintUnits == true,
-                                onClick = if (requestEditable && requestMint?.supportsMultipleMintUnits == true) {
-                                    { unitPickerOpen = true }
-                                } else null,
-                            )
-                        }
-                        InspectorRow(
-                            label = "Created",
-                            value = DateFormat.getDateInstance(
-                                DateFormat.MEDIUM, LocalConfiguration.current.locales[0],
-                            ).format(Date(request.createdAtEpochMillis)),
-                        )
-                        if (request.totalReceived > 0L) {
-                            InspectorRow(
-                                label = "Total received",
-                                value = formatRequestAmount(request.totalReceived),
-                                valueMonospaced = true,
-                            )
-                        }
+                    }
 
-                        InspectorRow(
-                            label = "Details", value = "",
-                            onClick = { technicalDetailsOpen = true },
-                            trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                            modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
+                    if (keepNfcSessionMounted) {
+                        val nfcSuccessAmountLabel = request?.let { currentRequest ->
+                            nfcState.amount?.takeIf { it > 0L }?.let { amount ->
+                                if (currentRequest.unit.equals("sat", ignoreCase = true)) {
+                                    formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
+                                } else {
+                                    CurrencyAmount(
+                                        amount,
+                                        CurrencyRegistry.currencyForMintUnit(currentRequest.unit),
+                                    ).formatted()
+                                }
+                            }
+                        }
+                        val nfcSuccessMintName = nfcState.settlementMint?.let { url ->
+                            mintDisplayName(url, walletState.mints)
+                        }
+                        NfcReceiveOverlay(
+                            coordinator = nfcReceiveCoordinator,
+                            successAmountLabel = nfcSuccessAmountLabel,
+                            successMintName = nfcSuccessMintName,
+                            // Leaving disposes the NFC lifecycle and clears its session.
+                            // Preserve the receipt during dismissal instead of reopening
+                            // the reusable request underneath the outgoing screen.
+                            onSuccessDone = onNfcSuccessDone,
                         )
                     }
 
-                    InlineNoticeHost(
-                        text = regenerateError,
-                        modifier = Modifier.fillMaxWidth(),
-                        severity = NoticeSeverity.Error,
-                    )
-
-                }
-
-                DetailActionFooter {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-                        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-                        maxItemsInEachRow = if (LocalConfiguration.current.fontScale > 1.3f) 1 else 2,
-                    ) {
-                        SecondaryButton(
-                            text = "Copy",
-                            onClick = {
-                                clipboard.setText(AnnotatedString(request.encoded))
-                                confirmationToastController?.show("Copied Cashu request")
+                    if (offerBitchatReceive) {
+                        // The emoji check, while a payer that hasn't remembered this phone compares them.
+                        BitchatReceiveVerifyOverlay(coordinator = bitchatPaymentCoordinator)
+                    }
+                    if (keepBitchatSessionMounted) {
+                        val bitchatSuccessAmountLabel = request?.let { currentRequest ->
+                            bitchatState.amountReceived?.takeIf { it > 0L }?.let { amount ->
+                                if (currentRequest.unit.equals("sat", ignoreCase = true)) {
+                                    formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
+                                } else {
+                                    CurrencyAmount(
+                                        amount,
+                                        CurrencyRegistry.currencyForMintUnit(currentRequest.unit),
+                                    ).formatted()
+                                }
+                            }
+                        }
+                        BitchatReceiveOverlay(
+                            coordinator = bitchatPaymentCoordinator,
+                            successAmountLabel = bitchatSuccessAmountLabel,
+                            successMintName = bitchatState.settlementMint?.let { url ->
+                                mintDisplayName(url, walletState.mints)
                             },
-                            modifier = Modifier.weight(1f),
-                            compact = true,
+                            // Reusable requests stay open after a Nearby receipt (matching iOS & Nostr);
+                            // single-use requests close like an NFC receipt.
+                            onSuccessDone = {
+                                if (request?.isReusable == true) {
+                                    observedPaymentIds = request.receivedPayments.map { it.transactionId }
+                                    successPaymentId = null
+                                    bitchatPaymentCoordinator.clearReceiveResult()
+                                } else {
+                                    onNfcSuccessDone()
+                                }
+                            },
                         )
-                        // Quote-backed invoices/addresses cannot be regenerated in
-                        // place; only a NUT-18 ecash request owns this action.
-                        if (request.isEcashRequest) {
-                            SecondaryButton(
-                                text = "New Request",
-                                onClick = { regenerate() },
-                                modifier = Modifier.weight(1f),
-                                enabled = !nfcTransferActive,
-                                compact = true,
-                            )
-                        }
                     }
                 }
             }
-        }
-
-        if (mintPickerOpen && request?.isEcashRequest == true) {
-            val activeMintUrl = request.mints.firstOrNull()
-            MintPickerSheet(
-                mints = walletState.mints,
-                activeMintUrl = activeMintUrl,
-                allowAnyMint = true,
-                onSelect = { mint ->
-                    regenerate(nextMints = listOfNotNull(mint?.url))
-                    mintPickerOpen = false
-                },
-                onDismiss = { mintPickerOpen = false },
-            )
-        }
-
-        if (amountPickerOpen && request?.isEcashRequest == true) {
-            val isSatRequest = request.unit.equals("sat", ignoreCase = true)
-            val requestCurrency = CurrencyRegistry.currencyForMintUnit(request.unit)
-            CashuRequestAmountEditSheet(
-                initialAmount = request.amount,
-                isSat = isSatRequest,
-                unit = request.unit,
-                decimals = requestCurrency.decimals,
-                useBitcoinSymbol = settings.useBitcoinSymbol,
-                formatter = formatter,
-                onDone = { value ->
-                    regenerate(nextAmount = value)
-                    amountPickerOpen = false
-                },
-                onDismiss = { amountPickerOpen = false },
-            )
-        }
-
-        if (unitPickerOpen && request?.isEcashRequest == true) {
-            val requestMint = request.mints.firstOrNull()?.let { url ->
-                walletState.mints.firstOrNull { it.url == url }
-            }
-            if (requestMint != null && requestMint.supportsMultipleMintUnits) {
-                UnitPickerSheet(
-                    units = requestMint.effectiveMintUnits,
-                    selectedUnit = request.unit,
-                    title = "Choose request unit",
-                    onSelect = { unit ->
-                        regenerate(nextUnit = unit)
-                        unitPickerOpen = false
-                    },
-                    onDismiss = { unitPickerOpen = false },
-                )
-            } else {
-                LaunchedEffect(Unit) { unitPickerOpen = false }
-            }
-        }
-
-        if (keepNfcSessionMounted) {
-            val nfcSuccessAmountLabel = request?.let { currentRequest ->
-                nfcState.amount?.takeIf { it > 0L }?.let { amount ->
-                    if (currentRequest.unit.equals("sat", ignoreCase = true)) {
-                        formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
-                    } else {
-                        CurrencyAmount(
-                            amount,
-                            CurrencyRegistry.currencyForMintUnit(currentRequest.unit),
-                        ).formatted()
-                    }
-                }
-            }
-            val nfcSuccessMintName = nfcState.settlementMint?.let { url ->
-                com.cashu.me.Core.mintDisplayName(url, walletState.mints)
-            }
-            NfcReceiveOverlay(
-                coordinator = nfcReceiveCoordinator,
-                successAmountLabel = nfcSuccessAmountLabel,
-                successMintName = nfcSuccessMintName,
-                // Leaving disposes the NFC lifecycle and clears its session.
-                // Preserve the receipt during dismissal instead of reopening
-                // the reusable request underneath the outgoing screen.
-                onSuccessDone = onNfcSuccessDone,
-            )
-        }
         }
     }
 }
@@ -562,6 +582,8 @@ private fun CashuRequestDetailContainer(
     onClose: () -> Unit,
     onShare: (() -> Unit)?,
     asActivitySheet: Boolean,
+    sheetState: SheetState,
+    sheetDismissing: Boolean,
     dismissLocked: Boolean = false,
     onBackdropVisibilityChanged: (Boolean) -> Unit,
     content: @Composable (PaddingValues) -> Unit,
@@ -571,8 +593,13 @@ private fun CashuRequestDetailContainer(
             title = title,
             onDismissRequest = { if (!dismissLocked) onClose() },
             onShare = onShare,
-            sheetGesturesEnabled = !dismissLocked,
-            properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !dismissLocked),
+            sheetState = sheetState,
+            sheetGesturesEnabled = !dismissLocked && !sheetDismissing,
+            properties = ModalBottomSheetProperties(
+                shouldDismissOnBackPress = !dismissLocked,
+                // A tap above the sheet would slide it away only to be refused.
+                shouldDismissOnClickOutside = !dismissLocked,
+            ),
             onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         ) {
             content(PaddingValues())
@@ -680,6 +707,9 @@ internal fun CashuRequestSuccessTerminal(
         title = "Payment Received!",
         successAmount = amountLabel,
         onDone = onDone,
+        // Lands where the request's own buttons were, or the last receipt's
+        // Done, so a tap meant for those settles first.
+        doneModifier = Modifier.settlesBeforePresses(),
         rows = {
             CashuRequestReceiptRows(amountLabel = null, mintName = mintName)
         },
@@ -688,7 +718,7 @@ internal fun CashuRequestSuccessTerminal(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CashuRequestDetailTopBar(
+internal fun CashuRequestDetailTopBar(
     title: String,
     onClose: () -> Unit,
     closeEnabled: Boolean = true,
@@ -698,7 +728,7 @@ private fun CashuRequestDetailTopBar(
         title = {
             Text(
                 title,
-                style = MaterialTheme.typography.titleMedium,
+                style = CashuTheme.type.sheetTitle,
             )
         },
         navigationIcon = {
@@ -722,8 +752,9 @@ private fun CashuRequestDetailTopBar(
     )
 }
 
+/** A request payment's receipt rows, one by one, for [PaymentStatusScreen]'s group. */
 @Composable
-internal fun ColumnScope.CashuRequestReceiptRows(
+internal fun CashuRequestReceiptRows(
     amountLabel: String?,
     mintName: String?,
 ) {
@@ -752,4 +783,26 @@ internal fun newestUnseenPayment(
     currentPayments: List<CashuRequestPayment>,
 ): CashuRequestPayment? = observedPaymentIds?.let { observed ->
     currentPayments.lastOrNull { it.transactionId !in observed }
+}
+
+/**
+ * Names the mint a request payment was credited to, for its receipt: the mint
+ * recorded on the payment, else its transaction's mint, else the NFC
+ * settlement mint, else the request's only mint. Null when none says, so the
+ * receipt leaves the row out rather than guessing. A blank URL counts as unknown.
+ */
+internal fun receiptMintName(
+    payment: CashuRequestPayment,
+    transactions: List<WalletTransaction>,
+    nfcSettlementMint: String?,
+    requestMints: List<String>,
+    mints: List<MintInfo>,
+): String? {
+    fun known(url: String?) = url?.takeIf { it.isNotBlank() }
+    val creditedMintUrl = known(payment.mintUrl)
+        ?: known(transactions.firstOrNull { it.id == payment.transactionId }?.mintUrl)
+        ?: known(nfcSettlementMint)
+        ?: known(requestMints.singleOrNull())
+        ?: return null
+    return mintDisplayName(creditedMintUrl, mints)
 }

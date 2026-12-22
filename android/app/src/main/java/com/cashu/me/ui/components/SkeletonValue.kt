@@ -21,6 +21,11 @@ private val PlaceholderHeight = 16.dp
 private val PlaceholderCorner = 4.dp
 private const val PlaceholderAlpha = 0.6f
 
+// On a DetailRowGroup's grey the canvas bar above all but vanishes, so there
+// it is a faint wash of ink instead: a step darker in light mode, a step
+// lighter in dark, on either fill.
+private const val GroupedPlaceholderAlpha = 0.08f
+
 /**
  * Skeleton-to-value fill-in — the Compose equivalent of the iOS
  * `.redacted(.placeholder)` + `.animation(.smooth)` pattern on confirm-screen
@@ -39,6 +44,11 @@ fun SkeletonValue(
     placeholderHeight: Dp = PlaceholderHeight,
     content: @Composable () -> Unit,
 ) {
+    val placeholderColor = if (LocalInDetailRowGroup.current) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = GroupedPlaceholderAlpha)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = PlaceholderAlpha)
+    }
     AnimatedContent(
         targetState = loading,
         transitionSpec = {
@@ -53,7 +63,7 @@ fun SkeletonValue(
                 modifier = Modifier
                     .size(width = placeholderWidth, height = placeholderHeight)
                     .background(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = PlaceholderAlpha),
+                        color = placeholderColor,
                         shape = RoundedCornerShape(PlaceholderCorner),
                     ),
             )

@@ -8,6 +8,26 @@ enum NumberPadMetrics {
     static let gutter: CGFloat = 24
 }
 
+/// The column an amount-entry screen stacks its amount, mint row, pad and
+/// button in. It fills the screen exactly as a plain column does whenever its
+/// content fits. When it cannot (the largest text sizes on a small phone), it
+/// scrolls instead: a squeezed stack drew the amount over the title and the
+/// mint row over the amount. Same shape as Send's amount step.
+struct AmountEntryColumn<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) { content }
+                    .frame(minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+        }
+    }
+}
+
 /// Family-style digit-only number pad.
 ///
 /// Used to drive a `UInt64`-shaped amount string for both Ecash and Melt flows.
@@ -55,7 +75,15 @@ struct NumberPadAmountInput: View {
         self.mode = .mintUnit(decimals: decimals)
     }
 
-    @ScaledMetric(relativeTo: .title) private var keyHeight: CGFloat = 64
+    @ScaledMetric(relativeTo: .title) private var scaledKeyHeight: CGFloat = 64
+
+    /// The keys grow with text size up to the first accessibility size, then
+    /// stop; the digits keep growing inside them. Uncapped, four rows reached
+    /// 512 pt at the largest size and, on a 4.7-inch phone, left the amount
+    /// being typed (and Transfer's mints) no room at all above the pad.
+    static let maxKeyHeight: CGFloat = 88
+
+    private var keyHeight: CGFloat { min(scaledKeyHeight, Self.maxKeyHeight) }
 
     private var rows: [[String]] {
         [

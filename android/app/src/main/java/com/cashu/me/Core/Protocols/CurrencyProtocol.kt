@@ -62,7 +62,16 @@ data class CurrencyAmount(
             value.toDouble() / 10.0.pow(currency.decimals.toDouble())
         }
 
-    fun formatted(showSymbol: Boolean = true, locale: Locale = Locale.US): String {
+    /**
+     * Formatted the way the device's region writes numbers. A fiat unit (USD,
+     * EUR) takes the region's whole currency format, symbol placement
+     * included, matching converted fiat elsewhere in the app. Mirrors iOS.
+     */
+    fun formatted(showSymbol: Boolean = true, locale: Locale = Locale.getDefault()): String {
+        val code = currency.code.uppercase(Locale.US)
+        if (showSymbol && code in RegionFormattedCodes) {
+            return currencyFormat(locale, code, currency.decimals).format(displayValue)
+        }
         val formatter = numberFormat(locale, currency.decimals)
         val formattedValue = formatter.format(displayValue)
         if (!showSymbol) return formattedValue
@@ -72,13 +81,31 @@ data class CurrencyAmount(
         }
     }
 
-    private data class FormatKey(val locale: Locale, val decimals: Int)
+    private data class FormatKey(val locale: Locale, val decimals: Int, val currencyCode: String? = null)
 
     companion object {
         private const val MAX_THREAD_LOCAL_FORMATS = 64
 
         private val threadLocalFormats = ThreadLocal.withInitial {
             HashMap<FormatKey, NumberFormat>()
+        }
+
+        private val RegionFormattedCodes = setOf("USD", "EUR")
+
+        private fun currencyFormat(locale: Locale, code: String, decimals: Int): NumberFormat {
+            val cache = threadLocalFormats.get() ?: HashMap<FormatKey, NumberFormat>().also {
+                threadLocalFormats.set(it)
+            }
+            val key = FormatKey(locale, decimals, code)
+            cache[key]?.let { return it }
+            if (cache.size >= MAX_THREAD_LOCAL_FORMATS) {
+                cache.clear()
+            }
+            return NumberFormat.getCurrencyInstance(locale).apply {
+                currency = java.util.Currency.getInstance(code)
+                minimumFractionDigits = decimals
+                maximumFractionDigits = decimals
+            }.also { cache[key] = it }
         }
 
         private fun numberFormat(locale: Locale, decimals: Int): NumberFormat {

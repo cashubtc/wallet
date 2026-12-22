@@ -23,11 +23,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,7 +53,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
@@ -63,6 +76,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.HistoryFilter
@@ -72,20 +86,24 @@ import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuRequestRow
 import com.cashu.me.ui.components.requestRowDisplay
 import com.cashu.me.ui.components.CashuSearchBar
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.IconSwap
+import com.cashu.me.ui.components.LedgerRowHorizontalPadding
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.TabTopBar
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.TransactionRow
 import com.cashu.me.ui.components.TransactionRowModel
 import com.cashu.me.ui.components.formatRelativeTimestamp
+import com.cashu.me.ui.home.hasLoadedTransactions
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
 
@@ -117,13 +135,13 @@ fun HistoryScreen(
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(Unit) {
-        // Show the current ledger immediately, then quietly re-check pending
-        // mint quotes (throttled) so a paid BOLT12 offer lands in history just
-        // by opening the tab — no pull-to-refresh (iOS HistoryView parity).
-        // Held payments get the same check, so "View in history" from a
-        // payment the mint hasn't confirmed asks the mint right away.
-        walletManager.loadTransactions()
+    LaunchedEffect(walletState.isRuntimeReady) {
+        if (!walletState.isRuntimeReady) return@LaunchedEffect
+        // Show the current local ledger immediately without waiting on
+        // block-explorer or mint HTTP calls, then refresh on-chain
+        // observations and pending quotes in the background (iOS parity).
+        walletManager.loadTransactions(includeRemoteObservations = false)
+        walletManager.refreshOnchainDepositObservations()
         walletManager.syncPendingMintQuotesIfStale()
         walletManager.syncPendingMeltQuotes()
     }
@@ -182,17 +200,16 @@ fun HistoryScreen(
                         IconButton(
                             onClick = { filterMenuOpen = true },
                             modifier = Modifier.semantics {
-                                stateDescription = when (filter) {
-                                    HistoryFilter.All -> "All"
-                                    HistoryFilter.Pending -> "Pending only"
-                                    HistoryFilter.Completed -> "Completed only"
-                                }
+                                stateDescription = filter.label
                             },
                         ) {
-                            // Outlined ↔ filled glyph swap animates (symbol-replace parity).
+                            // The lines alone, or the lines cut out of a filled circle while a
+                            // filter is on (iOS `line.3.horizontal.decrease.circle.fill`); the
+                            // swap animates (symbol-replace parity). Material's filled and
+                            // outlined FilterList draw the same lines, so they can't show it.
                             IconSwap(
                                 icon = if (filter == HistoryFilter.All)
-                                    Icons.Outlined.FilterList else Icons.Filled.FilterList,
+                                    Icons.Outlined.FilterList else FilterListCircleFilled,
                                 contentDescription = "Filter transactions",
                                 iconSize = CashuTheme.iconSizes.toolbar,
                             )
@@ -226,13 +243,11 @@ fun HistoryScreen(
             onRefresh = {
                 scope.launch {
                     refreshing = true
-                    // Manual re-check lives here (iOS parity): resume unissued
-                    // mint quotes and pending (NUT-05) melts, then re-verify
-                    // pending sent tokens.
+                    // Manual re-check lives here (iOS parity): syncPendingMintQuotes(force = true)
+                    // recovers incomplete sagas, resumes unissued mint quotes, and reloads balance
+                    // and transactions; then re-verify pending sent tokens.
                     runCatching {
                         walletManager.syncPendingMintQuotes(force = true)
-                        walletManager.syncPendingMeltQuotes()
-                        walletManager.loadTransactions()
                         walletManager.checkAllPendingTokens()
                     }
                     refreshing = false
@@ -261,7 +276,10 @@ fun HistoryScreen(
                                 vertical = CashuTheme.spacing.snug,
                             )
                             .testTag(UiTestTags.HistorySearch)
-                            .focusRequester(searchFocusRequester),
+                            .focusRequester(searchFocusRequester)
+                            // A press on the field while it collapses would
+                            // focus it again and type into a hidden search.
+                            .then(inertWhileLeaving()),
                         placeholder = "Search history",
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
@@ -270,20 +288,42 @@ fun HistoryScreen(
                     )
                     // Focus + keyboard once the field is attached after the
                     // enter animation starts (iOS .searchFocused parity).
-                    LaunchedEffect(Unit) {
+                    // Keyed on the toggle, not the field: the field stays
+                    // composed while it collapses, so search reopened mid-
+                    // collapse focuses again, and one closed inside the wait
+                    // never raises the keyboard.
+                    LaunchedEffect(searching) {
+                        if (!searching) return@LaunchedEffect
                         delay(50)
                         searchFocusRequester.requestFocus()
                         keyboardController?.show()
                     }
                 }
                 if (sections.isEmpty()) {
-                    HistoryEmptyState(
-                        filter = filter,
-                        hasQuery = query.isNotBlank(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
+                    if (shouldShowHistoryEmptyState(
+                            hasLoadedTransactions = walletState.hasLoadedTransactions,
+                            hasActiveFilter = filter != HistoryFilter.All,
+                            hasQuery = query.isNotBlank(),
+                        )
+                    ) {
+                        HistoryEmptyState(
+                            filter = filter,
+                            hasQuery = query.isNotBlank(),
+                            query = query.trim(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    } else {
+                        // Match iOS HistoryView: keep the pre-load slot quiet until the
+                        // local transaction read finishes so returning wallets with an
+                        // empty cache never flash "No Activity Yet".
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    }
                 } else {
                     val listState = rememberLazyListState()
                     // A payment that starts a new section (the day's first)
@@ -310,6 +350,7 @@ fun HistoryScreen(
                             listState.animateScrollToItem(0)
                         }
                     }
+                    val dates = DateDisplay()
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -323,7 +364,15 @@ fun HistoryScreen(
                                 key = "header-${section.title}",
                                 contentType = "section-header",
                             ) {
-                                SectionHeader(section.title.uppercase())
+                                SectionHeader(
+                                    section.title.uppercase(),
+                                    contentPadding = PaddingValues(
+                                        start = LedgerRowHorizontalPadding,
+                                        end = LedgerRowHorizontalPadding,
+                                        top = CashuTheme.spacing.comfortable,
+                                        bottom = CashuTheme.spacing.snug,
+                                    ),
+                                )
                             }
                             items(
                                 items = section.items,
@@ -353,7 +402,7 @@ fun HistoryScreen(
                                             model = TransactionRowModel(
                                                 transaction = tx,
                                                 title = TransactionDisplay.title(tx, walletState.mints),
-                                                timestamp = formatRelativeTimestamp(tx.dateEpochMillis),
+                                                timestamp = formatRelativeTimestamp(tx.dateEpochMillis, dates = dates),
                                                 primaryAmount = amountDisplay.primary,
                                                 secondaryAmount = amountDisplay.secondary,
                                                 amountHidden = settings.hideBalances,
@@ -387,18 +436,23 @@ fun HistoryScreen(
                                             currencyCode = settings.bitcoinPriceCurrency,
                                             useBitcoinSymbol = settings.useBitcoinSymbol,
                                         )
-                                        CashuRequestRow(
-                                            request = item.request,
-                                            timestamp = formatRelativeTimestamp(item.date),
-                                            primaryAmountText = amountDisplay?.primary,
-                                            secondaryAmountText = amountDisplay?.secondary,
-                                            onClick = {
-                                                keyboardController?.hide()
-                                                onOpenCashuRequest(item.request)
-                                            },
-                                            onLongClick = { requestPendingDelete = item.request },
-                                            amountHidden = settings.hideBalances,
-                                        )
+                                        SwipeToRemoveRow(
+                                            onRemove = { requestPendingDelete = item.request },
+                                        ) {
+                                            CashuRequestRow(
+                                                request = item.request,
+                                                timestamp = formatRelativeTimestamp(item.date, dates = dates),
+                                                primaryAmountText = amountDisplay?.primary,
+                                                secondaryAmountText = amountDisplay?.secondary,
+                                                onClick = {
+                                                    keyboardController?.hide()
+                                                    onOpenCashuRequest(item.request)
+                                                },
+                                                onLongClick = { requestPendingDelete = item.request },
+                                                amountHidden = settings.hideBalances,
+                                                modifier = Modifier.background(MaterialTheme.colorScheme.background),
+                                            )
+                                        }
                                     }
                                 }
                                 }
@@ -433,30 +487,33 @@ fun HistoryScreen(
             onConfirm = {
                 walletManager.removePendingReceiveToken(transaction.id)
                 receiveTokenPendingDelete = null
-                scope.launch { walletManager.loadTransactions() }
+                scope.launch { walletManager.loadTransactions(includeRemoteObservations = false) }
             },
             onDismiss = { receiveTokenPendingDelete = null },
         )
     }
 }
 
+internal fun shouldShowHistoryEmptyState(
+    hasLoadedTransactions: Boolean,
+    hasActiveFilter: Boolean,
+    hasQuery: Boolean,
+): Boolean = hasLoadedTransactions || hasActiveFilter || hasQuery
+
 @Composable
 private fun HistoryEmptyState(
     filter: HistoryFilter,
     hasQuery: Boolean,
+    query: String,
     modifier: Modifier = Modifier,
 ) {
+    // iOS `HistoryView.emptyStateView` titles and descriptions.
     val (icon, title, supporting) = when {
-        hasQuery -> Triple(Icons.Outlined.Search, "No matches", null)
-        filter == HistoryFilter.Pending -> Triple(
-            Icons.Outlined.Schedule,
-            "No pending transactions",
-            null,
-        )
-        filter == HistoryFilter.Completed -> Triple(
-            Icons.Outlined.Check,
-            "No completed transactions",
-            null,
+        hasQuery -> Triple(Icons.Outlined.Search, "No results", "No activity matches \"$query\".")
+        filter != HistoryFilter.All -> Triple(
+            Icons.Outlined.FilterList,
+            "Nothing here",
+            "No transactions match this filter.",
         )
         else -> Triple(
             Icons.Outlined.History,
@@ -464,12 +521,22 @@ private fun HistoryEmptyState(
             "Your first payment will show up here.",
         )
     }
-    EmptyState(
-        icon = icon,
-        title = title,
-        supporting = supporting,
+    LazyColumn(
         modifier = modifier,
-    )
+    ) {
+        item {
+            Box(
+                modifier = Modifier.fillParentMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                EmptyState(
+                    icon = icon,
+                    title = title,
+                    supporting = supporting,
+                )
+            }
+        }
+    }
 }
 
 /** The first section seen last composition, without being state. */
@@ -539,6 +606,9 @@ internal fun unifiedFiltered(
             is HistoryItem.Tx -> {
                 val tx = item.transaction
                 TransactionDisplay.title(tx, mints).contains(normalizedQuery, ignoreCase = true) ||
+                    // "Payment failed" doesn't name its rail, so the rail still finds it.
+                    (tx.status == TransactionStatus.Failed &&
+                        failedRailName(tx.kind).contains(normalizedQuery, ignoreCase = true)) ||
                     (!tx.isUnfundedAddress && tx.amount.toString().contains(normalizedQuery)) ||
                     tx.displayDescription?.contains(normalizedQuery, ignoreCase = true) == true
             }
@@ -583,5 +653,91 @@ internal fun groupHistoryItems(
     }
     return buckets.mapNotNull { (title, list) ->
         list.takeIf { it.isNotEmpty() }?.let { HistorySection2(title, it) }
+    }
+}
+
+/**
+ * The filter lines cut out of a filled circle: Material has no filled variant
+ * that differs from [Icons.Outlined.FilterList], so the active filter draws
+ * this one (iOS `line.3.horizontal.decrease.circle.fill`).
+ */
+private val FilterListCircleFilled: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "FilterListCircleFilled",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = PathParser().parsePathString(
+            "M12,2a10,10 0 1,0 0.001,0z" +
+                "M7,8.25h10v1.5h-10z" +
+                "M9,11.25h6v1.5h-6z" +
+                "M11,14.25h2v1.5h-2z",
+        ).toNodes(),
+        pathFillType = PathFillType.EvenOdd,
+        fill = SolidColor(Color.Black),
+    ).build()
+}
+
+/** The rail a failed payment went over, for History search. */
+private fun failedRailName(kind: TransactionKind): String = when (kind) {
+    TransactionKind.Lightning -> "lightning"
+    TransactionKind.Onchain -> "bitcoin"
+    TransactionKind.Ecash -> "ecash"
+    TransactionKind.Custom -> "payment"
+}
+
+/**
+ * A full swipe toward the start asks to remove the row, as iOS's trailing
+ * full-swipe action does; the confirmation that follows is what removes, so
+ * the row springs back. The row keeps the page's ground over the red, which
+ * only shows while it is dragged.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToRemoveRow(
+    onRemove: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val remove by rememberUpdatedState(onRemove)
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) remove()
+            false
+        },
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.error)
+                        .padding(horizontal = CashuTheme.spacing.loose),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onError,
+                        )
+                        Text(
+                            text = "Remove",
+                            color = MaterialTheme.colorScheme.onError,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        },
+    ) {
+        content()
     }
 }

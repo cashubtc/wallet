@@ -9,6 +9,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -24,6 +26,16 @@ object CashuTheme {
     val fonts: CashuFonts
         @Composable get() = LocalCashuFonts.current
 }
+
+/**
+ * The direction the app is laid out in: the direction of the language its text
+ * is in. All of it is English, so left to right, even on a phone set to Arabic
+ * or Hebrew, as iOS lays out an app that's only in English. Following the
+ * phone's language instead mirrored English sentences: a note's closing period
+ * landed at the start of its line, and the detail rows read value, then label.
+ * When the app is translated into a right-to-left language, make this follow it.
+ */
+internal val AppLayoutDirection: LayoutDirection = LayoutDirection.Ltr
 
 /**
  * Material 3 Expressive with the brand's monochrome "inverted ink" scheme.
@@ -68,6 +80,7 @@ fun CashuTheme(
         LocalCashuFonts provides fonts,
         LocalCashuTypeRoles provides cashuTypeRoles(fonts),
         LocalReducedMotion provides reducedMotion,
+        LocalLayoutDirection provides AppLayoutDirection,
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,

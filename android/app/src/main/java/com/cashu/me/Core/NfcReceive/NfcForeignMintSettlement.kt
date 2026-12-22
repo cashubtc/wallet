@@ -54,23 +54,36 @@ internal suspend fun settleForeignNfcTokenWithCdk(
 
     val estimateQuote = targetWallet.mintQuote(PaymentMethod.Bolt11, Amount(estimateAmount.toULong()), null, null)
     val estimateMelt = sourceWallet.meltQuote(PaymentMethod.Bolt11, estimateQuote.request, null, null)
-    val reserve = estimateMelt.feeReserve.value.toLong()
     runCatching { database.removeMintQuote(estimateQuote.id) }
-    require(receiveFee + reserve <= maximumFee) { "Foreign mint fee exceeds the 5% safety limit. Received funds remain at the source mint." }
+    val reserveU = estimateMelt.feeReserve.value
+    require(reserveU <= Long.MAX_VALUE.toULong()) {
+        "Foreign mint fee exceeds the 5% safety limit. Received funds remain at the source mint."
+    }
+    val reserve = reserveU.toLong()
+    require(receiveFee <= maximumFee && reserve <= maximumFee - receiveFee) {
+        "Foreign mint fee exceeds the 5% safety limit. Received funds remain at the source mint."
+    }
 
     val minimumOverhead = kotlin.math.ceil(gross * 0.005).toLong().coerceAtLeast(1L)
+    require(received > reserve && received - reserve > minimumOverhead) {
+        "Payment is too small after conversion fees."
+    }
     val targetAmount = received - reserve - minimumOverhead
-    require(targetAmount > 0) { "Payment is too small after conversion fees." }
     val targetQuote = targetWallet.mintQuote(PaymentMethod.Bolt11, Amount(targetAmount.toULong()), null, null)
     val meltQuote = sourceWallet.meltQuote(PaymentMethod.Bolt11, targetQuote.request, null, null)
-    require(meltQuote.amount.value.toLong() + meltQuote.feeReserve.value.toLong() <= received) {
+    val meltAmountU = meltQuote.amount.value
+    val meltReserveU = meltQuote.feeReserve.value
+    require(
+        meltAmountU <= received.toULong() &&
+            meltReserveU <= received.toULong() - meltAmountU,
+    ) {
         "Foreign mint requires more ecash than was received."
     }
     val prepared = sourceWallet.prepareMelt(meltQuote.id)
     // Selection may include larger proofs from an existing source balance. Its
     // change is retained, but this receipt must cover all of the actual costs.
-    val feeBudget = minOf(received - meltQuote.amount.value.toLong(), maximumFee - receiveFee)
-    val reserveCost = meltQuote.feeReserve.value
+    val feeBudget = minOf(received - meltAmountU.toLong(), maximumFee - receiveFee)
+    val reserveCost = meltReserveU
     if (feeBudget < 0 || reserveCost > feeBudget.toULong() ||
         prepared.inputFeeWithoutSwap().value > feeBudget.toULong() - reserveCost
     ) {
@@ -102,7 +115,9 @@ internal suspend fun settleForeignNfcTokenWithCdk(
         transactionId = transactionId,
         // The difference also includes change kept at the source mint.
         // Include the receive swap as well as the melt's actual cost.
-        feePaid = receiveFee + finalized.feePaid.value.toLong(),
+        feePaid = finalized.feePaid.value.let { feeU ->
+            if (feeU > (Long.MAX_VALUE - receiveFee).toULong()) Long.MAX_VALUE else receiveFee + feeU.toLong()
+        },
         sourceMintUrl = sourceMint,
         settlementMintUrl = targetMint,
     )

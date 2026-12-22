@@ -40,13 +40,22 @@ enum ErrorSeverity {
     }
 
     /// Ink for a note written in colour with no glyph: the line under an
-    /// amount. A problem is red whether it is an error or a caution, since
-    /// orange text fails contrast on a light background; anything else stays
-    /// secondary.
+    /// amount, the first line of a note after detail rows, a mint's problem
+    /// on Transfer. An error is red. A caution is never red: no orange is
+    /// both native and legible as text on white, so in light mode its words
+    /// are the plain label ink, and in dark mode the system orange. Anything
+    /// else stays secondary.
     var noteForeground: Color {
+        noteColor.map { Color(uiColor: $0) } ?? .secondary
+    }
+
+    /// The colour behind `noteForeground` for the tiers that are said in
+    /// colour, nil for the ones that stay secondary. System colours only.
+    var noteColor: UIColor? {
         switch self {
-        case .error, .caution: return Color(uiColor: .legibleRed)
-        case .info, .success:  return .secondary
+        case .error:          return .legibleRed
+        case .caution:        return .cautionWords
+        case .info, .success: return nil
         }
     }
 
@@ -68,6 +77,16 @@ private extension UIColor {
     static let legibleRed = UIColor { traits in
         guard traits.userInterfaceStyle != .dark else { return .systemRed.resolvedColor(with: traits) }
         return .systemRed.resolvedColor(with: traits.modifyingTraits { $0.accessibilityContrast = .high })
+    }
+
+    /// Caution in words. The system orange is 2.2:1 as text on white, so in
+    /// light mode the words are the label's ink, as Apple's own apps write
+    /// them, and the orange stays on the glyphs. Dark mode carries the system
+    /// orange itself.
+    static let cautionWords = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? .systemOrange.resolvedColor(with: traits)
+            : .label.resolvedColor(with: traits)
     }
 }
 
@@ -98,7 +117,54 @@ struct InlineNotice: View {
     /// centred amount rather than sitting in a left-aligned form.
     var isCentered: Bool = false
 
+    /// Set by `DetailNotes`: the note follows a screen's detail rows, so it
+    /// takes their type and has no glyph.
+    @Environment(\.noticeFollowsDetailRows) private var followsDetailRows
+
     var body: some View {
+        Group {
+            if followsDetailRows {
+                detailNote
+            } else {
+                standalone
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText)
+        .onChange(of: accessibilityText, initial: true) { _, _ in
+            // Owned here so no call site can forget it. This is exactly what the
+            // hand-rolled copy in SendView used to drop.
+            guard severity != .info else { return }
+            AccessibilityNotification.Announcement(accessibilityText).post()
+        }
+    }
+
+    /// A note after detail rows: the rows' `.footnote`, the title on its own
+    /// line, and no glyph, so the words carry the tier (`DetailNoteInk`).
+    private var detailNote: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let title {
+                Text(title)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(DetailNoteInk.title(severity).style)
+            }
+
+            Text(message)
+                .foregroundStyle(DetailNoteInk.message(severity, hasTitle: title != nil).style)
+                .textSelection(.enabled)
+
+            if let detail {
+                Text(detail)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var standalone: some View {
         HStack(alignment: .top, spacing: 6) {
             if showsIcon {
                 Image(systemName: severity.icon)
@@ -115,10 +181,13 @@ struct InlineNotice: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                // Selectable, so a mint's own error can be copied into a
+                // support message with a long press.
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
 
                 if let detail {
                     Text(detail)
@@ -134,20 +203,51 @@ struct InlineNotice: View {
         }
         .multilineTextAlignment(isCentered ? .center : .leading)
         .frame(maxWidth: .infinity, alignment: isCentered ? .center : .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
-        .onChange(of: accessibilityText, initial: true) { _, _ in
-            // Owned here so no call site can forget it. This is exactly what the
-            // hand-rolled copy in SendView used to drop.
-            guard severity != .info else { return }
-            AccessibilityNotification.Announcement(accessibilityText).post()
-        }
     }
 
     private var accessibilityText: String {
+        Self.spokenText(message: message, title: title, severity: severity, detail: detail)
+    }
+
+    /// What VoiceOver hears, with the tier first: "Caution. New mint. You
+    /// haven't used…". The same with a glyph or without one.
+    static func spokenText(message: String, title: String?, severity: ErrorSeverity, detail: String?) -> String {
         var parts = [severity.announcementPrefix + (title.map { "\($0). " } ?? "") + message]
         if let detail { parts.append(detail) }
         return parts.joined(separator: " ")
+    }
+}
+
+extension EnvironmentValues {
+    /// True inside `DetailNotes`: an `InlineNotice` there follows detail rows.
+    @Entry var noticeFollowsDetailRows = false
+}
+
+/// How a note after detail rows colours its words. It has no glyph, so a
+/// tier said in colour (`ErrorSeverity.noteColor`: an error's red, a
+/// caution's ink) goes on its first line: the title, or the message when
+/// there is none. Everything else is the rows' own ink: a title primary, a
+/// body secondary, like a row's value and label.
+enum DetailNoteInk: Equatable {
+    case primary
+    case secondary
+    case tier(ErrorSeverity)
+
+    static func title(_ severity: ErrorSeverity) -> DetailNoteInk {
+        severity.noteColor == nil ? .primary : .tier(severity)
+    }
+
+    static func message(_ severity: ErrorSeverity, hasTitle: Bool) -> DetailNoteInk {
+        guard !hasTitle, severity.noteColor != nil else { return .secondary }
+        return .tier(severity)
+    }
+
+    var style: AnyShapeStyle {
+        switch self {
+        case .primary:            AnyShapeStyle(.primary)
+        case .secondary:          AnyShapeStyle(.secondary)
+        case .tier(let severity): AnyShapeStyle(severity.noteForeground)
+        }
     }
 }
 
@@ -185,6 +285,17 @@ extension View {
                 onDismissalStateChanged: onDismissalStateChanged
             )
             .frame(width: 0, height: 0)
+        }
+    }
+
+    /// Reports `true` when the sheet this view sits in starts to close (a
+    /// swipe, a tap outside, or a close in code) and `false` if a swipe is let
+    /// go of and the sheet stays. Reads only the sheet's own appearance, so it
+    /// can sit inside a sheet that `observeBottomSheetDismissal` also watches.
+    func onSheetClosingChange(_ action: @escaping (Bool) -> Void) -> some View {
+        background {
+            SheetClosingObserver(onChange: action)
+                .frame(width: 0, height: 0)
         }
     }
 
@@ -310,6 +421,40 @@ private struct BottomSheetBackdropModifier: ViewModifier {
         content
             .blur(radius: isPresented ? 2.5 : 0)
             .animation(animation, value: isPresented)
+    }
+}
+
+private struct SheetClosingObserver: UIViewControllerRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> ObserverViewController {
+        let controller = ObserverViewController()
+        controller.onChange = onChange
+        return controller
+    }
+
+    func updateUIViewController(_ controller: ObserverViewController, context: Context) {
+        controller.onChange = onChange
+    }
+
+    final class ObserverViewController: UIViewController {
+        var onChange: ((Bool) -> Void)?
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            // Covered by another page is not closing; only a dismissal counts.
+            var ancestor: UIViewController? = self
+            while let current = ancestor {
+                if current.isBeingDismissed || current.navigationController?.isBeingDismissed == true {
+                    onChange?(true)
+                    current.transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] context in
+                        if context.isCancelled { self?.onChange?(false) }
+                    }
+                    return
+                }
+                ancestor = current.parent
+            }
+        }
     }
 }
 
@@ -484,14 +629,20 @@ private struct ConfirmationToastView: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-            .background(.regularMaterial, in: Capsule())
+            .background(.regularMaterial, in: Self.shape)
             .overlay {
-                Capsule()
+                Self.shape
                     .stroke(Color(uiColor: .separator), lineWidth: 0.5)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(message)
     }
+
+    /// A capsule while the message is one line at ordinary sizes (the radius
+    /// is half that height). A message that wraps, as at the largest text
+    /// sizes, keeps this radius instead of a capsule's, whose deep ends cut
+    /// into the first and last lines.
+    private static let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 }
 
 @MainActor
@@ -509,8 +660,10 @@ private final class ConfirmationToastPresenter: ObservableObject {
         ensureOverlayWindow()
         dismissTask?.cancel()
 
-        let animation: Animation? = UIAccessibility.isReduceMotionEnabled
-            ? nil
+        // Reduce Motion keeps the toast's fade and drops only its slide: the
+        // transition is already opacity alone there, so it needs a curve to run.
+        let animation: Animation = UIAccessibility.isReduceMotionEnabled
+            ? CashuMotion.reducedFade
             : CashuMotion.toastEnter
         withAnimation(animation) {
             toast = ConfirmationToastMessage(text: message)
@@ -520,7 +673,7 @@ private final class ConfirmationToastPresenter: ObservableObject {
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2.2))
             guard !Task.isCancelled, let self else { return }
-            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : CashuMotion.toastExit) {
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? CashuMotion.reducedFade : CashuMotion.toastExit) {
                 self.toast = nil
             }
         }
@@ -608,23 +761,31 @@ struct ErrorBannerView: View {
                     .foregroundStyle(severity.foreground)
                     .accessibilityHidden(true)
 
+                // Selectable, so a mint's own error can be copied into a
+                // support message with a long press. Dismiss stays its own
+                // button, so the two never compete.
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(severity.announcementPrefix + message)
 
             if let retry {
-                Button("Retry", action: retry)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(severity.foreground)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                // The 44pt frame sits inside the label: outside the button it
+                // grew the layout but left the tappable area at the word.
+                Button(action: retry) {
+                    Text("Retry")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.plain)
+                .foregroundStyle(severity.foreground)
             }
 
             if let onDismiss {
@@ -667,17 +828,20 @@ private struct ErrorBannerModifier: ViewModifier {
                     .padding(.horizontal)
                     .padding(.bottom, 8)
                     // Enter slides up from the bottom edge; exit is a quiet fade
-                    // only — the user's focus has already moved on.
+                    // only — the user's focus has already moved on. The fading
+                    // banner lets taps through to whatever it uncovers.
                     .transition(
                         reduceMotion
-                            ? .opacity
+                            ? AnyTransition.opacity.combined(with: .leavesInert)
                             : .asymmetric(
                                 insertion: .move(edge: .bottom).combined(with: .opacity),
-                                removal: .opacity
+                                removal: AnyTransition.opacity.combined(with: .leavesInert)
                             )
                     )
                 }
             }
-            .animation(reduceMotion ? nil : CashuMotion.settle, value: message)
+            // Reduce Motion fades the banner rather than cutting it in: the
+            // transition is opacity alone there, and a fade still says it arrived.
+            .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.settle, value: message)
     }
 }

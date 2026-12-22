@@ -15,7 +15,7 @@ final class SettingsStore {
     }
 
     var useBitcoinSymbol: Bool {
-        get { bool(StorageKeys.useBitcoinSymbol, legacy: StorageKeys.Legacy.useBitcoinSymbol, default: false) }
+        get { bool(StorageKeys.useBitcoinSymbol, legacy: StorageKeys.Legacy.useBitcoinSymbol, default: true) }
         set { set(newValue, forKey: StorageKeys.useBitcoinSymbol) }
     }
 

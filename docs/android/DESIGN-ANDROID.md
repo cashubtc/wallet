@@ -7,6 +7,21 @@ copy intent, feature semantics. It never governs how Android looks, moves, or
 feels. Android is a first-class native app: if a choice would make the app feel
 like a port, make the Android-native choice instead.
 
+- **Parity is the same result, not the same effect.** Never recreate an iOS system
+  effect that Material doesn't have (the scroll edge effect, Liquid Glass) on
+  Android with custom drawing. Use Material's pattern for the same job, and if
+  Material has none, add nothing.
+  Scroll edges: lists stop above the floating tab bar, with no fade, and
+  fixed buttons over scrolling content get `scrollEndDivider` (a hairline while
+  there's more below, as Material's dialogs and lifted app bars do). Once such a
+  page scrolls, it ends with `spacing.section` (24 dp) of room after its last
+  line, as on iOS (`minHeightWithEndRoom`, or bottom padding inside the scroll).
+  `ScrollEdgeFadeGuardTest` fails on any new `scrollEdgeFade` call; the four
+  that predate this rule (Home under the pinned balance, three in the Restore
+  flow) are allowed until they are settled on their own.
+  Why: use whatever native option Android has.
+  <!-- 2026-12-04: "no let's just use whatever android native option they have"; then "yes" to Android being native everywhere -->
+
 ---
 
 ## 1. Foundations
@@ -25,6 +40,11 @@ like a port, make the Android-native choice instead.
 - **Semantic state hues stay fixed** (received green / pending orange / error
   red via `CashuColors` + the `error` role) — chromatic color is reserved
   exclusively for payment state.
+- **A caution in words is never red** (2026-12-04): the note under an amount,
+  the title of a note after detail rows and a mint's problem on Transfer take
+  `CashuColors.cautionText` through `noteColor`: the plain ink in light mode,
+  systemOrange (`#FF9F0A`) in dark. `onPendingContainer` (`#96500A`) keeps its
+  other jobs, the caution glyphs, pending status values and filled notices.
 
 ### Type — Geist on the M3 scale
 *Rewritten 2026-08-03.*
@@ -75,6 +95,9 @@ like a port, make the Android-native choice instead.
   tokens), not hand-tuned tweens. Choreography constants that are literal iOS
   copies (70ms stagger step, 1100ms waiting-pulse, 900ms spinner period) live
   in `ui/theme/Motion.kt` (`CashuMotion`).
+  *(2026-12-18: the waiting pulse was named in this charter but missing from
+  `CashuMotion`; it is now `CashuMotion.WaitingPulseMs`, first used by the
+  Nearby radar.)*
   *(2026-11-26: the two recipes that used to be typed at every call site are
   named there too. `quietSpec()` and `quietFade()` are the spring behind a
   value or label changing in place; `statusSwap()` is a sheet body giving way
@@ -100,13 +123,21 @@ like a port, make the Android-native choice instead.
 - **Navigation**: shared-axis X (slide + fade) for push/pop; fade-through for
   tab switches (`CashuNavHost.kt`). Predictive back is enabled
   (`android:enableOnBackInvokedCallback`).
+  *(2026-12-10: the full-screen overlays, the scanner and the Receive Ecash
+  token page, preview predictive back too: while the gesture is held the
+  topmost one shrinks to 90%, leans 8 dp away from the edge and rounds its
+  corners, Material's full-screen preview. Let go, it settles back; committed,
+  it leaves from that pose. A redeem in flight takes back and shows no
+  preview. `CashuApp.kt`.)*
 - **Sheet dismissal**: payment flows, activity receipts, and mint/unit/currency
   pickers use `CashuModalBottomSheet`. It retains the native Material sheet and
   gestures, but uses a spatial spring for dismissal while Material3 applies an
   effects spring to that translation. Sheet content keeps the normal motion
   scheme. `rememberSheetDismissAction` waits for a completed hide before a
-  selection or navigation callback; repeated taps cannot dispatch twice and
-  interruption cancels the pending action. Receipt backdrop blur clears when
+  navigation callback; a picker's plain value choice applies on the tap
+  (`SheetDismissAction.choose`) so the screen behind shows it as the sheet
+  slides away. Repeated taps cannot dispatch twice and interruption cancels
+  the pending action. Receipt backdrop blur clears when
   dismissal starts and returns if the sheet settles open again.
 - **No hard cuts**: full-screen overlays (scanner, contactless) slide over the
   shell (`CashuApp.kt`); the bottom bar animates away on push
@@ -137,6 +168,10 @@ like a port, make the Android-native choice instead.
   *(2026-11-26, correction: number-pad keys do not scale. A key has no surface
   to compress, so it dims to 0.4 over 100 ms and returns the same way
   (`NumberPad.kt`). Only CTAs spring-scale.)*
+- **Presses during a swap**: a face, page or sheet stops taking presses as
+  soon as it starts to leave (`inertWhileLeaving`). A control that arrives in
+  the spot the user just tapped ignores presses for the length of the swap
+  (`settlesBeforePresses`), so the second tap of a double tap lands on nothing.
 - Lists animate placement (`Modifier.animateItem()` — History, Home recent,
   Mint discovery), reveals expand/shrink, page dots stretch into pills.
 - **Route swap (Transfer, 2026-09-30)**: *(the original recipe in this first
@@ -203,6 +238,27 @@ like a port, make the Android-native choice instead.
   cascades) render their resting state when system animations are off.
   `rememberReducedMotion()` is reactive — it observes
   `ANIMATOR_DURATION_SCALE` and updates mid-session.
+  *(2026-12-10: Android has no separate reduce-motion flag; Remove animations
+  sets the animator scale to 0, and Compose then runs every animation in one
+  frame. So the iOS rule that Reduce Motion keeps a fade cannot apply here: a
+  reduced path that swaps a slide for a fade still lands at once. What matters
+  is that each element rests in the right state when it does.)*
+- **Blocks that arrive under an amount** (2026-12-10): Send Ecash's "Locked
+  to" key opens and closes its height on a spring with no bounce, with the
+  effects fade, so the amount above glides to its new centre (iOS moves and
+  fades the chip on `reflow`). Receive Lightning's settlement line scales in
+  only for "Ready for another payment", the one line that says the money is
+  in. "Adding to wallet…" (iOS "Payment detected"), the spinner, retry and
+  not-added-yet lines fade alone, as on iOS. The not-added-yet line is a
+  retry button with a full 48 dp tap height.
+  *(2026-12-10: the in-sheet empty states (Send, Transfer, discovery) arrive
+  on the standard block arrival: fade, scale from 0.96 and an 8 dp rise on a
+  spring with no bounce, about 0.3 s, and the glyph does not bounce.
+  `EmptyState.kt`.)*
+  *(2026-12-10: the "Checking…" line under a pending token's amount opens and
+  closes on the notes' reveal (`NoteRevealSpec`, `NoteDismissSpec`), so it
+  closes faster than it came. The Import Nostr key sheet changes face with
+  `fadeThrough()`, the staged fade the other sheets use.)*
 - **Onboarding exemption (2026-08-05, onboarding restyle, user-directed):**
   pre-wallet onboarding surfaces (`ui/onboarding/` — the chassis and stages,
   everything before `completeOnboarding()`/`completeRestore()`)
@@ -264,12 +320,258 @@ like a port, make the Android-native choice instead.
   helpers, row actions, and dialogs (Material `labelLarge`). Screen code must
   not override button text styles. Destructive actions use the same component
   and sizing rules with error-colored text and an accessible warning.
+  *(2026-12-10, button sweep: a text action in the top bar (the unit
+  selector on Send Ecash and Receive Lightning) and the animated QR's Speed
+  and Size toggles are `GhostButton` `.Compact`, not a raw `TextButton`. A
+  recovery in a payment's button slot (Send's Change Amount, Choose Another
+  Mint, Retry Quote, and the amountless invoice's Transfer) is the
+  `SecondaryButton`, as on Transfer's review and on iOS.)*
+  *(2026-12-10, button picks, both apps where marked:*
+  - *A reveal sheet's Reveal is the main button and its Copy is the quiet
+    `SecondaryButton`. The recovery-phrase sheet now matches the private-key
+    sheet: Reveal Recovery Phrase in inverted ink, Copy Recovery Phrase as
+    the second choice, cross-fading between the two.*
+  - *A sheet's "Got it" that only dismisses is the `SecondaryButton`: the
+    onboarding explainers (What is ecash, the mint-list backup) now match
+    the Locked Ecash explainer.*
+  - *Inverted ink stays only where `PrimaryButton`'s doc lists it (Add Mint
+    and the key and recovery-phrase reveal sheets). Wallet Connect's Save,
+    the reusable invoice description's Save, and restore progress's
+    Continue use the default main colours.*
+  - *Grey, `onSurfaceVariant`, is the colour of a minor text link that
+    opens another way in: Add by URL on onboarding and on Connect a mint,
+    and Discover mints beside it, as iOS draws its text links.*
+  - *A text action whose label holds its width for a spinner or cross-fades
+    between states uses `GhostButton`'s content overload, which gives the
+    text the context's font: Retry on a mint that couldn't refresh, Send
+    Max, Max on the balance line, and Transfer's Max pill, all `.Compact`.
+    They set their own padding and colours, never a font.)*
 - Bottom sheets (`ModalBottomSheet`) for choosers/pickers/inspectors; pushed
-  destinations for flows. `NavigationBar` for tabs. Simple confirmations use
+  destinations for flows. The tabs sit in a floating capsule
+  (`CashuNavigationBar` in `WalletScaffold.kt`), drawn flat to the iPhone's
+  iOS 26 tab bar: 275 by 62 dp, 21 dp above the bottom edge (or above
+  three-button navigation), icon over name, the chosen tab on a grey pill that
+  slides on Material's fast spatial spring, colours from `CashuTheme.colors.tabBar*`.
+  It is the one bar the app draws itself instead of Material's `NavigationBar`
+  (2026-12-15, to look like the iPhone's, as felt's Android bar does); no glass
+  and no scroll edge effect, as the parity rule at the top asks. Simple confirmations use
   `ActionConfirmationSheet`; destructive actions use a red primary button
   with white text. Every sheet passes `scrimColor = CashuTheme.colors.sheetScrim`:
   black at 20% in light, the amount iOS dims its sheets by, and Material's 32%
   in dark. `SheetScrimGuardTest` fails on a sheet that omits it.
+- **Notes after detail rows go through `DetailNotes`** (2026-12-04, iOS
+  parity): a list of `DetailNote(text, severity, title, detail)` set under the
+  rows' `DetailRowGroup` (`detailGroupWidth`, text 16dp in, lined up with the
+  row text) and in their `bodyMedium`, with no glyph, 8dp below the box like a
+  section footer (2026-12-19; a `CanvasDivider` over bare rows before). Each note is one
+  TalkBack stop that says its tier first ("Caution. New mint. …") through a
+  polite live region; the group fades in and out with the motion scheme.
+  `InlineNotice` stays the component for a note under a field or an amount.
+  Rationale in `docs/product/DESIGN.md`, The Aligned-Note Rule.
+- **Laid out left to right, as its text reads** (2026-12-04, iOS parity):
+  `CashuTheme` provides `LocalLayoutDirection` as `AppLayoutDirection`, left to
+  right while all of the app's text is English. Following an Arabic or Hebrew
+  phone mirrored English sentences: values swapped sides with their labels and
+  a note's closing period landed at the start of its line. iOS lays out an app
+  that is only in English left to right by itself. When the app is translated
+  into a right-to-left language, make it follow that language.
+- **A web address wraps at its dots and hyphens** (2026-12-04): Android's line
+  breaker splits a long host wherever the line runs out
+  ("mint.northwind-industr" / "ies"). Notes after detail rows and stacked
+  `InspectorRow` values draw through `withHostBreaks`, which adds a zero-width
+  space before each dot and after each hyphen inside a host, and keep their
+  plain text for TalkBack and tests with `plainTextSemantics`.
+- **Detail rows sit in one `DetailRowGroup`** (2026-12-19, iOS parity, see
+  The Grouped-Rows Rule in `docs/product/DESIGN.md`): one box with 24dp
+  corners, as on iPhone (2026-12-20; before, each row was its own Material 3
+  Expressive segment with gaps). Between visible rows runs a 1px line in
+  `CashuTheme.colors.detailRowDivider` (black 20% light, white 15% dark;
+  `outlineVariant` all but vanished on a sheet's grey), from 16dp in to the
+  end edge; a row with no height (closed) takes no room, and its line fades
+  with it, so no line is doubled or left at an edge. The group draws the
+  fill, so a row's cross-fading text keeps a solid box, and clips its content
+  so a ripple stays inside. Fill: `surfaceContainer` on the canvas,
+  `surfaceContainerHighest` on a sheet's grey (`LocalOnSheetGround`, set by
+  `CashuModalBottomSheet` when its container is not the canvas colour;
+  `LocalCompactSheetStyle` can't say this, because full-height white sheets
+  set it too). Width: the content width, up to 560dp, centred
+  (`detailGroupWidth`). Inside a group `InspectorRow`, `DescriptionDetailRow`,
+  `ExplorerLinkRow`, `DisclosureRow` and `OnchainDepositStatusRow` fill their
+  row with 16dp sides, 12dp top and bottom and at least 48dp height,
+  whatever their style; outside one (the Mint detail page) they are as
+  before. Each row must be one child: a helper that stacks rows in one
+  `Column` would make them one row.
+- **Worst-case data** (2026-12-10): mint-supplied text has no limit in CDK or
+  the NUTs, so rows are built for the worst real value, and the fixtures in
+  `screenshotTest/.../ui/worst/` keep them honest (long names, deep-path URLs,
+  emoji-first names with no icon, one sat to 21 million BTC, mint error
+  sentences, 320 dp and 2× text). The rules they pin: a Mints row's balance
+  moves under the address when it would leave the name less room than itself,
+  as History's rows do; Cashu Request rows use History's `LedgerRowLayout`;
+  picker rows wrap the name and the line under it, and only an address keeps
+  to one line, cut in the middle; mint detail rows stack at large text and
+  whenever an amount can't fit beside its label; the payment status message
+  has no line limit, with `scrollEndDivider` over the buttons when it runs on;
+  a monogram is the name's first whole character, sized from the avatar; the
+  confirmation toast is a capsule on one line and a rounded box when it wraps.
+- **Nearby payments** (2026-12-18): paying a phone close by over the
+  Bitchat Bluetooth mesh. On screen it is only ever "Nearby" (Send's method
+  row "Nearby" / "Pay a phone close by", the sheet title, Settings ›
+  "Nearby payments"); Bitchat, Noise and hops are never named. Every string
+  lives in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`), the contract in
+  `docs/product/copy-guidance.md`, Nearby.
+  - *One glyph.* Material's `Radar` (`NearbyIcon`) marks Nearby wherever it
+    appears: Send's method row and Settings › Nearby payments. It previews the radar sheet it opens, names no transport, and
+    shares no arcs with Tap's contactless glyph beside it. Bluetooth glyphs
+    stay only where Bluetooth itself is the problem (Allow Bluetooth,
+    Bluetooth off, unavailable).
+  - *Trust without colour.* A remembered receiver says "Remembered" under
+    its saved name in `onSurfaceVariant`, with any memo on the line below;
+    a new one shows nothing on its row; a phone that uses a saved
+    receiver's name with another key shows the caution glyph
+    (`onPendingContainer`) and says so in `cautionText`. Trust has no check
+    glyph, which would read as "selected" or "paid". No green or
+    orange dots, no tinted names. Monograms come from `NameMonogram`, the
+    mint avatar's grey disc.
+  - *Who you are, first.* The sheet opens on "You appear as" over your
+    name in `headlineSmall` SemiBold, with a Compact `GhostButton` "Edit"
+    (`NearbyNameLockup`). The receiver shows the same lockup in a
+    `surfaceContainer` card ("Visible nearby as", a breathing dot on
+    `CashuMotion.WaitingPulseMs`) on its Cashu Request, in place of the old
+    pill; only the setup states (Allow Bluetooth, Bluetooth off) stay pills.
+    While a payer is connected or paying, "{sender name} connected" (or
+    "Sender connected") expands under the name in `bodyMedium`, secondary
+    ink: the receiver's only sign of a remembered payer, which skips the
+    emoji check.
+    *(2026-12-19: on the Cashu Request the card is gone. Nearby is a
+    centred status line under the QR, the breathing dot and "Visible
+    nearby", which becomes "{sender name} connected" with the dot still
+    while a payer is on the line, and a "Nearby name" row among the
+    request's rows, with the pencil while the name can change. Allow
+    Bluetooth and Bluetooth off take that row's place; see "The Cashu
+    Request uses the shared detail rows" below.)*
+  - *The radar is decoration.* At most 320dp: two hairline rings
+    (`Stroke.HairlineWidth`), a dot marking you at the centre (a 12dp ink
+    dot in a 28dp halo of ink at 12%, since 2026-12-19; your monogram there
+    read as one more phone), and a
+    52dp monogram with its name (`labelMedium`) per receiver, nearer the
+    centre when its signal is strong (RSSI only). Angles are a pure
+    function of the receivers: same-ring nodes keep 70° / 42° apart and an
+    outer node keeps `CrossRingGapDegrees` (48°) from every inner one, so a
+    name never lands on a monogram. Past four phones the names go and the
+    monograms shrink to 40dp; names stop growing at 1.3× font scale (they
+    repeat the rows in full). A soft sweep turns once every
+    `CashuMotion.NearbySweepMs` (6 s) and each phone swells a little as it
+    passes; both rest under reduced motion, and previews catch the sweep
+    at one o'clock. TalkBack hears it once, as a count.
+    *(2026-12-19, same as iOS: the pass is a ping from
+    `BitchatPresentation.radarPing`, rising over about 67 ms instead of in
+    one frame and settling over about 1 s, a 6% swell plus a thin ring that
+    ripples out from the monogram. A phone that leaves fades and shrinks to
+    92%, the reverse of its arrival. Past four phones the monograms ease
+    down and the names fade instead of snapping. While a phone is
+    connecting the sweep fades out and the other phones step back to the
+    rows' `WaitingRowAlpha`.)*
+  - *One phone is a card, several are rows.* A single receiver gets a
+    `surfaceContainer` card: 48dp monogram, name in `titleLarge` (with the
+    caution glyph when it borrows a saved name), "Remembered" / "New" or
+    the caution line, the amount in
+    `amountCompact` (or just the memo when open), and a `PrimaryButton`
+    "Pay {name}" that shows its loading state while connecting. Two or more
+    are rows; connecting there is a `LoadingIndicator` in the tapped row's
+    amount slot, the other rows stepping back, never a face of its own.
+  - *Paying reuses Send's faces.* `ui/send/PayFaces.kt` holds Send's pinned
+    `ToRow`, `AmountFace` (keypad) and `PayReviewScaffold` (review skeleton);
+    Send and Nearby both draw from it, and `UnifiedSendScreen` knows nothing
+    of Bitchat. Nearby passes its own recipient slot (monogram, name, trust
+    glyph). A fixed-amount request opens on the review; an open one on the
+    keypad first. Pay is the `SecondaryButton`, as every Cashu Request Pay
+    is. Back steps review → keypad → list, with Transfer's predictive-back
+    lean.
+  - *The emoji check, once per receiver.* The protocol is
+    `docs/product/nearby-pairing.md`. The first time this phone pays a
+    receiver it has not remembered, both phones show "Check the emojis" and
+    the same four emojis (96dp at every text size, label in `bodyLarge`
+    under each) before any amount. They sit on a circle in code order,
+    clockwise from twelve, turning once every 240 s with the angle taken
+    from the wall clock so two phones agree; each springs in
+    `CashuMotion.NearbyEmojiStaggerMs` (80 ms) after the last with a
+    `SegmentTick`. The circle only appears where its tiles clear each other
+    at every angle; reduced motion, a narrow phone or large text get a still
+    grid in code order (2×2, or one column when a label's longest word
+    would not fit). TalkBack hears the four labels in order. The payer's
+    `PrimaryButton` "They match" gathers the emojis into the status
+    screen's success check (`PaymentSuccessGlyph(ink = true)`, with its
+    entrance on `successGrowSpec()` and the `Confirm` haptic; 2026-12-19). It
+    is drawn in ink, `onSurface` with the mark cut out, not the payment
+    green, since nothing has been paid yet (2026-12-20). The title reads
+    "Matched" and the impersonation caution, the prompt and both buttons
+    fade out in place, as on the receiver's side and on iOS. It remembers the receiver under its
+    advertised name, then moves on to the amount; "They don't match" (`GhostButton`) on either phone stops both,
+    and the payer lands on "Stopped" / "Nothing was sent." A phone borrowing
+    a saved receiver's name always checks, with the caution line above the
+    emojis. The receiver's side is a full-screen overlay over its request
+    that can only stop, and reads "Matched" for a moment when the payer
+    confirms. Remembered receivers skip the check. There is no safety code
+    anywhere, and no remember checkbox: matching is remembering.
+  - *Default names.* A phone with no saved name is called by two words,
+    adjective and noun ("Quiet Otter"), from SHA-256 of its 32-byte Noise
+    static public key: `adjectives[digest[0] & 63] + " " + nouns[digest[1]
+    & 63]`, over the two fixed 64-word lists in `BitchatDefaultNames`
+    (`:bitchat-pay`). A peer id is the first 8 bytes of that digest, so the
+    name also follows from a peer id's first four hex digits. iOS must use
+    the same lists in the same order. A name the user saves always wins.
+- **The Cashu Request uses the shared detail rows** (2026-12-19), as the
+  Lightning and on-chain requests, History and the reviews do; iOS draws the
+  same page. Under the unchanged top bar: the QR card (it gives way first,
+  down to 120dp, so a 360×800 phone fits without scrolling), then these, top
+  to bottom, and the Copy / New Request footer.
+  `CashuRequestDetailBody.kt` draws it from one `CashuRequestDetailModel`, so
+  previews and screenshots render the real page.
+  - *The delivery notice* (the wallet won't hear this request's payments),
+    said first, under the code it is about, in the detail-note style: no
+    glyph, the rows' `bodyMedium`, the caution said in the title's ink
+    (`DetailNoteText`).
+  - *Nearby's status line*, centred and unboxed: `BreathingDot` and "Visible
+    nearby" in `bodyMedium`, secondary ink. While a payer is connected or
+    paying the words become "{sender name} connected" (or "Sender
+    connected") and the dot holds still. Only while this phone is visible.
+  - *The Tap pill*, as main drew it: a small `surfaceContainer` pill with
+    `Icons.Outlined.Nfc` and one line from the NFC phase (`TapReceiveCopy`):
+    "Ask the sender to hold their phone near yours"; "Add an amount to turn
+    it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC
+    settings, else wireless settings); "Choose a default mint to use it".
+    It is a button only when it can fix something. No HCE hides it; a
+    transfer keeps the ready look under its overlay.
+  - *The rows*, `InspectorRow` with the label on the left and the value on
+    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" (no pencil while a
+    payer is connected), or "Nearby" with "Allow Bluetooth" / "Turn on
+    Bluetooth" and a chevron while Bluetooth needs it (TalkBack hears "Allow
+    Bluetooth for Nearby" / "Turn on Bluetooth for Nearby"); Amount (the
+    amount, or "Set an amount"), Mint (or "Choose a mint"; "Any amount" and
+    "Any mint" while the rows can't be edited), Unit, Description when
+    set, Total received when above zero, and Details, which opens the
+    technical sheet. Created is only on that sheet.
+  - *A failed New Request* is a `DetailNotes` note after the rows.
+  - *Motion, all from the existing vocabulary.* A line or row that comes
+    or goes (the status line, the Tap pill, the Nearby, Unit, Description
+    and Total received rows) is `QuietReveal`: a fade plus expand or shrink
+    from the top on the quiet spring (`quietSpec()`, `quietSizeSpec()`); in
+    the box its hairline fades with its height. A row that trades faces
+    (Nearby's setup prompt and name, Amount's "Set an amount" and its value)
+    cross-fades in place with `quietFade()`. Text that changes in
+    place is an `AnimatedContent` with `quietFade()` and `morphBlur()`; the
+    QR cross-fades on New Request. Looks are held across the coordinators'
+    Inactive pause (an edit, a resume), and anything that settles in the
+    first 300ms (`rememberEntranceSettled()`, wrapping `awaitSwapSettled()`) lands without motion, so the page
+    opens in place. No entrance stagger (retired, product DESIGN.md §6,
+    item 1).
+  - *Scroll.* At 200% text the page scrolls: `PaymentDetailContent`'s
+    `endsAboveButtons` draws `scrollEndDivider` and adds `spacing.section`
+    of end room once the QR is at its floor. `PaymentDetailContent`
+    measures the details before sizing the QR (`SubcomposeLayout`), which
+    also removes the one-frame QR jump on Transaction detail and Receive
+    Lightning.
 - Text inputs go through `CashuTextField`. **One carve-out (2026-08-08):** the
   seed-entry card in `SeedWordEntry.kt` uses a bare `BasicTextField`, because
   `CashuTextField`'s job is to supply the container and here the *card is* the
@@ -283,6 +585,16 @@ like a port, make the Android-native choice instead.
   so the keyboard's height stays constant for the whole step. Gboard's
   suggestion strip cannot be suppressed; `imePadding()` absorbs the difference
   instead.
+- **Private keys and seed words open the keyboard in incognito**
+  (2026-12-10, both apps). The keyboard must never learn an nsec or a seed
+  word, or it offers the value back later as a suggestion in another app.
+  `IncognitoKeyboard { … }` (`ui/components/IncognitoKeyboard.kt`) adds
+  `EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING` to the field's keyboard
+  request (Gboard shows its incognito icon), since `KeyboardOptions` has no
+  switch for it. It wraps the nsec import fields (Nostr, Locked Ecash) and the
+  seed word card (restore and onboarding). The password keyboard is not used:
+  it invites password managers to offer to save the value and hides it as
+  dots.
 
 ### Layout invariants (kept from the structural pass)
 - Measure, never assume, overlay heights (Home pinned header is pre-measured
@@ -292,11 +604,128 @@ like a port, make the Android-native choice instead.
   (`.consumeWindowInsets(contentPadding)` on every tab).
 - Bottom inset spacers use `windowInsetsBottomHeight(WindowInsets.navigationBars)`.
 - Dimension parameters are `Dp`, never raw `Int`.
+- **Nothing moves while work runs in place** (2026-12-10). A number that
+  ticks on its own (an invoice's "Expires in", the animated-QR scan
+  percentage) chains `withMonoDigits()`. A control that swaps between states
+  holds the size of its largest state: `PrimaryButton` keeps its label laid
+  out, unseen, under the spinner, so it never shrinks at a large font scale;
+  a spinner standing in for an icon button sits in the button's own 48 dp
+  box; a text button whose label changes reserves the wider label. A check
+  the user started shows its progress in its own button only, not in a second
+  line that pushes the rows. Single-line slots (the Home fiat line, its "+N"
+  and "Preparing wallet…") shrink to fit rather than wrap.
+- **The keyboard is an inset, never a pan** (2026-12-10). `MainActivity` is
+  `adjustResize`; left unset, Android panned the whole window and slid the top
+  bar under the status bar. So every screen with a field pads for it itself:
+  `.padding(padding).consumeWindowInsets(padding).imePadding()` on the scroll
+  column (consumed first, or the navigation bar is counted twice above the
+  keyboard). Sheets run in their own window and are unaffected.
+- **Each field asks for the keyboard its value needs** (2026-12-10, iOS
+  parity). Mint and relay addresses: `KeyboardType.Uri`. Tokens, invoices,
+  destinations, nsec keys and seed words: `KeyboardType.Ascii`. All of these
+  turn off autocorrect and capitals. The enter key does the screen's action
+  (Add, Import, Review Import) and does nothing on an empty field; on a
+  multi-line paste field it closes the keyboard instead of adding a line.
+- **Opaque strings use the fixed 8…6 cut** (2026-12-10, both apps). A key,
+  token, request or connection code shows its first 8 and last 6 characters
+  around one ellipsis, never as much as fits the width: the Wallet Connect
+  code row, the text under a Settings QR, npubs and locking keys
+  (`P2PKKeyDisplay.shortLabel`), the Send To row and receipts
+  (`PaymentRequestDecoder.middleTruncated`). Mint URLs are not opaque and keep
+  the width-filled middle cut.
+- **Fiat: the currency sets the decimals, the region the rest** (2026-12-10,
+  both apps). `FiatDecimals.of(code)` reads ISO 4217 through Java's
+  `Currency` (two for dollars and euros, none for yen or won), except for
+  the 18 currencies CLDR writes in whole units though ISO lists decimals
+  (rupiah, forint and others). Those are listed in `FiatDecimals` so Android
+  shows what iOS shows. `AmountFormatter` formats with that
+  many decimals in the device's region, and less than the smallest step is
+  dust and not shown. The keypad's fiat entry takes the same count, so yen
+  and won show no decimal key. Sats and BTC are unchanged.
+- **Currency Off means no fiat anywhere** (2026-12-10, both apps). With the
+  Currency setting Off, `PriceService` publishes no price, cached or not, so
+  no fiat line shows, the keypad can't be in fiat, and a saved fiat keypad
+  preference falls back to sats until a currency is chosen again. The
+  Currency setting is the one switch: a stale `price.enabled` flag does not
+  turn prices on behind it. The list offers USD and EUR first, then the
+  rest alphabetically; every code must be one Coinbase's spot price answers.
+- **A waiting payment reaches its outcome on the same screen** (2026-12-10,
+  both apps). Send's "Payment processing" and "Waiting for mint" faces stay
+  until the outcome is final, then follow the ledger: the check when the
+  mint pays, the same failure face an immediate failure gets when it gives
+  the funds back (`SendStatus.resolvedBy`). The screen asks the mint again
+  every 10 s while it waits, and the glyph crossfades from the clock.
+- **A refunded payment is a plain failure** (2026-12-10, both apps). When a
+  Lightning or on-chain payment fails and the mint gives the funds back,
+  at once or later from "Waiting for mint", Send shows "Payment failed"
+  with the red X, the same words as the History row, and "The payment
+  didn't go through, and your funds are back in your wallet." Try Again is
+  the main button and asks the mint for a new quote on the review, since
+  the old one is spent and is never sent again (`retryNeedsFreshQuote`);
+  Done sits under it as the quiet filled `SecondaryButton`, the same
+  second-choice button as Change Amount and Retry Quote (and iOS's
+  `flatSheetSecondaryButton`), and closes the flow. Android keeps
+  the title in sentence case. The "Waiting for mint" face and every other
+  failure keep their own words.
+- **Same-name mints show their address in pickers** (2026-12-10, both apps).
+  When two mints in `MintPickerSheet` share a name, each row adds its host
+  under the name, or host and path when the hosts match too, on one line cut
+  in the middle (`sameNameAddresses`).
+- **Errors that answer a tap sit below the button** (2026-12-10, both apps).
+  A notice that a button's tap produced goes under that button, so the button
+  never moves under the finger: mint detail (Set as Default, Remove, and the
+  "Couldn't refresh" block with its Retry, `MintRefreshRecovery`), Add mint
+  (Paste and Add mint), Connect a mint (a failed quick add under Add by URL
+  and Discover), Lightning address setup's retry, and Contactless limits.
+  On the compact add-mint sheets (Add mint, and Connect a mint's picker) the
+  notice fills room held for it from the start (`ReservedNoticeSlot`, sized
+  to the longest usual message), since a bottom sheet that grew pushed the
+  title, field and buttons up as the error arrived.
+  An error that a toggle produced already sits in the footer below it. Mint
+  detail shows the mint's saved report (message, capabilities, contact,
+  software) at once and refreshes it from the live fetch; with nothing saved,
+  Capabilities keeps its room while the first fetch runs. A re-check of a
+  token keeps the last result on screen until the new one arrives, and
+  TalkBack is told again when the new result is the same
+  (`rememberAccessibilityAnnouncer`). An error or caution notice and a failed
+  payment's message are selectable, so a mint's words can be copied; nothing
+  there dismisses on a tap.
+- **Keep the screen awake for an animated QR** (2026-12-10, both apps).
+  While a QR is cycling through animated frames, `Modifier.keepScreenOn()`
+  holds the screen on; brightness is left alone.
+- **QR codes use the shared rounded style** (2026-12-20, both apps).
+  `QrSymbolImage` (`Views/Components/QrSymbolStyle.kt`) draws ZXing's module
+  grid as one even-odd vector path: rounded-square modules, rounded finder
+  markers, square alignment markers, black on white. Geometry matches iOS
+  `QRCodeStyle.swift`; see DESIGN.md → QR codes.
+- **System bar icons follow what is under them.** The scanner is black in both
+  themes, so it turns the status bar icons light while it is up and gives them
+  back as it starts to leave.
 
 ### Haptics
 `LocalHapticFeedback`: selection-class ticks on taps/toggles, `Confirm`/`Reject`
 on payment terminal outcomes, `LongPress` where a long-press acts. Never
 double-buzz one gesture.
+
+**Every copy is one light tick** (2026-12-10, both apps). Copies go through
+`rememberCopyAction()` (`ui/components/CopyAction.kt`): the value lands on the
+clipboard, `WalletHaptic.Selection` ticks, and the toast names what was
+copied. No copy buzzes for success or stays silent. Receive's Paste with an
+empty clipboard gives the same tick and no notice.
+
+**Copied seeds, private keys and the Wallet Connect code are sensitive and expire** (2026-12-10, both
+apps). `copy(…, sensitive = true)` marks the clip with
+`ClipDescription.EXTRA_IS_SENSITIVE`, so Android 13 and later show dots in
+the system's copy preview, and `Core/SensitiveClipboard.kt` takes it off the
+clipboard two minutes later. Android lets only the app in front look at the
+clipboard, so if the two minutes end while the app is in the background the
+clip stays until the app is next in front, and is cleared then. It is
+cleared only if the clipboard still holds that same clip, matched by the time
+it was set, so a later copy is never wiped and the app never reads the value
+back. The clip's time and expiry are also kept on disk (never the value),
+so if Android ends the app's process first, the next launch still clears
+it. iOS marks the
+item local-only with the same expiry.
 
 ---
 
@@ -334,6 +763,9 @@ contactless, onboarding. See git history for the parity passes.
 ## 4. Protected areas
 
 - QR pipeline internals (`Views/Components/QRCodeView.kt`,
-  `Core/AnimatedUrDecoder.kt`) are off-limits; style around them.
+  `Core/AnimatedUrDecoder.kt`) are off-limits; style around them. The module
+  drawing lives in `QrSymbolStyle.kt` and follows DESIGN.md → QR codes; any
+  change to it needs the scanner checks described in
+  `docs/product/qr-style-scan-compatibility.md`.
 - The Nostr/P2PK seed is `sha256(mnemonic utf8)` on both platforms — never
   change unilaterally.

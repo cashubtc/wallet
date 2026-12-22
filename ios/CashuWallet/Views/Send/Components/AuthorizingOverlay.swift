@@ -37,9 +37,13 @@ struct PaymentStatusView: View {
     let details: [DetailRow]
     let phase: Phase
 
+    /// A payment that didn't go through. Title Case like every title on this
+    /// screen; the History row for the same payment reads "Payment failed".
+    static let paymentFailedTitle = "Payment Failed"
+
     var processingTitle: String = "Processing…"
     var successTitle: String = "Payment Sent!"
-    var failureTitle: String = "Payment Failed"
+    var failureTitle: String = PaymentStatusView.paymentFailedTitle
 
     /// The mint accepted the payment for asynchronous settlement (NUT-05) and
     /// pays out in the background. The success face then must not claim
@@ -69,6 +73,10 @@ struct PaymentStatusView: View {
     /// failure: the glyph becomes the same pending clock, the title names what
     /// it waits on, and the CTA points at History, where the payment resolves.
     var awaitingMint: Bool = false
+
+    /// The failed payment's funds are back in the wallet, so a retryable
+    /// failure offers Done under Try Again: leaving is as safe as retrying.
+    var fundsReturned: Bool = false
 
     /// Optional custom failure CTA (overrides the default Done / Try Again button).
     var failureCTA: FailureCTA? = nil
@@ -105,13 +113,14 @@ struct PaymentStatusView: View {
         phase: Phase,
         processingTitle: String = "Processing…",
         successTitle: String = "Payment Sent!",
-        failureTitle: String = "Payment Failed",
+        failureTitle: String = PaymentStatusView.paymentFailedTitle,
         settlementPending: Bool = false,
         settlementMessage: String? = nil,
         processingMessage: String? = nil,
         showsDetailsWhileProcessing: Bool = false,
         quietRetry: Bool = false,
         awaitingMint: Bool = false,
+        fundsReturned: Bool = false,
         failureCTA: FailureCTA? = nil,
         successCTA: FailureCTA? = nil,
         onViewHistory: (() -> Void)? = nil,
@@ -129,6 +138,7 @@ struct PaymentStatusView: View {
         self.showsDetailsWhileProcessing = showsDetailsWhileProcessing
         self.quietRetry = quietRetry
         self.awaitingMint = awaitingMint
+        self.fundsReturned = fundsReturned
         self.failureCTA = failureCTA
         self.successCTA = successCTA
         self.onViewHistory = onViewHistory
@@ -164,7 +174,7 @@ struct PaymentStatusView: View {
         if case .failure(let message, _, _) = phase, !message.isEmpty { return message }
         if case .success = phase, settlementPending {
             return settlementMessage
-                ?? "The mint accepted this payment and is settling it. Your balance will update automatically."
+                ?? "This payment isn't settled yet. The wallet keeps checking with the mint, and your balance will update automatically."
         }
         return nil
     }
@@ -239,11 +249,14 @@ struct PaymentStatusView: View {
                         .animation(CashuMotion.reflow, value: processingMessage)
                     } else {
                         // Reserved slot so success ↔ failure never nudges the icon above it.
+                        // No line limit: a mint's own error can run long, and its
+                        // last sentence (what happened to the ecash) matters
+                        // most. The screen scrolls.
                         Text(statusMessage ?? " ")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
                             .opacity(statusMessage == nil ? 0 : 1)
                             .padding(.horizontal, 32)
                             .frame(minHeight: 44, alignment: .top)
@@ -259,13 +272,13 @@ struct PaymentStatusView: View {
             // processing shows just the spinner and title, matching the
             // claiming screen.
             if !receiptDetails.isEmpty, phase != .processing || showsDetailsWhileProcessing {
-                VStack(spacing: 0) {
+                DetailRowGroup {
                     ForEach(receiptDetails) { row in
                         detailRow(row)
                     }
                 }
-                .frame(maxWidth: PaymentDetailMetrics.maxWidth)
-                .padding(.horizontal, 24)
+                // The footer's inset, so the box lines up with Done.
+                .padding(.horizontal)
                 // Beat 3: the receipt settles in last. Opacity + a 6pt rise —
                 // never blur; these rows are money values.
                 .opacity(bandVisible ? 1 : 0)
@@ -302,6 +315,9 @@ struct PaymentStatusView: View {
             // the check instead of before it.
             guard staged, !entered else { return }
             try? await Task.sleep(for: .milliseconds(100))
+            // Done is live from the first frame; a face closed inside the
+            // beat gets no late success haptic on its way out.
+            guard !Task.isCancelled else { return }
             entered = true
             HapticFeedback.notification(.success)
         }
@@ -419,6 +435,12 @@ struct PaymentStatusView: View {
                 Button(action: onRetry) { Text("Try Again") }
                     .glassButton()
             }
+            if fundsReturned, !awaitingMint, failureCTA == nil, !isTerminal {
+                // Nothing was lost, so closing is a real choice beside a
+                // retry: the quiet Done under the primary Try Again.
+                Button(action: onDone) { Text("Done") }
+                    .flatSheetSecondaryButton()
+            }
         }
     }
 
@@ -526,6 +548,11 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
     /// A floor, not a clamp: it grows for oversized Dynamic Type instead of clipping.
     private static var heroBandHeight: CGFloat { 220 }
     private static var heroDetailsGap: CGFloat { 8 }
+    /// Room after the details' last line. Scrolled to the end, the last line
+    /// (a New mint note) stops this far above the buttons rather than on them.
+    /// While it's still scrolled under the buttons, nothing changes. Android
+    /// uses the same 24 (`spacing.section`).
+    private static var endRoom: CGFloat { 24 }
 
     private let topAccessory: TopAccessory
     private let hero: Hero
@@ -551,25 +578,18 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
         GeometryReader { geo in
             VStack(spacing: 0) {
                 if contentLayout == .anchoredScrollable {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 0) {
-                            Color.clear
-                                .frame(height: geo.size.height * Self.topFraction)
-                            hero
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: Self.heroBandHeight)
-                            details
-                                .padding(.top, Self.heroDetailsGap)
-                        }
-                        .frame(maxWidth: .infinity)
-                        // Resolve the anchored column's geometry as one rigid unit before it
-                        // combines with the parent. Without this, when the GeometryReader's
-                        // size goes 0 → real on first layout, the hero/details interpolate
-                        // from the (0,0) origin under any live ancestor .animation scope
-                        // (this screen's value: phase, or PaymentStatusView's value: phaseKey)
-                        // — sliding the amount hero in from the top-left. Isolating geometry
-                        // leaves opacity/scale transitions (the spinner→check morph) untouched.
-                        .geometryGroup()
+                    if #available(iOS 26, *) {
+                        // The footer is a bar over the scroll view, so the details
+                        // run on behind the buttons under iOS's own soft scroll edge
+                        // effect: what's below (a New mint note) can be seen to be
+                        // there, not just a line fading out above Receive.
+                        anchoredScroll(height: geo.size.height)
+                            .scrollEdgeEffectStyle(.soft, for: .bottom)
+                            .safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                    } else {
+                        anchoredScroll(height: geo.size.height)
+                            .modifier(PayFlowBottomScrollFade())
+                        footer
                     }
                 } else {
                     VStack(spacing: 0) {
@@ -583,13 +603,72 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .geometryGroup()
+                    footer
                 }
-                footer
             }
             // The top accessory floats above the anchored content so its presence
             // (confirm) or absence (status) never shifts the details-block Y.
             .overlay(alignment: .top) { topAccessory }
         }
+    }
+
+    /// The hero and details in a scroll view, the hero anchored in the upper
+    /// part of the page.
+    private func anchoredScroll(height: CGFloat) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 0) {
+                Color.clear
+                    .frame(height: height * Self.topFraction)
+                hero
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: Self.heroBandHeight)
+                details
+                    .padding(.top, Self.heroDetailsGap)
+                    .padding(.bottom, Self.endRoom)
+            }
+            .frame(maxWidth: .infinity)
+            // Resolve the anchored column's geometry as one rigid unit before it
+            // combines with the parent. Without this, when the GeometryReader's
+            // size goes 0 → real on first layout, the hero/details interpolate
+            // from the (0,0) origin under any live ancestor .animation scope
+            // (this screen's value: phase, or PaymentStatusView's value: phaseKey)
+            // — sliding the amount hero in from the top-left. Isolating geometry
+            // leaves opacity/scale transitions (the spinner→check morph) untouched.
+            .geometryGroup()
+        }
+    }
+}
+
+/// Before iOS 26: fades the bottom of the scroll view while content still runs
+/// on under the footer, shrinking to nothing as the last line arrives. Isolated
+/// in its own modifier so scroll-frame updates don't re-evaluate `PayFlowScaffold`.
+struct PayFlowBottomScrollFade: ViewModifier {
+    @State private var fadeBelow: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                Self.fadeBand(
+                    contentOffsetY: geometry.contentOffset.y,
+                    containerHeight: geometry.containerSize.height,
+                    contentHeight: geometry.contentSize.height,
+                    bottomInset: geometry.contentInsets.bottom
+                )
+            } action: { _, below in
+                fadeBelow = below
+            }
+            .scrollEdgeFade(bottom: 0, band: fadeBelow)
+    }
+
+    static func fadeBand(
+        contentOffsetY: CGFloat,
+        containerHeight: CGFloat,
+        contentHeight: CGFloat,
+        bottomInset: CGFloat
+    ) -> CGFloat {
+        let visibleBottom = contentOffsetY + containerHeight
+        let contentBottom = contentHeight + bottomInset
+        return min(ScrollFadeMetrics.band, max(0, contentBottom - visibleBottom))
     }
 }
 

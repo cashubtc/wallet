@@ -1,13 +1,12 @@
 package com.cashu.me.ui.components
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +18,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -29,15 +29,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
+import com.cashu.me.ui.theme.CashuColors
 import com.cashu.me.ui.theme.CashuTheme
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private val NoticeIconSize = 18.dp
 private val NoticePadding = 12.dp
@@ -86,6 +93,10 @@ enum class NoticeSeverity { Error, Caution, Info, Success }
  *   Matches iOS `InlineNotice`, which never fills.
  * @param centered centre the glyph + text as a group, for a notice that floats
  *   under a centred amount rather than sitting in a left-aligned form.
+ * @param title optional semibold line in primary ink above [text], as iOS
+ *   `InlineNotice(title:)` draws it.
+ * @param selectable false for a copy nobody sees (a slot's size reserve), so a
+ *   long press on its empty space selects nothing.
  */
 @Composable
 fun InlineNotice(
@@ -95,6 +106,8 @@ fun InlineNotice(
     detail: String? = null,
     showsContainer: Boolean = false,
     centered: Boolean = false,
+    title: String? = null,
+    selectable: Boolean = true,
 ) {
     val (icon, accent, container) = noticeColors(severity)
     val content = if (showsContainer) when (severity) {
@@ -143,23 +156,52 @@ fun InlineNotice(
                 },
             ) {
                 val align = if (centered) TextAlign.Center else TextAlign.Start
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = content,
-                    textAlign = align,
-                )
-                if (detail != null) {
+                if (title != null) {
                     Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = content,
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (showsContainer) content else MaterialTheme.colorScheme.onSurface,
                         textAlign = align,
                     )
+                }
+                // An error or caution often carries the mint's own sentence,
+                // which people copy into a support message, so a long press
+                // selects it. Nothing here dismisses on a tap, so selection
+                // takes no gesture away.
+                Selectable(
+                    selectable = selectable &&
+                        (severity == NoticeSeverity.Error || severity == NoticeSeverity.Caution),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+                    ) {
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = content,
+                            textAlign = align,
+                        )
+                        if (detail != null) {
+                            // iOS sets the detail at the message's size.
+                            Text(
+                                text = detail,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = content,
+                                textAlign = align,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/** Wraps [content] in a [SelectionContainer] when [selectable], and leaves it alone otherwise. */
+@Composable
+internal fun Selectable(selectable: Boolean, content: @Composable () -> Unit) {
+    if (selectable) SelectionContainer(content = content) else content()
 }
 
 /**
@@ -197,6 +239,71 @@ fun InlineNoticeHost(
         )
     }
 }
+
+/**
+ * A notice in a slot that holds its room while empty, for a compact sheet
+ * whose error appears under its buttons. Such a sheet sits on the bottom edge,
+ * so a notice that added height pushed the title, field and buttons up under
+ * the finger. The slot is as tall as [reserveText] would draw, the longest
+ * message the face usually shows; a longer one still grows it. The notice
+ * fades in and out in place, with no slide, since its room is already there.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ReservedNoticeSlot(
+    text: String?,
+    reserveText: String,
+    modifier: Modifier = Modifier,
+    severity: NoticeSeverity,
+) {
+    val enterEffects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val exitEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    // Keep the last non-null text so the exit fade shows content, not a blank.
+    var lastText by remember { mutableStateOf(text) }
+    LaunchedEffect(text) {
+        if (text != null) lastText = text
+    }
+    Box(modifier = modifier.fillMaxWidth()) {
+        // Never seen, read or selected: it only sizes the slot.
+        InlineNotice(
+            text = reserveText,
+            modifier = Modifier
+                .alpha(0f)
+                .clearAndSetSemantics {},
+            severity = severity,
+            selectable = false,
+        )
+        AnimatedVisibility(
+            visible = text != null,
+            enter = fadeIn(enterEffects),
+            exit = fadeOut(exitEffects),
+        ) {
+            InlineNotice(text = (text ?: lastText).orEmpty(), severity = severity)
+        }
+    }
+}
+
+/**
+ * Words for a note with no glyph (iOS `ErrorSeverity.noteForeground`): the line
+ * under an amount, the first line of a note after detail rows ([DetailNotes]),
+ * a mint's problem on Transfer. An error is red. A caution is
+ * never red: [CashuColors.cautionText], the plain ink in light mode and the
+ * system orange in dark. Anything else is secondary.
+ */
+internal fun noteColor(
+    severity: NoticeSeverity,
+    scheme: ColorScheme,
+    colors: CashuColors,
+): Color = when (severity) {
+    NoticeSeverity.Error -> scheme.error
+    NoticeSeverity.Caution -> colors.cautionText
+    NoticeSeverity.Info, NoticeSeverity.Success -> scheme.onSurfaceVariant
+}
+
+/** [noteColor] in the current theme. */
+@Composable
+internal fun noteColor(severity: NoticeSeverity): Color =
+    noteColor(severity, MaterialTheme.colorScheme, CashuTheme.colors)
 
 /** Icon, content colour, container fill — always a Material role pair. */
 @Composable

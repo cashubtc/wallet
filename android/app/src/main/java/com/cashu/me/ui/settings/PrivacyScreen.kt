@@ -18,9 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.SettingsManager
+import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.ToggleRow
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
@@ -55,19 +55,24 @@ fun PrivacyScreen(
                 .verticalScroll(rememberScrollState()),
         ) {
             ToggleRow(
-                title = "Check incoming invoice",
+                title = "Check incoming invoices",
+                subtitle = "Checks for incoming payments while the app is open, contacting the mint each time. " +
+                    "Off, the wallet doesn't check on its own.",
                 checked = settings.checkIncomingInvoices,
                 onCheckedChange = settingsManager::setCheckIncomingInvoices,
             )
             ToggleRow(
-                title = "Check all invoices",
+                title = "Repeat checks on a timer",
+                subtitle = "Every couple of minutes while the app is open, each check contacting the mint. " +
+                    "Off, the wallet checks only once when it opens.",
                 checked = settings.periodicallyCheckIncomingInvoices,
                 onCheckedChange = settingsManager::setPeriodicallyCheckIncomingInvoices,
                 enabled = settings.checkIncomingInvoices,
-                modifier = Modifier.alpha(if (settings.checkIncomingInvoices) 1f else 0.5f),
             )
             ToggleRow(
                 title = "Check sent ecash",
+                subtitle = "Asks the mint whether sent ecash was claimed, while the app is open. " +
+                    "Off, the wallet stays quiet and you check manually instead.",
                 checked = settings.checkSentTokens,
                 onCheckedChange = settingsManager::setCheckSentTokens,
             )
@@ -84,12 +89,12 @@ fun PrivacyScreen(
                 onCheckedChange = settingsManager::setEnablePaymentRequests,
             )
             ToggleRow(
-                title = "Claim received ecash automatically",
-                subtitle = "Off asks you to confirm each incoming payment before it's claimed.",
+                title = "Receive payments automatically",
+                subtitle = "Payments from mints you already trust are claimed without asking. " +
+                    "Off, you confirm each payment before it's received.",
                 checked = settings.receivePaymentRequestsAutomatically,
                 onCheckedChange = settingsManager::setReceivePaymentRequestsAutomatically,
                 enabled = settings.enablePaymentRequests,
-                modifier = Modifier.alpha(if (settings.enablePaymentRequests) 1f else 0.5f),
             )
             ToggleRow(
                 title = "Send crash reports",
@@ -98,14 +103,9 @@ fun PrivacyScreen(
                 checked = settings.sentryEnabled,
                 onCheckedChange = settingsManager::setSentryEnabled,
             )
-            Text(
-                text = "These settings affect your privacy and wallet responsiveness.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(
-                    horizontal = CashuTheme.spacing.comfortable,
-                    vertical = CashuTheme.spacing.tight,
-                ),
+            SettingsFooterText(
+                text = "Checks contact the mint over the network — more checks mean faster updates, " +
+                    "fewer give the mint less to see.",
             )
         }
     }

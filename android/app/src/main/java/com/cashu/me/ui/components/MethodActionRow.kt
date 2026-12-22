@@ -39,7 +39,10 @@ import com.cashu.me.ui.theme.rememberReducedMotion
 
 private val MethodRowMinHeight = 64.dp
 private val MethodRowPressCorner = 16.dp
-private val MethodIconSize = 24.dp
+// iOS sets a 24pt symbol; a Material icon draws its glyph in the middle 20 of
+// its 24dp box, so 28dp draws about the same glyph.
+private val MethodIconSize = 28.dp
+private val MethodChevronSize = 24.dp
 private const val MethodPressedHighlightAlpha = 0.08f
 private const val DisabledContentAlpha = 0.38f
 
@@ -154,7 +157,7 @@ fun MethodActionRow(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
                         alpha = if (enabled) 1f else DisabledContentAlpha,
                     ),
-                    modifier = Modifier.size(MethodIconSize),
+                    modifier = Modifier.size(MethodChevronSize),
                 )
             }
         }

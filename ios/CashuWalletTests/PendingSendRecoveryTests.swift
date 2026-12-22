@@ -73,6 +73,13 @@ final class ContactlessSpendPolicyTests: XCTestCase {
         catch Fault.storage { }
     }
 
+    func testCancellingTheLimitsPromptSaysNothing() {
+        XCTAssertNil(ContactlessPaymentError.limitsAuthenticationMessage(deviceAuthenticationAvailable: true))
+        let noPasscode = ContactlessPaymentError.limitsAuthenticationMessage(deviceAuthenticationAvailable: false)
+        XCTAssertEqual(noPasscode, ContactlessPaymentError.limitsNeedPasscode)
+        XCTAssertFalse(noPasscode?.contains("Payment") ?? true)
+    }
+
     func testInvalidAndOverflowSizedLimitsAreRejected() async throws {
         XCTAssertThrowsError(try policy().saveLimits(ContactlessLimits(perTap: 101, daily: 100)))
         XCTAssertThrowsError(try policy().saveLimits(ContactlessLimits(perTap: 0, daily: 0)))
@@ -289,19 +296,20 @@ final class CashuRequestDeliveryRecoveryTests: PaymentFixtureTestCase {
         XCTAssertEqual(receiverBalance, 21)
     }
 
-    func testFailedReclaimRemainsPendingAndBlocksRetry() async throws {
+    func testFailedReclaimRemainsPendingForRecovery() async throws {
         let payer = try await makeWallet("controlled")
         try await fund(payer, controlled: "controlled")
         do {
             try await pay(payer) { try await self.arm("/v1/swap", action: "reject", count: 20) }
             XCTFail("Expected pending recovery")
-        } catch let recovery as PendingSendRecovery { XCTAssertEqual(recovery.outcome, .pending) }
+        } catch let recovery as PendingSendRecovery {
+            XCTAssertEqual(recovery.outcome, .pending)
+            XCTAssertEqual(recovery.sends.count, 1)
+            XCTAssertEqual(recovery.sends.first?.amount, 21)
+        }
         let pending = try await payer.getPendingSends()
-        do { try await pay(payer); XCTFail("Expected retry blocked") }
-        catch let recovery as PendingSendRecovery { XCTAssertEqual(recovery.outcome, .pending) }
-        let after = try await payer.getPendingSends()
         let available = try await balance(payer)
-        XCTAssertEqual(after, pending)
+        XCTAssertEqual(pending.count, 1)
         XCTAssertEqual(available, 79)
     }
 
@@ -310,8 +318,10 @@ final class CashuRequestDeliveryRecoveryTests: PaymentFixtureTestCase {
         let recipient = try await makeWallet("controlled")
         try await fund(payer, controlled: "controlled")
         let token = try await send(payer, amount: 21).confirm(memo: nil)
-        do { try await pay(payer); XCTFail("Expected existing pending send") }
-        catch let recovery as PendingSendRecovery { XCTAssertEqual(recovery.outcome, .pending) }
+        do { try await pay(payer); XCTFail("Expected returned payment") }
+        catch is CashuRequestDeliveryReturned { }
+        let available = try await balance(payer)
+        XCTAssertEqual(available, 79)
         let credited = try await receive(recipient, token: token)
         XCTAssertEqual(credited, 21)
     }
@@ -474,16 +484,20 @@ final class PendingSendRecoveryTests: XCTestCase {
         XCTAssertEqual(value, 21)
     }
     private let operationID = "11111111-1111-4111-8111-111111111111"
+    private let secondOperationID = "22222222-2222-4222-8222-222222222222"
 
-    private func saga(unit: String = "sat", state: String = "token_created", token: String = "\"test-token\"") -> String {
-        """
-        {"id":"\(operationID)","kind":"send","mint_url":"https://mint.example","unit":"\(unit)",
+    private func saga(id: String? = nil, unit: String = "sat", state: String = "token_created", token: String = "\"test-token\"") -> String {
+        let sagaID = id ?? operationID
+        return """
+        {"id":"\(sagaID)","kind":"send","mint_url":"https://mint.example","unit":"\(unit)",
          "amount":21,"state":{"type":"send","state":"\(state)"},"data":{"kind":"send","data":{"token":\(token)}}}
         """
     }
 
     func testPersistedPendingTokenIsRecoveredAfterReopening() throws {
-        let result = try resolvePendingSendRecovery(context: account, mintURL: account.mintURL,
+        var targeted = account
+        targeted.operationIDs = [operationID]
+        let result = try resolvePendingSendRecovery(context: targeted, mintURL: account.mintURL,
             sagaJSON: [saga()], pendingIDs: [operationID], transactions: [:])
         XCTAssertEqual(result.outcome, .pending)
         XCTAssertEqual(result.sends, [PendingSend(id: operationID, amount: 21, token: "test-token")])
@@ -506,7 +520,9 @@ final class PendingSendRecoveryTests: XCTestCase {
     }
 
     func testMissingTokenPreviewStillOffersReclaim() throws {
-        let result = try resolvePendingSendRecovery(context: account, mintURL: account.mintURL,
+        var targeted = account
+        targeted.operationIDs = [operationID]
+        let result = try resolvePendingSendRecovery(context: targeted, mintURL: account.mintURL,
             sagaJSON: [saga(token: "null")], pendingIDs: [operationID], transactions: [:])
         XCTAssertEqual(result.outcome, .pending)
         XCTAssertEqual(result.sends.first?.id, operationID)
@@ -532,6 +548,44 @@ final class PendingSendRecoveryTests: XCTestCase {
             sagaJSON: ["invalid"], pendingIDs: [], transactions: [:]))
     }
 
+    func testUnclaimedPendingSendAllowsNewSendOnPreflight() throws {
+        let txID = try XCTUnwrap(SagaTransactionId.transactionIdHex(operationId: operationID))
+        let result = try resolvePendingSendRecovery(
+            context: account, mintURL: account.mintURL,
+            sagaJSON: [saga()], pendingIDs: [operationID],
+            transactions: [txID: .pending]
+        )
+        XCTAssertEqual(result.outcome, .returned)
+        XCTAssertTrue(result.sends.isEmpty)
+        XCTAssertTrue(result.operationIDs.isEmpty)
+    }
+
+    func testUnclaimedPendingSendDoesNotMaskUnverifiedSaga() throws {
+        let result = try resolvePendingSendRecovery(
+            context: account, mintURL: account.mintURL,
+            sagaJSON: [saga(id: operationID), saga(id: secondOperationID, state: "proofs_reserved")],
+            pendingIDs: [operationID],
+            transactions: [:]
+        )
+        XCTAssertEqual(result.outcome, .unverified)
+        XCTAssertEqual(result.operationIDs, [secondOperationID])
+        XCTAssertTrue(result.sends.isEmpty)
+    }
+
+    func testExplicitlyTargetedPendingSendIsolatesFromOtherPendingSends() throws {
+        var targeted = account
+        targeted.operationIDs = [operationID]
+        let result = try resolvePendingSendRecovery(
+            context: targeted, mintURL: account.mintURL,
+            sagaJSON: [saga(id: operationID, token: "\"token-1\""), saga(id: secondOperationID, token: "\"token-2\"")],
+            pendingIDs: [operationID, secondOperationID],
+            transactions: [:]
+        )
+        XCTAssertEqual(result.outcome, .pending)
+        XCTAssertEqual(result.sends, [PendingSend(id: operationID, amount: 21, token: "token-1")])
+        XCTAssertEqual(result.operationIDs, [operationID])
+    }
+
     func testCDKDatabaseRoundTripKeepsRecoveryTokenAndAccount() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -547,7 +601,14 @@ final class PendingSendRecoveryTests: XCTestCase {
         let reopened = try WalletSqliteDatabase(filePath: path)
         let persisted = try await reopened.getIncompleteSagas()
         let context = PendingSendRecovery(mintURL: account.mintURL, unit: "usd")
-        let recovered = try resolvePendingSendRecovery(context: context, mintURL: context.mintURL,
+        let preflight = try resolvePendingSendRecovery(context: context, mintURL: context.mintURL,
+            sagaJSON: persisted, pendingIDs: [operationID], transactions: [:])
+        XCTAssertEqual(preflight.outcome, .returned)
+        XCTAssertTrue(preflight.sends.isEmpty)
+
+        var targeted = context
+        targeted.operationIDs = [operationID]
+        let recovered = try resolvePendingSendRecovery(context: targeted, mintURL: targeted.mintURL,
             sagaJSON: persisted, pendingIDs: [operationID], transactions: [:])
         XCTAssertEqual(recovered.outcome, .pending)
         XCTAssertEqual(recovered.sends, [PendingSend(id: operationID, amount: 21, token: "test-token")])
@@ -619,5 +680,273 @@ final class PendingSendRecoveryNoticeTests: XCTestCase {
     func testAnUnresolvedSendKeepsTheScreensOwnWords() {
         XCTAssertNil(notice(snapshot(.unverified)))
         XCTAssertNil(notice(snapshot(.unverified), checkedOnly: false, returned: "16 sat"))
+    }
+}
+
+/// Guards must look at the operation the user is doing, not at every
+/// unrelated send waiting at the same mint.
+@MainActor
+final class PendingGuardScopeTests: XCTestCase {
+    private enum Fault: Error { case database }
+    private let account = PendingSendRecovery(mintURL: "https://mint.example", unit: "sat")
+    private let tokenID = "11111111-1111-4111-8111-111111111111"
+    private let stuckID = "22222222-2222-4222-8222-222222222222"
+
+    private func saga(_ id: String, state: String) -> String {
+        """
+        {"id":"\(id)","kind":"send","mint_url":"https://mint.example","unit":"sat",
+         "amount":21,"state":{"type":"send","state":"\(state)"},"data":{"kind":"send","data":{"token":"token-\(id.prefix(1))"}}}
+        """
+    }
+
+    private func snapshot(_ outcome: PendingSendRecovery.Outcome) -> PendingSendRecovery {
+        var value = account
+        value.outcome = outcome
+        return value
+    }
+
+    func testInterruptedSendIsRecoveredBeforeANewSendInsteadOfTakingItOver() async throws {
+        var recovered = 0
+        var prepares = 0
+        let value = try await performRecoverableSend(
+            context: account,
+            inspect: { _ in self.snapshot(recovered > 0 ? .returned : .unverified) },
+            recover: { recovered += 1 },
+            send: { _ in prepares += 1; return 21 }
+        )
+        XCTAssertEqual(value, 21)
+        XCTAssertEqual(recovered, 1)
+        XCTAssertEqual(prepares, 1)
+    }
+
+    func testSendThatStaysUnverifiedAfterRecoveryNeverPrepares() async {
+        var recovered = 0
+        do {
+            let _: Int = try await performRecoverableSend(
+                context: account, inspect: { _ in self.snapshot(.unverified) },
+                recover: { recovered += 1 },
+                send: { _ in XCTFail("Must not prepare"); return 0 }
+            )
+            XCTFail("Expected recovery")
+        } catch let recovery as PendingSendRecovery {
+            XCTAssertEqual(recovery.outcome, .unverified)
+        } catch { XCTFail("Unexpected error") }
+        XCTAssertEqual(recovered, 1)
+    }
+
+    func testPreflightRecoveryFailureNeverPrepares() async {
+        do {
+            let _: Int = try await performRecoverableSend(
+                context: account, inspect: { _ in self.snapshot(.unverified) },
+                recover: { throw Fault.database },
+                send: { _ in XCTFail("Must not prepare"); return 0 }
+            )
+            XCTFail("Expected recovery")
+        } catch let recovery as PendingSendRecovery {
+            XCTAssertEqual(recovery.outcome, .unverified)
+        } catch { XCTFail("Unexpected error") }
+    }
+
+    func testManagingOnePendingTokenIgnoresAnotherStuckSend() throws {
+        var targeted = account
+        targeted.operationIDs = [tokenID]
+        let result = try resolvePendingSendRecovery(
+            context: targeted, mintURL: account.mintURL,
+            sagaJSON: [saga(tokenID, state: "token_created"), saga(stuckID, state: "proofs_reserved")],
+            pendingIDs: [tokenID], transactions: [:]
+        )
+        XCTAssertEqual(result.outcome, .pending)
+        XCTAssertEqual(result.sends.map(\.id), [tokenID])
+        XCTAssertEqual(result.operationIDs, [tokenID])
+    }
+
+    func testRestoreBlockerSeparatesUnclaimedEcashFromInterruptedWork() {
+        let mint = "https://mint.example"
+        let token = PendingEcashReference(mintURL: mint, unit: "sat", operationID: tokenID)
+        let ownProof = MintRestoreSafety.ProofSnapshot(mintURL: mint, state: .pendingSpent, usedByOperation: tokenID)
+        let issue = #"{"id":"x","kind":"mint","mint_url":"https://mint.example","unit":"sat","state":{"type":"mint","state":"secrets_prepared"}}"#
+        let other = #"{"id":"y","kind":"send","mint_url":"https://other.example","unit":"sat","state":{"type":"send","state":"proofs_reserved"}}"#
+        XCTAssertNil(MintRestoreSafety.blocker(sagas: [issue, other], proofs: [], mintURL: mint))
+        XCTAssertEqual(MintRestoreSafety.blocker(sagas: [saga(tokenID, state: "token_created")], proofs: [ownProof], mintURL: mint)?.pendingEcash, [token])
+        // Anything not explained by the token itself keeps the generic block.
+        let stuck = MintRestoreSafety.blocker(sagas: [saga(tokenID, state: "token_created"), saga(stuckID, state: "proofs_reserved")], proofs: [ownProof], mintURL: mint)
+        XCTAssertEqual(stuck?.pendingEcash, [])
+        let reserved = MintRestoreSafety.ProofSnapshot(mintURL: mint, state: .reserved, usedByOperation: nil)
+        XCTAssertEqual(MintRestoreSafety.blocker(sagas: [saga(tokenID, state: "token_created")], proofs: [ownProof, reserved], mintURL: mint)?.pendingEcash, [])
+        let foreign = MintRestoreSafety.ProofSnapshot(mintURL: mint, state: .pendingSpent, usedByOperation: stuckID)
+        XCTAssertEqual(MintRestoreSafety.blocker(sagas: [saga(tokenID, state: "token_created")], proofs: [foreign], mintURL: mint)?.pendingEcash, [])
+        XCTAssertEqual(MintRestoreSafety.blocker(sagas: ["invalid"], proofs: [], mintURL: mint)?.pendingEcash, [])
+        // A reclaimed or claimed token's spent proofs keep their operation ID.
+        let spent = MintRestoreSafety.ProofSnapshot(mintURL: mint, state: .spent, usedByOperation: stuckID)
+        XCTAssertNil(MintRestoreSafety.blocker(sagas: [], proofs: [spent], mintURL: mint))
+    }
+
+    func testUnclaimedTokenDoesNotHoldAbandonedReservations() {
+        let mint = "https://mint.example"
+        XCTAssertFalse(AbandonedReservationRecovery.hasActivity(sagas: [saga(tokenID, state: "token_created")], mintURL: mint, unit: "sat"))
+        XCTAssertTrue(AbandonedReservationRecovery.hasActivity(sagas: [saga(stuckID, state: "proofs_reserved")], mintURL: mint, unit: "sat"))
+        let melt = #"{"id":"z","kind":"melt","mint_url":"https://mint.example","unit":"sat","state":{"type":"melt","state":"payment_pending"}}"#
+        XCTAssertTrue(AbandonedReservationRecovery.hasActivity(sagas: [melt], mintURL: mint, unit: "sat"))
+        XCTAssertFalse(AbandonedReservationRecovery.hasActivity(sagas: [melt], mintURL: mint, unit: "usd"))
+        XCTAssertTrue(AbandonedReservationRecovery.hasActivity(sagas: ["invalid"], mintURL: mint, unit: "sat"))
+    }
+
+    func testManagedTokenThatIsItselfStuckStaysUnverified() throws {
+        var targeted = account
+        targeted.operationIDs = [stuckID]
+        let result = try resolvePendingSendRecovery(
+            context: targeted, mintURL: account.mintURL,
+            sagaJSON: [saga(tokenID, state: "token_created"), saga(stuckID, state: "rolling_back")],
+            pendingIDs: [tokenID], transactions: [:]
+        )
+        XCTAssertEqual(result.outcome, .unverified)
+    }
+}
+
+/// The same guards against a real mint.
+@MainActor
+final class PendingGuardScopeLiveTests: PaymentFixtureTestCase {
+    private func inspector(_ wallet: Wallet, _ context: PendingSendRecovery) throws -> ([String]) async throws -> PendingSendRecovery {
+        let db = try database(of: wallet)
+        return { ids in
+            var current = context
+            current.operationIDs = ids
+            let pending = try await wallet.getPendingSends()
+            let sagas = try await db.getIncompleteSagas()
+            let transactions = try await wallet.listTransactions(direction: .outgoing)
+            return try resolvePendingSendRecovery(
+                context: current, mintURL: current.mintURL, sagaJSON: sagas, pendingIDs: pending,
+                transactions: Dictionary(transactions.map {
+                    ($0.id.hex, $0.status == .completed ? SendRecoveryTransactionStatus.completed
+                        : $0.status == .pending ? .pending : .failed)
+                }, uniquingKeysWith: { _, latest in latest }))
+        }
+    }
+
+    func testInterruptedSendDoesNotBlockTheNextSend() async throws {
+        let payer = try await makeWallet("controlled")
+        let recipient = try await makeWallet("controlled")
+        try await fund(payer, controlled: "controlled")
+        // Prepared and never confirmed, like an app killed mid-send.
+        _ = try await send(payer, amount: 30)
+        let context = PendingSendRecovery(mintURL: payer.mintUrl().url, unit: "sat")
+        let token = try await performRecoverableSend(
+            context: context, inspect: try inspector(payer, context),
+            recover: { _ = try await payer.recoverIncompleteSagas() },
+            send: { remember in
+                let prepared = try await self.send(payer, amount: 21)
+                remember(prepared.operationId())
+                return try await prepared.confirm(memo: nil)
+            })
+        let received = try await receive(recipient, token: token)
+        XCTAssertEqual(received, 21)
+        let remaining = try await balance(payer)
+        XCTAssertEqual(remaining, 79)
+    }
+
+    func testRestoreGuardNamesUnclaimedEcash() async throws {
+        let payer = try await makeWallet("controlled")
+        try await fund(payer, controlled: "controlled")
+        let prepared = try await send(payer, amount: 21)
+        let id = prepared.operationId()
+        _ = try await prepared.confirm(memo: nil)
+        let db = try database(of: payer)
+        do {
+            try await MintRestoreSafety.requireSafe(database: db, mintURL: payer.mintUrl().url)
+            XCTFail("An unclaimed token must still block restore")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("unclaimed ecash"), error.localizedDescription)
+            // Recover Deposit opens Pending Ecash on exactly that token.
+            let recovery = try XCTUnwrap((error as? MintRestoreBlocked)?.pendingEcashRecovery)
+            XCTAssertEqual(recovery.operationIDs, [id])
+            let inspected = try await inspector(payer, recovery)([id])
+            XCTAssertEqual(inspected.outcome, .pending)
+            XCTAssertEqual(inspected.sends.map(\.id), [id])
+        }
+    }
+
+    func testRestoreGuardKeepsInterruptedSendMessage() async throws {
+        let payer = try await makeWallet("controlled")
+        try await fund(payer, controlled: "controlled")
+        _ = try await send(payer, amount: 21)
+        let db = try database(of: payer)
+        do {
+            try await MintRestoreSafety.requireSafe(database: db, mintURL: payer.mintUrl().url)
+            XCTFail("An interrupted send must block restore")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("interrupted send"), error.localizedDescription)
+            XCTAssertNil((error as? MintRestoreBlocked)?.pendingEcashRecovery)
+        }
+    }
+
+    func testReclaimedTokenNoLongerBlocksRestore() async throws {
+        let payer = try await makeWallet("controlled")
+        try await fund(payer, controlled: "controlled")
+        let prepared = try await send(payer, amount: 21)
+        let id = prepared.operationId()
+        _ = try await prepared.confirm(memo: nil)
+        _ = try await payer.revokeSend(operationId: id)
+        let db = try database(of: payer)
+        try await MintRestoreSafety.requireSafe(database: db, mintURL: payer.mintUrl().url)
+    }
+
+    /// The add-mint and receive-retry restores must not reset an unclaimed
+    /// token's proofs: CDK's restore() upserts every proof it finds.
+    func testRestoreKeepsUnclaimedTokenPending() async throws {
+        let payer = try await makeWallet("controlled")
+        let recipient = try await makeWallet("controlled")
+        try await fund(payer, controlled: "controlled")
+        let prepared = try await send(payer, amount: 21)
+        let id = prepared.operationId()
+        let token = try await prepared.confirm(memo: nil)
+        // The path add-mint, the receive retry and Recover Deposit now share.
+        let db = try database(of: payer)
+        do {
+            try await MintRestoreSafety.restore(database: db, wallet: payer, mintURL: payer.mintUrl().url)
+            XCTFail("Restore must wait for the unclaimed token")
+        } catch let blocked as MintRestoreBlocked {
+            XCTAssertEqual(blocked.pendingEcash.map(\.operationID), [id])
+        }
+        _ = try await payer.recoverIncompleteSagas()
+        let pending = try await payer.getPendingSends()
+        XCTAssertEqual(pending, [id], "The unclaimed token must stay pending")
+        let available = try await balance(payer)
+        XCTAssertEqual(available, 79, "The sent amount must not come back as spendable balance")
+        let received = try await receive(recipient, token: token)
+        XCTAssertEqual(received, 21)
+    }
+}
+
+@MainActor
+final class PendingSendRecoveryReturnTests: XCTestCase {
+    private enum Fault: Error { case transport }
+    private let account = PendingSendRecovery(mintURL: "https://mint.example", unit: "sat")
+
+    func testOnlyAPreflightBlockLetsTheUserGoBackToTheirInput() async {
+        var blocked = account
+        blocked.outcome = .unverified
+        do {
+            let _: Int = try await performRecoverableSend(context: account, inspect: { _ in blocked }, recover: {},
+                                                         send: { _ in XCTFail("Must not prepare"); return 0 })
+        } catch let recovery as PendingSendRecovery {
+            XCTAssertTrue(recovery.preventedNewSend)
+        } catch { XCTFail("Unexpected error") }
+
+        var attempted = false
+        do {
+            let _: Int = try await performRecoverableSend(
+                context: account,
+                inspect: { ids in
+                    var value = self.account
+                    value.outcome = attempted ? .pending : .returned
+                    value.operationIDs = ids
+                    return value
+                },
+                recover: {},
+                send: { remember in remember("send-1"); attempted = true; throw Fault.transport })
+            XCTFail("Expected recovery")
+        } catch let recovery as PendingSendRecovery {
+            XCTAssertFalse(recovery.preventedNewSend, "An attempt's own pending ecash must close the flow")
+        } catch { XCTFail("Unexpected error") }
     }
 }

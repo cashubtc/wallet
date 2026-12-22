@@ -7,9 +7,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 class CustomPaymentMethodTest {
+    @get:Rule
+    val icu = IcuDatePatternsRule()
+
     private val branch = requireNotNull(PaymentMethodKind.fromRaw("branch"))
 
     @Test

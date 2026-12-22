@@ -225,6 +225,12 @@ class NPCService internal constructor(
         checkAndClaimPayments(prefetchedQuotes = null)
     }
 
+    /** The same check, returning when it ends, so pull to refresh can hold its spinner. */
+    suspend fun refreshPayments() {
+        checkAndClaimPayments()
+        paymentCheckJob?.join()
+    }
+
     private fun checkAndClaimPayments(prefetchedQuotes: List<NPCQuote>?) {
         if (paymentCheckJob?.isActive == true) return
         paymentCheckJob = scope.launch { checkAndClaimPaymentsNow(prefetchedQuotes) }

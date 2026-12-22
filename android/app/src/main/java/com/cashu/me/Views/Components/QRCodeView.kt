@@ -1,7 +1,5 @@
 package com.cashu.me.Views.Components
 
-import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,22 +7,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.text.font.FontWeight
+import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.TextButtonContext
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -35,6 +28,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.cashudevkit.Token as CdkToken
 import org.cashudevkit.TokenUrEncoder
+import androidx.compose.ui.keepScreenOn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 enum class QRSpeed(val label: String, val intervalMillis: Long) {
     Fast("F", 100),
@@ -76,10 +72,10 @@ fun QRCodeView(
     var speed by remember { mutableStateOf(QRSpeed.Fast) }
     var size by remember { mutableStateOf(QRSize.Large) }
     val isDirectlyStatic = staticOnly || content.length <= size.chunkSize
-    val staticBitmap = remember(content, isDirectlyStatic) {
-        if (isDirectlyStatic) runCatching { qrBitmap(content).asImageBitmap() }.getOrNull() else null
+    val staticSymbol = remember(content, isDirectlyStatic) {
+        if (isDirectlyStatic) runCatching { QrSymbol.encode(content) }.getOrNull() else null
     }
-    var animatedBitmap by remember(content) { mutableStateOf<ImageBitmap?>(null) }
+    var animatedSymbol by remember(content) { mutableStateOf<QrSymbol?>(null) }
     var animatedFailed by remember(content) { mutableStateOf(false) }
     var totalParts by remember(content) { mutableIntStateOf(1) }
 
@@ -94,44 +90,39 @@ fun QRCodeView(
         }
         totalParts = sequence.totalParts
         var currentFrame = sequence.firstFrame
-        val firstImage = withContext(Dispatchers.Default) {
-            runCatching { qrBitmap(currentFrame).asImageBitmap() }.getOrNull()
+        val firstSymbol = withContext(Dispatchers.Default) {
+            runCatching { QrSymbol.encode(currentFrame) }.getOrNull()
         }
-        animatedBitmap = firstImage
-        animatedFailed = firstImage == null
+        animatedSymbol = firstSymbol
+        animatedFailed = firstSymbol == null
         val encoder = sequence.encoder ?: return@LaunchedEffect
         while (true) {
             delay(speed.intervalMillis)
-            val nextImage = withContext(Dispatchers.Default) {
+            val nextSymbol = withContext(Dispatchers.Default) {
                 val nextFrame = runCatching { encoder.nextPart() }.getOrDefault(currentFrame)
                 currentFrame = nextFrame
-                runCatching { qrBitmap(nextFrame).asImageBitmap() }.getOrNull()
+                runCatching { QrSymbol.encode(nextFrame) }.getOrNull()
             }
-            if (nextImage != null) {
-                animatedBitmap = nextImage
+            if (nextSymbol != null) {
+                animatedSymbol = nextSymbol
             }
         }
     }
 
-    val imageBitmap = if (isDirectlyStatic) staticBitmap else animatedBitmap
-    val unavailable = if (isDirectlyStatic) staticBitmap == null else animatedFailed
+    val symbol = if (isDirectlyStatic) staticSymbol else animatedSymbol
+    val unavailable = if (isDirectlyStatic) staticSymbol == null else animatedFailed
     Column(
-        modifier = modifier,
+        // An animated QR takes several seconds of steady scanning, so the
+        // screen stays awake while one shows. Brightness is left alone.
+        modifier = modifier.then(if (totalParts > 1) Modifier.keepScreenOn() else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {
-            imageBitmap != null -> {
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = "QR code",
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                    // QR modules must stay on a hard black/white pixel grid.
-                    // Platform-dependent bitmap filtering introduces gray edge
-                    // pixels and can make both scanners and screenshot goldens
-                    // less reliable when the bitmap is scaled.
-                    filterQuality = FilterQuality.None,
-                )
+            symbol != null -> {
+                // Drawn as a vector path in the shared QR style, so the code is
+                // sharp at any size; see QrSymbolStyle.kt.
+                QrSymbolImage(symbol = symbol, modifier = Modifier.fillMaxWidth())
             }
             unavailable -> {
                 Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
@@ -165,12 +156,18 @@ private fun QRControlsRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = 2.dp),
     ) {
-        TextButton(onClick = onSpeedClick) {
-            Text("SPEED: ${speed.label}", fontWeight = FontWeight.Medium)
-        }
-        TextButton(onClick = onSizeClick) {
-            Text("SIZE: ${size.label}", fontWeight = FontWeight.Medium)
-        }
+        // Small toggles under the code: the shared compact text action, so
+        // they dim under the finger like every other text button.
+        GhostButton(
+            text = "SPEED: ${speed.label}",
+            onClick = onSpeedClick,
+            context = TextButtonContext.Compact,
+        )
+        GhostButton(
+            text = "SIZE: ${size.label}",
+            onClick = onSizeClick,
+            context = TextButtonContext.Compact,
+        )
     }
 }
 
@@ -210,19 +207,3 @@ internal fun qrBitMatrix(content: String): BitMatrix = QRCodeWriter().encode(
     0,
     mapOf(EncodeHintType.MARGIN to 1),
 )
-
-private fun qrBitmap(content: String): Bitmap {
-    val matrix = qrBitMatrix(content)
-    val width = matrix.width
-    val height = matrix.height
-    val pixels = IntArray(width * height)
-    for (y in 0 until height) {
-        val rowOffset = y * width
-        for (x in 0 until width) {
-            pixels[rowOffset + x] = if (matrix[x, y]) 0xff000000.toInt() else 0xffffffff.toInt()
-        }
-    }
-    return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-        setPixels(pixels, 0, width, 0, 0, width, height)
-    }
-}

@@ -62,8 +62,30 @@ data class WalletTransaction(
             }
         }
 
+    /**
+     * Sent ecash the user took back. CDK closes a reclaimed send as failed, but
+     * nothing failed: the ecash is back in the wallet, so it reads as
+     * reclaimed, the word the Pending Ecash screen uses, and shows no X.
+     */
+    val isReclaimedEcash: Boolean
+        get() = transfer == null && kind == TransactionKind.Ecash &&
+            type == TransactionType.Outgoing && status == TransactionStatus.Failed
+
+    /** An outgoing Lightning payment the mint hasn't settled yet; not paid until it settles. */
+    val isPendingLightningPayment: Boolean
+        get() = transfer == null && kind == TransactionKind.Lightning &&
+            type == TransactionType.Outgoing && status == TransactionStatus.Pending
+
+    /** Failed in a way to show as a failure (the row's X, the receipt's red glyph). A reclaimed send is not one. */
+    val showsFailure: Boolean
+        get() = status == TransactionStatus.Failed && !isReclaimedEcash
+
     val displayStatusText: String
-        get() = if (status == TransactionStatus.Pending) statusNote ?: status.displayText else status.displayText
+        get() = when {
+            isReclaimedEcash -> "Reclaimed"
+            status == TransactionStatus.Pending -> statusNote ?: status.displayText
+            else -> status.displayText
+        }
 
     /** Bitcoin has arrived, but the mint has not issued its ecash yet. */
     val isPendingOnchainDeposit: Boolean

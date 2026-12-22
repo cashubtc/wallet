@@ -73,6 +73,7 @@ private struct CurrencyAvatar: View {
 /// `CashuRequestMintPickerSheet`.
 struct CurrencyPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
 
@@ -146,7 +147,10 @@ struct CurrencyPickerSheet: View {
     // MARK: - Price footer
 
     private var priceFooter: some View {
-        HStack(spacing: 12) {
+        // At the accessibility sizes "Updated" moves under the price, so the
+        // price keeps the row's width and is never split across lines.
+        let stacksUpdated = dynamicTypeSize.isAccessibilitySize
+        return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("BTC Price")
                     .font(.caption)
@@ -160,30 +164,47 @@ struct CurrencyPickerSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                if stacksUpdated { updatedText }
             }
+            .layoutPriority(1)
 
             Spacer()
 
-            if let lastUpdated = priceService.lastUpdated, priceService.btcPriceUSD > 0 {
-                Text("Updated \(relativeTime(lastUpdated))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            if !stacksUpdated { updatedText }
 
             Button(action: { Task { await priceService.fetchPrice() } }) {
-                if priceService.isFetching {
-                    ProgressView()
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .foregroundStyle(Color.accentColor)
+                // The spinner and the glyph share one fixed box, so the
+                // "Updated" text beside it holds still while a fetch runs.
+                ZStack {
+                    if priceService.isFetching {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(Color.accentColor)
+                    }
                 }
+                .frame(width: 24, height: 24)
+                // Padding expands the hit area to 44pt; the negative padding
+                // outside the button keeps the price bar's height.
+                .padding(10)
+                .contentShape(Rectangle())
             }
+            .padding(-10)
             .disabled(priceService.isFetching)
             .accessibilityLabel("Refresh price")
         }
         .padding(.horizontal)
         .padding(.vertical, 12)
         .background(.bar)
+    }
+
+    @ViewBuilder
+    private var updatedText: some View {
+        if let lastUpdated = priceService.lastUpdated, priceService.btcPriceUSD > 0 {
+            Text("Updated \(relativeTime(lastUpdated))")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
     }
 
     // MARK: - Selection
@@ -228,6 +249,11 @@ struct CurrencyPickerSheet: View {
     private func relativeTime(_ date: Date) -> String {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: date, relativeTo: Date())
+        // A price fetched this instant read "Updated in 0s": zero counts as the
+        // future, and the fetch can stamp a few milliseconds ahead. Named style
+        // says "now" there.
+        formatter.dateTimeStyle = .named
+        let now = Date()
+        return formatter.localizedString(for: min(date, now), relativeTo: now)
     }
 }

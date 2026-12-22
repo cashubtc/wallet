@@ -12,6 +12,10 @@ struct RecoverDepositView: View {
     @State private var showMintPicker = false
     @State private var working = false
     @State private var error: String?
+    /// Set when unclaimed ecash at the mint is what stopped the recovery.
+    @State private var pendingEcash: PendingSendRecovery?
+    @State private var showPendingEcash = false
+    @State private var isRecoveringSend = false
     @State private var result: DepositRecoveryResult?
     @State private var confirmation: RecoveryConfirmation?
     @FocusState private var focusedField: Field?
@@ -78,7 +82,7 @@ struct RecoverDepositView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Options").foregroundStyle(.primary)
-                            Text("\(method.friendlyTitle) · \(unitLabel)")
+                            Text("\(method.friendlyTitle), \(unitLabel)")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
@@ -117,15 +121,9 @@ struct RecoverDepositView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(working)
-                }
-
-                if let error {
-                    InlineNotice(message: error, severity: .error).padding(.top, 12)
-                }
-                if let result {
-                    InlineNotice(message: result.message, severity: result.status == .recovered ? .success : .info)
-                        .accessibilityIdentifier("depositRecoveryResult")
-                        .padding(.top, 12)
+                    // Recover deposit rises into this space as Options closes;
+                    // the closing menus stop taking touches so the tap reaches it.
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
                 }
 
                 Button(action: recovered ? { dismiss() } : requestRecovery) {
@@ -136,6 +134,26 @@ struct RecoverDepositView: View {
                 .accessibilityLabel(working ? "Recovering deposit" : recovered ? "Done" : "Recover deposit")
                 .accessibilityIdentifier("recoverDepositButton")
                 .padding(.top, 20)
+
+                // The answer to the tap sits under the button, so arriving it
+                // moves nothing the finger is on.
+                if let error {
+                    // Waiting on the user's own unclaimed ecash is a caution, not a failure.
+                    InlineNotice(message: error, severity: pendingEcash == nil ? .error : .caution).padding(.top, 12)
+                }
+                if pendingEcash != nil {
+                    // The way out of the block above: reclaim or check the
+                    // token, then recover the deposit again.
+                    Button("Manage pending ecash") { showPendingEcash = true }
+                        .flatSheetSecondaryButton()
+                        .accessibilityIdentifier("recoverDepositManagePendingEcash")
+                        .padding(.top, 8)
+                }
+                if let result {
+                    InlineNotice(message: result.message, severity: result.status == .recovered ? .success : .info)
+                        .accessibilityIdentifier("depositRecoveryResult")
+                        .padding(.top, 12)
+                }
 
                 if !recovered {
                     Text("Uses this wallet's seed phrase.")
@@ -157,7 +175,28 @@ struct RecoverDepositView: View {
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: [mintURL, quoteID, method.rawValue, unit, String(searchLimit)]) {
             error = nil
+            pendingEcash = nil
             result = nil
+        }
+        .sheet(isPresented: $showPendingEcash) {
+            if let pendingEcash {
+                NavigationStack {
+                    PendingSendRecoveryView(
+                        recovery: pendingEcash,
+                        onDone: { closePendingEcash() },
+                        onWorkingChanged: { isRecoveringSend = $0 }
+                    )
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbarBackground(.hidden, for: .navigationBar)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            SheetCloseButton { closePendingEcash() }
+                                .disabled(isRecoveringSend)
+                        }
+                    }
+                }
+                .canvasSheetBackground()
+            }
         }
         .backdropSheet(isPresented: $showMintPicker) {
             MintPickerSheet(
@@ -206,9 +245,17 @@ struct RecoverDepositView: View {
         .contentShape(Rectangle())
     }
 
+    /// Back on this screen the block may be gone, so its notice goes too.
+    private func closePendingEcash() {
+        showPendingEcash = false
+        error = nil
+        pendingEcash = nil
+    }
+
     private func requestRecovery() {
         focusedField = nil
         error = nil
+        pendingEcash = nil
         result = nil
         do {
             let request = try DepositRecoveryRequest(mintURL: mintURL, quoteID: quoteID,
@@ -224,6 +271,10 @@ struct RecoverDepositView: View {
             defer { working = false }
             do { result = try await walletManager.recoverDeposit(request) }
             catch let error as DepositRecoveryError { self.error = error.localizedDescription }
+            catch let blocked as MintRestoreBlocked {
+                self.error = blocked.localizedDescription
+                pendingEcash = blocked.pendingEcashRecovery
+            }
             catch { self.error = "Recovery failed. Check the deposit details and try again." }
         }
     }

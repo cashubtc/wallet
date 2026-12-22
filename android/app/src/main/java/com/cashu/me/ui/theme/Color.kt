@@ -120,13 +120,30 @@ data class CashuColors(
     // state hues remain fills, never normal-size text or meaningful line icons.
     val onPendingContainer: Color,
     val onReceivedContainer: Color,
+    // A caution said in words with no glyph: the note under an amount, a note
+    // after detail rows, a mint's problem on Transfer. Never red, and never a
+    // custom amber: no orange is both native and legible as text on white, so
+    // light mode writes it in the plain ink (as iOS does) and leaves the orange
+    // to the glyphs. Dark mode carries systemOrange itself.
+    val cautionText: Color,
     val canvasDivider: Color,
+    // The hairline between rows in a DetailRowGroup, as iOS draws
+    // `Color(.separator)` between its grouped rows. See-through ink, so the
+    // one colour reads on the box's canvas fill and on its sheet fill alike,
+    // where `outlineVariant` all but vanishes on the lighter grey.
+    val detailRowDivider: Color,
     val compactSheetContainer: Color,
     // The dim behind a bottom sheet; every `ModalBottomSheet` passes it as
     // `scrimColor`. Material's default is black at 32% in both themes, which
     // turns the white canvas a heavy grey. Light mode uses the 20% that iOS
     // dims its sheets by, so the two apps match. Dark keeps Material's 32%.
     val sheetScrim: Color,
+    // The floating tab bar, drawn as the iPhone's is (iOS 26 `TabView`) but
+    // flat: a filled capsule, a faint edge, and the chosen tab on a grey pill.
+    // Values measured from the iPhone's bar, as felt's Android bar uses them.
+    val tabBarFill: Color,
+    val tabBarEdge: Color,
+    val tabBarSelection: Color,
 )
 
 internal val LightCashuColors = CashuColors(
@@ -139,9 +156,14 @@ internal val LightCashuColors = CashuColors(
     // on the container above).
     onPendingContainer = Color(0xFF96500A),
     onReceivedContainer = Color(0xFF0B5227),
+    cautionText = LightInkColorScheme.onSurface,
     canvasDivider = Color(0xFFEBEBEB),
+    detailRowDivider = Color.Black.copy(alpha = 0.20f),
     compactSheetContainer = Color(0xFFF7F7F7),
     sheetScrim = Color.Black.copy(alpha = 0.20f),
+    tabBarFill = Color(0xFFFCFCFC),
+    tabBarEdge = Color.Black.copy(alpha = 0.12f),
+    tabBarSelection = Color(0xFFE8E8E8),
 )
 
 internal val DarkCashuColors = CashuColors(
@@ -154,9 +176,15 @@ internal val DarkCashuColors = CashuColors(
     // (#FFDCB0) it used to be.
     onPendingContainer = Color(0xFFFF9F0A),
     onReceivedContainer = Color(0xFFB7F0C8),
+    // systemOrange, 10.2:1 on the canvas.
+    cautionText = Color(0xFFFF9F0A),
     canvasDivider = Color(0xFF262626),
+    detailRowDivider = Color.White.copy(alpha = 0.15f),
     compactSheetContainer = Color(0xFF141414),
     sheetScrim = Color.Black.copy(alpha = 0.32f),
+    tabBarFill = Color(0xFF1C1C1E),
+    tabBarEdge = Color.White.copy(alpha = 0.12f),
+    tabBarSelection = Color.White.copy(alpha = 0.14f),
 )
 
 val LocalCashuColors = compositionLocalOf { LightCashuColors }

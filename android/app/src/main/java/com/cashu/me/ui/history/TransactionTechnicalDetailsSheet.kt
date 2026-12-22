@@ -1,6 +1,5 @@
 package com.cashu.me.ui.history
 
-import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,24 +10,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
+import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.TechnicalDetailSection
 import com.cashu.me.Core.TransactionTechnicalDetails
 import com.cashu.me.Models.CashuRequest
@@ -36,18 +32,22 @@ import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.CashuModalBottomSheet
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.InspectorRowStyle
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.SheetHeader
+import com.cashu.me.ui.components.detailGroupWidth
 import com.cashu.me.ui.components.openInBrowser
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
+import com.cashu.me.ui.components.rememberCopyAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * The identifiers behind a receipt, for support and debugging. Opened from the
@@ -64,8 +64,9 @@ fun TransactionTechnicalDetailsSheet(
 ) {
     val walletState by walletManager.state.collectAsState()
     val current = walletState.transactions.firstOrNull { it.id == transaction.id } ?: transaction
-    var sections by remember(current) { mutableStateOf(TransactionTechnicalDetails.sections(current)) }
-    LaunchedEffect(current) {
+    val uses24HourClock = DateDisplay.systemUses24HourClock
+    var sections by remember(current, uses24HourClock) { mutableStateOf(TransactionTechnicalDetails.sections(current)) }
+    LaunchedEffect(current, uses24HourClock) {
         sections = walletManager.transactionTechnicalDetails(current)
     }
     TechnicalDetailsContent(sections, TransactionTechnicalDetails.explorerUrl(current, sections), walletManager, onDismissRequest)
@@ -97,9 +98,8 @@ private fun TechnicalDetailsContent(
     testTag: String = UiTestTags.TransactionDetailsSheet,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboard.current
+    val copyAction = rememberCopyAction()
     val scope = rememberCoroutineScope()
-    val confirmationToastController = LocalConfirmationToastController.current
     var selectedPayment by remember { mutableStateOf<WalletTransaction?>(null) }
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -107,10 +107,7 @@ private fun TechnicalDetailsContent(
     )
 
     fun copy(label: String, value: String, confirmation: String) {
-        scope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, value)))
-            confirmationToastController?.show(confirmation)
-        }
+        copyAction.copy(value, confirmation, label = label)
     }
 
     CashuModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState) {
@@ -126,46 +123,51 @@ private fun TechnicalDetailsContent(
         ) {
             SheetHeader(title = "Details")
             sections.forEachIndexed { index, section ->
-                Column(modifier = Modifier.fillMaxWidth()) {
+                // Each section's rows in one box, in the sheet's 16dp margins,
+                // its header's words lined up with the row text in it.
+                Column(modifier = Modifier.detailGroupWidth()) {
                     SectionHeader(
                         text = section.title,
-                        contentPadding = PaddingValues(
-                            start = CashuTheme.spacing.comfortable,
-                            end = CashuTheme.spacing.comfortable,
-                            bottom = CashuTheme.spacing.snug,
-                        ),
+                        contentPadding = SectionHeaderPadding,
                     )
-                    section.rows.forEach { row ->
-                        InspectorRow(
-                            style = InspectorRowStyle.History,
-                            label = row.label,
-                            value = row.value,
-                            valueMonospaced = row.copyable && row.label != "Mint",
-                            onClick = if (row.copyable) {
-                                {
-                                    copy(row.label, row.fullValue, TransactionTechnicalDetails.copyConfirmation(row.label))
-                                }
-                            } else null,
-                            trailingIcon = if (row.copyable) Icons.Outlined.ContentCopy else null,
-                        )
-                    }
-                    if (index == sections.lastIndex && explorerUrl != null) {
-                        ExplorerLinkRow(
-                            onClick = { context.openInBrowser(explorerUrl) },
-                            style = InspectorRowStyle.History,
-                        )
+                    DetailRowGroup {
+                        section.rows.forEach { row ->
+                            InspectorRow(
+                                style = InspectorRowStyle.History,
+                                label = row.label,
+                                value = row.value,
+                                valueMonospaced = row.copyable && row.label != "Mint",
+                                onClick = if (row.copyable) {
+                                    {
+                                        copy(row.label, row.fullValue, TransactionTechnicalDetails.copyConfirmation(row.label))
+                                    }
+                                } else null,
+                                trailingIcon = if (row.copyable) Icons.Outlined.ContentCopy else null,
+                            )
+                        }
+                        if (index == sections.lastIndex && explorerUrl != null) {
+                            ExplorerLinkRow(
+                                onClick = { context.openInBrowser(explorerUrl) },
+                                style = InspectorRowStyle.History,
+                            )
+                        }
                     }
                 }
             }
             if (payments.isNotEmpty()) {
-                Column {
-                    SectionHeader(text = "Payment details")
-                    payments.forEach { (number, payment) ->
-                        DisclosureRow(
-                            label = "Payment $number",
-                            onClick = { selectedPayment = payment },
-                            modifier = Modifier.testTag("cashu.history.details.payment.${payment.id}"),
-                        )
+                Column(modifier = Modifier.detailGroupWidth()) {
+                    SectionHeader(
+                        text = "Payment details",
+                        contentPadding = SectionHeaderPadding,
+                    )
+                    DetailRowGroup {
+                        payments.forEach { (number, payment) ->
+                            DisclosureRow(
+                                label = "Payment $number",
+                                onClick = { selectedPayment = payment },
+                                modifier = Modifier.testTag("cashu.history.details.payment.${payment.id}"),
+                            )
+                        }
                     }
                 }
             }
@@ -181,7 +183,11 @@ private fun TechnicalDetailsContent(
                 PrimaryButton(
                     "Done",
                     onClick = {
-                        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismissRequest() }
+                        // A sheet caught by the finger on its way down stays
+                        // open: the interrupted hide is not a dismissal.
+                        scope.launch { sheetState.hide() }.invokeOnCompletion {
+                            if (!sheetState.isVisible) onDismissRequest()
+                        }
                     },
                 )
             }
@@ -191,3 +197,6 @@ private fun TechnicalDetailsContent(
         TransactionTechnicalDetailsSheet(payment, walletManager, onDismissRequest = { selectedPayment = null })
     }
 }
+
+/** A section's header over its box: its words where the rows' words start. */
+private val SectionHeaderPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp)

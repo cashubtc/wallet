@@ -14,10 +14,14 @@ class SettingsManager: ObservableObject {
     private var pendingLegacyP2PKSecrets: [UUID: String]
     private var suppressPaymentRequestSideEffects = false
     
+    /// USD and EUR first, then alphabetical. Every code here must be one the
+    /// price source (Coinbase's spot price endpoint) answers.
     static let supportedFiatCurrencies: [String] = [
-        "USD", "EUR", "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "GBP",
-        "HKD", "HUF", "ILS", "INR", "JPY", "KRW", "MXN", "NZD", "NOK", "PLN",
-        "RUB", "SEK", "SGD", "THB", "TRY", "ZAR"
+        "USD", "EUR", "AED", "ARS", "AUD", "BRL", "CAD", "CHF", "CLP", "CNY",
+        "COP", "CZK", "DKK", "EGP", "GBP", "HKD", "HUF", "IDR", "ILS", "INR",
+        "JPY", "KES", "KRW", "MXN", "MYR", "NGN", "NZD", "NOK", "PEN", "PHP",
+        "PKR", "PLN", "RON", "RUB", "SAR", "SEK", "SGD", "THB", "TRY", "TWD",
+        "UAH", "VND", "ZAR"
     ]
 
     static let defaultNostrRelays: [String] = [
@@ -223,8 +227,10 @@ class SettingsManager: ObservableObject {
         if !priceService.isEnabled, priceService.currencyCode != bitcoinPriceCurrency {
             priceService.currencyCode = bitcoinPriceCurrency
         }
-        if !showFiatBalance, priceService.isEnabled {
-            priceService.isEnabled = false
+        // The currency setting is the one source of truth for whether fiat
+        // shows; the price service follows it both ways.
+        if priceService.isEnabled != showFiatBalance {
+            priceService.isEnabled = showFiatBalance
         }
     }
 

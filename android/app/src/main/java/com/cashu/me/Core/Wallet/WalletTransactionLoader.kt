@@ -13,6 +13,9 @@ import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.Models.ownedMintQuoteIds
 import com.cashu.me.Models.restoringDescription
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 internal data class WalletTransactionLoadResult(
     val transactions: List<WalletTransaction>,
@@ -59,6 +62,7 @@ internal class WalletTransactionLoader(
         mints: List<MintInfo>,
         includeRemoteObservations: Boolean = true,
         observingQuoteId: String? = null,
+        precomputedObservations: Map<String, OnchainPaymentObservation> = emptyMap(),
     ): WalletTransactionLoadResult {
         val trackedMintUrls = mints.map { it.url }.toSet()
         val savedTokens = walletStore.loadSavedTokens()
@@ -158,31 +162,16 @@ internal class WalletTransactionLoader(
         // Observe addresses before building rows: amountless quotes have no
         // paid amount until the mint's confirmation threshold is reached.
         val observations = mutableMapOf<String, OnchainPaymentObservation>()
-        for (quote in unissuedMintQuotes) {
-            if (!includeRemoteObservations ||
-                (observingQuoteId != null && observingQuoteId != quote.id) ||
-                quote.paymentMethod != PaymentMethodKind.Onchain ||
-                trackedMintUrls.none { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it, quote.mintUrl.orEmpty()) } ||
-                quote.id in quoteIdsWithTransactions
-            ) continue
-            val createdAt = if (quote.updatedAtEpochSeconds > 0) {
-                quote.updatedAtEpochSeconds * 1000
-            } else {
-                mintQuoteTimestamps.getOrPut(quote.id) { System.currentTimeMillis() }
-            }
-            val observation = observeOnchainPayment(
-                quote.request,
-                quote.mintUrl,
-                1,
-                createdAt,
+        observations.putAll(precomputedObservations)
+        if (includeRemoteObservations) {
+            val fetched = observeOnchainQuotes(
+                quotes = unissuedMintQuotes,
+                trackedMintUrls = trackedMintUrls,
+                quoteIdsWithTransactions = quoteIdsWithTransactions,
+                mintQuoteTimestamps = mintQuoteTimestamps,
+                observingQuoteId = observingQuoteId,
             )
-            if (observation != null) {
-                observations[quote.id] = observation
-                val preimages = walletStore.loadPaymentPreimages()
-                if (preimages[quote.id] != observation.txid) {
-                    walletStore.savePaymentPreimages(preimages + (quote.id to observation.txid))
-                }
-            }
+            observations.putAll(fetched)
         }
         val pendingQuoteTransactions = pendingMintQuoteTransactions(
             quotes = unissuedMintQuotes,
@@ -221,6 +210,88 @@ internal class WalletTransactionLoader(
             transactions = foldingTransfers(merged, transfers, mints),
             pendingReceiveTokens = pendingReceiveTokens,
         )
+    }
+
+    /**
+     * Observe unissued on-chain deposit quotes concurrently without blocking
+     * local SQLite history reads behind block-explorer HTTP timeouts.
+     */
+    suspend fun observeUnissuedOnchainDeposits(
+        mints: List<MintInfo>,
+        observingQuoteId: String? = null,
+    ): Map<String, OnchainPaymentObservation> {
+        val trackedMintUrls = mints.map { it.url }.toSet()
+        if (trackedMintUrls.isEmpty()) return emptyMap()
+        val quoteRead = runCatching { gateway.listUnissuedMintQuotes() }
+        quoteRead.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+        val transferQuoteIds = walletStore.loadMintTransfers().ownedMintQuoteIds
+        val unissuedMintQuotes = quoteRead.getOrDefault(emptyList()).filterNot { it.id in transferQuoteIds }
+        if (unissuedMintQuotes.isEmpty()) return emptyMap()
+        val quoteIdsWithTransactions = walletStore.loadTransactions()
+            .filter { !it.isPendingReceiveToken && it.id != it.quoteId }
+            .mapNotNull { it.quoteId }
+            .toSet()
+        val mintQuoteTimestamps = walletStore.loadMintQuoteTimestamps().toMutableMap()
+        return observeOnchainQuotes(
+            quotes = unissuedMintQuotes,
+            trackedMintUrls = trackedMintUrls,
+            quoteIdsWithTransactions = quoteIdsWithTransactions,
+            mintQuoteTimestamps = mintQuoteTimestamps,
+            observingQuoteId = observingQuoteId,
+        )
+    }
+
+    private suspend fun observeOnchainQuotes(
+        quotes: List<MintQuoteInfo>,
+        trackedMintUrls: Set<String>,
+        quoteIdsWithTransactions: Set<String>,
+        mintQuoteTimestamps: MutableMap<String, Long>,
+        observingQuoteId: String?,
+    ): Map<String, OnchainPaymentObservation> {
+        val candidates = quotes.mapNotNull { quote ->
+            if ((observingQuoteId != null && observingQuoteId != quote.id) ||
+                quote.paymentMethod != PaymentMethodKind.Onchain ||
+                trackedMintUrls.none { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it, quote.mintUrl.orEmpty()) } ||
+                quote.id in quoteIdsWithTransactions
+            ) {
+                return@mapNotNull null
+            }
+            val createdAt = if (quote.updatedAtEpochSeconds > 0) {
+                quote.updatedAtEpochSeconds * 1000
+            } else {
+                mintQuoteTimestamps.getOrPut(quote.id) { System.currentTimeMillis() }
+            }
+            quote to createdAt
+        }
+        if (candidates.isEmpty()) return emptyMap()
+
+        val observed = coroutineScope {
+            candidates.map { (quote, createdAt) ->
+                async {
+                    val observation = observeOnchainPayment(
+                        quote.request,
+                        quote.mintUrl,
+                        1,
+                        createdAt,
+                    )
+                    observation?.let { quote.id to it }
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+        if (observed.isNotEmpty()) {
+            val preimages = walletStore.loadPaymentPreimages().toMutableMap()
+            var dirty = false
+            observed.forEach { (quoteId, observation) ->
+                if (preimages[quoteId] != observation.txid) {
+                    preimages[quoteId] = observation.txid
+                    dirty = true
+                }
+            }
+            if (dirty) {
+                walletStore.savePaymentPreimages(preimages)
+            }
+        }
+        return observed
     }
 
     /** The cached history as [load] would show it, before the wallet runtime is up. */

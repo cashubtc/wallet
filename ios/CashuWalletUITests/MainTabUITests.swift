@@ -34,6 +34,26 @@ final class MainTabUITests: UITestBase {
         wait(for: [shown], timeout: 5)
     }
 
+    /// Side by side at an accessibility size, each half-width button broke its
+    /// word across lines ("Re-ceiv-e"). The pair stacks there instead.
+    func testHomeActionsStackAtAccessibilitySizes() {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        waitForMainTab()
+        let receive = app.buttons["wallet-action-receive"]
+        let send = app.buttons["wallet-action-send"]
+        XCTAssertTrue(receive.waitForExistence(timeout: 10))
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(send.frame.minY, receive.frame.maxY - 1, "Send should sit below Receive")
+        XCTAssertEqual(receive.frame.width, send.frame.width, accuracy: 1)
+        XCTAssertGreaterThan(receive.frame.width, app.frame.width * 0.75, "Each action should take the row's full width")
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "home-actions-large-text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testWalletNoMintEmptyStateOpensConnectMintPicker() throws {
         waitForMainTab()
 
@@ -189,6 +209,9 @@ final class ActivityDetailUITests: XCTestCase {
         let completed = app.buttons["sent-lightning"]
         XCTAssertTrue(failed.waitForExistence(timeout: 10))
         XCTAssertTrue(failed.label.contains("failed"))
+        // A failed payment is titled as one, never "Lightning paid".
+        XCTAssertTrue(failed.label.hasPrefix("Payment failed"))
+        XCTAssertFalse(failed.label.contains("Lightning paid"))
         XCTAssertTrue(completed.label.contains("completed"))
         // The leading X carries failure styling; there is no third visible status line.
         XCTAssertFalse(app.staticTexts["Failed"].exists)
@@ -372,6 +395,65 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["awaiting-mint-viewed-history"].waitForExistence(timeout: 5))
     }
 
+    func testReturnedFundsPaymentShowsFailedFaceWithRetryAndDone() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "payment-failed", "CI_INTEGRATION_TEST": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        // A failure, not a wait: the funds are back, and the face says so.
+        XCTAssertTrue(app.staticTexts["Payment Failed"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Waiting for Mint"].exists)
+        XCTAssertTrue(app.staticTexts[
+            "The payment didn't go through, and your funds are back in your wallet."
+        ].exists)
+        // Retrying and leaving are both offered.
+        let tryAgain = app.buttons["Try Again"]
+        let done = app.buttons["Done"]
+        XCTAssertTrue(tryAgain.exists)
+        XCTAssertTrue(done.exists)
+        XCTAssertFalse(app.buttons["View in History"].exists)
+        XCTAssertLessThan(tryAgain.frame.minY, done.frame.minY)
+
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "payment-failed-funds-returned"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        done.tap()
+        XCTAssertTrue(app.staticTexts["Tapped Done"].waitForExistence(timeout: 5))
+        tryAgain.tap()
+        XCTAssertTrue(app.staticTexts["Tapped Try Again"].waitForExistence(timeout: 5))
+    }
+
+    func testOpeningQRSheets() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "activity", "CI_INTEGRATION_TEST": "1",
+                                 "UITEST_RECEIVE_QUOTE": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        for id in ["pending-ecash", "unfunded-bitcoin"] {
+            let row = app.buttons[id]
+            XCTAssertTrue(row.waitUntilEnabledAndHittable(timeout: 10))
+            row.tap()
+            let copy = app.buttons[id == "pending-ecash" ? "Copy token" : "Copy Address"]
+            XCTAssertTrue(copy.waitUntilEnabledAndHittable(timeout: 5))
+            if id == "pending-ecash" {
+                XCTAssertTrue(app.buttons["cashu.history.manage-pending-send"].exists)
+                XCTAssertTrue(app.buttons["Share"].isHittable)
+                XCTAssertTrue(app.descendants(matching: .any)["cashu.history.payment-code"].firstMatch.exists)
+            } else {
+                XCTAssertTrue(app.buttons["Address"].isHittable)
+            }
+            dismissReceipt(in: app)
+        }
+    }
+
     func testDepositReceiptKeepsItsQROnlyUntilMoneyIsSeen() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -424,11 +506,19 @@ final class ActivityDetailUITests: XCTestCase {
             XCTAssertTrue(row.waitUntilEnabledAndHittable(timeout: 5))
             row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let isRequest = id == "reusable-invoice" || id.hasPrefix("cashu-request")
-            XCTAssertTrue(app.staticTexts[isRequest ? "Created" : "Status"].waitForExistence(timeout: 5))
+            if isRequest {
+                // Requests list their facts as grouped rows and end with Request details.
+                XCTAssertTrue(app.buttons["cashu.history.details"].waitForExistence(timeout: 5))
+                XCTAssertFalse(app.staticTexts["Created"].exists)
+            } else {
+                XCTAssertTrue(app.staticTexts["Status"].waitForExistence(timeout: 5))
+            }
             if !isRequest { XCTAssertTrue(app.staticTexts["Date"].exists) }
             if id.hasPrefix("cashu-request") {
                 XCTAssertTrue(app.buttons["New Request"].isHittable)
-                XCTAssertTrue(app.buttons["Amount"].isHittable)
+                // The fixtures ask for any amount, so the row reads as its action.
+                XCTAssertTrue(app.buttons["Set an amount"].isHittable)
+                XCTAssertFalse(app.staticTexts["Any amount"].exists)
             }
             if id == "reusable-invoice" || id == "cashu-request-received" || id == "cashu-request-usd" {
                 let total = app.descendants(matching: .any).matching(identifier: "Total received").firstMatch
@@ -442,7 +532,7 @@ final class ActivityDetailUITests: XCTestCase {
             if ["paid-lightning", "sent-lightning", "received-ecash", "received-bitcoin"].contains(id) {
                 XCTAssertTrue(app.images["Completed"].exists)
             }
-            XCTAssertTrue(app.staticTexts["Mint"].exists)
+            XCTAssertTrue(app.descendants(matching: .any)["Mint"].firstMatch.exists)
             XCTAssertFalse(app.buttons["Close"].exists)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = id
@@ -684,12 +774,33 @@ final class MintTransferUITests: XCTestCase {
         XCTAssertTrue(proceed.isHittable)
         capture(app, "transfer-large-text")
     }
+
+    /// At the largest text size the pad once grew to fill a 4.7-inch screen,
+    /// leaving the amount being typed no room between the title and the keys.
+    func testLargestTextKeepsTheTypedAmountInView() {
+        continueAfterFailure = false
+        let app = launch(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        defer { app.terminate() }
+
+        let one = app.buttons["1"]
+        XCTAssertTrue(one.waitForExistence(timeout: 10))
+        one.tap()
+        let amount = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "1 sat")).firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), "The typed amount should be on screen")
+        let title = app.navigationBars["Transfer"]
+        XCTAssertGreaterThanOrEqual(amount.frame.minY, title.frame.maxY - 1, "The amount must not sit under the title")
+        // A few points of the line's leading may tuck under the pad's edge.
+        XCTAssertLessThanOrEqual(amount.frame.maxY, one.frame.minY + 8, "The amount must not sit under the keys")
+        capture(app, "transfer-largest-text")
+    }
 }
 
 
 final class ReceivePasteUITests: UITestBase {
     override var launchMode: LaunchMode { .seededWalletWithMint }
 
+    /// Paste stays in its place with an empty clipboard, and a tap on it
+    /// pastes nothing.
     func testPasteRemainsAvailableWithEmptyClipboard() {
         waitForMainTab()
         UIPasteboard.general.items = []

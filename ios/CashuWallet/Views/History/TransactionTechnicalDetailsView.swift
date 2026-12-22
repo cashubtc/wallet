@@ -66,47 +66,45 @@ private struct TechnicalDetailsContent: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
+                    // One box per section, its header above it, as Settings
+                    // groups its rows.
                     ForEach(details.sections) { section in
                         VStack(alignment: .leading, spacing: 0) {
-                            SectionHeader(title: section.title)
-                                .padding(.horizontal, 4)
-                                .padding(.bottom, 8)
-                                .accessibilityAddTraits(.isHeader)
-                            ForEach(section.rows) { row in
-                                TechnicalDetailRow(row: row)
-                            }
-                            if section.id == details.sections.last?.id, let explorerURL = details.explorerURL {
-                                explorerLinkRow(url: explorerURL)
+                            sectionHeader(section.title)
+                            DetailRowGroup {
+                                ForEach(section.rows) { row in
+                                    TechnicalDetailRow(row: row)
+                                }
+                                if section.id == details.sections.last?.id, let explorerURL = details.explorerURL {
+                                    explorerLinkRow(url: explorerURL)
+                                }
                             }
                         }
                     }
 
                     if !payments.isEmpty {
-                        VStack(spacing: 0) {
-                            SectionHeader(title: "Payment details")
-                                .padding(.horizontal, 4)
-                                .padding(.bottom, 8)
-                                .accessibilityAddTraits(.isHeader)
-                            ForEach(payments) { payment in
-                                Button { selectedPayment = payment.transaction } label: {
-                                    HStack {
-                                        Text("Payment \(payment.number)").foregroundStyle(.secondary)
-                                        Spacer()
-                                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                        VStack(alignment: .leading, spacing: 0) {
+                            sectionHeader("Payment details")
+                            DetailRowGroup {
+                                ForEach(payments) { payment in
+                                    Button { selectedPayment = payment.transaction } label: {
+                                        HStack {
+                                            Text("Payment \(payment.number)").foregroundStyle(.secondary)
+                                            Spacer()
+                                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                                        }
+                                        .paymentDetailRow(isInteractive: true)
+                                        .contentShape(Rectangle())
                                     }
-                                    .paymentDetailRow(layout: .history, isInteractive: true)
-                                    .contentShape(Rectangle())
+                                    .buttonStyle(.detailRow)
+                                    .accessibilityIdentifier("cashu.history.details.payment.\(payment.id)")
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("cashu.history.details.payment.\(payment.id)")
                             }
                         }
                     }
 
                     Button("Copy all") {
-                        UIPasteboard.general.string = details.copyAllText
-                        HapticFeedback.notification(.success)
-                        ConfirmationToast.show("Copied details")
+                        Clipboard.copy(details.copyAllText, confirmation: "Copied details")
                     }
                     .flatSheetSecondaryButton()
                     .accessibilityHint("Copies every detail as text, for a support request")
@@ -130,6 +128,15 @@ private struct TechnicalDetailsContent: View {
         }
     }
 
+    /// A section's title over its box, lined up with the row text inside it.
+    private func sectionHeader(_ title: String) -> some View {
+        SectionHeader(title: title)
+            .padding(.horizontal, PaymentDetailMetrics.horizontalPadding)
+            .padding(.bottom, 8)
+            .paymentDetailColumn()
+            .accessibilityAddTraits(.isHeader)
+    }
+
     /// The receipt's block explorer row, so Details reaches the same evidence.
     private func explorerLinkRow(url: URL) -> some View {
         Link(destination: url) {
@@ -141,10 +148,10 @@ private struct TechnicalDetailsContent: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-            .paymentDetailRow(layout: .history, isInteractive: true)
+            .paymentDetailRow(isInteractive: true)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.detailRow)
         .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
         .accessibilityHint("Opens the block explorer in your browser")
     }
@@ -159,21 +166,22 @@ private struct TechnicalDetailRow: View {
     var body: some View {
         if row.isCopyable {
             Button {
-                UIPasteboard.general.string = row.fullValue
-                HapticFeedback.notification(.success)
-                ConfirmationToast.show(TransactionTechnicalDetails.copyConfirmation(for: row.label))
+                Clipboard.copy(
+                    row.fullValue,
+                    confirmation: TransactionTechnicalDetails.copyConfirmation(for: row.label)
+                )
             } label: {
                 content(trailingCopyGlyph: true)
-                    .paymentDetailRow(layout: .history, isInteractive: true)
+                    .paymentDetailRow(isInteractive: true)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.detailRow)
             .accessibilityLabel(row.label)
             .accessibilityValue(row.value)
             .accessibilityHint("Copies the full \(row.label.lowercased()) to clipboard")
         } else {
             content(trailingCopyGlyph: false)
-                .paymentDetailRow(layout: .history)
+                .paymentDetailRow()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.label)
                 .accessibilityValue(row.value)

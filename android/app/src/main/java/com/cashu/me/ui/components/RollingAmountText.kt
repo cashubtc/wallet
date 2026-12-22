@@ -101,7 +101,15 @@ private class AmountTransition(
     /** Where the outgoing layout was drawn, in root coordinates. */
     val fromRootX: Float,
     val progress: Animatable<Float, *>,
+    /**
+     * The change this one cut short, held where it was drawn. It fades out in
+     * place of [from], so a new amount mid-change leaves from what was on
+     * screen instead of jumping to the amount that was arriving.
+     */
+    val interrupted: Interrupted? = null,
 )
+
+private class Interrupted(val transition: AmountTransition, val progress: Float)
 
 private class DigitRollState(private val scope: CoroutineScope) {
     var coordinates: LayoutCoordinates? = null
@@ -116,10 +124,12 @@ private class DigitRollState(private val scope: CoroutineScope) {
         if (previous == null) return
         if (previous.layoutInput.text.text == result.layoutInput.text.text) {
             // Same amount, new constraints: keep animating toward the fresh layout.
-            transition?.let { transition = AmountTransition(it.from, result, it.change, it.fromRootX, it.progress) }
+            transition?.let {
+                transition = AmountTransition(it.from, result, it.change, it.fromRootX, it.progress, it.interrupted)
+            }
             return
         }
-        // A new amount mid-roll starts from the one that was arriving.
+        // A new amount mid-change leaves from what is on screen (see start).
         start(from = previous, to = result)
     }
 
@@ -132,12 +142,19 @@ private class DigitRollState(private val scope: CoroutineScope) {
             !from.isLineEllipsized(0) && !to.isLineEllipsized(0) &&
             from.getLineBaseline(0) == to.getLineBaseline(0) &&
             from.size.height == to.size.height
-        val change = if (rollable) AmountChange.Roll(plan!!) else AmountChange.CrossFade
+        // Mid-change, what is on screen is neither amount: freeze it and fade
+        // it out under the new one rather than snapping to the arriving amount
+        // first (the hero's bitcoin, fiat and private taps in quick succession).
+        val interrupted = transition
+            ?.takeIf { it.progress.value < 1f }
+            ?.let { Interrupted(it, it.progress.value) }
+        val rolls = rollable && interrupted == null
+        val change = if (rolls) AmountChange.Roll(plan!!) else AmountChange.CrossFade
         val progress = Animatable(0f)
-        transition = AmountTransition(from, to, change, lastDrawnRootX, progress)
+        transition = AmountTransition(from, to, change, lastDrawnRootX, progress, interrupted)
         job?.cancel()
         job = scope.launch {
-            progress.animateTo(1f, if (rollable) RollSpec else CrossFadeSpec)
+            progress.animateTo(1f, if (rolls) RollSpec else CrossFadeSpec)
             transition = null
         }
     }
@@ -148,19 +165,32 @@ private class DigitRollState(private val scope: CoroutineScope) {
         if (current == null) {
             drawContent()
         } else {
-            // The outgoing layout was drawn where this node used to sit; a
-            // wrap-content amount re-centres its node the moment it re-measures.
-            val shift = if (current.fromRootX.isNaN()) 0f else current.fromRootX - rootX
-            val p = current.progress.value
-            when (val change = current.change) {
-                AmountChange.CrossFade -> {
-                    translate(left = shift) { drawLayer(current.from, alpha = 1f - p) }
-                    drawLayer(current.to, alpha = p)
-                }
-                is AmountChange.Roll -> drawRoll(current, change.plan, shift, p)
-            }
+            drawTransition(current, current.progress.value, rootX)
         }
         lastDrawnRootX = rootX
+    }
+
+    private fun DrawScope.drawTransition(t: AmountTransition, p: Float, rootX: Float) {
+        // The outgoing layout was drawn where this node used to sit; a
+        // wrap-content amount re-centres its node the moment it re-measures.
+        val shift = if (t.fromRootX.isNaN() || rootX.isNaN()) 0f else t.fromRootX - rootX
+        val interrupted = t.interrupted
+        if (interrupted != null) {
+            translate(left = shift) {
+                withAlpha(1f - p) {
+                    drawTransition(interrupted.transition, interrupted.progress, rootX = t.fromRootX)
+                }
+            }
+            drawLayer(t.to, alpha = p)
+            return
+        }
+        when (val change = t.change) {
+            AmountChange.CrossFade -> {
+                translate(left = shift) { drawLayer(t.from, alpha = 1f - p) }
+                drawLayer(t.to, alpha = p)
+            }
+            is AmountChange.Roll -> drawRoll(t, change.plan, shift, p)
+        }
     }
 
     private fun DrawScope.drawRoll(t: AmountTransition, plan: DigitRollPlan, shift: Float, p: Float) {
@@ -228,6 +258,16 @@ private class DigitRollState(private val scope: CoroutineScope) {
         drawIntoCanvas { canvas ->
             canvas.saveLayer(bounds, Paint().apply { this.alpha = alpha.coerceIn(0f, 1f) })
             drawText(layout)
+            canvas.restore()
+        }
+    }
+
+    /** Whatever [block] draws, at [alpha] as one layer (a frozen mid-change amount). */
+    private fun DrawScope.withAlpha(alpha: Float, block: DrawScope.() -> Unit) {
+        val bounds = Rect(-size.width, -size.height, size.width * 2, size.height * 2)
+        drawIntoCanvas { canvas ->
+            canvas.saveLayer(bounds, Paint().apply { this.alpha = alpha.coerceIn(0f, 1f) })
+            block()
             canvas.restore()
         }
     }

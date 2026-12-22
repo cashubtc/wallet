@@ -1,6 +1,8 @@
 package com.cashu.me.ui.restore
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -29,16 +31,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -60,6 +59,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -68,7 +69,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -83,6 +83,10 @@ import com.cashu.me.ui.theme.scaledBy
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.atSize
 import com.cashu.me.ui.theme.withSlashedZero
+import androidx.compose.ui.text.input.KeyboardType
+import com.cashu.me.ui.components.IncognitoKeyboard
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // ---------------------------------------------------------------------------
 // Copy
@@ -97,9 +101,8 @@ object SeedEntryCopy {
     const val SUBHEAD = "Enter your 12 words, one at a time."
     const val COMPLETE = "All 12 words verified."
     const val REJECTED = "Not a seed word. Check the spelling."
-    const val CHECKSUM =
-        "That's not a valid seed phrase. One of the words is probably mistyped. " +
-            "Tap any word below to fix it."
+    const val CHECKSUM_TITLE = "That's not a valid seed phrase."
+    const val CHECKSUM_BODY = "One of the words is probably mistyped. Tap any word below to fix it."
     const val PASTE_LINK = "Paste seed phrase"
     const val PASTE_UNUSABLE = "Nothing in the clipboard looked like a seed phrase."
 
@@ -111,7 +114,7 @@ object SeedEntryCopy {
 }
 
 /** A host-supplied message that replaces the default helper line. */
-data class SeedEntryNotice(val text: String, val severity: NoticeSeverity)
+data class SeedEntryNotice(val text: String, val severity: NoticeSeverity, val title: String? = null)
 
 // ---------------------------------------------------------------------------
 // State
@@ -198,6 +201,9 @@ fun SeedWordEntryField(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var rejected by remember { mutableStateOf(false) }
+    // A press-and-drag along the rail: the ordinal follows the finger with no
+    // fade, so a fast scrub never stacks half-faded numbers.
+    var scrubbing by remember { mutableStateOf(false) }
 
     fun apply(outcome: CommitOutcome) {
         when (outcome) {
@@ -220,6 +226,7 @@ fun SeedWordEntryField(
     }
 
     var hasAutoFocused by remember { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(autoFocus, state.isReviewing) {
         // Word-by-word entry is keyboard-driven, so the field autofocuses — a
         // deliberate exception to the "land calm" rule the mint step keeps.
@@ -230,11 +237,18 @@ fun SeedWordEntryField(
         // immediate.
         if (autoFocus && !state.isReviewing) {
             if (!hasAutoFocused) {
-                hasAutoFocused = true
                 delay(350)
+                // Set after the wait: a step left and re-entered inside it
+                // still lets its swap land before the keyboard rises.
+                hasAutoFocused = true
             }
-            focusRequester.requestFocus()
-            keyboard?.show()
+            // A page popped inside the wait is still on screen, sliding away,
+            // and never resumes again: it must not raise the keyboard as it
+            // goes. A page still arriving focuses once its transition ends.
+            lifecycle.withResumed {
+                focusRequester.requestFocus()
+                keyboard?.show()
+            }
         }
     }
 
@@ -260,7 +274,10 @@ fun SeedWordEntryField(
             ) {
                 // The rail owns its haptics — touch acknowledgment and
                 // per-word ticks are its voice, not the host's.
-                SeedWordProgressRail(entry = state.entry) { slot ->
+                SeedWordProgressRail(
+                    entry = state.entry,
+                    onScrubbingChanged = { scrubbing = it },
+                ) { slot ->
                     state.entry = state.entry.jump(slot)
                 }
                 Column(
@@ -270,6 +287,7 @@ fun SeedWordEntryField(
                     SeedWordCard(
                         state = state,
                         rejected = rejected,
+                        ordinalFades = !scrubbing,
                         focusRequester = focusRequester,
                         onTyped = { text -> state.entry.typed(text).let { state.entry = it.entry; apply(it.outcome) } },
                         onCommit = { state.entry.commit().let { state.entry = it.entry; apply(it.outcome) } },
@@ -305,13 +323,15 @@ fun SeedWordEntryField(
 private fun HelperLine(state: SeedPhraseEntryState, rejected: Boolean) {
     val notice = state.notice
     when {
-        notice != null -> InlineNotice(text = notice.text, severity = notice.severity)
+        notice != null -> InlineNotice(text = notice.text, severity = notice.severity, title = notice.title)
         rejected -> InlineNotice(text = SeedEntryCopy.REJECTED, severity = NoticeSeverity.Caution)
         // Idle shows nothing — the keyboard's Next key already teaches the
         // commit, so the line only speaks when it has news.
         state.isComplete -> Text(
             text = SeedEntryCopy.COMPLETE,
-            style = MaterialTheme.typography.bodyMedium,
+            // iOS: the metadata role in green. Android uses its text green:
+            // the bright fill green is under 3:1 on white.
+            style = CashuTheme.type.metadata,
             color = CashuTheme.colors.onReceivedContainer,
         )
     }
@@ -325,6 +345,7 @@ private fun HelperLine(state: SeedPhraseEntryState, rejected: Boolean) {
 private fun SeedWordCard(
     state: SeedPhraseEntryState,
     rejected: Boolean,
+    ordinalFades: Boolean,
     focusRequester: FocusRequester,
     onTyped: (String) -> Unit,
     onCommit: () -> Unit,
@@ -381,7 +402,13 @@ private fun SeedWordCard(
             // its identity or the keyboard drops.
             AnimatedContent(
                 targetState = entry.index,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = {
+                    if (ordinalFades) {
+                        fadeIn() togetherWith fadeOut()
+                    } else {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    }
+                },
                 label = "seed-ordinal",
             ) { index ->
                 Text(
@@ -392,50 +419,56 @@ private fun SeedWordCard(
                 )
             }
 
-            BasicTextField(
-                value = entry.draft,
-                onValueChange = onTyped,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(UiTestTags.SeedWordField)
-                    .focusRequester(focusRequester)
-                    .onPreviewKeyEvent { event ->
-                        // Backspace on an already-empty field steps back a word.
-                        // Inside a non-empty draft it stays an ordinary delete.
-                        if (event.type == KeyEventType.KeyDown &&
-                            event.key == Key.Backspace &&
-                            entry.draft.isEmpty()
-                        ) {
-                            onBackspaceOnEmpty()
-                            true
-                        } else {
-                            false
+            // Incognito: the keyboard must not learn seed words.
+            IncognitoKeyboard {
+                BasicTextField(
+                    value = entry.draft,
+                    onValueChange = onTyped,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(UiTestTags.SeedWordField)
+                        .focusRequester(focusRequester)
+                        .onPreviewKeyEvent { event ->
+                            // Backspace on an already-empty field steps back a word.
+                            // Inside a non-empty draft it stays an ordinary delete.
+                            if (event.type == KeyEventType.KeyDown &&
+                                event.key == Key.Backspace &&
+                                entry.draft.isEmpty()
+                            ) {
+                                onBackspaceOnEmpty()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    textStyle = CashuTheme.type.monoBody.atSize(20.sp).withSlashedZero()
+                        .copy(color = MaterialTheme.colorScheme.onSurface),
+                    singleLine = true,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                    // Seed words are English, so the keyboard opens on Latin
+                    // letters whatever language keyboard is in use.
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { onCommit() },
+                        onDone = { onCommit() },
+                    ),
+                    decorationBox = { inner ->
+                        if (entry.draft.isEmpty()) {
+                            Text(
+                                text = "word ${entry.index + 1}",
+                                style = CashuTheme.type.monoBody.atSize(20.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            )
                         }
+                        inner()
                     },
-                textStyle = CashuTheme.type.monoBody.atSize(20.sp).withSlashedZero()
-                    .copy(color = MaterialTheme.colorScheme.onSurface),
-                singleLine = true,
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
-                ),
-                keyboardActions = KeyboardActions(
-                    onNext = { onCommit() },
-                    onDone = { onCommit() },
-                ),
-                decorationBox = { inner ->
-                    if (entry.draft.isEmpty()) {
-                        Text(
-                            text = "word ${entry.index + 1}",
-                            style = CashuTheme.type.monoBody.atSize(20.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                        )
-                    }
-                    inner()
-                },
-            )
+                )
+            }
         }
     }
 }
@@ -456,7 +489,11 @@ private fun CardHeight(): Dp {
 /** Twelve ticks, one per word. Length carries the emphasis, never colour —
  *  green appears only once the whole phrase is in. */
 @Composable
-private fun SeedWordProgressRail(entry: SeedPhraseEntry, onSelect: (Int) -> Unit) {
+private fun SeedWordProgressRail(
+    entry: SeedPhraseEntry,
+    onScrubbingChanged: (Boolean) -> Unit,
+    onSelect: (Int) -> Unit,
+) {
     // Two haptic voices, deliberately distinct: ContextClick when the finger
     // engages the rail (tap or hold) — the "you've grabbed a control" cue —
     // and SegmentTick for each word change while scrubbing, which is exactly
@@ -495,9 +532,12 @@ private fun SeedWordProgressRail(entry: SeedPhraseEntry, onSelect: (Int) -> Unit
                 detectDragGesturesAfterLongPress(
                     onDragStart = { offset ->
                         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onScrubbingChanged(true)
                         last = slotAt(offset.y)
                         onSelect(last)
                     },
+                    onDragEnd = { onScrubbingChanged(false) },
+                    onDragCancel = { onScrubbingChanged(false) },
                     onDrag = { change, _ ->
                         change.consume()
                         val slot = slotAt(change.position.y)

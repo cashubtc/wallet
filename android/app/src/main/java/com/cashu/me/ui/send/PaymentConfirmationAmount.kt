@@ -9,17 +9,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountParts
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.ui.components.AmountHero
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.LeadingLabel
-import com.cashu.me.ui.theme.atSize
-import com.cashu.me.ui.theme.withMonoDigits
 
 internal data class PaymentConfirmationAmountPresentation(
     val primary: String,
@@ -123,19 +118,13 @@ internal fun PaymentConfirmationAmount(
                 animated = false,
             )
         }
-        // The conversion is plain secondary text under the amount, as on iOS.
-        // Under a generated token it takes the History receipt's size.
+        // The conversion is plain secondary text under the amount, in the iOS
+        // `.bodyEmphasis` role (17sp semibold) on every face, as History's
+        // receipt draws it.
         presentation.alternate?.let { alternate ->
             Text(
                 text = alternate,
-                style = if (generatedReceipt) {
-                    MaterialTheme.typography.bodyLarge
-                        .atSize(18.sp, leading = LeadingLabel)
-                        .copy(fontWeight = FontWeight.Medium)
-                        .withMonoDigits()
-                } else {
-                    MaterialTheme.typography.labelLarge.withMonoDigits()
-                },
+                style = CashuTheme.type.amountSecondary,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

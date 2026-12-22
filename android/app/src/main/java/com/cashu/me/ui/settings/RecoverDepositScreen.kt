@@ -23,18 +23,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
@@ -45,12 +44,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import com.cashu.me.Core.CDK.MintRestoreBlockedByPendingEcash
 import com.cashu.me.Core.DepositRecoveryRequest
 import com.cashu.me.Core.DepositRecoveryResult
 import com.cashu.me.Core.DepositRecoveryStatus
+import com.cashu.me.Core.PendingSendRecovery
+import com.cashu.me.Core.PriceService
+import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.ui.components.ActionConfirmationSheet
+import com.cashu.me.ui.components.ActivityDetailSheet
+import com.cashu.me.ui.components.SecondaryButton
+import com.cashu.me.ui.send.PendingSendRecoveryContent
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNoticeHost
 import com.cashu.me.ui.components.MintPickerSheet
@@ -62,10 +68,18 @@ import com.cashu.me.ui.theme.CashuTheme
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
+fun RecoverDepositScreen(
+    walletManager: WalletManager,
+    settingsManager: SettingsManager,
+    priceService: PriceService,
+    onClose: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val walletState by walletManager.state.collectAsState()
@@ -80,11 +94,15 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
     var showMintPicker by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Set when unclaimed ecash is what holds the deposit's restore back.
+    var pendingEcash by remember { mutableStateOf<MintRestoreBlockedByPendingEcash?>(null) }
+    var sendRecovery by remember { mutableStateOf<PendingSendRecovery?>(null) }
+    var recoveringSend by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<DepositRecoveryResult?>(null) }
     var approval by remember { mutableStateOf<DepositRecoveryRequest?>(null) }
     val recovered = result?.status == DepositRecoveryStatus.Recovered && result?.remaining == 0L
     val unitLabel = if (unit == "sat") "Sats" else unit.uppercase()
-    fun clearResult() { error = null; result = null }
+    fun clearResult() { error = null; result = null; pendingEcash = null }
 
     BackHandler(enabled = working) { /* Keep the approved operation visible until it finishes. */ }
     Scaffold(topBar = {
@@ -95,7 +113,9 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
                 }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState())
+        // Consumed before imePadding: the keyboard's inset includes the navigation
+        // bar the Scaffold already padded for.
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState())
             .padding(top = CashuTheme.spacing.loose, bottom = CashuTheme.spacing.section)) {
             Column(Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.loose)) {
@@ -119,7 +139,7 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                         imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
             }
-            NavRow(title = "Options", subtitle = "${method.friendlyTitle} · $unitLabel", enabled = !working,
+            NavRow(title = "Options", subtitle = "${method.friendlyTitle}, $unitLabel", enabled = !working,
                 trailingIcon = if (showOptions) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                 modifier = Modifier.padding(top = CashuTheme.spacing.snug).testTag("depositRecoveryOptions")
                     .semantics { stateDescription = if (showOptions) "Expanded" else "Collapsed" },
@@ -141,7 +161,14 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
             }
             Column(Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default)) {
-                InlineNoticeHost(text = error, severity = NoticeSeverity.Error)
+                InlineNoticeHost(text = error, severity = if (pendingEcash != null) NoticeSeverity.Caution else NoticeSeverity.Error)
+                pendingEcash?.let { blocked ->
+                    SecondaryButton(
+                        text = "Manage pending ecash", compact = true, enabled = !working,
+                        onClick = { sendRecovery = PendingSendRecovery(blocked.mintUrl, blocked.unit, blocked.operationIds) },
+                        modifier = Modifier.testTag("depositRecoveryManagePendingEcash"),
+                    )
+                }
                 InlineNoticeHost(text = result?.message,
                     severity = if (result?.status == DepositRecoveryStatus.Recovered) NoticeSeverity.Success else NoticeSeverity.Info,
                     modifier = Modifier.testTag("depositRecoveryResult"))
@@ -168,8 +195,9 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
             mints = walletState.mints,
             activeMintUrl = walletState.mints.firstOrNull { it.url.trimEnd('/') == mintUrl.trim().trimEnd('/') }?.url,
             mintSubtitle = { it.url.removePrefix("https://") },
+            truncatesSubtitle = true,
+            // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
-                showMintPicker = false
                 mint?.let { mintUrl = it.url; clearResult() }
             },
             onDismiss = { showMintPicker = false },
@@ -184,11 +212,33 @@ fun RecoverDepositScreen(walletManager: WalletManager, onClose: () -> Unit) {
                 scope.launch {
                     try { result = walletManager.recoverDeposit(request) }
                     catch (cancelled: CancellationException) { throw cancelled }
+                    catch (blocked: MintRestoreBlockedByPendingEcash) { error = blocked.message; pendingEcash = blocked }
                     catch (invalid: IllegalArgumentException) { error = invalid.message }
                     catch (_: Throwable) { error = "Recovery failed. Check the deposit details and try again." }
                     finally { working = false }
                 }
             })
+    }
+    sendRecovery?.let { recovery ->
+        ActivityDetailSheet(
+            title = "Pending Ecash",
+            onDismissRequest = { if (!recoveringSend) sendRecovery = null },
+            sheetGesturesEnabled = !recoveringSend,
+            properties = ModalBottomSheetProperties(
+                shouldDismissOnBackPress = !recoveringSend,
+                shouldDismissOnClickOutside = !recoveringSend,
+            ),
+        ) {
+            PendingSendRecoveryContent(
+                recovery, walletManager, settingsManager, priceService,
+                onDone = {
+                    sendRecovery = null
+                    // Whatever the user did there, the next attempt decides afresh.
+                    clearResult()
+                },
+                modifier = Modifier.weight(1f), onWorkingChanged = { recoveringSend = it },
+            )
+        }
     }
 }
 

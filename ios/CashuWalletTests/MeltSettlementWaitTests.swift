@@ -260,6 +260,7 @@ final class MeltPaymentSummaryTests: XCTestCase {
 
     func testConfirmationDisclosesAdditionalMintFees() {
         let details = MeltPaymentSummary(quote: quote)
+        XCTAssertFalse(details.isFree)
         XCTAssertEqual(details.fee, 5)
         XCTAssertEqual(details.total, 26)
         XCTAssertEqual(details.feeText(format: sats), "Up to 5 sat")
@@ -285,8 +286,18 @@ final class MeltPaymentSummaryTests: XCTestCase {
 
     func testZeroActualFeeIsNotReplacedByReserve() {
         let details = summary(fee: 0)
-        XCTAssertEqual(details.feeText(format: sats), "No fee")
+        XCTAssertTrue(details.isFree, "A payment that cost nothing has no fee row")
         XCTAssertEqual(details.total, 21)
+    }
+
+    func testZeroBoundIsStillShownAsABound() {
+        let zeroReserve = MeltQuoteInfo(
+            id: "quote", mintUrl: "https://mint.example", amount: 21, feeReserve: 0,
+            paymentMethod: .bolt11, state: .unpaid, expiry: nil
+        )
+        XCTAssertFalse(MeltPaymentSummary(quote: zeroReserve).isFree)
+        XCTAssertFalse(summary(fee: 0, settlement: .pending).isFree)
+        XCTAssertEqual(summary(fee: 0, settlement: .pending).feeText(format: sats), "Up to 0 sat")
     }
 
     func testRecoveredPaymentWithUnknownFeeHasNoInventedFeeOrDebit() {
@@ -296,6 +307,7 @@ final class MeltPaymentSummaryTests: XCTestCase {
         XCTAssertEqual(details.feeText(format: sats), "Unavailable")
         XCTAssertEqual(details.totalText(format: sats), "Unavailable")
         XCTAssertFalse(details.isUpperBound)
+        XCTAssertFalse(details.isFree, "An unknown fee is said, never left out")
     }
 
     func testReceiptUsesReturnedAmount() {
@@ -321,5 +333,48 @@ final class MeltPaymentSummaryTests: XCTestCase {
         let details = summary(fee: 1, amount: .max)
         XCTAssertNil(details.total)
         XCTAssertEqual(details.totalText(format: sats), "Unavailable")
+    }
+}
+
+/// A status screen waiting on the mint follows the payment's row in the
+/// ledger, so it moves on when that row is final and not before.
+final class MeltFinalOutcomeTests: XCTestCase {
+    private func row(_ id: String, quote: String?, type: WalletTransaction.TransactionType = .outgoing,
+                     status: WalletTransaction.TransactionStatus, amount: UInt64 = 50, fee: UInt64 = 1) -> WalletTransaction {
+        var transaction = WalletTransaction(id: id, amount: amount, type: type, kind: .lightning,
+                                            date: Date(), status: status, fee: fee)
+        transaction.quoteId = quote
+        return transaction
+    }
+
+    func testPendingRowKeepsWaiting() {
+        let rows = [row("a", quote: "q1", status: .pending)]
+        XCTAssertNil(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows))
+    }
+
+    func testMissingRowKeepsWaiting() {
+        XCTAssertNil(WalletManager.meltFinalOutcome(quoteID: "q1", in: []))
+        let other = [row("a", quote: "q2", status: .failed)]
+        XCTAssertNil(WalletManager.meltFinalOutcome(quoteID: "q1", in: other))
+    }
+
+    func testFailedRowEndsInFailure() {
+        let rows = [row("a", quote: "q1", status: .failed)]
+        XCTAssertEqual(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows), .failed)
+    }
+
+    func testCompletedRowEndsInSuccessWithItsAmountAndFee() {
+        let rows = [row("a", quote: "q1", status: .completed, amount: 50, fee: 1)]
+        XCTAssertEqual(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows), .paid(amount: 50, fee: 1))
+    }
+
+    func testIncomingRowOnTheSameQuoteIsIgnored() {
+        let rows = [row("a", quote: "q1", type: .incoming, status: .completed)]
+        XCTAssertNil(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows))
+    }
+
+    func testNewestRowWins() {
+        let rows = [row("new", quote: "q1", status: .completed), row("old", quote: "q1", status: .failed)]
+        XCTAssertEqual(WalletManager.meltFinalOutcome(quoteID: "q1", in: rows), .paid(amount: 50, fee: 1))
     }
 }
