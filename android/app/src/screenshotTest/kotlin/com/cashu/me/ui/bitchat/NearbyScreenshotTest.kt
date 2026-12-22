@@ -228,7 +228,7 @@ fun statusStoppedByReceiverScreenshot() = Sheet(BitchatSamples.stopped(NearbyChe
 @Preview(name = "receive-name-sheet", widthDp = 412, heightDp = 240)
 @Composable
 fun receiveNameSheetScreenshot() = BitchatPreviewSurface {
-    BitchatNameSheetContent(name = BitchatSamples.LocalName, onSave = {}, onClose = {}, focusOnAppear = false)
+    BitchatNameSheetContent(name = BitchatSamples.LocalName, onSave = {}, focusOnAppear = false)
 }
 
 @PreviewTest

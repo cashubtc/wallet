@@ -13,23 +13,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.union
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
@@ -39,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -56,16 +45,13 @@ import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
-import com.cashu.me.ui.components.CashuModalBottomSheet
-import com.cashu.me.ui.components.CompactSheetContent
+import com.cashu.me.ui.components.KeyboardBottomSheet
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.SheetHeader
-import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.receive.CashuRequestReceiptRows
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
-import kotlinx.coroutines.flow.first
 
 /** A payment is arriving: the request must hold still and the screen must not be left. */
 fun BitchatReceivePhase.isBitchatTransferActive(): Boolean = this in setOf(
@@ -277,47 +263,20 @@ internal fun BitchatReceiveState.connectedLine(): String? = when (phase) {
 
 /**
  * The compact sheet Edit opens: just your name, the same field as in
- * Settings › Nearby payments, with the keyboard up. Saving or Close shuts it.
+ * Settings › Nearby payments, with the keyboard up. Saving closes it; like
+ * iOS's it has no Close, and swiping it down leaves the name as it was.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun BitchatNameSheet(
     name: String,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val dismiss = rememberSheetDismissAction(sheetState)
-    // The keyboard rises with the sheet, so until it arrives the sheet aims for
-    // where the keyboard is going. Following the keyboard's own frames restarts
-    // the entrance on each one, which held the sheet still behind the keyboard.
-    // Once it has arrived it follows the frames, so the two leave together.
-    var arrived by remember { mutableStateOf(false) }
-    LaunchedEffect(sheetState) {
-        snapshotFlow { sheetState.currentValue == SheetValue.Expanded && !sheetState.isAnimationRunning }
-            .first { it }
-        arrived = true
-    }
-    CashuModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetGesturesEnabled = !dismiss.isDismissing,
-        containerColor = CashuTheme.colors.compactSheetContainer,
-        contentWindowInsets = {
-            val insets = BottomSheetDefaults.modalWindowInsets
-            if (arrived) insets else insets.union(WindowInsets.imeAnimationTarget)
-        },
-    ) {
-        CompactSheetContent {
-            BitchatNameSheetContent(
-                name = name,
-                onSave = { saved ->
-                    onSave(saved)
-                    dismiss(onDismiss)
-                },
-                onClose = { dismiss(onDismiss) },
-            )
-        }
+    KeyboardBottomSheet(onDismissRequest = onDismiss) { dismiss ->
+        BitchatNameSheetContent(
+            name = name,
+            onSave = { saved -> dismiss.choose({ onSave(saved) }, onDismiss) },
+        )
     }
 }
 
@@ -325,7 +284,6 @@ internal fun BitchatNameSheet(
 internal fun BitchatNameSheetContent(
     name: String,
     onSave: (String) -> Unit,
-    onClose: () -> Unit,
     focusOnAppear: Boolean = true,
 ) {
     Column(
@@ -335,12 +293,7 @@ internal fun BitchatNameSheetContent(
             .imePadding()
             .testTag("bitchatNameSheet"),
     ) {
-        SheetHeader(
-            title = BitchatCopy.SheetTitle,
-            navigationIcon = Icons.Outlined.Close,
-            navigationContentDescription = BitchatCopy.Close,
-            onNavigationClick = onClose,
-        )
+        SheetHeader(title = BitchatCopy.NearbyNameLabel)
         NearbyNameField(
             name = name,
             onSave = onSave,
