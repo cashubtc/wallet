@@ -460,9 +460,9 @@ like a port, make the Android-native choice instead.
     the line; without Bluetooth (or Location) the rings dim and hold
     still, the line reads "Nearby is off." and the underlined fix, and the
     picture and line are one button. The name row shows only while visible.)*
-    *(2026-12-21: in a window under 740dp tall the rings shrink to 22dp and
-    sit beside the line in one row, as on a short iPhone, so the request's
-    rows clear the footer.)*
+    *(2026-12-22: the rings sit before the line on every phone, at the
+    `bodyMedium` line's height and scaled with the text, instead of at 84dp
+    over it, so the QR keeps its full size; as on iOS.)*
   - *The radar is decoration.* At most 320dp, and 38% of the window height
     on a short phone, never under 200dp, so the rows and the caution clear
     the Pay button (2026-12-21). Two hairline rings

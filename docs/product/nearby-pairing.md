@@ -137,17 +137,16 @@ Bluetooth" with an "Open Settings" link under it after a refusal.
 - Reduce Motion: a still 2×2 grid in code order.
 - Screen readers hear the four labels in order.
 
-**Receiver radar & row (Cashu Request).** The pay radar's two rings, small,
-under the QR with you as a dot at the centre and one line under it:
+**Receiver radar & row (Cashu Request).** One line under the QR with the pay
+radar's two rings before it, at the line's height, you as a dot at the centre:
 `"Visible nearby as {name}"` with a ring leaving you every 1.3 s, switching to
 `"{name} connected"` with the rings at rest and the payer as a dot on the outer
 ring once a payer connects. Then `"Nearby name"` as the first of the shared
 detail rows (tapping opens the name editor; disabled while connected). In the
 setup states (permission, Bluetooth off, or Location off on older Android) the
 field dims, the line reads `"Nearby is off."` and the fix, the radar is the
-button, and the name row goes.
-On a short screen (iPhone SE, or an Android window under 740dp tall) the
-rings shrink to 22 pt and sit beside the line on one row.
+button, and the name row goes. The rings grow with the text, so the QR
+keeps its full size.
 
 ## Copy
 

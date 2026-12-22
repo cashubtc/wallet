@@ -1464,9 +1464,10 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   about, in the detail rows' note style (`noticeFollowsDetailRows`): no glyph,
   the title in the caution ink, the message secondary.
 - **Nearby**, only when Nearby receive is offered: the radar
-  (`NearbyReceiveRadar`): the pay screen's radar at 84 pt
-  (`NearbyReceiveRings`), two hairline rings with you as its 12 pt ink dot at
-  the centre, and one centred footnote line under it. Visible, a ring of ink
+  (`NearbyReceiveRadar`): one centred footnote line with the pay screen's
+  radar (`NearbyReceiveRings`) to its left at the line's height (18 pt,
+  scaled with the text), two hairline rings with you as an ink dot at the
+  centre. Visible, a ring of ink
   leaves you every 1.3 s (two rings, each 2.6 s, half a period apart) and the
   line reads "Visible nearby as" your name, the name in primary semibold.
   Each ring spreads on a cubic ease-out, fades in over the first 8% of its run
@@ -1492,10 +1493,10 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   draws Nearby payments, and borrowing the radar makes the request and pay
   screens two ends of one thing. The pay radar sweeps because the payer is
   looking; these rings go out because you are being found.)*
-  *(2026-12-21: on a short screen, where the page has under 600 pt above the
-  footer (iPhone SE), the rings shrink to 22 pt and sit to the left of the
-  line, on one row, so the request's rows clear Copy and New Request as they
-  did before the radar. The dots keep a floor so they stay visible.)*
+  *(2026-12-22: the rings sit to the left of the line on every phone, at the
+  line's height, instead of at 84 pt over it. The big radar cost the QR its
+  size, and the QR is what the page is for. The dots keep a floor so they
+  stay visible, and your halo stays inside the inner ring.)*
 - **The request**: Amount (the amount, or "Set an amount" while any amount
   is accepted), Mint (its name, its host, or "Choose a mint" while any mint
   is), Unit, then Description and Total received when there

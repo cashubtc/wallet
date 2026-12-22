@@ -13,7 +13,6 @@ import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -40,7 +38,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -54,17 +51,8 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 
-private val FieldHeight = 84.dp
-
-/**
- * On a short screen the rings shrink to this and sit before the line, so the
- * request's rows still clear Copy and New Request (iOS does the same on an
- * iPhone SE).
- */
-private val InlineSize = 22.dp
-
-/** Below this window height the rings go inline. */
-private val InlineBelowWindowHeight = 740.dp
+/** The size the rings are drawn at; they are shown at the line's height and scaled. */
+private val DrawnSize = 84.dp
 
 /** The rings, as fractions of the picture's width. */
 private val RingFractions = floatArrayOf(0.5f, 0.95f)
@@ -100,15 +88,16 @@ private const val PingPeak = 0.35f
 internal enum class NearbyRingsFace { Off, Visible, Connected }
 
 /**
- * Nearby on the Cashu Request page, under the QR: the pay screen's radar,
- * small (two hairline rings with you at the centre), and one line under it
- * saying whether payers can see this phone. Visible, a ring leaves you every
- * 1.3 s; once a payer connects they show as a dot on the outer ring, as the pay
- * radar shows them, and their name takes the line. While Bluetooth needs
- * permission or is off (or Location, on older Android) the rings are dim and
- * still, and the picture and the line are one button that fixes it ("Nearby
- * is off. Allow Bluetooth"). The face changes in place, so the page never
- * jumps. iOS draws the same (`NearbyReceiveRadar`).
+ * Nearby on the Cashu Request page, under the QR: one line saying whether
+ * payers can see this phone, with the pay screen's radar before it at the
+ * line's height (two hairline rings with you at the centre), so the QR keeps
+ * its full size. Visible, a ring leaves you every 1.3 s; once a payer connects
+ * they show as a dot on the outer ring, as the pay radar shows them, and their
+ * name takes the line. While Bluetooth needs permission or is off (or
+ * Location, on older Android) the rings are dim and still, and the rings and
+ * the line are one button that fixes it ("Nearby is off. Allow Bluetooth").
+ * The face changes in place, so the page never jumps. iOS draws the same
+ * (`NearbyReceiveRadar`).
  */
 @Composable
 internal fun NearbyReceiveRadar(
@@ -154,8 +143,9 @@ internal fun NearbyReceiveRadar(
             withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(name) }
         }
     }
-    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val inline = windowHeight > 0.dp && windowHeight < InlineBelowWindowHeight
+    val lineStyle = MaterialTheme.typography.bodyMedium
+    // The rings are the line's height, growing with the text.
+    val ringsSize = with(LocalDensity.current) { lineStyle.lineHeight.toDp() }
     val lineText: @Composable () -> Unit = {
         AnimatedContent(
             targetState = line,
@@ -164,9 +154,8 @@ internal fun NearbyReceiveRadar(
         ) { text ->
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodyMedium,
+                style = lineStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
                 // The app's text swaps blur through the crossfade, so the two lines read as one.
                 modifier = morphBlur().then(
                     if (connectedLine != null) Modifier.testTag("bitchatReceiveConnected") else Modifier,
@@ -187,24 +176,13 @@ internal fun NearbyReceiveRadar(
                         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
                 },
             )
-    if (inline) {
-        Row(
-            modifier = holder.padding(bottom = CashuTheme.spacing.micro),
-            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            NearbyReceiveRings(face = face, modifier = Modifier.size(InlineSize))
-            lineText()
-        }
-    } else {
-        Column(
-            modifier = holder.padding(bottom = CashuTheme.spacing.default),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-        ) {
-            NearbyReceiveRings(face = face, modifier = Modifier.size(FieldHeight))
-            lineText()
-        }
+    Row(
+        modifier = holder.padding(bottom = CashuTheme.spacing.micro),
+        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NearbyReceiveRings(face = face, modifier = Modifier.size(ringsSize))
+        lineText()
     }
 }
 
@@ -257,10 +235,11 @@ internal fun NearbyReceiveRings(face: NearbyRingsFace, modifier: Modifier = Modi
         val c = center
         val width = size.minDimension
         // The drawing at 84 dp, scaled to this size; the dots keep a floor so
-        // the small inline form still reads.
-        val scale = width / FieldHeight.toPx()
+        // they still read at a line's height, and your halo stays inside the
+        // inner ring.
+        val scale = width / DrawnSize.toPx()
         val youDot = maxOf(5.dp.toPx(), YouDotSize.toPx() * scale)
-        val youHalo = maxOf(10.dp.toPx(), YouHaloSize.toPx() * scale)
+        val youHalo = minOf(maxOf(10.dp.toPx(), YouHaloSize.toPx() * scale), width * RingFractions.first() - 1.5.dp.toPx())
         val payerDot = maxOf(5.dp.toPx(), PayerDotSize.toPx() * scale)
         val payerGround = maxOf(8.dp.toPx(), PayerGroundSize.toPx() * scale)
         val pingReach = maxOf(14.dp.toPx(), PingReach.toPx() * scale)

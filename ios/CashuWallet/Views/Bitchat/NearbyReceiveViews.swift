@@ -52,14 +52,15 @@ extension BitchatReceiveState {
     }
 }
 
-/// Nearby on the Cashu Request page, under the QR: the pay screen's radar,
-/// small (two hairline rings with you at the centre), and one line under it
-/// saying whether payers can see this phone. Visible, a ring leaves you every
-/// 1.3 s; once a payer connects they show as a dot on the outer ring, as the
-/// pay radar shows them, and their name takes the line. While Bluetooth needs
-/// permission or is off the rings are dim and still, and the picture and the
-/// line are one button that fixes it ("Nearby is off. Allow Bluetooth"). The
-/// face changes in place, so the page never jumps.
+/// Nearby on the Cashu Request page, under the QR: one line saying whether
+/// payers can see this phone, with the pay screen's radar before it at the
+/// line's height (two hairline rings with you at the centre), so the QR keeps
+/// its full size. Visible, a ring leaves you every 1.3 s; once a payer
+/// connects they show as a dot on the outer ring, as the pay radar shows them,
+/// and their name takes the line. While Bluetooth needs permission or is off
+/// the rings are dim and still, and the rings and the line are one button that
+/// fixes it ("Nearby is off. Allow Bluetooth"). The face changes in place, so
+/// the page never jumps.
 struct NearbyReceiveRadar: View {
     let model: NearbyReceiveRowModel
     let permissionDenied: Bool
@@ -67,12 +68,8 @@ struct NearbyReceiveRadar: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let fieldHeight: CGFloat = 84
-    /// On a short screen (an iPhone SE) the rings shrink to this and sit
-    /// before the line, so the request's rows still clear Copy and New Request.
-    static let inlineSize: CGFloat = 22
-
-    @Environment(\.nearbyReceiveInline) private var inline
+    /// The rings: the footnote line's height, growing with the text.
+    @ScaledMetric(relativeTo: .footnote) private var ringsSize: CGFloat = 18
 
     private var inPlace: Animation {
         reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade
@@ -105,41 +102,18 @@ struct NearbyReceiveRadar: View {
         }
     }
 
-    @ViewBuilder
     private var content: some View {
-        if inline {
-            HStack(spacing: 8) {
-                NearbyReceiveRings(face: ringsFace, size: Self.inlineSize)
-                // No face animation of its own: the page's reflow moves the
-                // line and the rings beside it on one clock.
-                line
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.opacity)
-                    .animation(inPlace, value: actionTitle)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 2)
-            .contentShape(Rectangle())
-        } else {
-            stacked
-                .padding(.bottom, 12)
-        }
-    }
-
-    private var stacked: some View {
-        VStack(spacing: 8) {
-            NearbyReceiveRings(face: ringsFace, size: Self.fieldHeight)
-
+        HStack(spacing: 8) {
+            NearbyReceiveRings(face: ringsFace, size: ringsSize)
             line
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
                 .contentTransition(.opacity)
                 .animation(inPlace, value: model.face)
                 .animation(inPlace, value: actionTitle)
         }
         .frame(maxWidth: .infinity)
+        .padding(.bottom, 2)
         .contentShape(Rectangle())
     }
 
@@ -203,18 +177,6 @@ private struct NearbyRadarButtonStyle: ButtonStyle {
     }
 }
 
-private struct NearbyReceiveInlineKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// Set by the Cashu Request page when it is too short for the full radar.
-    var nearbyReceiveInline: Bool {
-        get { self[NearbyReceiveInlineKey.self] }
-        set { self[NearbyReceiveInlineKey.self] = newValue }
-    }
-}
-
 /// The receive side's radar: the pay radar's two hairline rings, small, with
 /// you as its ink dot at the centre. Off, the rings and you are dim and still.
 /// Visible, a ring of ink leaves you and fades every 1.3 s (two rings, each
@@ -262,11 +224,13 @@ struct NearbyReceiveRings: View {
     /// and the second follows half a period later.
     @State private var pulsesSince = Date()
 
-    /// The drawing at 84 pt, scaled to `size`; the dots keep a floor so the
-    /// small inline form still reads.
+    /// The drawing at 84 pt, scaled to `size`; the dots keep a floor so they
+    /// still read at a line's height, and your halo stays inside the inner ring.
     private var scale: CGFloat { size / 84 }
     private var youDot: CGFloat { max(5, Self.youDotSize * scale) }
-    private var youHalo: CGFloat { max(10, Self.youHaloSize * scale) }
+    private var youHalo: CGFloat {
+        min(max(10, Self.youHaloSize * scale), size * (Self.ringFractions.first ?? 0.5) - 1.5)
+    }
     private var pulseStartRadius: CGFloat { Self.pulseStart * scale }
     private var payerDot: CGFloat { max(5, Self.payerDotSize * scale) }
     private var payerGround: CGFloat { max(8, Self.payerGroundSize * scale) }
