@@ -84,6 +84,8 @@ class AndroidBleMeshTransport(
         val rssi: Int?,
         val sendQueue: Channel<ByteArray>,
         val connectedAtMs: Long,
+        // Another app on the same phone can publish this service too: every copy is part of the link.
+        val copies: List<BluetoothGattCharacteristic> = listOf(characteristic),
         @Volatile var lastInboundFrameMs: Long? = null,
         @Volatile var negotiatedMtu: Int? = null,
         @Volatile var pendingWrite: CompletableDeferred<Int>? = null,
@@ -911,8 +913,9 @@ class AndroidBleMeshTransport(
                     cleanupAttempt(gatt, isFailure = true, reason = "onServicesDiscovered status=$status")
                     return
                 }
-                val service = gatt.getService(BitchatBleConstants.SERVICE_UUID)
-                val char = service?.getCharacteristic(BitchatBleConstants.CHARACTERISTIC_UUID)
+                val copies = gatt.services.filter { it.uuid == BitchatBleConstants.SERVICE_UUID }
+                    .mapNotNull { it.getCharacteristic(BitchatBleConstants.CHARACTERISTIC_UUID) }
+                val char = copies.firstOrNull()
                 if (char == null) {
                     cleanupAttempt(gatt, isFailure = true, reason = "bitchat characteristic missing")
                     return
@@ -923,6 +926,7 @@ class AndroidBleMeshTransport(
                     cleanupAttempt(gatt, isFailure = true, reason = "setCharacteristicNotification failed")
                     return
                 }
+                copies.drop(1).forEach { runCatching { gatt.setCharacteristicNotification(it, true) } }
                 val cccd = char.getDescriptor(BitchatBleConstants.CCCD_UUID)
                 val link = ClientLink(
                     linkId = linkId,
@@ -933,6 +937,7 @@ class AndroidBleMeshTransport(
                     sendQueue = Channel(CHANNEL_CAPACITY),
                     connectedAtMs = System.currentTimeMillis(),
                     negotiatedMtu = mtuByAddress[address],
+                    copies = copies,
                 )
 
                 if (cccd != null) {
@@ -970,10 +975,18 @@ class AndroidBleMeshTransport(
                 }
                 if (descriptor.uuid == BitchatBleConstants.CCCD_UUID) {
                     val pending = pendingClientLinks[address]?.takeIf { it.linkId == linkId }
-                    if (status == BluetoothGatt.GATT_SUCCESS && pending != null) {
-                        activateClientLink(pending)
-                    } else {
+                    // Subscriptions go out one at a time. Only the first copy's can fail the link:
+                    // an extra copy that cannot be subscribed must not cost the link we had without it.
+                    val next = pending?.copies?.drop(pending.copies.indexOf(descriptor.characteristic) + 1)
+                        ?.firstNotNullOfOrNull { it.getDescriptor(BitchatBleConstants.CCCD_UUID) }
+                    val firstFailed = status != BluetoothGatt.GATT_SUCCESS &&
+                        descriptor.characteristic === pending?.characteristic
+                    if (pending == null || firstFailed) {
                         cleanupAttempt(gatt, isFailure = true, reason = "onDescriptorWrite status=$status")
+                    } else if (next == null ||
+                        !writeDescriptorCompat(gatt, next, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                    ) {
+                        activateClientLink(pending)
                     }
                 }
             }
@@ -1070,14 +1083,16 @@ class AndroidBleMeshTransport(
     private fun launchClientSendWorker(link: ClientLink): Job? = scope?.launch {
         for (payload in link.sendQueue) {
             if (!active) break
-            val gate = CompletableDeferred<Int>()
-            link.pendingWrite = gate
-            val dispatched = writeCharacteristicCompat(link.gatt, link.characteristic, payload)
-            if (dispatched) {
-                withTimeoutOrNull(SEND_OP_TIMEOUT_MS) { gate.await() }
+            for (copy in link.copies) {
+                val gate = CompletableDeferred<Int>()
+                link.pendingWrite = gate
+                val dispatched = writeCharacteristicCompat(link.gatt, copy, payload)
+                if (dispatched) {
+                    withTimeoutOrNull(SEND_OP_TIMEOUT_MS) { gate.await() }
+                }
+                link.pendingWrite = null
+                delay(12)
             }
-            link.pendingWrite = null
-            delay(12)
         }
     }
 
