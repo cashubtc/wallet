@@ -7,19 +7,16 @@ import Network
 final class CDKCashuRequestInboxTests: XCTestCase {
     func testNut18TokenEnvelope() throws {
         let token = "cashuBpGFtd2h0dHBzOi8vcHJldmlldy5pbnZhbGlkYXVjdXNkYWRsUHJldmlldyBtZW1vYXSBomFpSAGrq6urq6urYXCBo2FhCGFzaXByZXZpZXctMGFjWCECeb5mfvncu6xVoGKVzocLBwKb_NstzijZWfKBWxb4F5g"
-        let id = "order-\"1"
-        let encoded = try Nut18PaymentPayload(id: id, token: token).encoded()
+        let encoded = #"{"id":"order-1","token":"\#(token)"}"#
         let decoded = try XCTUnwrap(Nut18PaymentPayload.decode(encoded))
-        XCTAssertEqual(decoded.id, id)
+        XCTAssertEqual(decoded.id, "order-1")
         XCTAssertEqual(decoded.token, token)
         let info = try XCTUnwrap(TokenInfo.parse(decoded.token))
         XCTAssertEqual(info.mint, "https://preview.invalid")
         XCTAssertEqual(info.amount, 8)
         XCTAssertEqual(info.memo, "Preview memo")
-        let anonymous = try Nut18PaymentPayload(id: nil, token: "cashuBtest").encoded()
-        XCTAssertEqual(anonymous, #"{"token":"cashuBtest"}"#)
+        XCTAssertEqual(Nut18PaymentPayload.decode(#"{"token":"cashuBtest"}"#)?.token, "cashuBtest")
         XCTAssertEqual(Nut18PaymentPayload.decode(#"{"id":null,"token":"cashuBtest"}"#)?.token, "cashuBtest")
-        XCTAssertThrowsError(try Nut18PaymentPayload(id: nil, token: "cashuAtest").encoded())
         for invalid in [#"{"token":"cashuBtest","mint":"x"}"#, #"{"token":"cashuAtest"}"#,
                         #"{"token":"cashu:cashuBtest"}"#, #"{"id":1,"token":"cashuBtest"}"#] {
             XCTAssertNil(Nut18PaymentPayload.decode(invalid))

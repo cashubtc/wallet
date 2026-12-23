@@ -1,7 +1,6 @@
 package com.cashu.me.Core.Services
 
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.Nut18PaymentPayload
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.LightningRequestParser
@@ -94,7 +93,7 @@ class NFCPaymentService(
                 deliver = { token ->
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                         check(isActive()) { ContactlessErrors.Inactive }
-                        deliver(Nut18PaymentPayload(token, summary.requestId).encoded())
+                        deliver(token)
                     }
                 },
             ),

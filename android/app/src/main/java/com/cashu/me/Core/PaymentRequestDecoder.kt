@@ -17,7 +17,6 @@ data class CashuPaymentRequestSummary(
     val unit: String? = null,
     val description: String? = null,
     val mints: List<String> = emptyList(),
-    val requestId: String? = null,
     val bitchatTransport: Nut18BitchatTransport? = null,
 ) {
     val isSatUnit: Boolean get() = unit?.lowercase() == null || unit.lowercase() == "sat"
@@ -266,7 +265,6 @@ object PaymentRequestDecoder {
                 unit = request.unit()?.toDomainUnit(),
                 description = request.description(),
                 mints = request.mints(),
-                requestId = request.paymentId(),
                 bitchatTransport = bitchatTransport,
             )
         }
@@ -388,7 +386,6 @@ object PaymentRequestDecoder {
             unit = (fields["u"] as? CborValue.Text)?.value,
             description = (fields["d"] as? CborValue.Text)?.value,
             mints = mints,
-            requestId = (fields["i"] as? CborValue.Text)?.value,
         )
     }
 

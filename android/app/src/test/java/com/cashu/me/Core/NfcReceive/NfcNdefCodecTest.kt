@@ -1,8 +1,5 @@
 package com.cashu.me.Core.NfcReceive
 
-import com.cashu.me.Core.Nut18PaymentPayload
-import com.cashu.me.Core.PaymentRequestBuilder
-import com.cashu.me.Core.PaymentRequestDecoder
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -12,20 +9,18 @@ import org.junit.Test
 class NfcNdefCodecTest {
     @Test
     fun nfcEnvelopeCarriesRequestIdAndRejectsMismatches() {
-        val request = PaymentRequestBuilder.buildNfc("order-1", 10, "sat", mints = emptyList(), description = null)
-        val id = PaymentRequestDecoder.cashuPaymentRequestSummary(request)?.requestId
-        assertEquals("order-1", id)
-        val encoded = Nut18PaymentPayload("cashuBtest", id).encoded()
+        val encoded = """{"id":"order-1","token":"cashuBtest"}"""
         val record = NfcNdefCodec.parseType4File(NfcNdefCodec.textFile(encoded)) as NfcNdefPayload.Text
         assertEquals("cashuBtest", nfcPaymentToken(record.value, "order-1"))
         assertEquals(null, nfcPaymentToken(encoded, "other"))
-        assertEquals("""{"token":"cashuBtest"}""", Nut18PaymentPayload("cashuBtest", null).encoded())
+        assertEquals("cashuBtest", nfcPaymentToken("""{"token":"cashuBtest"}""", "abc"))
         assertEquals("cashuBtest", nfcPaymentToken("""{"id":null,"token":"cashuBtest"}""", "abc"))
-        assertThrows(IllegalArgumentException::class.java) { Nut18PaymentPayload("cashuAtest", null).encoded() }
     }
 
     @Test
     fun legacyNfcTokensRemainReadableButInvalidJsonCannotFallBack() {
+        val record = NfcNdefCodec.parseType4File(NfcNdefCodec.textFile("cashuBtest")) as NfcNdefPayload.Text
+        assertEquals("cashuBtest", nfcPaymentToken(record.value, "abc"))
         assertEquals("cashuAtest", nfcPaymentToken("cashuAtest", "abc"))
         assertEquals("cashuBtest", nfcPaymentToken("https://cashu.me/#token=cashuBtest", "abc"))
         for (invalid in listOf(

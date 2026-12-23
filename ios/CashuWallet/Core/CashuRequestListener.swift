@@ -766,16 +766,9 @@ final class CashuRequestListener: ObservableObject {
     }
 }
 
-struct Nut18PaymentPayload: Encodable {
+struct Nut18PaymentPayload {
     let id: String?
     let token: String
-
-    func encoded() throws -> String {
-        guard token.hasPrefix("cashuB") else {
-            throw NFCPaymentError.tokenCreationFailed("Expected a V4 Cashu token.")
-        }
-        return String(decoding: try JSONEncoder().encode(self), as: UTF8.self)
-    }
 
     static func decode(_ content: String) -> Self? {
         guard let fields = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any],

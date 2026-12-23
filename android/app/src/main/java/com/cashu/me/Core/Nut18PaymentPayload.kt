@@ -11,14 +11,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 internal data class Nut18PaymentPayload(val token: String, val requestId: String?) {
-    fun encoded(): String {
-        require(token.startsWith("cashuB")) { "Expected a V4 Cashu token." }
-        return buildJsonObject {
-            requestId?.let { put("id", it) }
-            put("token", token)
-        }.toString()
-    }
-
     companion object {
         fun decode(content: String): Nut18PaymentPayload {
             val fields = Json.parseToJsonElement(content).jsonObject

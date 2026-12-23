@@ -81,7 +81,6 @@ class PaymentRequestBuilderTest {
         assertEquals("sat", summary.unit)
         assertEquals("lunch", summary.description)
         assertEquals(listOf("https://testnut.cashu.space"), summary.mints)
-        assertEquals("ble-1", summary.requestId)
         assertEquals(PUBLIC_KEY_HEX, summary.bitchatTransport?.noisePublicKeyHex)
         assertEquals(PRIVATE_KEY_HEX, summary.bitchatTransport?.signingPublicKeyHex)
     }
