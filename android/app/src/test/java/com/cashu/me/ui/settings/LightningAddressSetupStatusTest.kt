@@ -1,6 +1,6 @@
 package com.cashu.me.ui.settings
 
-import com.cashu.me.Core.NPCState
+import com.cashu.me.nostr.NPCState
 import com.cashu.me.wallet.WalletStartupFailure
 import com.cashu.me.wallet.WalletState
 import org.junit.Assert.assertEquals

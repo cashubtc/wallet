@@ -2,6 +2,7 @@ package com.cashu.me.Core
 
 import android.content.Context
 import com.cashu.me.model.P2PKKeyInfo
+import com.cashu.me.nostr.NPCService
 import com.cashu.me.wallet.DeviceScopedStore
 import com.cashu.me.wallet.PersistentStore
 import com.cashu.me.wallet.PersistentStore.Kind

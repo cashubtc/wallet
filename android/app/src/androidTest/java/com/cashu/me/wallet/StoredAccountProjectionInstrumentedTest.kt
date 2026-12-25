@@ -1,11 +1,11 @@
 package com.cashu.me.wallet
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.HistoryFilter
-import com.cashu.me.Core.OnchainPaymentObservation
-import com.cashu.me.Core.TransactionDisplay
+import com.cashu.me.history.HistoryFilter
+import com.cashu.me.quotes.OnchainPaymentObservation
+import com.cashu.me.history.TransactionDisplay
 import com.cashu.me.Core.WalletStore
-import com.cashu.me.Core.recentPaymentTransactions
+import com.cashu.me.history.recentPaymentTransactions
 import com.cashu.me.cdk.CdkWalletGateway
 import com.cashu.me.cdk.CdkWalletGatewayImpl
 import com.cashu.me.cdk.WalletAccountReference

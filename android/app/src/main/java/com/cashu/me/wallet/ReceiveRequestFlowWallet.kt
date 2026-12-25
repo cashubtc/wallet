@@ -1,9 +1,9 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.WatchedMintQuote
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.MintQuoteRetryStatus
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.quotes.WatchedMintQuote
 import kotlinx.coroutines.flow.Flow
 
 /** The wallet calls asking for a payment makes. [WalletManager] in the app, a fake in tests. */

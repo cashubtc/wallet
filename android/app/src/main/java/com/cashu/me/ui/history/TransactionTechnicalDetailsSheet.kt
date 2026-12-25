@@ -26,8 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.DateDisplay
-import com.cashu.me.Core.TechnicalDetailSection
-import com.cashu.me.Core.TransactionTechnicalDetails
+import com.cashu.me.history.TechnicalDetailSection
+import com.cashu.me.history.TransactionTechnicalDetails
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.wallet.WalletManager

@@ -37,7 +37,7 @@ class NfcRequestHistoryTest {
         val items = unifiedFiltered(
             transactions = listOf(transaction),
             requests = listOf(request),
-            filter = com.cashu.me.Core.HistoryFilter.All,
+            filter = com.cashu.me.history.HistoryFilter.All,
             query = "",
         )
 

@@ -68,13 +68,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.MintDiscoveryManager
+import com.cashu.me.mints.MintDiscoveryManager
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.wallet.userFacingWalletMessage
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.wallet.mintRemovalConfirmationMessage
-import com.cashu.me.Core.normalizeUserMintUrl
-import com.cashu.me.Core.shortenMintUrl
+import com.cashu.me.mints.normalizeUserMintUrl
+import com.cashu.me.mints.shortenMintUrl
 import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.MintAvatar

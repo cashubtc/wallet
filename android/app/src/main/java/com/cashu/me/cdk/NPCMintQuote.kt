@@ -1,6 +1,6 @@
 package com.cashu.me.cdk
 
-import com.cashu.me.Core.NPCQuote
+import com.cashu.me.nostr.NPCQuote
 import org.cashudevkit.Amount
 import org.cashudevkit.MintQuote
 import org.cashudevkit.QuoteState

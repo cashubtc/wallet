@@ -12,12 +12,12 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import com.cashu.me.Core.LightningRequestParser
-import com.cashu.me.Core.PaymentRequestBuilder
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.PaymentRequestDecoder
-import com.cashu.me.Core.TokenParser
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.requests.LightningRequestParser
+import com.cashu.me.requests.PaymentRequestBuilder
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.requests.PaymentRequestDecoder
+import com.cashu.me.requests.TokenParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

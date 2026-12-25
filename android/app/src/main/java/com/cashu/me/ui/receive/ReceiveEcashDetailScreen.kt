@@ -49,7 +49,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.mints.mintDisplayName
 import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager

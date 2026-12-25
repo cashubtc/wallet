@@ -62,8 +62,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.cashu.me.Core.AnimatedUrDecodeUpdate
-import com.cashu.me.Core.AnimatedUrDecoder
+import com.cashu.me.requests.AnimatedUrDecodeUpdate
+import com.cashu.me.requests.AnimatedUrDecoder
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode

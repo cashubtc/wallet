@@ -1,7 +1,6 @@
 package com.cashu.me.liveintegration
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.NostrService
 import com.cashu.me.cdk.CdkWalletGatewayImpl
 import com.cashu.me.cdk.MeltInputFeeChangedException
 import com.cashu.me.cdk.MeltPaymentRecoveryException
@@ -10,6 +9,7 @@ import com.cashu.me.model.MeltSettlement
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.MintQuoteState
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.nostr.NostrService
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL

@@ -1,8 +1,8 @@
 package com.cashu.me.cdk
 
-import com.cashu.me.Core.NPCQuote
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.nostr.NPCQuote
 import com.cashu.me.wallet.DepositRecoveryRequest
 import com.cashu.me.wallet.PendingSendRecovery
 import java.lang.reflect.InvocationTargetException

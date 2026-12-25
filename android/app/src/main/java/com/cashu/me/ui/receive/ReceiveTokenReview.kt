@@ -14,10 +14,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.mints.mintDisplayName
 import com.cashu.me.Core.normalizeP2PKPublicKeyForComparison
 import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.TokenParser
+import com.cashu.me.requests.TokenParser
 import com.cashu.me.wallet.ReceiveFeeFailure
 import com.cashu.me.wallet.WalletMessage
 import com.cashu.me.wallet.walletMessage

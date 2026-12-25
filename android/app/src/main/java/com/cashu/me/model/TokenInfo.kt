@@ -1,7 +1,7 @@
 package com.cashu.me.model
 
 import kotlinx.serialization.Serializable
-import com.cashu.me.Core.TokenParser
+import com.cashu.me.requests.TokenParser
 
 @Serializable
 data class TokenInfo(

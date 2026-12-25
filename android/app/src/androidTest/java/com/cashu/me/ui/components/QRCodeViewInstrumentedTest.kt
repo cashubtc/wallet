@@ -1,7 +1,7 @@
 package com.cashu.me.ui.components
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AnimatedUrDecoder
+import com.cashu.me.requests.AnimatedUrDecoder
 import org.cashudevkit.Token as CdkToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

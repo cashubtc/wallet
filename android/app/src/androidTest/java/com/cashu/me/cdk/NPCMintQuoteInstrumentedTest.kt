@@ -1,7 +1,7 @@
 package com.cashu.me.cdk
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.NPCService
+import com.cashu.me.nostr.NPCService
 import org.cashudevkit.CurrencyUnit
 import org.cashudevkit.NpubCashQuote
 import org.cashudevkit.QuoteState

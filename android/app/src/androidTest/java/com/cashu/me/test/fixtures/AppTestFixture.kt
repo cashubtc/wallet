@@ -13,9 +13,9 @@ import com.cashu.me.App.UiTestApplication
 import com.cashu.me.cdk.CdkWalletGatewayImpl
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.NPCClient
-import com.cashu.me.Core.NPCQuote
-import com.cashu.me.Core.NPCService
+import com.cashu.me.nostr.NPCClient
+import com.cashu.me.nostr.NPCQuote
+import com.cashu.me.nostr.NPCService
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob

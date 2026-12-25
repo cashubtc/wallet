@@ -6,11 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Core.CashuRequestStore
-import com.cashu.me.Core.OnchainDepositStatus
-import com.cashu.me.Core.OnchainPaymentObservation
-import com.cashu.me.Core.WatchedMintQuote
-import com.cashu.me.Core.normalizedOfferDescription
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.MintQuoteRetryState
@@ -18,6 +13,11 @@ import com.cashu.me.model.MintQuoteRetryStatus
 import com.cashu.me.model.MintQuoteState
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.model.TransactionKind
+import com.cashu.me.quotes.OnchainDepositStatus
+import com.cashu.me.quotes.OnchainPaymentObservation
+import com.cashu.me.quotes.WatchedMintQuote
+import com.cashu.me.quotes.normalizedOfferDescription
+import com.cashu.me.requests.CashuRequestStore
 import com.cashu.me.wallet.ReceiveConfirmationOwner
 import com.cashu.me.wallet.ReceiveRequestFlowWallet
 import com.cashu.me.wallet.WalletState

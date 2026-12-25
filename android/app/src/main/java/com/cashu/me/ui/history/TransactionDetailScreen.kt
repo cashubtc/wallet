@@ -51,12 +51,12 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.DateDisplay
 import com.cashu.me.wallet.PendingTokenClaimCheckResult
 import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.OnchainExplorer
+import com.cashu.me.quotes.OnchainExplorer
 import com.cashu.me.wallet.ReceiveConfirmationOwner
 import com.cashu.me.wallet.runPendingTokenClaimCheck
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.wallet.shouldOfferManualClaimCheck
-import com.cashu.me.Core.TransactionDisplay
+import com.cashu.me.history.TransactionDisplay
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.model.TransactionKind
@@ -172,7 +172,7 @@ fun TransactionReceiptPage(
     }
     val uses24HourClock = DateDisplay.systemUses24HourClock
     val fields = remember(current, walletState.mints, uses24HourClock) {
-        TransactionDisplay.detailFields(current) { com.cashu.me.Core.mintDisplayName(it, walletState.mints) }
+        TransactionDisplay.detailFields(current) { com.cashu.me.mints.mintDisplayName(it, walletState.mints) }
             .filterNot { it.label == "Memo" }
             .filterNot { it.label == "Status" && current.isPendingOnchainDeposit && current.onchainDeposit?.isSeen == true }
     }

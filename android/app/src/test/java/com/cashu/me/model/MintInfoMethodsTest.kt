@@ -1,7 +1,7 @@
 package com.cashu.me.model
 
-import com.cashu.me.Core.compatibleMintsForMeltPayment
-import com.cashu.me.Core.selectMintForMeltPayment
+import com.cashu.me.mints.compatibleMintsForMeltPayment
+import com.cashu.me.mints.selectMintForMeltPayment
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals

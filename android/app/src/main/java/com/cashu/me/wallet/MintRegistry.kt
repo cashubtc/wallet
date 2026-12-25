@@ -1,14 +1,14 @@
 package com.cashu.me.wallet
 
 import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.OnchainMintConfirmations
 import com.cashu.me.Core.WalletStore
-import com.cashu.me.Core.normalizedMintUrlForSelection
 import com.cashu.me.cdk.WalletRepositoryGateway
 import com.cashu.me.cdk.mintRemovalUrlsMatch
+import com.cashu.me.mints.normalizedMintUrlForSelection
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintUrlIdentity
 import com.cashu.me.model.RestoreMintResult
+import com.cashu.me.quotes.OnchainMintConfirmations
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers

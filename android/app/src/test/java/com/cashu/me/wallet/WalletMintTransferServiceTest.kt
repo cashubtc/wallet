@@ -1,9 +1,9 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.MintTransferEligibility.Blocker
 import com.cashu.me.cdk.CrossMintQuotes
 import com.cashu.me.cdk.MeltInputFeeChangedException
 import com.cashu.me.cdk.MeltPaymentRecoveryException
+import com.cashu.me.mints.MintTransferEligibility.Blocker
 import com.cashu.me.model.MeltPaymentResult
 import com.cashu.me.model.MeltProofSelection
 import com.cashu.me.model.MeltQuoteInfo

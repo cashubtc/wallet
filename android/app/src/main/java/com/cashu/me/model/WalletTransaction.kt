@@ -1,8 +1,8 @@
 package com.cashu.me.model
 
 import kotlinx.serialization.Serializable
-import com.cashu.me.Core.OnchainDepositStatus
-import com.cashu.me.Core.PaymentRequestDecoder
+import com.cashu.me.quotes.OnchainDepositStatus
+import com.cashu.me.requests.PaymentRequestDecoder
 
 @Serializable
 data class WalletTransaction(

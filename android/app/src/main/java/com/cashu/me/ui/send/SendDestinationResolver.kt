@@ -1,10 +1,10 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.PaymentRequestDecoder
-import com.cashu.me.Core.TokenParser
-import com.cashu.me.Core.compatibleMintsForCashuPaymentRequest
+import com.cashu.me.mints.compatibleMintsForCashuPaymentRequest
 import com.cashu.me.model.MintInfo
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.requests.PaymentRequestDecoder
+import com.cashu.me.requests.TokenParser
 
 internal sealed interface SendDestinationResolution {
     data class Melt(

@@ -1,7 +1,7 @@
 package com.cashu.me.cdk
 
-import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.requests.PaymentRequestDecodeResult
 import org.cashudevkit.Amount as CdkAmount
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.MeltOptions as CdkMeltOptions

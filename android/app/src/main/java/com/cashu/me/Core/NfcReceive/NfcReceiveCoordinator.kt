@@ -1,7 +1,7 @@
 package com.cashu.me.Core.NfcReceive
 
 import com.cashu.me.cdk.toDomainUnit
-import com.cashu.me.Core.TokenParser
+import com.cashu.me.requests.TokenParser
 
 import android.content.Context
 import android.content.pm.PackageManager
@@ -15,9 +15,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.CashuRequestStore
+import com.cashu.me.requests.CashuRequestStore
 import com.cashu.me.wallet.WalletManager
-import com.cashu.me.Core.PaymentRequestBuilder
+import com.cashu.me.requests.PaymentRequestBuilder
 import com.cashu.me.model.CashuRequest
 import org.cashudevkit.Token as CdkToken
 

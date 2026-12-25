@@ -1,6 +1,6 @@
 package com.cashu.me.ui.home
 
-import com.cashu.me.Core.HistoryFilter
+import com.cashu.me.history.HistoryFilter
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.CashuRequestPayment
 import com.cashu.me.model.TransactionKind

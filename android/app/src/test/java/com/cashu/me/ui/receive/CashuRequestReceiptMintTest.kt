@@ -1,7 +1,5 @@
 package com.cashu.me.ui.receive
 
-import com.cashu.me.Core.CashuRequestPersistence
-import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.CashuRequestPayment
 import com.cashu.me.model.MintInfo
@@ -9,6 +7,8 @@ import com.cashu.me.model.TransactionKind
 import com.cashu.me.model.TransactionStatus
 import com.cashu.me.model.TransactionType
 import com.cashu.me.model.WalletTransaction
+import com.cashu.me.requests.CashuRequestPersistence
+import com.cashu.me.requests.CashuRequestStore
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

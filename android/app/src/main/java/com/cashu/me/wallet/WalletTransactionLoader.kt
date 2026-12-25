@@ -1,17 +1,13 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.MintQuoteSchedulePolicy
-import com.cashu.me.Core.MintReceiptProjection
-import com.cashu.me.Core.MintTransferProjection
-import com.cashu.me.Core.OnchainDepositStatus
-import com.cashu.me.Core.OnchainExplorer
-import com.cashu.me.Core.OnchainPaymentObservation
 import com.cashu.me.Core.WalletStore
-import com.cashu.me.Core.mintDisplayName
-import com.cashu.me.Core.pendingMintQuoteTransactions
-import com.cashu.me.Core.pendingReceiveTokenTransactions
-import com.cashu.me.Core.pruneMintQuoteTimestamps
 import com.cashu.me.cdk.CdkWalletGateway
+import com.cashu.me.history.MintReceiptProjection
+import com.cashu.me.history.MintTransferProjection
+import com.cashu.me.history.pendingMintQuoteTransactions
+import com.cashu.me.history.pendingReceiveTokenTransactions
+import com.cashu.me.history.pruneMintQuoteTimestamps
+import com.cashu.me.mints.mintDisplayName
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.MintQuoteRetryState
@@ -23,6 +19,10 @@ import com.cashu.me.model.TransactionType
 import com.cashu.me.model.WalletTransaction
 import com.cashu.me.model.ownedMintQuoteIds
 import com.cashu.me.model.restoringDescription
+import com.cashu.me.quotes.MintQuoteSchedulePolicy
+import com.cashu.me.quotes.OnchainDepositStatus
+import com.cashu.me.quotes.OnchainExplorer
+import com.cashu.me.quotes.OnchainPaymentObservation
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope

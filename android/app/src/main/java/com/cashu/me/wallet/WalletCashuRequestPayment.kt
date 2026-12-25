@@ -1,6 +1,6 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.normalizedMintUrlForSelection
+import com.cashu.me.mints.normalizedMintUrlForSelection
 import com.cashu.me.model.MeltPaymentResult
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintQuoteInfo

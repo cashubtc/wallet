@@ -75,7 +75,7 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.fiatText
-import com.cashu.me.Core.shortenMintUrl
+import com.cashu.me.mints.shortenMintUrl
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.NutSupport
 import com.cashu.me.ui.components.ActionConfirmationSheet

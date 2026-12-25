@@ -1,7 +1,7 @@
 package com.cashu.me.cdk
 
 /**
- * Narrow CDK boundary used by [com.cashu.me.Core.NwcManager].
+ * Narrow CDK boundary used by [com.cashu.me.nostr.NwcManager].
  *
  * The concrete implementation is backed by CDK's `NwcService`; keeping that
  * native object behind this interface makes its lifecycle explicit and lets

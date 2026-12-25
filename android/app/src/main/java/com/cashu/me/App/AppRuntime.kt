@@ -14,10 +14,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.CashuRequestListener
-import com.cashu.me.Core.NPCService
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsState
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.requests.CashuRequestListener
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.wallet.WalletState
 

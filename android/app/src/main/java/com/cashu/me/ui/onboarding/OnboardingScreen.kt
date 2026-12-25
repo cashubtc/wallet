@@ -94,7 +94,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.CommitOutcome
 import com.cashu.me.Core.MnemonicInput
-import com.cashu.me.Core.NostrMintBackupService
+import com.cashu.me.nostr.NostrMintBackupService
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.wallet.WalletStartupFailure
 import com.cashu.me.model.MintInfo

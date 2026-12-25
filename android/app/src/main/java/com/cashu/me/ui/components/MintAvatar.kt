@@ -35,7 +35,7 @@ import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
-import com.cashu.me.Core.MintLogoBitmapCache
+import com.cashu.me.mints.MintLogoBitmapCache
 import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.theme.atSize
 import androidx.compose.runtime.getValue

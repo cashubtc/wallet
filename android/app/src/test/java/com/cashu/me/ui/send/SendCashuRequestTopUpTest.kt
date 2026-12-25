@@ -1,6 +1,6 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.CashuPaymentRequestRoute
+import com.cashu.me.mints.CashuPaymentRequestRoute
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.wallet.cashuRequestTopUpShortfall

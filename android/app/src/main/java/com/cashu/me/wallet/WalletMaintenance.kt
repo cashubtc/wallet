@@ -1,9 +1,9 @@
 package com.cashu.me.wallet
 
 import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.NwcManager
 import com.cashu.me.cdk.SagaRecoveryReport
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.nostr.NwcManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

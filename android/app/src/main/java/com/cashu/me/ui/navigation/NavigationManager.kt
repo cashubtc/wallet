@@ -5,9 +5,9 @@ import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.cashu.me.Core.PaymentRequestDecoder
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.TokenParser
+import com.cashu.me.requests.PaymentRequestDecoder
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.requests.TokenParser
 
 /** Where a `cashu:` link leads. */
 enum class CashuRoute { Receive, Send }

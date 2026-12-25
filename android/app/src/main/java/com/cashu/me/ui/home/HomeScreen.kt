@@ -79,7 +79,7 @@ import com.cashu.me.Core.HomeBalanceStep
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.TransactionDisplay
+import com.cashu.me.history.TransactionDisplay
 import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.displayText

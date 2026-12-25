@@ -41,8 +41,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.NwcManager
-import com.cashu.me.Core.NwcState
+import com.cashu.me.nostr.NwcManager
+import com.cashu.me.nostr.NwcState
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.ui.components.ActionConfirmationSheet
@@ -60,7 +60,7 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
 import com.cashu.me.ui.components.rememberCopyAction
-import com.cashu.me.Core.PaymentRequestDecoder
+import com.cashu.me.requests.PaymentRequestDecoder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester

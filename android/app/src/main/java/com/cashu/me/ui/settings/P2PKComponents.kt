@@ -61,7 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.Bech32
+import com.cashu.me.nostr.Bech32
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.CashuModalBottomSheet
 import com.cashu.me.ui.components.QrCard
@@ -74,7 +74,7 @@ import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.tracked
 import com.cashu.me.ui.theme.withSlashedZero
 import com.cashu.me.ui.components.rememberCopyAction
-import com.cashu.me.Core.PaymentRequestDecoder
+import com.cashu.me.requests.PaymentRequestDecoder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 

@@ -14,6 +14,7 @@ import com.cashu.me.model.MintQuoteScheduleRecord
 import com.cashu.me.model.MintTransferRecord
 import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.model.WalletTransaction
+import com.cashu.me.requests.CashuRequestPersistence
 
 class WalletStore(
     context: Context,

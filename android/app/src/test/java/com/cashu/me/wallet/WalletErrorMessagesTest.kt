@@ -1,6 +1,6 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.MintTransferEligibility.Blocker
+import com.cashu.me.mints.MintTransferEligibility.Blocker
 import com.cashu.me.model.MintTransferException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

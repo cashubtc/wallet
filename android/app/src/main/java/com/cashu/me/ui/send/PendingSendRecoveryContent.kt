@@ -64,10 +64,10 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.wallet.SendRecoveryOutcome
-import com.cashu.me.Core.TransactionDisplay
+import com.cashu.me.history.TransactionDisplay
 import com.cashu.me.wallet.walletMessage
 import com.cashu.me.wallet.WalletManager
-import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.mints.mintDisplayName
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.DetailNote

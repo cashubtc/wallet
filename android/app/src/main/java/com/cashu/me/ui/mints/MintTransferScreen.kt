@@ -57,13 +57,13 @@ import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.MintTransferEligibility
-import com.cashu.me.Core.MintTransferEntry
-import com.cashu.me.Core.MintTransferRoute.Slot
+import com.cashu.me.mints.MintTransferEligibility
+import com.cashu.me.mints.MintTransferEntry
+import com.cashu.me.mints.MintTransferRoute.Slot
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.PriceService
 import com.cashu.me.wallet.WalletManager
-import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.mints.mintDisplayName
 import com.cashu.me.ui.components.rememberWalletHaptics
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintTransferOutcome

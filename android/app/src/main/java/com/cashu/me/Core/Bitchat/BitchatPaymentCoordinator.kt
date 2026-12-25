@@ -1,17 +1,17 @@
 package com.cashu.me.Core.Bitchat
 
 import android.content.Context
-import com.cashu.me.Core.CashuRequestStore
+import com.cashu.me.requests.CashuRequestStore
 import com.cashu.me.Core.NfcReceive.NfcSettlementRoute
 import com.cashu.me.Core.NfcReceive.normalizeNfcMint
 import com.cashu.me.Core.NfcReceive.shouldOfferNfcReceive
 import com.cashu.me.Core.NfcReceive.validateNfcReceiveTerms
-import com.cashu.me.Core.PaymentRequestBuilder
+import com.cashu.me.requests.PaymentRequestBuilder
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
 import com.cashu.me.Core.Services.ContactlessReclaimOutcome
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
-import com.cashu.me.Core.TokenParser
+import com.cashu.me.requests.TokenParser
 import com.cashu.me.wallet.userFacingWalletMessage
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.cdk.toDomainUnit

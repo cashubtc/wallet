@@ -66,9 +66,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.NPCPaymentReceipt
-import com.cashu.me.Core.NPCReceiveSession
-import com.cashu.me.Core.NPCService
+import com.cashu.me.nostr.NPCPaymentReceipt
+import com.cashu.me.nostr.NPCReceiveSession
+import com.cashu.me.nostr.NPCService
 import com.cashu.me.Core.SettingsManager
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch

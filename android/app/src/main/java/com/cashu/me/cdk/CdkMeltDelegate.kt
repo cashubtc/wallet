@@ -1,13 +1,13 @@
 package com.cashu.me.cdk
 
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.PaymentRequestDecoder
-import com.cashu.me.Core.PaymentRequestParser
 import com.cashu.me.model.MeltFeeAccounting
 import com.cashu.me.model.MeltPaymentResult
 import com.cashu.me.model.MeltQuoteInfo
 import com.cashu.me.model.MeltSettlement
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.requests.PaymentRequestDecoder
+import com.cashu.me.requests.PaymentRequestParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async

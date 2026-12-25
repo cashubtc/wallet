@@ -1,7 +1,7 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.OnchainPaymentObservation
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.quotes.OnchainPaymentObservation
 import com.cashu.me.wallet.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.wallet.WalletAreaFixture.Companion.OtherMintUrl
 import com.cashu.me.wallet.WalletAreaFixture.Companion.withArea

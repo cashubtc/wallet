@@ -2,14 +2,14 @@ package com.cashu.me.wallet
 
 import com.cashu.me.Core.AppLogger
 import com.cashu.me.Core.MnemonicInput
-import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.Platform.WalletDatabasePathManager
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletStore
 import com.cashu.me.cdk.WalletRepositoryGateway
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.nostr.NostrService
 import com.cashu.me.wallet.WalletManager.WalletReplacementSnapshot
 import java.text.Normalizer
 import kotlinx.coroutines.Dispatchers

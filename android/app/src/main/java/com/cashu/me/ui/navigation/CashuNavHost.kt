@@ -37,7 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
-import com.cashu.me.Core.TransactionDisplay
+import com.cashu.me.history.TransactionDisplay
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.ui.receive.ReceiveLightningScreen
 import androidx.compose.ui.Modifier

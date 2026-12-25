@@ -16,7 +16,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.TransactionDisplay
+import com.cashu.me.history.TransactionDisplay
 import com.cashu.me.model.TransactionKind
 import com.cashu.me.model.TransactionStatus
 import com.cashu.me.model.TransactionType

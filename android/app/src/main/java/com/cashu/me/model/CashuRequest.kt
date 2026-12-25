@@ -2,7 +2,7 @@ package com.cashu.me.model
 
 import java.util.UUID
 import kotlinx.serialization.Serializable
-import com.cashu.me.Core.PaymentRequestDecoder
+import com.cashu.me.requests.PaymentRequestDecoder
 
 @Serializable
 data class CashuRequestPayment(

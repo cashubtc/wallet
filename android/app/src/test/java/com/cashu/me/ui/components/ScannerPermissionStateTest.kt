@@ -1,6 +1,6 @@
 package com.cashu.me.ui.components
 
-import com.cashu.me.Core.AnimatedUrDecodeUpdate
+import com.cashu.me.requests.AnimatedUrDecodeUpdate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

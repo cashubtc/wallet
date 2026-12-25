@@ -1,6 +1,5 @@
 package com.cashu.me.test.fixtures
 
-import com.cashu.me.Core.NPCQuote
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
 import com.cashu.me.Core.Services.completeContactlessSend
 import com.cashu.me.cdk.CrossMintQuotes
@@ -26,6 +25,7 @@ import com.cashu.me.model.TransactionKind
 import com.cashu.me.model.TransactionStatus
 import com.cashu.me.model.TransactionType
 import com.cashu.me.model.WalletTransaction
+import com.cashu.me.nostr.NPCQuote
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow

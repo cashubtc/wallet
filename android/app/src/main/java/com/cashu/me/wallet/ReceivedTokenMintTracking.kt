@@ -1,6 +1,6 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.TokenParser
+import com.cashu.me.requests.TokenParser
 
 /**
  * iOS parity (WalletManager+Tokens.receiveTokens → ensureMintTrackedForToken):

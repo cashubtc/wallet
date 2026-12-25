@@ -10,7 +10,7 @@ import com.cashu.me.Core.WalletStore
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.NPCService
+import com.cashu.me.nostr.NPCService
 
 /**
  * Runtime switches for work that is unrelated to an explicitly requested UI

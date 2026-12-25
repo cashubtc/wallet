@@ -1,6 +1,6 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.MintTransferEligibility
+import com.cashu.me.mints.MintTransferEligibility
 import com.cashu.me.model.MintTransferException
 
 /** Severity tier the UI should render a wallet message at (iOS ErrorSeverity). */

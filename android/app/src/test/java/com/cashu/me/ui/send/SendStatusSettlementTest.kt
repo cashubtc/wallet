@@ -1,6 +1,5 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.cdk.MeltPaymentRecoveryException
 import com.cashu.me.model.MeltPaymentResult
 import com.cashu.me.model.MeltQuoteInfo
@@ -12,6 +11,7 @@ import com.cashu.me.model.TransactionKind
 import com.cashu.me.model.TransactionStatus
 import com.cashu.me.model.TransactionType
 import com.cashu.me.model.WalletTransaction
+import com.cashu.me.requests.PaymentRequestDecodeResult
 import com.cashu.me.ui.send.SendFlow.Step
 import com.cashu.me.wallet.WalletMessage
 import com.cashu.me.wallet.walletMessage

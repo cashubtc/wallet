@@ -2,7 +2,7 @@ package com.cashu.me.ui.receive
 
 import java.net.IDN
 import java.net.URI
-import com.cashu.me.Core.normalizedMintUrlForSelection
+import com.cashu.me.mints.normalizedMintUrlForSelection
 import com.cashu.me.model.MintInfo
 
 /**

@@ -349,7 +349,7 @@ fun SendEcashScreen(
                     GeneratedFace(
                         flow = flow,
                         sent = sent,
-                        mintName = com.cashu.me.Core.mintDisplayName(sent.mintUrl, walletState.mints),
+                        mintName = com.cashu.me.mints.mintDisplayName(sent.mintUrl, walletState.mints),
                         pollingEnabled = settings.checkSentTokens,
                         amountPresentation = paymentConfirmationAmountPresentation(
                             amount = sent.amount,

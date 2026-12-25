@@ -1,8 +1,8 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.NPCQuote
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.nostr.NPCQuote
 import com.cashu.me.wallet.WalletManagerHarness.Companion.MintUrl
 import com.cashu.me.wallet.WalletManagerHarness.Companion.withWallet
 import java.io.IOException

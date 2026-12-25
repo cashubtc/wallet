@@ -1,15 +1,6 @@
 package com.cashu.me.wallet
 
 import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.CashuRequestListener
-import com.cashu.me.Core.CashuRequestStore
-import com.cashu.me.Core.NPCQuote
-import com.cashu.me.Core.NPCQuoteClaimHandler
-import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.NostrMintBackupService
-import com.cashu.me.Core.NostrService
-import com.cashu.me.Core.NwcManager
-import com.cashu.me.Core.NwcWalletScopedSnapshot
 import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.Platform.WalletDatabasePathManager
 import com.cashu.me.Core.PreferenceSnapshot
@@ -17,12 +8,11 @@ import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.SettingsWalletScopedSnapshot
-import com.cashu.me.Core.TechnicalDetailSection
 import com.cashu.me.Core.WalletStore
-import com.cashu.me.Core.WatchedMintQuote
 import com.cashu.me.cdk.CdkWalletGateway
 import com.cashu.me.cdk.ForeignNfcSettlement
 import com.cashu.me.cdk.NfcReceiveReceipt
+import com.cashu.me.history.TechnicalDetailSection
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.MeltPaymentResult
 import com.cashu.me.model.MeltQuoteInfo
@@ -38,6 +28,16 @@ import com.cashu.me.model.ReceiveTokenPreview
 import com.cashu.me.model.RestoreMintResult
 import com.cashu.me.model.SendTokenResult
 import com.cashu.me.model.WalletTransaction
+import com.cashu.me.nostr.NPCQuote
+import com.cashu.me.nostr.NPCQuoteClaimHandler
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.nostr.NostrMintBackupService
+import com.cashu.me.nostr.NostrService
+import com.cashu.me.nostr.NwcManager
+import com.cashu.me.nostr.NwcWalletScopedSnapshot
+import com.cashu.me.quotes.WatchedMintQuote
+import com.cashu.me.requests.CashuRequestListener
+import com.cashu.me.requests.CashuRequestStore
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

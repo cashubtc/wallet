@@ -1,7 +1,7 @@
 package com.cashu.me.model
 
-import com.cashu.me.Core.MintTransferEligibility
 import com.cashu.me.cdk.mintRemovalUrlsMatch
+import com.cashu.me.mints.MintTransferEligibility
 import kotlinx.serialization.Serializable
 
 /** Which proofs a melt spends. */

@@ -8,10 +8,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Core.MintTransferEligibility
-import com.cashu.me.Core.MintTransferEntry
-import com.cashu.me.Core.MintTransferRoute
 import com.cashu.me.cdk.mintRemovalUrlsMatch
+import com.cashu.me.mints.MintTransferEligibility
+import com.cashu.me.mints.MintTransferEntry
+import com.cashu.me.mints.MintTransferRoute
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintTransferException
 import com.cashu.me.model.MintTransferOutcome

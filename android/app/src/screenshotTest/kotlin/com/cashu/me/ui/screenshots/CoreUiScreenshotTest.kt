@@ -33,7 +33,7 @@ import com.cashu.me.model.TransactionKind
 import com.cashu.me.model.TransactionStatus
 import com.cashu.me.model.TransactionType
 import com.cashu.me.model.WalletTransaction
-import com.cashu.me.Core.NostrSignerType
+import com.cashu.me.nostr.NostrSignerType
 import com.cashu.me.ui.send.ContactlessAvailability
 import com.cashu.me.ui.send.ContactlessPayContent
 import com.cashu.me.ui.components.AmountEntryHero

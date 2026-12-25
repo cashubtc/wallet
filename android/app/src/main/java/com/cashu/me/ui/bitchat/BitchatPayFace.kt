@@ -21,8 +21,8 @@ import com.cashu.me.Core.AmountEntry
 import com.cashu.me.model.MintInfo
 import com.cashu.me.R
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
-import com.cashu.me.Core.compatibleMintsForCashuPaymentRequest
-import com.cashu.me.Core.selectMintForCashuPaymentRequest
+import com.cashu.me.mints.compatibleMintsForCashuPaymentRequest
+import com.cashu.me.mints.selectMintForCashuPaymentRequest
 import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow

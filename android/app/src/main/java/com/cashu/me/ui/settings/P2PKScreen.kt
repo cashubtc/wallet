@@ -26,10 +26,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.LockedReceiveRequest
-import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.SettingsManager
+import com.cashu.me.nostr.NostrService
+import com.cashu.me.requests.LockedReceiveRequest
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.SettingsFooterText

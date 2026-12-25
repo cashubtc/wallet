@@ -1,13 +1,13 @@
 package com.cashu.me.Core.Services
 
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.PaymentRequestDecoder
-import com.cashu.me.Core.LightningRequestParser
+import com.cashu.me.requests.PaymentRequestDecoder
+import com.cashu.me.requests.LightningRequestParser
 import com.cashu.me.wallet.WalletManager
-import com.cashu.me.Core.selectMintForCashuPaymentRequest
+import com.cashu.me.mints.selectMintForCashuPaymentRequest
 
 sealed interface NFCPaymentInput {
-    data class CashuRequest(val summary: com.cashu.me.Core.CashuPaymentRequestSummary) : NFCPaymentInput
+    data class CashuRequest(val summary: com.cashu.me.requests.CashuPaymentRequestSummary) : NFCPaymentInput
     data class LightningRequest(val request: String) : NFCPaymentInput
 }
 
@@ -49,7 +49,7 @@ class NFCPaymentService(
 
     fun tokenRecord(token: String) = NDEFTextRecordCoder.encode(token)
 
-    private suspend fun payCashuRequest(summary: com.cashu.me.Core.CashuPaymentRequestSummary, deliver: suspend (String) -> Unit) {
+    private suspend fun payCashuRequest(summary: com.cashu.me.requests.CashuPaymentRequestSummary, deliver: suspend (String) -> Unit) {
         check(isActive() && walletManager.state.value.isRuntimeReady) { ContactlessErrors.Inactive }
         val amount = summary.amount?.takeIf { it > 0 }
             ?: throw IllegalArgumentException("Cashu payment request requires an amount.")

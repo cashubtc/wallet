@@ -1,7 +1,7 @@
 package com.cashu.me.model
 
-import com.cashu.me.Core.MintTransferEligibility.Blocker
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.mints.MintTransferEligibility.Blocker
 import com.cashu.me.model.MintTransferRecord.State
 import com.cashu.me.wallet.isInsufficientBalance
 import com.cashu.me.wallet.userFacingWalletMessage

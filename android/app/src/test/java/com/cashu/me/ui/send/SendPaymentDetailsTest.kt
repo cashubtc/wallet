@@ -1,8 +1,6 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.CashuPaymentRequestRoute
-import com.cashu.me.Core.CashuPaymentRequestSummary
-import com.cashu.me.Core.PaymentRequestDecodeResult
+import com.cashu.me.mints.CashuPaymentRequestRoute
 import com.cashu.me.model.MeltFeeAccounting
 import com.cashu.me.model.MeltPaymentResult
 import com.cashu.me.model.MeltQuoteInfo
@@ -10,6 +8,8 @@ import com.cashu.me.model.MeltQuoteState
 import com.cashu.me.model.MeltSettlement
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.requests.CashuPaymentRequestSummary
+import com.cashu.me.requests.PaymentRequestDecodeResult
 import com.cashu.me.ui.send.SendFlow.Step
 import com.cashu.me.wallet.WalletMessage
 import org.junit.Assert.assertEquals

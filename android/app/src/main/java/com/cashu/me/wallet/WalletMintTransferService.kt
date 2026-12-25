@@ -1,6 +1,5 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.MintTransferEligibility
 import com.cashu.me.Core.WalletStore
 import com.cashu.me.cdk.CrossMintQuotes
 import com.cashu.me.cdk.MeltGateway
@@ -8,6 +7,7 @@ import com.cashu.me.cdk.MeltInputFeeChangedException
 import com.cashu.me.cdk.MeltPaymentRecoveryException
 import com.cashu.me.cdk.MintQuoteGateway
 import com.cashu.me.cdk.mintRemovalUrlsMatch
+import com.cashu.me.mints.MintTransferEligibility
 import com.cashu.me.model.MeltPaymentResult
 import com.cashu.me.model.MeltProofSelection
 import com.cashu.me.model.MeltQuoteInfo

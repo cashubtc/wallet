@@ -1,6 +1,6 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.NPCQuote
+import com.cashu.me.nostr.NPCQuote
 import com.cashu.me.wallet.WalletAreaFixture.Companion.OtherMintUrl
 import com.cashu.me.wallet.WalletAreaFixture.Companion.withArea
 import org.junit.Assert.assertEquals

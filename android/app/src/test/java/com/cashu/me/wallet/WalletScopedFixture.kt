@@ -4,13 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
-import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.DataStorePreferenceStore
 import com.cashu.me.Core.InMemorySharedPreferences
-import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.NostrMintBackupService
-import com.cashu.me.Core.NostrService
-import com.cashu.me.Core.NwcManager
 import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.Platform.WalletDatabasePathManager
 import com.cashu.me.Core.PreferenceSnapshot
@@ -22,6 +17,11 @@ import com.cashu.me.Core.WalletStore
 import com.cashu.me.Core.restore
 import com.cashu.me.cdk.CdkWalletGateway
 import com.cashu.me.cdk.NwcServiceGateway
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.nostr.NostrMintBackupService
+import com.cashu.me.nostr.NostrService
+import com.cashu.me.nostr.NwcManager
+import com.cashu.me.requests.CashuRequestStore
 import java.io.File
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CoroutineScope

@@ -24,8 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import com.cashu.me.Core.MnemonicInput
-import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.model.MintInfo
+import com.cashu.me.nostr.NostrMintBackupService
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.restore.RestoreMintsStep

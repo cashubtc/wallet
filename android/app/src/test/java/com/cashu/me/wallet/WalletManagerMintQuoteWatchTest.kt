@@ -1,8 +1,8 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.WatchedMintQuote
 import com.cashu.me.model.MintQuoteRetryState
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.quotes.WatchedMintQuote
 import com.cashu.me.wallet.WalletManagerHarness.Companion.withWallet
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
