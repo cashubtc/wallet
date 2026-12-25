@@ -32,11 +32,11 @@ import org.cashudevkit.decodePaymentRequest
 private val sagaJsonFormat = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
 /** Sending and receiving tokens, including contactless payments and Cashu requests. */
-internal class CdkEcashDelegate(private val session: CdkWalletSession) {
-    suspend fun sendEcashToken(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String, unit: String, p2pkSigningKeys: List<String>): SendTokenResult =
+internal class CdkEcashDelegate(private val session: CdkWalletSession) : EcashGateway {
+    override suspend fun sendEcashToken(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String, unit: String, p2pkSigningKeys: List<String>): SendTokenResult =
         sendPreparedEcash(amount, memo, p2pkPubkey, mintUrl, unit, p2pkSigningKeys, null)
 
-    suspend fun sendContactlessToken(amount: Long, mintUrl: String, p2pkSigningKeys: List<String>, callbacks: ContactlessSendCallbacks): SendTokenResult =
+    override suspend fun sendContactlessToken(amount: Long, mintUrl: String, p2pkSigningKeys: List<String>, callbacks: ContactlessSendCallbacks): SendTokenResult =
         sendPreparedEcash(amount, null, null, mintUrl, "sat", p2pkSigningKeys, callbacks)
 
     private suspend fun sendPreparedEcash(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String, unit: String, p2pkSigningKeys: List<String>, contactless: ContactlessSendCallbacks?): SendTokenResult = session.cdkCall {
@@ -95,7 +95,7 @@ internal class CdkEcashDelegate(private val session: CdkWalletSession) {
         }
     }
 
-    suspend fun receiveEcashToken(tokenString: String, p2pkSigningKeys: List<String>): Long = session.cdkCall {
+    override suspend fun receiveEcashToken(tokenString: String, p2pkSigningKeys: List<String>): Long = session.cdkCall {
         val token = CdkToken.decode(tokenString)
         val mintUrl = token.mintUrl().url
         // Redeem into the token's own unit — a usd/eur token must never target
@@ -114,7 +114,7 @@ internal class CdkEcashDelegate(private val session: CdkWalletSession) {
         amount.value.toLong()
     }
 
-    suspend fun receiveNfcEcashToken(
+    override suspend fun receiveNfcEcashToken(
         tokenString: String,
         p2pkSigningKeys: List<String>,
     ): NfcReceiveReceipt = session.cdkCall {
@@ -142,14 +142,14 @@ internal class CdkEcashDelegate(private val session: CdkWalletSession) {
         NfcReceiveReceipt(amountReceived = amount, transactionId = transactionId)
     }
 
-    suspend fun settleForeignNfcToken(
+    override suspend fun settleForeignNfcToken(
         tokenString: String,
         settlementMintUrl: String,
     ): ForeignNfcSettlement = session.cdkCall {
         settleForeignNfcTokenWithCdk(requireRepository(), checkNotNull(database), tokenString, settlementMintUrl)
     }
 
-    suspend fun previewReceiveToken(tokenString: String): ReceiveTokenPreview = session.cdkCall {
+    override suspend fun previewReceiveToken(tokenString: String): ReceiveTokenPreview = session.cdkCall {
         val token = CdkToken.decode(tokenString)
         // CDK needs the token's per-unit wallet; app-level mint approval and
         // visible mint tracking remain the caller's responsibility.
@@ -157,7 +157,7 @@ internal class CdkEcashDelegate(private val session: CdkWalletSession) {
         requireRepository().getTokenData(token).toReceiveTokenPreview()
     }
 
-    suspend fun receiveRecoveryCandidates(): List<ReceiveRecoveryCandidate> = session.cdkCall {
+    override suspend fun receiveRecoveryCandidates(): List<ReceiveRecoveryCandidate> = session.cdkCall {
         val db = checkNotNull(database)
         val states = listOf(org.cashudevkit.ProofState.UNSPENT, org.cashudevkit.ProofState.RESERVED, org.cashudevkit.ProofState.PENDING)
         val proofs = db.getProofs(null, null, states, null).map {
@@ -166,7 +166,7 @@ internal class CdkEcashDelegate(private val session: CdkWalletSession) {
         (proofs + db.getIncompleteSagas().mapNotNull(::receiveRecoveryCandidate)).distinct()
     }
 
-    suspend fun recoverReceiveAccount(candidate: ReceiveRecoveryCandidate): SagaRecoveryReport = session.cdkCall {
+    override suspend fun recoverReceiveAccount(candidate: ReceiveRecoveryCandidate): SagaRecoveryReport = session.cdkCall {
         val unit = cdkUnit(candidate.unit)
         // Reconstruct a missing account locally. Do not fetch mint metadata or
         // replace an existing wallet/keyset counter before resuming its saga.
@@ -178,7 +178,7 @@ internal class CdkEcashDelegate(private val session: CdkWalletSession) {
         SagaRecoveryReport(report.recovered.toLong(), report.compensated.toLong(), report.skipped.toLong(), report.failed.toLong())
     }
 
-    suspend fun estimateCashuPaymentRequestFee(amountSats: Long, mintUrl: String): Long = session.cdkCall {
+    override suspend fun estimateCashuPaymentRequestFee(amountSats: Long, mintUrl: String): Long = session.cdkCall {
         require(amountSats > 0) { "Cashu Request fee preview requires an amount." }
         val options = CdkSendOptions(
             memo = null,
@@ -205,7 +205,7 @@ internal class CdkEcashDelegate(private val session: CdkWalletSession) {
         }
     }
 
-    suspend fun payCashuPaymentRequest(encoded: String, customAmountSats: Long?, preferredMintURL: String?) = session.cdkCall {
+    override suspend fun payCashuPaymentRequest(encoded: String, customAmountSats: Long?, preferredMintURL: String?) = session.cdkCall {
         val cdkEncoded = PaymentRequestDecoder.cdkCompatibleCashuPaymentRequest(encoded) ?: encoded
         val request = decodePaymentRequest(cdkEncoded)
         when (request.unit()) {
@@ -232,7 +232,7 @@ internal class CdkEcashDelegate(private val session: CdkWalletSession) {
         )
     }
 
-    suspend fun checkTokenSpendable(token: String, mintUrl: String): Boolean = session.cdkCall {
+    override suspend fun checkTokenSpendable(token: String, mintUrl: String): Boolean = session.cdkCall {
         val tokenObj = CdkToken.decode(token)
         val tokenUnit = tokenObj.unit() ?: CdkCurrencyUnit.Sat
         ensureWalletUnlocked(mintUrl, tokenUnit)
@@ -264,25 +264,25 @@ internal class CdkEcashDelegate(private val session: CdkWalletSession) {
         )
     }
 
-    suspend fun checkSendRecovery(context: PendingSendRecovery): PendingSendRecovery = session.cdkCall {
+    override suspend fun checkSendRecovery(context: PendingSendRecovery): PendingSendRecovery = session.cdkCall {
         val wallet = walletFor(context.mintUrl, cdkUnit(context.unit))
         wallet.recoverIncompleteSagas()
         sendRecoverySnapshot(wallet, context)
     }
 
-    suspend fun listPendingSendOperationIds(mintUrl: String, unit: String): List<String> = session.cdkCall {
+    override suspend fun listPendingSendOperationIds(mintUrl: String, unit: String): List<String> = session.cdkCall {
         runCatching { walletFor(mintUrl, cdkUnit(unit)).getPendingSends() }.getOrDefault(emptyList())
     }
 
-    suspend fun checkPendingSendClaimed(mintUrl: String, operationId: String, unit: String): Boolean = session.cdkCall {
+    override suspend fun checkPendingSendClaimed(mintUrl: String, operationId: String, unit: String): Boolean = session.cdkCall {
         walletFor(mintUrl, cdkUnit(unit)).checkSendStatus(operationId)
     }
 
-    suspend fun revokePendingSend(mintUrl: String, operationId: String, unit: String): Long = session.cdkCall {
+    override suspend fun revokePendingSend(mintUrl: String, operationId: String, unit: String): Long = session.cdkCall {
         walletFor(mintUrl, cdkUnit(unit)).revokeSend(operationId).value.toLong()
     }
 
-    suspend fun pendingSendTokenFromSaga(operationId: String): String? = session.cdkCall {
+    override suspend fun pendingSendTokenFromSaga(operationId: String): String? = session.cdkCall {
         val sagaJson = runCatching { database?.getSaga(operationId) }.getOrNull() ?: return@cdkCall null
         runCatching {
             val data = sagaJsonFormat.parseToJsonElement(sagaJson).jsonObject["data"]?.jsonObject

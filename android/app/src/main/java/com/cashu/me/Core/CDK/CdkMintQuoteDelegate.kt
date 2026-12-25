@@ -16,8 +16,8 @@ import org.cashudevkit.SplitTarget as CdkSplitTarget
 import org.cashudevkit.proofsTotalAmount
 
 /** Receiving over Lightning or on-chain: mint quotes and issuing the ecash they pay for. */
-internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) {
-    suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, mintUrl: String, unit: String, description: String?): MintQuoteInfo = session.cdkCall {
+internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) : MintQuoteGateway {
+    override suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, mintUrl: String, unit: String, description: String?): MintQuoteInfo = session.cdkCall {
         val cdkUnit = cdkUnit(unit)
         if (!unit.equals("sat", ignoreCase = true)) ensureWalletUnlocked(mintUrl, cdkUnit)
         val wallet = walletFor(mintUrl, cdkUnit)
@@ -36,7 +36,7 @@ internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) {
         ).toDomain(fallbackAmount = amount, fallbackMethod = method)
     }
 
-    suspend fun checkMintQuote(quoteId: String): MintQuoteInfo = session.cdkCall {
+    override suspend fun checkMintQuote(quoteId: String): MintQuoteInfo = session.cdkCall {
         val quote = database?.getMintQuote(quoteId)
             ?: throw CdkGatewayUnavailable("No stored mint quote for $quoteId.")
         // Resolve the same-unit wallet the quote was created against, so
@@ -53,7 +53,7 @@ internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) {
         )
     }
 
-    suspend fun recoverDepositKey(request: com.cashu.me.Core.DepositRecoveryRequest): com.cashu.me.Core.DepositRecoveryLookup = session.cdkCall {
+    override suspend fun recoverDepositKey(request: com.cashu.me.Core.DepositRecoveryRequest): com.cashu.me.Core.DepositRecoveryLookup = session.cdkCall {
         val input = request.validated()
         val unit = cdkUnit(input.unit)
         val method = cdkPaymentMethod(input.method)
@@ -82,7 +82,7 @@ internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) {
         )
     }
 
-    suspend fun storedMintQuote(quoteId: String): MintQuoteInfo? = session.cdkCall {
+    override suspend fun storedMintQuote(quoteId: String): MintQuoteInfo? = session.cdkCall {
         database?.getMintQuote(quoteId)?.let { quote ->
             val method = quote.paymentMethod.toDomain()
             quote.withLocalMintQuoteMetadata(method).toDomain(
@@ -92,7 +92,7 @@ internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) {
         }
     }
 
-    fun subscribeToMintQuote(quoteId: String, mayRefresh: () -> Boolean): Flow<MintQuoteInfo> = flow {
+    override fun subscribeToMintQuote(quoteId: String, mayRefresh: () -> Boolean): Flow<MintQuoteInfo> = flow {
         val subscription = session.cdkCall {
             val quote = database?.getMintQuote(quoteId)
                 ?: throw CdkGatewayUnavailable("No stored mint quote for $quoteId.")
@@ -120,7 +120,7 @@ internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) {
         }
     }.flowOn(Dispatchers.IO)
 
-    suspend fun listUnissuedMintQuotes(): List<MintQuoteInfo> = session.cdkCall {
+    override suspend fun listUnissuedMintQuotes(): List<MintQuoteInfo> = session.cdkCall {
         database?.getUnissuedMintQuotes().orEmpty().map { quote ->
             val method = quote.paymentMethod.toDomain()
             quote.withLocalMintQuoteMetadata(method).toDomain(
@@ -130,7 +130,7 @@ internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) {
         }
     }
 
-    suspend fun mintTokens(quoteId: String): Long = session.cdkCall {
+    override suspend fun mintTokens(quoteId: String): Long = session.cdkCall {
         val quote = database?.getMintQuote(quoteId)
             ?: throw CdkGatewayUnavailable("No stored mint quote for $quoteId.")
         val method = quote.paymentMethod.toDomain()
@@ -172,7 +172,7 @@ internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) {
         proofsTotalAmount(proofs).value.toLong()
     }
 
-    suspend fun mintNPCQuote(quote: NPCQuote, p2pkPubkey: String?): Long = session.cdkCall {
+    override suspend fun mintNPCQuote(quote: NPCQuote, p2pkPubkey: String?): Long = session.cdkCall {
         val mintUrl = quote.mintUrl?.let(MintUrlIdentity::normalized)
             ?: throw CdkGatewayUnavailable("npub.cash quote ${quote.id} has no mint URL.")
         ensureWalletUnlocked(mintUrl)
@@ -189,7 +189,7 @@ internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) {
         proofsTotalAmount(proofs).value.toLong()
     }
 
-    suspend fun mintUnissuedQuotes(mintUrl: String, unit: String): Long = session.cdkCall {
+    override suspend fun mintUnissuedQuotes(mintUrl: String, unit: String): Long = session.cdkCall {
         walletFor(mintUrl, cdkUnit(unit)).mintUnissuedQuotes().value.toLong()
     }
 

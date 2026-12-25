@@ -46,8 +46,8 @@ internal suspend fun awaitLightningSettlementOrNull(
 }
 
 /** Paying from ecash: melt quotes, payments, and settling the ones whose outcome is unclear. */
-internal class CdkMeltDelegate(private val session: CdkWalletSession) {
-    suspend fun createMeltQuote(request: String, amountSats: Long?, preferredMintURL: String?): MeltQuoteInfo = session.cdkCall {
+internal class CdkMeltDelegate(private val session: CdkWalletSession) : MeltGateway {
+    override suspend fun createMeltQuote(request: String, amountSats: Long?, preferredMintURL: String?): MeltQuoteInfo = session.cdkCall {
         val wallet = preferredMintURL?.let { walletFor(it) } ?: firstWallet()
         val decoded = PaymentRequestDecoder.decode(request)
         when (decoded) {
@@ -104,20 +104,20 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) {
         quote.toDomain(fallbackMethod = method)
     }
 
-    suspend fun listMeltQuotes(): List<MeltQuoteInfo> = session.cdkCall {
+    override suspend fun listMeltQuotes(): List<MeltQuoteInfo> = session.cdkCall {
         database?.getMeltQuotes().orEmpty().map { quote ->
             quote.toDomain(fallbackMethod = quote.paymentMethod.toDomain())
         }
     }
 
-    suspend fun checkMeltQuoteStatus(quoteId: String, mintUrl: String?): MeltQuoteInfo = session.cdkCall {
+    override suspend fun checkMeltQuoteStatus(quoteId: String, mintUrl: String?): MeltQuoteInfo = session.cdkCall {
         val stored = database?.getMeltQuote(quoteId)
         val wallet = walletFor(mintUrl ?: stored?.mintUrl?.url ?: firstWallet().mintUrl().url)
         val quote = wallet.checkMeltQuoteStatus(quoteId)
         quote.toDomain(fallbackMethod = stored?.paymentMethod?.toDomain() ?: quote.paymentMethod.toDomain())
     }
 
-    suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltConfirmation = session.cdkCall {
+    override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltConfirmation = session.cdkCall {
         val quote = database?.getMeltQuote(quoteId)
         val wallet = walletFor(mintUrl ?: quote?.mintUrl?.url ?: firstWallet().mintUrl().url)
         val prepared = try { wallet.prepareMelt(quoteId) } catch (cancelled: CancellationException) {
@@ -250,7 +250,7 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) {
         )
     }
 
-    suspend fun createMaxCrossMintQuotes(sourceMintUrl: String, destinationMintUrl: String): CrossMintQuotes = session.cdkCall {
+    override suspend fun createMaxCrossMintQuotes(sourceMintUrl: String, destinationMintUrl: String): CrossMintQuotes = session.cdkCall {
         val quotes = walletFor(sourceMintUrl).crossMintTransferQuoteMax(walletFor(destinationMintUrl))
         CrossMintQuotes(
             mintQuote = quotes.mintQuote.toDomain(fallbackAmount = null, fallbackMethod = PaymentMethodKind.Bolt11),
@@ -259,7 +259,7 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) {
         )
     }
 
-    suspend fun meltAllUnspentSkippingSwap(quoteId: String, mintUrl: String, expectedInputFee: Long): MeltConfirmation = session.cdkCall {
+    override suspend fun meltAllUnspentSkippingSwap(quoteId: String, mintUrl: String, expectedInputFee: Long): MeltConfirmation = session.cdkCall {
         val quote = database?.getMeltQuote(quoteId)
         val wallet = walletFor(mintUrl)
         val prepared = try {
@@ -332,7 +332,7 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) {
         }
     }
 
-    suspend fun removeUnusedQuotes(mintQuoteId: String, meltQuoteId: String?): Boolean = session.cdkCall {
+    override suspend fun removeUnusedQuotes(mintQuoteId: String, meltQuoteId: String?): Boolean = session.cdkCall {
         val db = database ?: return@cdkCall false
         try {
             if (meltQuoteId != null) {
@@ -364,7 +364,7 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) {
         }
     }
 
-    suspend fun meltEndedUnpaid(meltQuoteId: String?): Boolean = session.cdkCall {
+    override suspend fun meltEndedUnpaid(meltQuoteId: String?): Boolean = session.cdkCall {
         val db = database
         if (meltQuoteId == null || db == null) return@cdkCall false
         try {
@@ -392,7 +392,7 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) {
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
     }
 
-    suspend fun recoverIncompleteSagas(mintUrl: String): SagaRecoveryReport = session.cdkCall {
+    override suspend fun recoverIncompleteSagas(mintUrl: String): SagaRecoveryReport = session.cdkCall {
         val report = walletFor(mintUrl, CdkCurrencyUnit.Sat).recoverIncompleteSagas()
         val returned = if (residualSettlements.isEmpty()) {
             abandonedReservationRecovery(checkNotNull(database), abandonedOwners).recover(mintUrl, "sat")

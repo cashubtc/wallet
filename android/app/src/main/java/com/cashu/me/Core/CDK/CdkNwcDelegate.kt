@@ -36,13 +36,13 @@ internal fun openCdkNwcService(
 internal class CdkNwcDelegate(
     private val session: CdkWalletSession,
     private val openNwcService: (CdkWallet, List<String>, ByteArray, String?, ULong?) -> CdkNwcService,
-) {
+) : NwcServiceGateway {
     /**
      * Creates or restores CDK's NIP-47 wallet service against the same native
      * sat wallet used by the rest of the app. CDK owns relay protocol handling,
      * invoice creation/payment, balance responses, and payment-limit checks.
      */
-    suspend fun createOrRestoreNwcService(
+    override suspend fun createOrRestoreNwcService(
         mintUrl: String,
         relays: List<String>,
         seed: ByteArray,

@@ -4,55 +4,38 @@ import com.cashu.me.Core.toDomainUnit
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.RestoreMintResult
 import com.cashu.me.Models.WalletTransaction
-import org.cashudevkit.BackupOptions as CdkBackupOptions
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.KeysetLoadPolicy as CdkKeysetLoadPolicy
 import org.cashudevkit.MintUrl as CdkMintUrl
-import org.cashudevkit.RestoreOptions as CdkRestoreOptions
 import org.cashudevkit.generateMnemonic as cdkGenerateMnemonic
 import org.cashudevkit.initLogging
 import org.cashudevkit.mnemonicToEntropy
 
 /** The wallet repository itself: its seed, lifecycle, mints and stored accounts. */
-internal class CdkRepositoryDelegate(private val session: CdkWalletSession) {
-    suspend fun initializeLogging(level: String) = session.cdkCall {
+internal class CdkRepositoryDelegate(private val session: CdkWalletSession) : WalletRepositoryGateway {
+    override suspend fun initializeLogging(level: String) = session.cdkCall {
         initLogging(level)
     }
 
-    suspend fun generateMnemonic(): String = session.cdkCall { cdkGenerateMnemonic() }
+    override suspend fun generateMnemonic(): String = session.cdkCall { cdkGenerateMnemonic() }
 
-    suspend fun mnemonicEntropy(mnemonic: String): ByteArray = session.cdkCall { mnemonicToEntropy(mnemonic) }
+    override suspend fun mnemonicEntropy(mnemonic: String): ByteArray = session.cdkCall { mnemonicToEntropy(mnemonic) }
 
-    suspend fun validateMnemonic(mnemonic: String): Boolean = session.cdkCall {
+    override suspend fun validateMnemonic(mnemonic: String): Boolean = session.cdkCall {
         runCatching { mnemonicToEntropy(mnemonic); true }.getOrDefault(false)
     }
 
-    suspend fun openWalletRepository(mnemonic: String, databasePath: String) = session.cdkCall {
+    override suspend fun openWalletRepository(mnemonic: String, databasePath: String) = session.cdkCall {
         openWallet(mnemonic, databasePath)
     }
 
-    suspend fun closeWalletRepository() = session.cdkCall { closeWallet() }
+    override suspend fun closeWalletRepository() = session.cdkCall { closeWallet() }
 
-    suspend fun hasWallets(): Boolean = session.cdkCall {
-        requireRepository().getWallets().isNotEmpty()
-    }
-
-    suspend fun backupMints(relays: List<String>, client: String) = session.cdkCall {
-        requireRepository().backupMints(relays, CdkBackupOptions(client = client))
-        Unit
-    }
-
-    suspend fun fetchMintBackup(relays: List<String>, timeoutSecs: ULong): List<String> = session.cdkCall {
-        requireRepository().fetchMintBackup(relays, CdkRestoreOptions(timeoutSecs = timeoutSecs))
-            .mints
-            .map { it.url }
-    }
-
-    suspend fun ensureWallet(mintUrl: String, unit: String) = session.cdkCall {
+    override suspend fun ensureWallet(mintUrl: String, unit: String) = session.cdkCall {
         ensureWalletUnlocked(mintUrl, cdkUnit(unit))
     }
 
-    suspend fun removeWallets(mintUrl: String): Boolean = session.cdkCall {
+    override suspend fun removeWallets(mintUrl: String): Boolean = session.cdkCall {
         val repository = requireRepository()
         val registeredWallets = repository.getWallets()
             .filter { wallet ->
@@ -68,7 +51,7 @@ internal class CdkRepositoryDelegate(private val session: CdkWalletSession) {
         registeredWallets.isNotEmpty()
     }
 
-    suspend fun fetchMintInfo(mintUrl: String): MintInfo? = session.cdkCall {
+    override suspend fun fetchMintInfo(mintUrl: String): MintInfo? = session.cdkCall {
         // iOS `fetchMintPreviewInfo`: CDK requires a wallet entry before
         // fetchMintInfo() — create one if needed. Does not add the mint to the
         // app's saved list (callers own that).
@@ -76,14 +59,14 @@ internal class CdkRepositoryDelegate(private val session: CdkWalletSession) {
         walletFor(mintUrl).fetchMintInfo()?.toDomain(mintUrl)
     }
 
-    suspend fun activeMintInputFeePpk(mintUrl: String): Long? = session.cdkCall {
+    override suspend fun activeMintInputFeePpk(mintUrl: String): Long? = session.cdkCall {
         val keysets = walletFor(mintUrl, CdkCurrencyUnit.Sat)
             .keysets(CdkKeysetLoadPolicy.REFRESH)
         val active = keysets.firstOrNull { it.active == true } ?: keysets.firstOrNull()
         active?.inputFeePpk?.toLong()
     }
 
-    suspend fun restoreMint(mintUrl: String): RestoreMintResult = session.cdkCall {
+    override suspend fun restoreMint(mintUrl: String): RestoreMintResult = session.cdkCall {
         ensureWalletUnlocked(mintUrl)
         val wallet = walletFor(mintUrl)
         val info = runCatching { wallet.fetchMintInfo() }.getOrNull()
@@ -100,7 +83,7 @@ internal class CdkRepositoryDelegate(private val session: CdkWalletSession) {
         )
     }
 
-    suspend fun storedAccounts(): List<WalletAccountReference> = session.cdkCall {
+    override suspend fun storedAccounts(): List<WalletAccountReference> = session.cdkCall {
         val db = checkNotNull(database)
         // Do not suppress discovery failures: callers must retain their last
         // complete projection instead of interpreting an incomplete scan as zero.
@@ -113,19 +96,19 @@ internal class CdkRepositoryDelegate(private val session: CdkWalletSession) {
         }.distinct()
     }
 
-    suspend fun storedAccountBalance(account: WalletAccountReference): Long = session.cdkCall {
+    override suspend fun storedAccountBalance(account: WalletAccountReference): Long = session.cdkCall {
         checkNotNull(database).getBalance(CdkMintUrl(account.mintUrl), cdkUnit(account.unit), listOf(org.cashudevkit.ProofState.UNSPENT)).toLong()
     }
 
-    suspend fun totalBalance(mintUrl: String): Long = session.cdkCall {
+    override suspend fun totalBalance(mintUrl: String): Long = session.cdkCall {
         walletFor(mintUrl).totalBalance().value.toLong()
     }
 
-    suspend fun unitBalance(mintUrl: String, unit: String): Long = session.cdkCall {
+    override suspend fun unitBalance(mintUrl: String, unit: String): Long = session.cdkCall {
         checkNotNull(database).getBalance(CdkMintUrl(mintUrl), cdkUnit(unit), listOf(org.cashudevkit.ProofState.UNSPENT)).toLong()
     }
 
-    suspend fun listTransactions(unitsByMint: Map<String, List<String>>): List<WalletTransaction> = session.cdkCall {
+    override suspend fun listTransactions(unitsByMint: Map<String, List<String>>): List<WalletTransaction> = session.cdkCall {
         unitsByMint.flatMap { (mintUrl, units) ->
             units.flatMap { unit ->
                 checkNotNull(database).listTransactions(CdkMintUrl(mintUrl), null, cdkUnit(unit))

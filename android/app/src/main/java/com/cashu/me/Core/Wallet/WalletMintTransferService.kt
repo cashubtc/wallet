@@ -1,9 +1,10 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Core.CDK.CdkWalletGateway
 import com.cashu.me.Core.CDK.CrossMintQuotes
+import com.cashu.me.Core.CDK.MeltGateway
 import com.cashu.me.Core.CDK.MeltInputFeeChangedException
 import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
+import com.cashu.me.Core.CDK.MintQuoteGateway
 import com.cashu.me.Core.CDK.mintRemovalUrlsMatch
 import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Models.MeltPaymentResult
@@ -62,7 +63,8 @@ internal class WalletMintTransferService(
 
     /** Production wiring; the primary constructor is the test seam for the rules. */
     constructor(
-        gateway: CdkWalletGateway,
+        mintQuotes: MintQuoteGateway,
+        melts: MeltGateway,
         walletStore: WalletStore,
         mints: () -> List<MintInfo>,
         melt: suspend (quoteId: String, mintUrl: String, selection: MeltProofSelection) -> MeltPaymentResult,
@@ -70,14 +72,14 @@ internal class WalletMintTransferService(
     ) : this(
         mints = mints,
         createMintQuote = { amount, mintUrl ->
-            gateway.createMintQuote(amount, PaymentMethodKind.Bolt11, mintUrl, "sat")
+            mintQuotes.createMintQuote(amount, PaymentMethodKind.Bolt11, mintUrl, "sat")
         },
-        createMeltQuote = { request, mintUrl -> gateway.createMeltQuote(request, null, mintUrl) },
-        createMaxQuotes = gateway::createMaxCrossMintQuotes,
+        createMeltQuote = { request, mintUrl -> melts.createMeltQuote(request, null, mintUrl) },
+        createMaxQuotes = melts::createMaxCrossMintQuotes,
         melt = melt,
         issue = issue,
-        removeUnusedQuotes = { mintQuoteId, meltQuoteId -> gateway.removeUnusedQuotes(mintQuoteId, meltQuoteId) },
-        meltEndedUnpaid = gateway::meltEndedUnpaid,
+        removeUnusedQuotes = { mintQuoteId, meltQuoteId -> melts.removeUnusedQuotes(mintQuoteId, meltQuoteId) },
+        meltEndedUnpaid = melts::meltEndedUnpaid,
         loadRecords = walletStore::loadMintTransfers,
         saveRecords = walletStore::saveMintTransfers,
     )
