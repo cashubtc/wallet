@@ -76,3 +76,18 @@ struct SettingsSectionFooter<Content: View>: View {
             .padding(.bottom, 12)
     }
 }
+
+/// A plain single-canvas settings action row (leading glyph + title), matching
+/// `AdvancedKeysView.actionRow`. Shared by both Nostr sections.
+func settingsActionRow(_ title: String, systemImage: String) -> some View {
+    HStack(spacing: 14) {
+        SettingsRowIcon(systemName: systemImage)
+        Text(title)
+            .font(.body)
+            .foregroundStyle(.primary)
+        Spacer(minLength: 8)
+    }
+    .padding(.horizontal, 4)
+    .padding(.vertical, 14)
+    .contentShape(Rectangle())
+}
