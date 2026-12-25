@@ -216,6 +216,12 @@ struct CashuTopUpInvoiceSheet: View {
                 // No success of its own here: the flow beneath shows its
                 // payment success face, check and haptic included.
                 onComplete()
+            } catch is MintSettling {
+                withAnimation(CashuMotion.reflow) {
+                    errorMessage = MintSettling.message
+                    errorSeverity = .caution
+                    phase = .awaitingPayment
+                }
             } catch {
                 let walletMessage = error.walletMessage
                 withAnimation(CashuMotion.reflow) {

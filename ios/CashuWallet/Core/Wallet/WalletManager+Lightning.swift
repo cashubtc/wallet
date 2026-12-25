@@ -68,33 +68,6 @@ extension WalletManager {
         transactionService.storedOnchainObservation(quoteId: quoteId)
     }
 
-    func mintTokens(quoteId: String) async throws -> UInt64 {
-        let amount = try await operationCoordinator.perform(
-            kind: .mint,
-            resourceID: quoteId,
-            protectsBackgroundExecution: true,
-            defaultFailureOutcome: .ambiguousFailure
-        ) { lease in
-            do {
-                let amount = try await self.lightningService.mintTokens(quoteId: quoteId)
-                await self.refreshBalance(holding: lease)
-                await self.loadTransactions(holding: lease, includeRemoteObservations: false)
-                return amount
-            } catch {
-                await self.captureWalletFailureDiagnostics(holding: lease, kind: .mint, quoteID: quoteId)
-                await self.recoverWalletStateAfterFailure(
-                    holding: lease,
-                    kind: .mint,
-                    preferredMintURL: nil
-                )
-                await self.captureWalletFailureDiagnostics(holding: lease, kind: .mint, quoteID: quoteId)
-                throw error
-            }
-        }
-        SentryService.breadcrumb("Lightning invoice minted", category: "wallet.lightning")
-        return amount
-    }
-
     func createMeltQuote(
         request: String,
         amount: UInt64? = nil,

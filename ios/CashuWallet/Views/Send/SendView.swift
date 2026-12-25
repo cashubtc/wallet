@@ -2984,7 +2984,7 @@ struct UnifiedSendView: View {
                 )
             } catch let settling as MintSettling {
                 presentError(
-                    "Still settling — your balance will update shortly. Try again in a moment.",
+                    MintSettling.message,
                     severity: .caution
                 )
                 withAnimation(CashuMotion.reflow) {
