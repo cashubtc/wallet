@@ -1248,12 +1248,6 @@ struct ReceiveLightningView: View {
                     description: advertisedOfferDescription
                 )
                 guard !Task.isCancelled else { return }
-                // `createMintQuote` reloads History (published, unanimated)
-                // right before it returns; landing in that run-loop pass folds
-                // this animated write into the unanimated update and the swap
-                // renders as a cut. Give the landing a pass of its own.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else { return }
                 // The face swap carries `.transition(.opacity)`; it only plays
                 // when every body-read change of the landing is inside one
                 // animation, including the flag the Task's `defer` would
@@ -1360,9 +1354,6 @@ struct ReceiveLightningView: View {
                     )
                 }
                 guard !Task.isCancelled else { return }
-                // Own run-loop pass for the landing; see the BOLT11 path above.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else { return }
                 withAnimation(CashuMotion.reflow) {
                     mintQuote = quote
                     isCreatingRequest = false
@@ -1429,9 +1420,6 @@ struct ReceiveLightningView: View {
                         description: requestMethod == .bolt12 ? advertisedOfferDescription : nil
                     )
                 }
-                guard !Task.isCancelled else { return }
-                // Own run-loop pass for the landing; see the BOLT11 path above.
-                try? await Task.sleep(for: .milliseconds(1))
                 guard !Task.isCancelled else { return }
                 withAnimation(CashuMotion.reflow) {
                     mintQuote = quote
@@ -1570,10 +1558,11 @@ struct ReceiveLightningView: View {
     /// Swap the request for its receipt, for ecash that has been issued.
     @MainActor
     private func showReceipt(for quote: MintQuoteInfo, amount: UInt64) async {
-        // The wallet published its balance and history right before this. Every
-        // observed change of the swap must sit inside one animation, or the QR
-        // face's fast exit renders as a single-frame cut, so the swap first
-        // takes a run-loop pass of its own.
+        // The wallet may have attached this payment to its stored request right
+        // before this, which redraws this screen unanimated. Every observed
+        // change of the swap must sit inside one animation, or the QR face's
+        // fast exit renders as a single-frame cut, so the swap first takes a
+        // run-loop pass of its own.
         try? await Task.sleep(for: .milliseconds(1))
         guard !Task.isCancelled, !isPaid else { return }
         expiryTimer?.invalidate()

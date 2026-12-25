@@ -780,12 +780,6 @@ struct SendView: View {
                     mintUrl: mint.url,
                     unit: unit
                 )
-                // `sendTokens` refreshes the balance and history (published,
-                // unanimated) right before it returns. Landing in that same
-                // run-loop pass folds this animated write into the unanimated
-                // update and the keypad → token swap renders as a one-frame
-                // cut, so give the landing a pass of its own first.
-                try? await Task.sleep(for: .milliseconds(1))
                 // Every body-read change of the landing goes inside one
                 // animation. `isGenerating` cleared after the do/catch landed
                 // outside it in the same update and cut the swap as well.
@@ -918,10 +912,7 @@ struct SendView: View {
                     // Flipping `tokenClaimed` swaps the body to the full-screen
                     // success (owns its own success haptic on appear, so don't
                     // buzz here). It stays until the user taps Done. Both flags
-                    // change inside one animation, on a run-loop pass of their
-                    // own (the claim check publishes wallet state as it returns),
-                    // or the swap renders as a cut.
-                    try? await Task.sleep(for: .milliseconds(1))
+                    // change inside one animation, or the swap renders as a cut.
                     guard !Task.isCancelled else { break }
                     withAnimation(CashuMotion.reflow) {
                         tokenClaimed = true
@@ -963,12 +954,6 @@ struct SendView: View {
 
                 // The checking flag clears inside the same animation as the
                 // claimed swap; a `defer` would clear it outside and cut the swap.
-                // Same run-loop hop as the polling path above.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else {
-                    isCheckingClaim = false
-                    return
-                }
                 withAnimation(CashuMotion.reflow) {
                     manualClaimCheckResult = outcome
                     if case .claimed = outcome {
