@@ -1615,6 +1615,9 @@ struct UnifiedSendView: View {
                 repriceCreq()
             }
             .onChange(of: paymentAmountForCreq) { _, _ in repriceCreq() }
+            // A mint that was still settling can now pay: its fee has no
+            // estimate yet, since the mint could not cover the amount before.
+            .onChange(of: needsAcquire) { _, _ in repriceCreq() }
             .onChange(of: step) { oldStep, newStep in
                 cancelMax()
                 maxFeedback = nil
