@@ -1,15 +1,18 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.CdkGatewayUnavailable
-import com.cashu.me.Core.CDK.LightningAddressResolver
 import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
+import com.cashu.me.Core.Wallet.WalletFailureClassifier
+import com.cashu.me.Core.Wallet.WalletFailureKind
 import com.cashu.me.Core.Wallet.WalletMessage
 import com.cashu.me.Core.Wallet.WalletMessageSeverity
 import com.cashu.me.Core.Wallet.isInsufficientBalance
+import com.cashu.me.Core.Wallet.walletFailureKind
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Models.MintTransferException
 import org.cashudevkit.FfiException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -122,16 +125,14 @@ class WalletFailureKindTest {
     private fun caution(text: String) = WalletMessage(text, WalletMessageSeverity.Caution)
     private fun terminal(text: String) = WalletMessage(text, isTerminal = true)
 
-    private val mintQuoteSync = WalletMintQuoteSyncService(checkQuote = { error("unused") }, mintQuote = { 0L })
-
     private fun decisions(error: Throwable): List<Decision> = buildList {
-        if (mintQuoteSync.isAlreadyIssuedMintError(error)) add(Decision.QuoteAlreadyIssued)
+        if (error.walletFailureKind == WalletFailureKind.QuoteAlreadyIssued) add(Decision.QuoteAlreadyIssued)
         if (error.isInsufficientBalance) add(Decision.InsufficientBalance)
-        if (error is FfiException.Cdk && LightningAddressResolver.isMissingEndpoint(error.errorMessage)) {
+        if (error is FfiException.Cdk && error.walletFailureKind == WalletFailureKind.LightningAddressNotFound) {
             add(Decision.LightningAddressNotFound)
         }
-        if (NostrMintBackupService.isNoBackupFound(error)) add(Decision.MintBackupNotFound)
-        if (shouldAttemptWalletDatabaseRecovery(error)) add(Decision.DatabaseCorrupt)
+        if (error.walletFailureKind == WalletFailureKind.MintBackupNotFound) add(Decision.MintBackupNotFound)
+        if (WalletFailureClassifier.databaseOpenKind(error) == WalletFailureKind.DatabaseCorrupt) add(Decision.DatabaseCorrupt)
     }
 
     @Test
@@ -164,6 +165,39 @@ class WalletFailureKindTest {
         }
     }
 
+    /** Android does nothing about these kinds itself, so only the names are at stake. */
+    @Test
+    fun `failures only iOS acts on have the same kind`() {
+        for ((text, kind) in listOf(
+            "Blinded Message is already signed" to WalletFailureKind.OutputsAlreadySigned,
+            "Duplicate outputs" to WalletFailureKind.OutputsAlreadySigned,
+            "Failed to request invoice from Lightning address service: Http transport error Some(404): callback missing"
+                to WalletFailureKind.LightningAddressServiceFailed,
+            "Failed to parse Lightning address: missing domain" to WalletFailureKind.InvalidLightningAddress,
+        )) {
+            assertEquals(text, kind, FfiException.Cdk(50000u, text).walletFailureKind)
+        }
+    }
+
+    /**
+     * Two codes stand for one failure each, so they hold when CDK or a mint
+     * rewords the text. A text that denies the issue still wins: marking a paid
+     * quote as minted gives up its ecash.
+     */
+    @Test
+    fun `only unambiguous codes count`() {
+        fun kind(code: UInt, text: String) = FfiException.Cdk(code, text).walletFailureKind
+        assertEquals(WalletFailureKind.QuoteAlreadyIssued, kind(20002u, "Reworded"))
+        assertNull(kind(20002u, "Quote is not issued"))
+        assertEquals(WalletFailureKind.TokenSpent, kind(11001u, "Reworded"))
+        assertEquals(terminal("This token was already redeemed."), FfiException.Cdk(11001u, "Reworded").walletMessage)
+        // The text says more than the code.
+        assertEquals(WalletFailureKind.InsufficientBalance, kind(11001u, "Insufficient funds"))
+        for (code in listOf(0u, 10002u, 11003u, 11005u, 11008u, 20001u, 20005u, 50000u)) {
+            assertNull("$code", kind(code, "Reworded"))
+        }
+    }
+
     @Test
     fun `typed errors keep their meaning`() {
         assertEquals(
@@ -188,10 +222,10 @@ class WalletFailureKindTest {
             "No stored mint quote for 1f0a.", "Missing quote", "Unknown error response: `code: 0, detail: quote not found`",
             "Http transport error Some(404): Not Found",
         )) {
-            assertEquals(text, true, mintQuoteSync.isMissingQuoteError(CdkGatewayUnavailable(text)))
+            assertEquals(text, WalletFailureKind.QuoteNotFound, WalletFailureClassifier.quoteRefreshKind(CdkGatewayUnavailable(text)))
         }
         for (text in listOf("Unknown quote", "Quote already issued", "Operation timeout")) {
-            assertEquals(text, false, mintQuoteSync.isMissingQuoteError(CdkGatewayUnavailable(text)))
+            assertNull(text, WalletFailureClassifier.quoteRefreshKind(CdkGatewayUnavailable(text)))
         }
     }
 }

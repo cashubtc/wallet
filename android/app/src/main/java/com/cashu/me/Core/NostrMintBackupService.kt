@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.cashu.me.Core.CDK.CdkWalletGateway
+import com.cashu.me.Core.Wallet.WalletFailureKind
+import com.cashu.me.Core.Wallet.walletFailureKind
 
 data class NostrMintBackupState(
     val isBackingUp: Boolean = false,
@@ -87,7 +89,7 @@ class NostrMintBackupService(
             // rather than an empty result. Fold it into the documented empty
             // return so call sites keep a single friendly "nothing found"
             // path instead of surfacing a raw FFI dump.
-            if (isNoBackupFound(t)) {
+            if (t.walletFailureKind == WalletFailureKind.MintBackupNotFound) {
                 emptyList()
             } else {
                 throw t
@@ -119,9 +121,6 @@ class NostrMintBackupService(
     companion object {
         private const val BACKUP_CLIENT = "cashu.me"
         private val RESTORE_TIMEOUT_SECS = 4uL
-
-        internal fun isNoBackupFound(error: Throwable): Boolean =
-            error.message?.contains("no backup event found", ignoreCase = true) == true
 
         /** Trim, keep only ws(s):// relays, dedupe preserving order (iOS normalizedRelays). */
         fun normalizedNostrBackupRelays(relays: List<String>): List<String> = relays

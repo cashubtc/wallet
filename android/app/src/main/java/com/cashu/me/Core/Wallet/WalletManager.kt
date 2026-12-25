@@ -42,7 +42,10 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.Core.Wallet.WalletFailureClassifier
+import com.cashu.me.Core.Wallet.WalletFailureKind
 import com.cashu.me.Core.Wallet.isInsufficientBalance
+import com.cashu.me.Core.Wallet.walletFailureKind
 import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltProofSelection
 import com.cashu.me.Models.MeltQuoteInfo
@@ -1036,7 +1039,7 @@ class WalletManager(
             )
             amount > 0 || isNPCQuoteProcessed(quote.id)
         } catch (error: Throwable) {
-            if (mintQuoteSyncService.isAlreadyIssuedMintError(error)) {
+            if (error.walletFailureKind == WalletFailureKind.QuoteAlreadyIssued) {
                 markNPCQuoteProcessed(quote.id)
                 true
             } else {
@@ -1774,7 +1777,7 @@ class WalletManager(
                     } catch (cancellation: CancellationException) {
                         throw cancellation
                     } catch (failure: Throwable) {
-                        if (mintQuoteSyncService.isAlreadyIssuedMintError(failure)) return
+                        if (failure.walletFailureKind == WalletFailureKind.QuoteAlreadyIssued) return
                     }
                 }
                 else -> Unit
@@ -2275,7 +2278,7 @@ class WalletManager(
         val databasePath = databasePathManager.databasePathAfterLegacyMigration()
         val initialResult = runCatching { gateway.openWalletRepository(mnemonic, databasePath) }
         val error = initialResult.exceptionOrNull() ?: return
-        if (!shouldAttemptWalletDatabaseRecovery(error)) throw error
+        if (WalletFailureClassifier.databaseOpenKind(error) != WalletFailureKind.DatabaseCorrupt) throw error
         val backup = databasePathManager.backupCorruptedDatabase() ?: throw error
         AppLogger.wallet.info("Wallet DB recovery: moved corrupted database to ${backup.absolutePath}")
         gateway.openWalletRepository(mnemonic, databasePath)
