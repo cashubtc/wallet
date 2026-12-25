@@ -2,6 +2,7 @@ package com.cashu.me.Core
 
 import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Models.MintQuoteRetryState
+import com.cashu.me.Models.MintQuoteRetryStatus
 import com.cashu.me.Models.MintQuoteScheduleRecord
 import com.cashu.me.Models.MintQuoteState
 import com.cashu.me.Models.PaymentMethodKind
@@ -105,6 +106,67 @@ class WalletMintQuoteSyncServiceTest {
         assertEquals(listOf(8L), credits)
         assertEquals(8L, ledger.quote.amountIssued)
         assertFalse(monitor.isActive)
+    }
+
+    @Test
+    fun `every step of a reconciliation is published`() = runBlocking {
+        val ledger = QuoteLedger(paid = 8, issued = 0).apply { failuresBeforeIssuance = 1 }
+        val service = ledger.service()
+
+        assertTrue(service.syncPendingMintQuote(ledger.quote.id).wasChecked)
+        // Not due yet, so the mint is not asked and the screen hears the wait goes on.
+        assertFalse(service.syncPendingMintQuote(ledger.quote.id).wasChecked)
+        assertTrue(service.syncPendingMintQuote(ledger.quote.id, force = true).wasChecked)
+
+        assertEquals(
+            listOf(
+                Triple(0L, MintQuoteRetryState.None, true),
+                Triple(0L, MintQuoteRetryState.RetryScheduled, false),
+                Triple(0L, MintQuoteRetryState.RetryScheduled, false),
+                Triple(0L, MintQuoteRetryState.None, true),
+                Triple(8L, MintQuoteRetryState.None, false),
+            ),
+            ledger.published,
+        )
+    }
+
+    @Test
+    fun `a mint that gives no answer is not a check`() = runBlocking {
+        val ledger = QuoteLedger(paid = 0, issued = 0).apply { checkFailure = IllegalStateException("offline") }
+
+        val result = ledger.service().syncPendingMintQuote(ledger.quote.id)
+
+        assertFalse(result.wasChecked)
+        assertEquals(ledger.quote, result.quote)
+    }
+
+    @Test
+    fun `an unchanged unpaid quote does not rebuild history`() {
+        fun reloads(
+            method: PaymentMethodKind = PaymentMethodKind.Bolt11,
+            state: MintQuoteState = MintQuoteState.Unpaid,
+            paid: Long = 0,
+            expiry: Long? = null,
+            retryStatus: MintQuoteRetryStatus = MintQuoteRetryStatus(),
+            hasRow: Boolean = true,
+        ) = shouldReloadHistoryAfterMintQuoteRefresh(
+            reconciledMintQuoteResult(
+                MintQuoteInfo(
+                    id = "quote", request = "request", amount = 100, paymentMethod = method, state = state,
+                    expiryEpochSeconds = expiry, amountPaid = paid,
+                ),
+            ).copy(retryStatus = retryStatus),
+            hasExistingHistoryRow = hasRow,
+        )
+
+        assertFalse(reloads())
+        assertFalse(reloads(PaymentMethodKind.Bolt12, MintQuoteState.Pending, hasRow = false))
+        assertTrue(reloads(hasRow = false))
+        assertTrue(reloads(PaymentMethodKind.Onchain, MintQuoteState.Pending))
+        assertTrue(reloads(expiry = 1))
+        assertTrue(reloads(paid = 100))
+        assertTrue(reloads(retryStatus = MintQuoteRetryStatus(MintQuoteRetryState.RetryScheduled)))
+        assertTrue(shouldReloadHistoryAfterMintQuoteRefresh(MintQuoteSyncResult(), hasExistingHistoryRow = true))
     }
 
     @Test
@@ -331,11 +393,16 @@ class WalletMintQuoteSyncServiceTest {
         var recoverOnNextCheck = 0L
         var failuresBeforeIssuance = 0
         var throwAfterNextIssuance = false
+        var checkFailure: Throwable? = null
+
+        /** Issued amount, retry state and whether issuance was running, for each step a screen hears of. */
+        val published = mutableListOf<Triple<Long, MintQuoteRetryState, Boolean>>()
 
         fun service() = WalletMintQuoteSyncService(
             storedQuote = { quote },
             checkQuote = {
                 checkCalls += 1
+                checkFailure?.let { throw it }
                 if (recoverOnNextCheck > 0) {
                     quote = quote.copy(amountIssued = quote.amountIssued + recoverOnNextCheck)
                     recoverOnNextCheck = 0
@@ -345,6 +412,9 @@ class WalletMintQuoteSyncServiceTest {
             loadSchedules = { schedules },
             saveSchedules = { schedules = it },
             nowEpochMillis = { now },
+            publish = { quote, retryStatus, isIssuing ->
+                published += Triple(quote.amountIssued, retryStatus.state, isIssuing)
+            },
             mintQuote = {
                 mintCalls += 1
                 if (failuresBeforeIssuance > 0) {

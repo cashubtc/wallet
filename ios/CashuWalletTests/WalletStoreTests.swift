@@ -276,6 +276,42 @@ final class MintQuoteReconcilerTests: XCTestCase {
 }
 
 final class MintQuoteSchedulePolicyTests: XCTestCase {
+    func testASweepLeavesOutWatchedQuotesAndKeepsTheirBackoff() {
+        let failed = MintQuoteSchedulePolicy.failed(
+            previous: nil, now: Date(timeIntervalSince1970: 10), hadOutstandingPayment: true, isReusable: false
+        )
+        let selection = MintQuoteSchedulePolicy.select(
+            quoteIDs: ["a-watched", "b", "c"], existing: ["a-watched": failed],
+            now: Date(timeIntervalSince1970: failed.nextAttemptAt), force: false,
+            watchedQuoteIDs: ["a-watched"]
+        )
+        XCTAssertEqual(selection.quoteIDs, ["b", "c"])
+        XCTAssertEqual(selection.records["a-watched"], failed)
+    }
+
+    func testOnlyAQuoteNothingMoreCanHappenToIsComplete() {
+        func isComplete(
+            _ method: PaymentMethodKind, _ state: MintQuoteState, paid: UInt64, issued: UInt64, expiry: UInt64? = 100
+        ) -> Bool {
+            let quote = MintQuoteInfo(
+                id: "quote", request: "request", amount: nil, isAmountless: false, paymentMethod: method,
+                state: state, expiry: expiry, createdAt: nil, amountPaid: paid, amountIssued: issued
+            )
+            return MintQuoteSchedulePolicy.isComplete(quote, now: Date(timeIntervalSince1970: 200))
+        }
+
+        XCTAssertTrue(isComplete(.bolt11, .pending, paid: 0, issued: 0))
+        XCTAssertFalse(isComplete(.bolt11, .paid, paid: 21, issued: 0))
+        XCTAssertTrue(isComplete(.bolt11, .issued, paid: 21, issued: 21))
+        XCTAssertFalse(isComplete(.onchain, .pending, paid: 0, issued: 0))
+        XCTAssertFalse(isComplete(.onchain, .paid, paid: 30, issued: 21))
+        XCTAssertTrue(isComplete(.onchain, .issued, paid: 21, issued: 21))
+        XCTAssertFalse(isComplete(.bolt12, .issued, paid: 21, issued: 21))
+
+        XCTAssertFalse(isComplete(.bolt11, .pending, paid: 0, issued: 0, expiry: 201))
+        XCTAssertFalse(isComplete(.bolt11, .pending, paid: 0, issued: 0, expiry: nil))
+    }
+
     func testOnchainDepositRemainsEligibleAfterExpiryAndOldScheduleReopens() {
         let pending = MintQuoteInfo(
             id: "pending-confirmation", request: "address", amount: nil,

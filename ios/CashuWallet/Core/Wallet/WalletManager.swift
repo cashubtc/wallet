@@ -65,6 +65,12 @@ class WalletManager: ObservableObject {
     var pendingQuotePollTask: Task<Void, Never>?
     let pendingQuotePollInterval: TimeInterval = 10
     let focusedMintQuoteMonitor = FocusedMintQuoteMonitor()
+    /// How often a watched deposit address is looked up on the block explorer:
+    /// polite to a third-party API, and quick against a block.
+    let onchainSightingInterval: Duration = .seconds(30)
+    /// The top-ups that are paid for or waiting to be, until their ecash is
+    /// issued (`CashuRequestTopUpEngine`).
+    var cashuRequestTopUps = CashuRequestTopUpEngine.TopUps()
 
     // MARK: - Services
 

@@ -138,7 +138,9 @@ extension WalletManager {
                 try await self.meltTokens(quoteId: quoteID, mintUrl: mintURL, selection: selection)
             },
             issue: { mintQuoteID in
-                await self.refreshPendingMintQuote(quoteId: mintQuoteID, force: true)?.hasSettledPayment == true
+                await self.refreshPendingMintQuote(
+                    quoteId: mintQuoteID, confirmationOwner: nil, force: true
+                )?.hasSettledPayment == true
             },
             removeUnusedQuotes: removeUnusedQuotes,
             meltEndedUnpaid: { meltQuoteID in

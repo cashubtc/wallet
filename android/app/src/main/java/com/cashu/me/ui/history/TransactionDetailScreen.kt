@@ -45,6 +45,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.DateDisplay
@@ -144,9 +145,9 @@ fun TransactionReceiptPage(
         val quoteId = transaction.mintQuoteIdForStatusRefresh ?: return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (TransactionDisplay.monitorsWhileOpen(transaction)) {
-                walletManager.monitorDisplayedMintQuote(
+                walletManager.watchMintQuote(
                     quoteId, confirmationOwner = ReceiveConfirmationOwner.Home,
-                )
+                ).collect()
             } else {
                 walletManager.refreshPendingMintQuote(
                     quoteId, confirmationOwner = ReceiveConfirmationOwner.Home,

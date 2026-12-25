@@ -106,7 +106,6 @@ import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MeltSettlement
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
 import com.cashu.me.R
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
@@ -160,6 +159,7 @@ import com.cashu.me.ui.theme.AmountScale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
@@ -1834,7 +1834,6 @@ private fun TopUpQuoteSheet(
     onComplete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var liveQuote by remember(context.quote.id) { mutableStateOf(context.quote) }
     var phase by remember(context.quote.id) {
         mutableStateOf(CashuRequestTopUpPhase.AwaitingPayment)
     }
@@ -1855,23 +1854,14 @@ private fun TopUpQuoteSheet(
     LaunchedEffect(context.quote.id, retryGeneration) {
         phase = CashuRequestTopUpPhase.AwaitingPayment
         errorMessage = null
-        val delaysMs = listOf(3_000L, 3_000L, 4_000L, 5_000L, 5_000L, 6_000L, 8_000L)
-        var delayIndex = 0
-        while (liveQuote.state != MintQuoteState.Paid && liveQuote.state != MintQuoteState.Issued) {
-            delay(delaysMs.getOrElse(delayIndex) { 10_000L })
-            delayIndex += 1
-            liveQuote = try {
-                walletManager.pollMintQuote(context.quote.id)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                continue
-            }
-            if (liveQuote.state == MintQuoteState.Failed || liveQuote.isExpired) {
-                errorMessage = "This top-up quote is no longer payable. Close it and try again."
-                phase = CashuRequestTopUpPhase.Failed
-                return@LaunchedEffect
-            }
+        // The user's own money arriving at another mint, not a payment received.
+        val paid = walletManager.watchMintQuote(context.quote.id, confirmationOwner = null)
+            .firstOrNull { it.isPaid }
+        if (paid == null) {
+            errorMessage = "This top-up quote is no longer payable. Close it and try again."
+            errorSeverity = NoticeSeverity.Error
+            phase = CashuRequestTopUpPhase.Failed
+            return@LaunchedEffect
         }
 
         phase = CashuRequestTopUpPhase.PayingRequest
@@ -1937,14 +1927,14 @@ private fun TopUpQuoteSheet(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            liveQuote.amount?.let { amount ->
+            context.quote.amount?.let { amount ->
                 AmountText(
                     text = formatter.formatWalletSats(amount, display.useBitcoinSymbol),
                     style = MaterialTheme.typography.headlineSmall.withMonoDigits(),
                 )
             }
             QrCard(
-                content = liveQuote.request,
+                content = context.quote.request,
                 shareSubject = "Top-up request",
                 staticOnly = true,
                 confirmationMessage = "Copied payment request",
