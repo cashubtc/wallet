@@ -107,8 +107,14 @@ struct BitchatSendState: Equatable, Sendable {
     var confirmedOffer: NearbyPaymentRequest? = nil
     var message: String? = nil
     var error: String? = nil
-    /// Set when the receiver rejected the payment; the UI renders its own words for it.
+    /// Set when the receiver rejected the payment and funds were reclaimed; the UI renders its own words for it.
     var rejection: PaymentReceiptReason? = nil
+    /// True once wallet revocation confirmed the sent proofs were returned to this wallet.
+    var fundsReclaimed: Bool = false
+    /// True when revocation failed because the mint confirmed the proofs were already claimed.
+    var fundsAlreadyClaimed: Bool = false
+    /// True when revocation could not be confirmed (e.g. mint unreachable); user should check History.
+    var reclaimUnconfirmed: Bool = false
     var paidAmount: Int64? = nil
     var paidUnit: String = "sat"
     var paidMintUrl: String? = nil
@@ -117,6 +123,13 @@ struct BitchatSendState: Equatable, Sendable {
     var emojiIndexes: [Int] = []
     /// Set on the `.failure` an emoji check ended in.
     var verificationStop: BitchatVerificationStop? = nil
+}
+
+/// Outcome of attempting to revoke/reclaim a sent token after delivery rejection or failure.
+enum DeliveryReclaimOutcome: Equatable, Sendable {
+    case reclaimed
+    case alreadyClaimed
+    case unconfirmed
 }
 
 /// Settlement outcome returned by the wallet integration layer when a receiver

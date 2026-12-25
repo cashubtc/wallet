@@ -100,6 +100,7 @@ class BitchatSendSession(
     @Volatile private var activeRequestId: String? = null
     @Volatile private var pendingOfferGate: CompletableDeferred<AuthenticatedOffer>? = null
     @Volatile private var pendingReceiptGate: CompletableDeferred<CashuPaymentReceiptPayload>? = null
+    @Volatile private var pendingRejectionReason: PaymentReceiptReason? = null
     private val verifyLock = Any()
     /** The receiver whose emojis are on screen, while [BitchatSendPhase.Verifying]. */
     @Volatile private var verifyingOffer: NearbyPaymentRequest? = null
@@ -257,6 +258,7 @@ class BitchatSendSession(
         activeHandshakePeerId = selected.peerId
         activeExpectedNoiseKeyHex = selected.noisePublicKeyHex
         activeRequestId = selected.requestId
+        pendingRejectionReason = null
         val offerGate = CompletableDeferred<AuthenticatedOffer>()
         pendingOfferGate?.cancel()
         pendingOfferGate = offerGate
@@ -269,6 +271,9 @@ class BitchatSendSession(
                 message = "Securing Noise session…",
                 error = null,
                 rejection = null,
+                fundsReclaimed = false,
+                fundsAlreadyClaimed = false,
+                reclaimUnconfirmed = false,
                 emojiCode = null,
                 stoppedBy = null,
             )
@@ -496,6 +501,7 @@ class BitchatSendSession(
         verifyJob = null
         verifyingOffer = null
         matchedNoiseKeyHex = null
+        pendingRejectionReason = null
         handshakeJob?.cancel()
         handshakeJob = null
         pendingOfferGate?.cancel()
@@ -513,6 +519,9 @@ class BitchatSendSession(
                 message = null,
                 error = null,
                 rejection = null,
+                fundsReclaimed = false,
+                fundsAlreadyClaimed = false,
+                reclaimUnconfirmed = false,
                 emojiCode = null,
                 stoppedBy = null,
                 nearbyRequests = sortedNearby(),
@@ -533,11 +542,13 @@ class BitchatSendSession(
         amount: Long,
         unit: String,
         mintUrl: String?,
+        deferRejection: Boolean = false,
     ): Boolean {
         val offer = mutableState.value.confirmedOffer
             ?: throw IllegalStateException("No authenticated receiver offer to pay.")
         // From here a late STOPPED no longer undoes the match.
         matchedNoiseKeyHex = null
+        pendingRejectionReason = null
         val peerId = offer.peerId
         if (!router.hasEstablishedNoise(peerId) || transport.connectedLinkCount() <= 0) {
             throw IllegalStateException("Receiver is no longer connected over Bluetooth.")
@@ -551,6 +562,7 @@ class BitchatSendSession(
         pendingReceiptGate = receiptGate
 
         var tokenTransmitted = false
+        var deferredPeerRejection = false
         try {
             mutableState.update { current ->
                 current.copy(
@@ -558,6 +570,9 @@ class BitchatSendSession(
                     message = "Sending encrypted ecash…",
                     error = null,
                     rejection = null,
+                    fundsReclaimed = false,
+                    fundsAlreadyClaimed = false,
+                    reclaimUnconfirmed = false,
                 )
             }
 
@@ -566,11 +581,15 @@ class BitchatSendSession(
                 payload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_TOKEN, tokenBody),
             )
             if (!sent) {
-                mutableState.update { current ->
-                    current.copy(
-                        phase = BitchatSendPhase.Failure,
-                        error = "The payment could not be sent.",
-                    )
+                if (!deferRejection) {
+                    mutableState.update { current ->
+                        current.copy(
+                            phase = BitchatSendPhase.Failure,
+                            error = "The payment could not be sent.",
+                        )
+                    }
+                } else {
+                    deferredPeerRejection = true
                 }
                 return false
             }
@@ -646,12 +665,18 @@ class BitchatSendSession(
                     true
                 }
                 else -> {
-                    mutableState.update { current ->
-                        current.copy(
-                            phase = BitchatSendPhase.Failure,
-                            error = null,
-                            rejection = receipt.reason ?: PaymentReceiptReason.UNSPECIFIED,
-                        )
+                    val reason = receipt.reason ?: PaymentReceiptReason.UNSPECIFIED
+                    if (deferRejection) {
+                        pendingRejectionReason = reason
+                        deferredPeerRejection = true
+                    } else {
+                        mutableState.update { current ->
+                            current.copy(
+                                phase = BitchatSendPhase.Failure,
+                                error = null,
+                                rejection = reason,
+                            )
+                        }
                     }
                     false
                 }
@@ -667,26 +692,73 @@ class BitchatSendSession(
             return accepted
         } finally {
             if (pendingReceiptGate === receiptGate) pendingReceiptGate = null
-            // Invariant: deliverToken must never exit while leaving the UI locked in Sending/WaitingReceipt.
-            mutableState.update { current ->
-                if (current.phase == BitchatSendPhase.Sending || current.phase == BitchatSendPhase.WaitingReceipt) {
-                    if (tokenTransmitted) {
-                        current.copy(
-                            phase = BitchatSendPhase.Success,
-                            paidAmount = amount,
-                            paidUnit = unit,
-                            paidMintUrl = mintUrl,
-                            receiptAcknowledged = false,
-                            message = "Ecash sent. Check History if confirmation didn't return over Bluetooth.",
-                        )
+            // Invariant: deliverToken must never exit while leaving the UI locked in Sending/WaitingReceipt,
+            // except when deferRejection hands finalization to the coordinator after wallet reclaim.
+            if (!deferredPeerRejection) {
+                mutableState.update { current ->
+                    if (current.phase == BitchatSendPhase.Sending || current.phase == BitchatSendPhase.WaitingReceipt) {
+                        if (tokenTransmitted) {
+                            current.copy(
+                                phase = BitchatSendPhase.Success,
+                                paidAmount = amount,
+                                paidUnit = unit,
+                                paidMintUrl = mintUrl,
+                                receiptAcknowledged = false,
+                                message = "Ecash sent. Check History if confirmation didn't return over Bluetooth.",
+                            )
+                        } else {
+                            current.copy(
+                                phase = BitchatSendPhase.Failure,
+                                error = current.error ?: "The payment could not be completed.",
+                            )
+                        }
                     } else {
-                        current.copy(
-                            phase = BitchatSendPhase.Failure,
-                            error = current.error ?: "The payment could not be completed.",
-                        )
+                        current
                     }
-                } else {
-                    current
+                }
+            }
+        }
+    }
+
+    /**
+     * Finalizes a deferred delivery rejection once wallet revocation / proof-state verification
+     * has completed. Only surfaces the peer's rejection reason if proofs were confirmed reclaimed.
+     */
+    fun finalizeRejectedDelivery(
+        outcome: DeliveryReclaimOutcome,
+        fallbackError: String? = null,
+    ) {
+        val peerReason = pendingRejectionReason
+        pendingRejectionReason = null
+        mutableState.update { current ->
+            if (current.phase == BitchatSendPhase.Success) {
+                current
+            } else {
+                when (outcome) {
+                    DeliveryReclaimOutcome.Reclaimed -> current.copy(
+                        phase = BitchatSendPhase.Failure,
+                        error = if (peerReason == null) (fallbackError ?: "The payment could not be sent.") else null,
+                        rejection = peerReason,
+                        fundsReclaimed = true,
+                        fundsAlreadyClaimed = false,
+                        reclaimUnconfirmed = false,
+                    )
+                    DeliveryReclaimOutcome.AlreadyClaimed -> current.copy(
+                        phase = BitchatSendPhase.Failure,
+                        error = null,
+                        rejection = null,
+                        fundsReclaimed = false,
+                        fundsAlreadyClaimed = true,
+                        reclaimUnconfirmed = false,
+                    )
+                    DeliveryReclaimOutcome.Unconfirmed -> current.copy(
+                        phase = BitchatSendPhase.Failure,
+                        error = null,
+                        rejection = null,
+                        fundsReclaimed = false,
+                        fundsAlreadyClaimed = false,
+                        reclaimUnconfirmed = true,
+                    )
                 }
             }
         }
@@ -706,7 +778,8 @@ class BitchatSendSession(
      * directly in session state so it stays the single source of truth and never overwrites
      * an already-completed [BitchatSendPhase.Success].
      */
-    fun markSendFailed(reason: String) {
+    fun markSendFailed(reason: String, fundsReclaimed: Boolean = false) {
+        pendingRejectionReason = null
         mutableState.update { current ->
             if (current.phase == BitchatSendPhase.Success || current.phase == BitchatSendPhase.Failure) {
                 current
@@ -715,6 +788,9 @@ class BitchatSendSession(
                     phase = BitchatSendPhase.Failure,
                     error = reason,
                     rejection = null,
+                    fundsReclaimed = fundsReclaimed,
+                    fundsAlreadyClaimed = false,
+                    reclaimUnconfirmed = false,
                 )
             }
         }
@@ -729,6 +805,7 @@ class BitchatSendSession(
         verifyJob = null
         verifyingOffer = null
         matchedNoiseKeyHex = null
+        pendingRejectionReason = null
         controlSender?.cancelAll()
         controlSender = null
         stopResetJobs.values.forEach(Job::cancel)

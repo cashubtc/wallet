@@ -9,6 +9,7 @@ import com.cashu.me.Core.NfcReceive.validateNfcReceiveTerms
 import com.cashu.me.Core.PaymentRequestBuilder
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.Core.Services.ContactlessReclaimOutcome
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
@@ -24,6 +25,7 @@ import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendSession
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.BitchatTokenSettlementHandler
+import com.cashu.me.bitchat.session.DeliveryReclaimOutcome
 import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.session.TokenSettlementResult
 import com.cashu.me.bitchat.store.FileRememberedPeerPersistence
@@ -543,6 +545,7 @@ class BitchatPaymentCoordinator(
             return Result.failure(IllegalArgumentException("Cashu Wallet can only pay sat-denominated Cashu Requests."))
         }
 
+        val reclaimFinalized = AtomicBoolean(false)
         return try {
             runCatching {
                 walletManager.sendContactlessToken(
@@ -557,6 +560,7 @@ class BitchatPaymentCoordinator(
                                 amount = amountSats,
                                 unit = offer.unit,
                                 mintUrl = mintUrl,
+                                deferRejection = true,
                             )
                             if (!acceptedOrInFlight) {
                                 throw IllegalStateException(
@@ -564,23 +568,34 @@ class BitchatPaymentCoordinator(
                                 )
                             }
                         },
+                        onReclaimOutcome = { outcome ->
+                            reclaimFinalized.set(true)
+                            val mapped = when (outcome) {
+                                ContactlessReclaimOutcome.Reclaimed -> DeliveryReclaimOutcome.Reclaimed
+                                ContactlessReclaimOutcome.AlreadyClaimed -> DeliveryReclaimOutcome.AlreadyClaimed
+                                ContactlessReclaimOutcome.Unconfirmed -> DeliveryReclaimOutcome.Unconfirmed
+                            }
+                            session.finalizeRejectedDelivery(mapped)
+                        },
                     ),
                 )
                 Unit
             }.onFailure { err ->
                 if (err is CancellationException) throw err
-                val msg = err.userFacingWalletMessage.ifBlank {
-                    err.message ?: "The payment could not be sent."
-                }
-                session.markSendFailed(msg)
-                mutableSendState.update { current ->
-                    if (current.phase == BitchatSendPhase.Success || current.phase == BitchatSendPhase.Failure) {
-                        current
-                    } else {
-                        current.copy(
-                            phase = BitchatSendPhase.Failure,
-                            error = msg,
-                        )
+                if (!reclaimFinalized.get()) {
+                    val msg = err.userFacingWalletMessage.ifBlank {
+                        err.message ?: "The payment could not be sent."
+                    }
+                    session.markSendFailed(msg)
+                    mutableSendState.update { current ->
+                        if (current.phase == BitchatSendPhase.Success || current.phase == BitchatSendPhase.Failure) {
+                            current
+                        } else {
+                            current.copy(
+                                phase = BitchatSendPhase.Failure,
+                                error = msg,
+                            )
+                        }
                     }
                 }
             }
