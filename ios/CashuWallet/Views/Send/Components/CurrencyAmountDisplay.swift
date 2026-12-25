@@ -180,37 +180,6 @@ struct CurrencyAmountDisplay: View {
     }
 }
 
-extension CurrencyAmountDisplay {
-    /// For screens that still hold the typed text on its own.
-    init(
-        sats: UInt64,
-        primary: Binding<AmountDisplayPrimary>,
-        role: CashuTextRole = .amountHero,
-        entryRaw: String,
-        isDimmed: Bool = false,
-        note: AmountNote? = nil,
-        holdsNoteLine: Bool = false,
-        announcesNote: Bool = true
-    ) {
-        let display = AmountDisplayContext(settings: .shared, price: .shared, preferredPrimary: primary.wrappedValue)
-        self.init(
-            entry: AmountEntry(raw: entryRaw, display: display),
-            amount: sats,
-            primary: primary,
-            role: role,
-            isDimmed: isDimmed,
-            note: note,
-            holdsNoteLine: holdsNoteLine,
-            announcesNote: announcesNote
-        )
-    }
-
-    /// For screens that still tell sats from other units themselves.
-    init(sats: UInt64, primary: Binding<AmountDisplayPrimary>, role: CashuTextRole = .amountHero) {
-        self.init(amount: sats, primary: primary, role: role)
-    }
-}
-
 /// A note about an amount being entered: why it can't go as typed, or what was
 /// done to it.
 struct AmountNote: Equatable {

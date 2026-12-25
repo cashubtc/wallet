@@ -979,20 +979,17 @@ final class MultiUnitSupportTests: XCTestCase {
         XCTAssertEqual(AmountFormatter.entryAppendUnit(".", to: "500", decimals: 2), "500")
     }
 
-    /// Mirrors Android's `UnifiedSendAmountEntryTest.sendMaxUsesFiatEntryWithoutExceedingTheSatBalance`.
-    func testMaxEntryStringTrimsFiatCentsSoItNeverExceedsMaxSats() {
-        let btcPrice = 50_000.0
+    func testMaxTrimsFiatCentsSoItNeverExceedsTheBalance() {
+        let entry = AmountEntry(display: AmountDisplayContext(preferredPrimary: .fiat, btcPrice: 50_000))
         let balance: UInt64 = 12_350
-        let raw = AmountFormatter.maxEntryString(maxSats: balance, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD")
-        let convertedSats = AmountFormatter.entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD")
+        let max = entry.filledMax(balance)
 
-        XCTAssertEqual(raw, "6.17")
-        XCTAssertEqual(convertedSats, 12_340)
-        XCTAssertLessThanOrEqual(convertedSats, balance)
-        XCTAssertGreaterThan(AmountFormatter.entrySats(raw: "6.18", unit: .fiat, btcPrice: btcPrice, currencyCode: "USD"), balance)
+        XCTAssertEqual(max.raw, "6.17")
+        XCTAssertEqual(max.baseUnits, 12_340)
+        XCTAssertTrue(entry.withRaw("6.18").exceeds(balance))
     }
 
-    func testMaxEntryStringNeverExceedsMaxSatsAcrossFiatRoundingBoundaries() {
+    func testMaxNeverExceedsTheBalanceAcrossFiatRoundingBoundaries() {
         let prices: [Double] = [20_000, 50_000, 67_891.23, 97_123.45, 100_000, 1_000_000]
         let balances: [UInt64] = [
             0, 1, 2, 9, 10, 11, 19, 20, 21, 99, 100, 101,
@@ -1001,47 +998,50 @@ final class MultiUnitSupportTests: XCTestCase {
         ]
 
         for btcPrice in prices {
+            let entry = AmountEntry(display: AmountDisplayContext(preferredPrimary: .fiat, btcPrice: btcPrice))
             for balance in balances {
-                let raw = AmountFormatter.maxEntryString(maxSats: balance, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD")
-                let convertedSats = AmountFormatter.entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD")
+                let max = entry.filledMax(balance)
                 XCTAssertLessThanOrEqual(
-                    convertedSats,
+                    max.baseUnits,
                     balance,
-                    "Fiat max '\(raw)' converted to \(convertedSats) sats > \(balance) at BTC=\(btcPrice)"
+                    "Fiat max '\(max.raw)' converted to \(max.baseUnits) sats > \(balance) at BTC=\(btcPrice)"
                 )
                 // Adding one more cent must strictly exceed the balance (maximal fit).
-                let nextCents = AmountFormatter.entryBaseUnits(raw: raw, decimals: 2) + 1
-                let nextRaw = AmountFormatter.entryString(baseUnits: nextCents, decimals: 2)
+                let nextCents = AmountFormatter.entryBaseUnits(raw: max.raw, decimals: 2) + 1
+                let next = entry.withRaw(AmountFormatter.entryString(baseUnits: nextCents, decimals: 2))
                 XCTAssertGreaterThan(
-                    AmountFormatter.entrySats(raw: nextRaw, unit: .fiat, btcPrice: btcPrice, currencyCode: "USD"),
+                    next.baseUnits,
                     balance,
-                    "Fiat max '\(raw)' left room for '\(nextRaw)' under \(balance) at BTC=\(btcPrice)"
+                    "Fiat max '\(max.raw)' left room for '\(next.raw)' under \(balance) at BTC=\(btcPrice)"
                 )
             }
         }
 
-        // Sats mode stays exact, and unusable fiat prices return empty instead of overflowing.
-        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .sats, btcPrice: 50_000, currencyCode: "USD"), "12350")
-        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 0, unit: .sats, btcPrice: 50_000, currencyCode: "USD"), "")
-        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .fiat, btcPrice: 0, currencyCode: "USD"), "")
-        XCTAssertEqual(AmountFormatter.maxEntryString(maxSats: 12_350, unit: .fiat, btcPrice: .nan, currencyCode: "USD"), "")
+        // Sats stay exact, and a price that can't be used types sats.
+        let sats = AmountEntry(display: AmountDisplayContext(preferredPrimary: .sats, btcPrice: 50_000))
+        XCTAssertEqual(sats.filledMax(12_350).raw, "12350")
+        XCTAssertEqual(sats.filledMax(0).raw, "")
+        for price in [0, -1, Double.nan, .infinity] {
+            let entry = AmountEntry(display: AmountDisplayContext(preferredPrimary: .fiat, btcPrice: price))
+            XCTAssertEqual(entry.primary, .sats)
+            XCTAssertEqual(entry.filledMax(12_350).raw, "12350")
+        }
     }
 
     /// The currency decides the decimals: yen has no minor unit, so a yen
     /// entry takes whole numbers only and Max fills whole yen.
     func testZeroDecimalCurrencyEntryUsesWholeUnits() {
-        XCTAssertEqual(AmountFormatter.entryDecimals(for: .fiat, currencyCode: "JPY"), 0)
-        XCTAssertEqual(AmountFormatter.entryDecimals(for: .fiat, currencyCode: "USD"), 2)
-        XCTAssertEqual(AmountFormatter.entryDecimals(for: .sats, currencyCode: "JPY"), 0)
+        func entry(_ primary: AmountDisplayPrimary, _ currency: String) -> AmountEntry {
+            AmountEntry(display: AmountDisplayContext(
+                preferredPrimary: primary, btcPrice: 10_000_000, currencyCode: currency
+            ))
+        }
+        XCTAssertEqual(entry(.fiat, "JPY").decimals, 0)
+        XCTAssertEqual(entry(.fiat, "USD").decimals, 2)
+        XCTAssertEqual(entry(.sats, "JPY").decimals, 0)
         // 1,000 yen at 10,000,000 yen per bitcoin is 10,000 sats.
-        XCTAssertEqual(
-            AmountFormatter.entrySats(raw: "1000", unit: .fiat, btcPrice: 10_000_000, currencyCode: "JPY"),
-            10_000
-        )
-        let raw = AmountFormatter.maxEntryString(
-            maxSats: 12_345, unit: .fiat, btcPrice: 10_000_000, currencyCode: "JPY"
-        )
-        XCTAssertEqual(raw, "1234")
+        XCTAssertEqual(entry(.fiat, "JPY").withRaw("1000").baseUnits, 10_000)
+        XCTAssertEqual(entry(.fiat, "JPY").filledMax(12_345).raw, "1234")
     }
 
     func testFiatShowsTheCurrencysOwnDecimals() {
@@ -1064,12 +1064,8 @@ final class MultiUnitSupportTests: XCTestCase {
 
     func testFiatPrimaryDisplayOrdersFiatBeforeSats() {
         let display = AmountFormatter.displayText(
-            amountSats: 300_000,
-            preferredPrimary: .fiat,
-            showFiat: true,
-            btcPrice: 20_000,
-            currencyCode: "USD",
-            useBitcoinSymbol: false
+            amount: 300_000,
+            display: AmountDisplayContext(preferredPrimary: .fiat, btcPrice: 20_000)
         )
 
         XCTAssertEqual(display.primary, "$60.00")
@@ -1079,12 +1075,8 @@ final class MultiUnitSupportTests: XCTestCase {
 
     func testSatsPrimaryDisplayOrdersSatsBeforeFiat() {
         let display = AmountFormatter.displayText(
-            amountSats: 300_000,
-            preferredPrimary: .sats,
-            showFiat: true,
-            btcPrice: 20_000,
-            currencyCode: "USD",
-            useBitcoinSymbol: false
+            amount: 300_000,
+            display: AmountDisplayContext(preferredPrimary: .sats, btcPrice: 20_000)
         )
 
         XCTAssertEqual(display.primary, "300,000 sat")
@@ -1092,14 +1084,10 @@ final class MultiUnitSupportTests: XCTestCase {
         XCTAssertEqual(display.effectivePrimary, .sats)
     }
 
-    func testSatsPrimaryDisplayHidesFiatWhenDisplayIsDisabled() {
+    func testSatsPrimaryDisplayHidesFiatWithoutAPrice() {
         let display = AmountFormatter.displayText(
-            amountSats: 300_000,
-            preferredPrimary: .sats,
-            showFiat: false,
-            btcPrice: 20_000,
-            currencyCode: "USD",
-            useBitcoinSymbol: false
+            amount: 300_000,
+            display: AmountDisplayContext(preferredPrimary: .sats)
         )
 
         XCTAssertEqual(display.primary, "300,000 sat")
@@ -1112,11 +1100,7 @@ final class MultiUnitSupportTests: XCTestCase {
             let display = AmountFormatter.displayMintUnitAmount(
                 amount: 300_000,
                 unit: unit,
-                preferredPrimary: .fiat,
-                showFiat: true,
-                btcPrice: 20_000,
-                currencyCode: "USD",
-                useBitcoinSymbol: false
+                display: AmountDisplayContext(preferredPrimary: .fiat, btcPrice: 20_000)
             )
 
             XCTAssertEqual(display.primary, "$60.00", "Failed for unit: \(unit)")
@@ -1129,11 +1113,7 @@ final class MultiUnitSupportTests: XCTestCase {
         let display = AmountFormatter.displayMintUnitAmount(
             amount: 500,
             unit: "usd",
-            preferredPrimary: .fiat,
-            showFiat: true,
-            btcPrice: 20_000,
-            currencyCode: "EUR",
-            useBitcoinSymbol: false
+            display: AmountDisplayContext(preferredPrimary: .fiat, btcPrice: 20_000, currencyCode: "EUR")
         )
 
         XCTAssertEqual(display.primary, "$5.00")

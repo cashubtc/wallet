@@ -221,93 +221,6 @@ enum AmountFormatter {
         pow(10, -Double(fiatDecimals(for: currencyCode)))
     }
 
-    /// The single source of truth for primary/secondary wallet amount ordering.
-    /// Fiat preference falls back to sats until a live/cached price is available.
-    static func displayText(
-        amountSats: UInt64,
-        preferredPrimary: AmountDisplayPrimary,
-        showFiat: Bool,
-        btcPrice: Double?,
-        currencyCode: String,
-        useBitcoinSymbol: Bool
-    ) -> AmountDisplayText {
-        let fiatText = showFiat
-            ? fiat(sats: amountSats, btcPrice: btcPrice, currencyCode: currencyCode)
-            : nil
-        let satsText = sats(amountSats, useBitcoinSymbol: useBitcoinSymbol)
-        let effectivePrimary: AmountDisplayPrimary =
-            preferredPrimary == .fiat && fiatText == nil ? .sats : preferredPrimary
-
-        switch effectivePrimary {
-        case .fiat:
-            return AmountDisplayText(primary: fiatText ?? satsText, secondary: satsText, effectivePrimary: effectivePrimary)
-        case .sats:
-            return AmountDisplayText(primary: satsText, secondary: fiatText, effectivePrimary: effectivePrimary)
-        }
-    }
-
-    /// Formats an amount in its native mint unit. Bitcoin-denominated aliases
-    /// share the Home balance's sats/fiat ordering; fiat and custom mint units
-    /// remain in their native denomination because a BTC spot price cannot
-    /// convert them correctly. A positive sub-cent Bitcoin amount uses a
-    /// "less than one cent" label so a fiat preference never silently flips
-    /// an individual transaction back to sats.
-    static func displayMintUnitAmount(
-        amount: UInt64,
-        unit: String,
-        preferredPrimary: AmountDisplayPrimary,
-        showFiat: Bool,
-        btcPrice: Double?,
-        currencyCode: String,
-        useBitcoinSymbol: Bool
-    ) -> AmountDisplayText {
-        guard CurrencyRegistry.isSatoshiUnit(unit) else {
-            return AmountDisplayText(
-                primary: CurrencyAmount(
-                    value: amount,
-                    currency: CurrencyRegistry.currency(forMintUnit: unit)
-                ).formatted(),
-                secondary: nil,
-                effectivePrimary: .sats
-            )
-        }
-
-        let display = displayText(
-            amountSats: amount,
-            preferredPrimary: preferredPrimary,
-            showFiat: showFiat,
-            btcPrice: btcPrice,
-            currencyCode: currencyCode,
-            useBitcoinSymbol: useBitcoinSymbol
-        )
-
-        guard showFiat,
-              amount > 0,
-              let btcPrice,
-              btcPrice.isFinite,
-              btcPrice > 0,
-              Double(amount) / 100_000_000.0 * btcPrice < smallestFiatUnit(currencyCode) else {
-            return display
-        }
-
-        let fiatThreshold = "<\(fiat(smallestFiatUnit(currencyCode), currencyCode: currencyCode))"
-        let satsText = sats(amount, useBitcoinSymbol: useBitcoinSymbol)
-        switch preferredPrimary {
-        case .fiat:
-            return AmountDisplayText(
-                primary: fiatThreshold,
-                secondary: satsText,
-                effectivePrimary: .fiat
-            )
-        case .sats:
-            return AmountDisplayText(
-                primary: satsText,
-                secondary: fiatThreshold,
-                effectivePrimary: .sats
-            )
-        }
-    }
-
     /// One amount in its mint unit, on one line: "1,234 sat", "$1.23",
     /// "4,200 PTS". The one place that knows sats are written apart from the
     /// units a mint defines itself.
@@ -412,20 +325,14 @@ enum AmountFormatter {
         return .parse(mintUnitText(entry.baseUnits, unit: entry.unit, useBitcoinSymbol: false))
     }
 
-    // MARK: - Live amount entry (sats or fiat)
+    // MARK: - Live amount entry
     //
-    // The keypad writes a single `amountString` that types left-to-right like a
-    // normal number: digits build the integer part ("2" -> "21") and the decimal
-    // key arms the fraction ("21." -> "21.50"). "21" is therefore twenty-one
-    // whole units, never twenty-one minor units. What the string *means* depends
-    // on the active entry unit — sats in sats mode, the user's fiat in fiat mode
-    // — and these helpers are the single source of truth for that pipeline so
-    // every entry screen stays thin.
-    //
-    // Fiat is a unit with its currency's decimals (two for USD, none for
-    // JPY), so it delegates to the `decimals:` helpers below rather than
-    // carrying a second copy of the accumulator (mirrors Android
-    // BitcoinAmountEntry -> UnitAmountEntry).
+    // The keypad writes a single string that types left-to-right like a normal
+    // number: digits build the integer part ("2" -> "21") and the decimal key
+    // arms the fraction ("21." -> "21.50"). "21" is therefore twenty-one whole
+    // units, never twenty-one minor units. These helpers are that string's
+    // grammar, for any number of decimals; what its digits count, and what it
+    // is worth, is `AmountEntry`'s to say.
 
     /// The locale's decimal separator ("," or "."), shown on the keypad's
     /// decimal key and when rendering a partially typed amount.
@@ -438,117 +345,14 @@ enum AmountFormatter {
     /// Localization happens at display time.
     static let entrySeparator = "."
 
-    /// Fraction digits the keypad offers for a display-flip entry unit. A
-    /// currency without minor units (JPY, KRW) gets no decimal key.
-    static func entryDecimals(for unit: AmountDisplayPrimary, currencyCode: String) -> Int {
-        switch unit {
-        case .sats: return 0
-        case .fiat: return fiatDecimals(for: currencyCode)
-        }
-    }
-
-    /// Fraction digits the keypad offers, in the user's fiat currency.
-    @MainActor
-    static func entryDecimals(for unit: AmountDisplayPrimary) -> Int {
-        entryDecimals(for: unit, currencyCode: PriceService.shared.currencyCode)
-    }
-
-    /// Satoshis represented by a typed string in the given entry unit at `btcPrice`.
-    static func entrySats(
-        raw: String,
-        unit: AmountDisplayPrimary,
-        btcPrice: Double,
-        currencyCode: String
-    ) -> UInt64 {
-        switch unit {
-        case .sats:
-            return entryBaseUnits(raw: raw, decimals: 0)
-        case .fiat:
-            let decimals = fiatDecimals(for: currencyCode)
-            let minorUnits = entryBaseUnits(raw: raw, decimals: decimals)
-            return fiatToSats(Double(minorUnits) / Double(pow10(decimals)), btcPrice: btcPrice)
-        }
-    }
-
-    /// Satoshis represented by a typed string in the given entry unit.
-    @MainActor
-    static func entrySats(raw: String, unit: AmountDisplayPrimary) -> UInt64 {
-        entrySats(
-            raw: raw,
-            unit: unit,
-            btcPrice: PriceService.shared.btcPriceUSD,
-            currencyCode: PriceService.shared.currencyCode
-        )
-    }
-
-    /// Raw entry string for a maximum satoshis balance in `unit`, guaranteed
-    /// never to convert back to more than `maxSats`. Fiat entry is coarser than
-    /// sats, so the rounded conversion can land above the balance and leave a
-    /// Send Max fill unsendable; trimming one minor unit (a cent, a yen) at a
-    /// time keeps it within the limit (Android
-    /// `UnifiedSendAmountEntry.maxRawForBalance` parity).
-    static func maxEntryString(
-        maxSats: UInt64,
-        unit: AmountDisplayPrimary,
-        btcPrice: Double,
-        currencyCode: String
-    ) -> String {
-        guard maxSats > 0 else { return "" }
-        switch unit {
-        case .sats:
-            return String(maxSats)
-        case .fiat:
-            guard btcPrice.isFinite, btcPrice > 0 else { return "" }
-            let decimals = fiatDecimals(for: currencyCode)
-            let fiatValue = Double(maxSats) / 100_000_000.0 * btcPrice
-            var minorUnits = entryBaseUnits(
-                raw: fiatEntryString(fiatValue, decimals: decimals),
-                decimals: decimals
-            )
-            var raw = entryString(baseUnits: minorUnits, decimals: decimals)
-            while minorUnits > 0,
-                  entrySats(raw: raw, unit: .fiat, btcPrice: btcPrice, currencyCode: currencyCode) > maxSats {
-                minorUnits -= 1
-                raw = entryString(baseUnits: minorUnits, decimals: decimals)
-            }
-            return raw
-        }
-    }
-
-    /// Raw entry string for a maximum satoshis balance using the active
-    /// `PriceService` rate.
-    @MainActor
-    static func maxEntryString(maxSats: UInt64, unit: AmountDisplayPrimary) -> String {
-        maxEntryString(
-            maxSats: maxSats,
-            unit: unit,
-            btcPrice: PriceService.shared.btcPriceUSD,
-            currencyCode: PriceService.shared.currencyCode
-        )
-    }
-
-    private static func fiatToSats(_ fiat: Double, btcPrice: Double) -> UInt64 {
-        guard btcPrice.isFinite, btcPrice > 0, fiat > 0 else { return 0 }
-        let sats = (fiat / btcPrice * 100_000_000.0).rounded()
-        guard sats.isFinite, sats >= 0, sats < Double(UInt64.max) else { return 0 }
-        return UInt64(sats)
-    }
-
-    // MARK: - Live amount entry in an explicit mint unit
-    //
-    // A mint *account* unit (sat, eur, usd, or a custom string) is entered
-    // directly in that unit — no BTC-price conversion. `decimals` comes from the
-    // unit's `Currency` (0 for sat/custom, 2 for usd/eur), and is what decides
-    // whether the keypad renders a decimal key at all.
-    //
     // Raw grammar (the separator is always `entrySeparator`):
     //
     //     raw  := "" | INT | INT "." | INT "." FRAC
     //     INT  := "0" | [1-9][0-9]{0,11}
     //     FRAC := [0-9]{0,decimals}
     //
-    // The trailing "." *is* the "fraction armed" state, so a screen needs no
-    // extra flag beyond the raw String it already holds.
+    // The trailing "." *is* the "fraction armed" state, so an entry needs no
+    // extra flag beyond its text.
 
     /// The integer base-unit value of a typed string for a unit with `decimals`
     /// fraction digits ("21", 2 -> 2100; "21.5", 2 -> 2150; "500", 0 -> 500).
@@ -644,55 +448,6 @@ enum AmountFormatter {
         return value
     }
 
-    /// Re-express a typed string when the entry unit flips, preserving the
-    /// amount through sats so the displayed value stays economically equal.
-    @MainActor
-    static func entryConverted(raw: String, from: AmountDisplayPrimary, to: AmountDisplayPrimary) -> String {
-        guard from != to, !raw.isEmpty else { return raw }
-        let sats = entrySats(raw: raw, unit: from)
-        guard sats > 0 else { return "" }
-        switch to {
-        case .sats:
-            return String(sats)
-        case .fiat:
-            return fiatEntryString(
-                PriceService.shared.satsToFiat(sats),
-                decimals: fiatDecimals(for: PriceService.shared.currencyCode)
-            )
-        }
-    }
-
-    /// The big primary line for a typed string, formatted live in the entry
-    /// unit and partial-aware (a trailing separator and trailing zeros render
-    /// exactly as typed). Fiat reuses the locale's symbol position + separators.
-    @MainActor
-    static func entryPrimary(raw: String, unit: AmountDisplayPrimary, useBitcoinSymbol: Bool) -> String {
-        switch unit {
-        case .sats:
-            return sats(entryBaseUnits(raw: raw, decimals: 0), useBitcoinSymbol: useBitcoinSymbol)
-        case .fiat:
-            return wrapWithCurrencySymbol(partialFiatNumber(raw))
-        }
-    }
-
-    /// The live entry hero, decomposed for typesetting.
-    @MainActor
-    static func entryPrimaryParts(
-        raw: String,
-        unit: AmountDisplayPrimary,
-        useBitcoinSymbol: Bool
-    ) -> AmountParts {
-        switch unit {
-        case .sats:
-            return satsParts(entryBaseUnits(raw: raw, decimals: 0), useBitcoinSymbol: useBitcoinSymbol)
-        case .fiat:
-            return AmountParts(
-                value: partialFiatNumber(raw),
-                affix: currencyAffix(currencyCode: PriceService.shared.currencyCode)
-            )
-        }
-    }
-
     /// The numerals of a partially typed fiat amount, grouped but unwrapped.
     /// Partial-aware: a trailing separator and trailing zeros render exactly as
     /// typed, so the hero doesn't jump while the user is still keying.
@@ -714,26 +469,6 @@ enum AmountFormatter {
         return groupedInt + decimalSeparator + fracRaw
     }
 
-    // MARK: - Fiat parsing / formatting helpers
-
-    /// A raw entry string for a fiat value — used when converting sats -> fiat
-    /// on a flip. Minimal form, so a round figure seeds as "16", not "16.00".
-    private static func fiatEntryString(_ fiat: Double, decimals: Int) -> String {
-        let minorUnits = (fiat * Double(pow10(decimals))).rounded()
-        guard minorUnits.isFinite, minorUnits > 0, minorUnits < Double(UInt64.max) else { return "" }
-        return entryString(baseUnits: UInt64(minorUnits), decimals: decimals)
-    }
-
-    /// Wrap a partial numeric entry with the region's currency prefix/suffix.
-    @MainActor
-    private static func wrapWithCurrencySymbol(_ number: String) -> String {
-        formatterCache.wrapCurrency(
-            number,
-            currencyCode: PriceService.shared.currencyCode,
-            locale: .current,
-            fractionDigits: fiatDecimals(for: PriceService.shared.currencyCode)
-        )
-    }
 }
 
 /// Thread-safe cache of `NumberFormatter` instances keyed by currency code,
@@ -750,8 +485,6 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
     private struct CurrencyEntry {
         let fullFormatter: NumberFormatter
         let bareFormatter: NumberFormatter
-        let positivePrefix: String
-        let positiveSuffix: String
         let affix: AmountParts.Affix
     }
 
@@ -848,23 +581,6 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
         }
     }
 
-    func wrapCurrency(
-        _ number: String,
-        currencyCode: String,
-        locale: Locale,
-        fractionDigits: Int
-    ) -> String {
-        let key = CurrencyKey(
-            currencyCode: currencyCode.uppercased(),
-            localeIdentifier: locale.identifier,
-            fractionDigits: fractionDigits
-        )
-        return lock.withLock {
-            let entry = currencyEntry(for: key, locale: locale)
-            return entry.positivePrefix + number + entry.positiveSuffix
-        }
-    }
-
     private func currencyEntry(for key: CurrencyKey, locale: Locale) -> CurrencyEntry {
         if let cached = currencyEntries[key] {
             return cached
@@ -875,11 +591,9 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
             locale: locale,
             fractionDigits: key.fractionDigits
         )
-        let positivePrefix = fullFormatter.positivePrefix ?? ""
-        let positiveSuffix = fullFormatter.positiveSuffix ?? ""
         // The affix is the bare symbol; the lockup sets its own gap.
-        let prefixSymbol = positivePrefix.trimmingCharacters(in: .whitespacesAndNewlines)
-        let suffixSymbol = positiveSuffix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefixSymbol = (fullFormatter.positivePrefix ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffixSymbol = (fullFormatter.positiveSuffix ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let affix: AmountParts.Affix
         if !prefixSymbol.isEmpty {
             affix = .prefix(prefixSymbol)
@@ -900,8 +614,6 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
         let entry = CurrencyEntry(
             fullFormatter: fullFormatter,
             bareFormatter: bareFormatter,
-            positivePrefix: positivePrefix,
-            positiveSuffix: positiveSuffix,
             affix: affix
         )
         currencyEntries[key] = entry
