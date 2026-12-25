@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
+import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.components.LedgerLargeTextScale
 import com.cashu.me.ui.components.NameMonogram
 import com.cashu.me.ui.components.PrimaryButton

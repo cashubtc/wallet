@@ -1,6 +1,6 @@
 package com.cashu.me.ui.settings
 
-import com.cashu.me.Core.Wallet.ActionErrorMessages
+import com.cashu.me.wallet.ActionErrorMessages
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -36,8 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
-import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Models.P2PKKeyInfo
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.model.P2PKKeyInfo
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NavRow

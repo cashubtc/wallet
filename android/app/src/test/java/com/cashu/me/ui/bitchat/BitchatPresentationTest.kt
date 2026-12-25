@@ -9,6 +9,7 @@ import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
 import com.cashu.me.bitchat.store.RememberedBitchatPeer
+import com.cashu.me.nearby.BitchatCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

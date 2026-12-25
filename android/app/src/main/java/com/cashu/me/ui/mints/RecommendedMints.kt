@@ -12,7 +12,7 @@ data class RecommendedMint(val name: String, val url: String, val iconUrl: Strin
 
 /**
  * The curated shortlist. Mirrors iOS `RecommendedMint.suggested`
- * (ios/CashuWallet/Views/Components/ActivityOrbView.swift) — keep both in sync.
+ * (ios/CashuWallet/Views/Mints/RecommendedMint.swift) — keep both in sync.
  *
  * Shared by the onboarding first-mint picker and the connect-a-mint sheet.
  */

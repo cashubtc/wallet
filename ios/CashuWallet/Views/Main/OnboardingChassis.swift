@@ -98,7 +98,7 @@ struct OnboardingChassisView<Accessory: View>: View {
                     // Footprint reservation — the capsule must not resize as
                     // the spinner takes over from the label. Same device as
                     // PaymentStatusView's invisible disabled CTA
-                    // (AuthorizingOverlay.swift).
+                    // (PaymentStatusView.swift).
                     Text(verbatim: " ")
                         .font(.body.weight(.semibold))
                         .opacity(0)

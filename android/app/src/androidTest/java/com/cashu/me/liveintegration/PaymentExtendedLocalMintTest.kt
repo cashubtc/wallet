@@ -1,11 +1,11 @@
 package com.cashu.me.liveintegration
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Core.CashuRequestDeliveryReturned
-import com.cashu.me.Core.PendingSendRecovery
-import com.cashu.me.Core.SendRecoveryOutcome
-import com.cashu.me.Models.TransactionStatus
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.wallet.CashuRequestDeliveryReturned
+import com.cashu.me.wallet.PendingSendRecovery
+import com.cashu.me.wallet.SendRecoveryOutcome
+import com.cashu.me.model.TransactionStatus
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -80,7 +80,7 @@ class PaymentExtendedLocalMintTest : PaymentFixtureTest() {
         payer.reopen()
         assertEquals(100, payer.balance())
         assertEquals(TransactionStatus.Failed, payer.gateway.listTransactions(mapOf(payer.url to listOf("sat"))).single {
-            it.type == com.cashu.me.Models.TransactionType.Outgoing
+            it.type == com.cashu.me.model.TransactionType.Outgoing
         }.status)
         val recipient = wallet("controlled")
         assertEquals(100, recipient.receive(payer.send(100).token))
@@ -209,12 +209,12 @@ class PaymentExtendedLocalMintTest : PaymentFixtureTest() {
             val paid = request("pay_invoice", invoice(), true)
             assertNotNull(paid["result"])
             assertNull(paid["timeout"])
-            val receipts = payer.gateway.listTransactions(mapOf(payer.url to listOf("sat"))).filter { it.type == com.cashu.me.Models.TransactionType.Outgoing }
+            val receipts = payer.gateway.listTransactions(mapOf(payer.url to listOf("sat"))).filter { it.type == com.cashu.me.model.TransactionType.Outgoing }
             assertEquals(1, receipts.size)
             assertEquals(100, payer.balance() + 21 + receipts.single().fee)
             assertEquals(payer.balance() * 1000, request("get_balance").getValue("result").jsonObject.getValue("balance").jsonPrimitive.long)
             assertEquals(1, payer.gateway.listTransactions(mapOf(payer.url to listOf("sat"))).count {
-                it.type == com.cashu.me.Models.TransactionType.Outgoing
+                it.type == com.cashu.me.model.TransactionType.Outgoing
             })
         } finally {
             service.stop()

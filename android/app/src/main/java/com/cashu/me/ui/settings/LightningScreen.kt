@@ -47,11 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.NPCState
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.WalletState
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.nostr.NPCState
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.NavRow
@@ -65,6 +63,8 @@ import com.cashu.me.ui.components.formatRelativeRecency
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.WalletState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox

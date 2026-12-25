@@ -1,11 +1,11 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.CashuPaymentRequestRoute
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltPaymentSummary
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.mints.CashuPaymentRequestRoute
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltPaymentSummary
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MintInfo
+import com.cashu.me.requests.PaymentRequestDecodeResult
 import java.net.URI
 
 /** The rail the unified destination field locked onto. */
@@ -322,7 +322,7 @@ private fun mintDisplayName(url: String): String =
         ?: url
 
 private fun sameMintUrl(left: String, right: String): Boolean =
-    com.cashu.me.Models.MintUrlIdentity.comparisonKey(left) == com.cashu.me.Models.MintUrlIdentity.comparisonKey(right)
+    com.cashu.me.model.MintUrlIdentity.comparisonKey(left) == com.cashu.me.model.MintUrlIdentity.comparisonKey(right)
 
 private fun textRow(
     key: SendPaymentDetailKey,

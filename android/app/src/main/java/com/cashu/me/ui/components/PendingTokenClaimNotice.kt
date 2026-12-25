@@ -5,7 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import com.cashu.me.Core.PendingTokenClaimCheckResult
+import com.cashu.me.wallet.PendingTokenClaimCheckResult
 
 /** Under the amount on Send's token screen, before its rows. */
 @Composable

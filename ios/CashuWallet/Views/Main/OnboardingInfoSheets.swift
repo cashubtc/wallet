@@ -59,7 +59,7 @@ struct OnboardingConceptSheet: View {
 /// user has explicitly asked how it works, and withholding the mechanism
 /// there is the same opacity that made the old automatic lookup feel like
 /// the wallet knew too much. Beat one matches the Settings copy almost word
-/// for word (`NostrSettingsSection`), so the two surfaces corroborate each
+/// for word (`NostrMintBackupSettingsSection`), so the two surfaces corroborate each
 /// other and a curious user can find the toggle. Beat two is why the button
 /// is safe to press. Beat three pre-answers the empty-handed outcome.
 struct OnboardingMintBackupSheet: View {

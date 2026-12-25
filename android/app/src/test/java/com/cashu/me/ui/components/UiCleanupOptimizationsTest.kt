@@ -1,8 +1,8 @@
 package com.cashu.me.ui.components
 
 import androidx.compose.ui.Modifier
-import com.cashu.me.Core.DateDisplay
-import com.cashu.me.Core.IcuDatePatternsRule
+import com.cashu.me.format.DateDisplay
+import com.cashu.me.format.IcuDatePatternsRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame

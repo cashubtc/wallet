@@ -5,7 +5,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.cashu.me.App.CashuWalletApplication
+import com.cashu.me.nfc.NfcReceiveCoordinator
 
+/** Android's NFC settings refer to this service by its class name, so it can't be renamed or moved. */
 class CashuNfcHostApduService : HostApduService() {
     private val timeoutHandler = Handler(Looper.getMainLooper())
     private var isWriting = false

@@ -316,5 +316,5 @@ Rules this generalizes to:
   with a reason code; the sender's phone picks its own sentence. Text from
   another device never reaches the screen.
 
-Android holds these strings in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`), and iOS holds them in `NearbyCopy` (`Views/Bitchat/NearbyCopy.swift`).
+Android holds these strings in `BitchatCopy` (`nearby/BitchatCopy.kt`), and iOS holds them in `NearbyCopy` (`Views/Bitchat/NearbyCopy.swift`).
 

@@ -1,15 +1,15 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.PendingSendRecovery
-import com.cashu.me.Core.PendingTokenClaimCheckResult
-import com.cashu.me.Core.SendEcashFlowWallet
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.WalletState
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.SendTokenResult
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.SendTokenResult
 import com.cashu.me.ui.RecordingHaptics
+import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.ui.send.SendEcashFlow.Step
+import com.cashu.me.wallet.PendingSendRecovery
+import com.cashu.me.wallet.PendingTokenClaimCheckResult
+import com.cashu.me.wallet.SendEcashFlowWallet
+import com.cashu.me.wallet.WalletState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -35,8 +35,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
-import com.cashu.me.Core.AmountDisplayText
-import com.cashu.me.Core.HomeBalanceCycle
+import com.cashu.me.format.AmountDisplayText
+import com.cashu.me.format.HomeBalanceCycle
 import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme

@@ -34,10 +34,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cashu.me.Core.NfcReceive.CashuNfcHostApduService
-import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
-import com.cashu.me.Core.NfcReceive.NfcReceivePhase
-import com.cashu.me.Core.NfcReceive.NfcReceiveState
-import com.cashu.me.Models.CashuRequest
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.nfc.NfcReceiveCoordinator
+import com.cashu.me.nfc.NfcReceivePhase
+import com.cashu.me.nfc.NfcReceiveState
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.receive.CashuRequestReceiptRows

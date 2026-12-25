@@ -11,13 +11,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.PendingSend
-import com.cashu.me.Core.PendingSendRecovery
-import com.cashu.me.Core.SendRecoveryOutcome
+import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.wallet.PendingSend
+import com.cashu.me.wallet.PendingSendRecovery
+import com.cashu.me.wallet.SendRecoveryOutcome
 
 private const val MintUrl = "https://mint.minibits.cash/Bitcoin"
 private const val Token =

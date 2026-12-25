@@ -20,8 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.ui.theme.CashuTheme
 
 private val MethodIconSize = 20.dp

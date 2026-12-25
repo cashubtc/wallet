@@ -1,8 +1,8 @@
 package com.cashu.me.ui.history
 
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Models.MintUrlIdentity
-import com.cashu.me.Core.PendingSendRecovery
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.model.MintUrlIdentity
+import com.cashu.me.wallet.PendingSendRecovery
 import com.cashu.me.ui.send.PendingSendRecoveryContent
 
 import com.cashu.me.ui.components.DetailNotes
@@ -47,23 +47,23 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.DateDisplay
-import com.cashu.me.Core.PendingTokenClaimCheckResult
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.OnchainExplorer
-import com.cashu.me.Core.ReceiveConfirmationOwner
-import com.cashu.me.Core.runPendingTokenClaimCheck
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.shouldOfferManualClaimCheck
-import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.displayMintUnitAmount
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
-import com.cashu.me.Models.liveDetail
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.DateDisplay
+import com.cashu.me.wallet.PendingTokenClaimCheckResult
+import com.cashu.me.format.PriceService
+import com.cashu.me.quotes.OnchainExplorer
+import com.cashu.me.wallet.ReceiveConfirmationOwner
+import com.cashu.me.wallet.runPendingTokenClaimCheck
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.wallet.shouldOfferManualClaimCheck
+import com.cashu.me.history.TransactionDisplay
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.format.displayMintUnitAmount
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
+import com.cashu.me.model.liveDetail
 import com.cashu.me.ui.components.ActivityDetailPage
 import com.cashu.me.ui.components.LocalDescriptionReader
 import com.cashu.me.ui.components.scrollEndDivider
@@ -172,7 +172,7 @@ fun TransactionReceiptPage(
     }
     val uses24HourClock = DateDisplay.systemUses24HourClock
     val fields = remember(current, walletState.mints, uses24HourClock) {
-        TransactionDisplay.detailFields(current) { com.cashu.me.Core.mintDisplayName(it, walletState.mints) }
+        TransactionDisplay.detailFields(current) { com.cashu.me.mints.mintDisplayName(it, walletState.mints) }
             .filterNot { it.label == "Memo" }
             .filterNot { it.label == "Status" && current.isPendingOnchainDeposit && current.onchainDeposit?.isSeen == true }
     }

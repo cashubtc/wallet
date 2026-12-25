@@ -12,20 +12,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.mintDisplayName
-import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.TokenParser
-import com.cashu.me.Core.Wallet.ReceiveFeeFailure
-import com.cashu.me.Core.Wallet.WalletMessage
-import com.cashu.me.Core.Wallet.walletMessage
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.ReceiveTokenPreview
-import com.cashu.me.Models.TokenInfo
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.mints.mintDisplayName
+import com.cashu.me.settings.normalizeP2PKPublicKeyForComparison
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.requests.TokenParser
+import com.cashu.me.wallet.ReceiveFeeFailure
+import com.cashu.me.wallet.WalletMessage
+import com.cashu.me.wallet.walletMessage
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.ReceiveTokenPreview
+import com.cashu.me.model.TokenInfo
 import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
@@ -120,7 +120,7 @@ internal fun p2pkLockStateForTargets(
     val canonicalTargets = targets
         .map(P2PKKeyDisplay::canonical)
         .filter(String::isNotEmpty)
-        .distinctBy(SettingsManager::normalizeP2PKPublicKeyForComparison)
+        .distinctBy(::normalizeP2PKPublicKeyForComparison)
     return if (canonicalTargets.isEmpty()) {
         P2PKLockState.Unlocked
     } else {

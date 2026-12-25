@@ -1,7 +1,7 @@
 package com.cashu.me.liveintegration
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
+import com.cashu.me.cdk.CdkWalletGatewayImpl
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking

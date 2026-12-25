@@ -44,14 +44,14 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.quietSpec
 import kotlinx.coroutines.delay
-import com.cashu.me.Core.CashuRequestStore
-import com.cashu.me.Core.CashuRequestNostrReadiness
-import com.cashu.me.Core.NostrService
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.TokenParser
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Core.createNostrCashuRequest
+import com.cashu.me.requests.CashuRequestStore
+import com.cashu.me.requests.CashuRequestNostrReadiness
+import com.cashu.me.nostr.NostrService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.requests.TokenParser
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.userFacingWalletMessage
+import com.cashu.me.requests.createNostrCashuRequest
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.FlowSheetTitle
@@ -70,8 +70,8 @@ import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.testing.UiTestTags
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.ui.components.WalletHaptic
+import com.cashu.me.ui.components.rememberWalletHaptics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -139,7 +139,7 @@ fun ReceiveEcashScreen(
         }
         inputHint = null
         runCatching {
-            val id = com.cashu.me.Models.CashuRequest.newId()
+            val id = com.cashu.me.model.CashuRequest.newId()
             cashuRequestStore.createNostrCashuRequest(
                 id = id,
                 amount = null,

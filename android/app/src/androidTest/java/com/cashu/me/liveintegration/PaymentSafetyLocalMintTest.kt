@@ -1,15 +1,15 @@
 package com.cashu.me.liveintegration
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
-import com.cashu.me.Core.CDK.MeltInputFeeChangedException
-import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
-import com.cashu.me.Core.NostrService
-import com.cashu.me.Models.MeltQuoteState
-import com.cashu.me.Models.MeltSettlement
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.cdk.CdkWalletGatewayImpl
+import com.cashu.me.cdk.MeltInputFeeChangedException
+import com.cashu.me.cdk.MeltPaymentRecoveryException
+import com.cashu.me.model.MeltQuoteState
+import com.cashu.me.model.MeltSettlement
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.nostr.NostrService
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -531,8 +531,8 @@ class PaymentSafetyLocalMintTest : PaymentFixtureTest() {
         val token = sender.send(21).token
         val operation = sender.gateway.listPendingSendOperationIds(sender.url).single()
         val blocked = runCatching { sender.gateway.restoreMint(sender.url) }.exceptionOrNull()
-        assertTrue("Unexpected restore outcome: $blocked", blocked is com.cashu.me.Core.CDK.MintRestoreBlockedByPendingEcash)
-        blocked as com.cashu.me.Core.CDK.MintRestoreBlockedByPendingEcash
+        assertTrue("Unexpected restore outcome: $blocked", blocked is com.cashu.me.cdk.MintRestoreBlockedByPendingEcash)
+        blocked as com.cashu.me.cdk.MintRestoreBlockedByPendingEcash
         assertEquals(listOf(operation), blocked.operationIds)
         assertEquals("sat", blocked.unit)
         // The barrier held: the token is intact and still claimable.

@@ -1,7 +1,7 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.shortenMintUrl
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.mints.shortenMintUrl
 
 internal data class SendEcashReceiptDetails(
     val amount: String,

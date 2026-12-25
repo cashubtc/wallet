@@ -66,11 +66,11 @@ import kotlinx.coroutines.flow.map
 import com.cashu.me.R
 import com.cashu.me.App.AppContainer
 import com.cashu.me.App.AppStage
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.rememberWalletHaptics
-import com.cashu.me.Views.Components.ScannerView
-import com.cashu.me.Views.Components.ScannerDefaultPrompt
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.ui.components.WalletHaptic
+import com.cashu.me.ui.components.rememberWalletHaptics
+import com.cashu.me.ui.components.ScannerView
+import com.cashu.me.ui.components.ScannerDefaultPrompt
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.home.HomePresence
 import com.cashu.me.ui.home.HomeReceipt

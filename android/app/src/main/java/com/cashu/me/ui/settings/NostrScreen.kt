@@ -1,6 +1,6 @@
 package com.cashu.me.ui.settings
 
-import com.cashu.me.Core.Wallet.ActionErrorMessages
+import com.cashu.me.wallet.ActionErrorMessages
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -58,14 +58,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.NostrService
-import com.cashu.me.Core.NostrSignerSelectionAction
-import com.cashu.me.Core.NostrSignerType
-import com.cashu.me.Core.NwcManager
-import com.cashu.me.Core.RelayAddResult
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.nostrSignerSelectionAction
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.nostr.NostrService
+import com.cashu.me.nostr.NostrSignerSelectionAction
+import com.cashu.me.nostr.NostrSignerType
+import com.cashu.me.nostr.NwcManager
+import com.cashu.me.settings.RelayAddResult
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.nostr.nostrSignerSelectionAction
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNotice

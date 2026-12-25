@@ -34,10 +34,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.mintUrlCandidates
-import com.cashu.me.Core.normalizeUserMintUrl
+import com.cashu.me.wallet.userFacingWalletMessage
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.mints.mintUrlCandidates
+import com.cashu.me.mints.normalizeUserMintUrl
 import com.cashu.me.ui.components.CashuModalBottomSheet
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.CompactSheetContent

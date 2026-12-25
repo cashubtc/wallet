@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Views.Components.QRCodeView
 import com.cashu.me.ui.theme.CashuTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue

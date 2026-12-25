@@ -37,8 +37,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.UnitAmountEntry
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.UnitAmountEntry
 import com.cashu.me.ui.theme.CashuTheme
 
 // Minimal keypad: no background boxes, just numbers with subtle press feedback.

@@ -20,8 +20,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Before
 import org.junit.After
-import com.cashu.me.Core.NfcReceive.NfcReceivePhase
-import com.cashu.me.Core.NfcReceive.NfcReceiveState
+import com.cashu.me.nfc.NfcReceivePhase
+import com.cashu.me.nfc.NfcReceiveState
 import com.cashu.me.ui.setCashuContent
 import org.junit.Assert.assertEquals
 import org.junit.Rule

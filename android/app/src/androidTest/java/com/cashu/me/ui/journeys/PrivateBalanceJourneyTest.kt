@@ -7,10 +7,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.HomeBalanceCycle
-import com.cashu.me.Core.SettingsStore
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.HomeBalanceCycle
+import com.cashu.me.settings.SettingsStore
 import com.cashu.me.test.UiFailureArtifactsRule
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.*

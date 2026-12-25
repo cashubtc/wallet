@@ -1,6 +1,6 @@
 package com.cashu.me.ui.receive
 
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import org.junit.Assert.*
 import org.junit.Test
 

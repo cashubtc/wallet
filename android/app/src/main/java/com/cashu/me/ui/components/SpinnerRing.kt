@@ -30,7 +30,7 @@ private const val SpinnerSweepDegrees = 324f
 
 /**
  * The processing spinner shared by every pay flow — a Canvas port of the iOS
- * `SpinnerRing` (AuthorizingOverlay.swift): a trimmed circle stroke with round
+ * `SpinnerRing` (SpinnerRing.swift): a trimmed circle stroke with round
  * caps rotating once per [CashuMotion.SpinnerPeriodMs], linear, forever.
  *
  * Under reduce-motion the custom loop is replaced by the platform

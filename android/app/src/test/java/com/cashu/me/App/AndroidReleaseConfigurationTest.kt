@@ -1,5 +1,6 @@
 package com.cashu.me.App
 
+import com.cashu.me.Core.NfcReceive.CashuNfcHostApduService
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -37,6 +38,24 @@ class AndroidReleaseConfigurationTest {
         assertEquals("false", sentryAutoInit.getAttributeNS(androidNamespace, "value"))
     }
 
+    /**
+     * Launchers and the phone's NFC settings store these names. A changed one
+     * takes the icon off the home screen, or loses the phone's choice of the
+     * wallet to answer a tap.
+     */
+    @Test
+    fun theComponentsAndroidStoresByNameKeepTheirNames() {
+        assertEquals("com.cashu.me.App.MainActivity", MainActivity::class.java.name)
+        assertEquals("com.cashu.me.Core.NfcReceive.CashuNfcHostApduService", CashuNfcHostApduService::class.java.name)
+
+        val manifest = xmlFile("src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml")
+        fun names(tag: String) = manifest.getElementsByTagName(tag)
+            .let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element } }
+            .map { it.getAttributeNS(androidNamespace, "name") }
+        assertTrue(".App.MainActivity" in names("activity"))
+        assertTrue(".Core.NfcReceive.CashuNfcHostApduService" in names("service"))
+    }
+
     @Test
     fun backupRulesExcludeSecureStoreAndWalletDatabase() {
         val backupRules = xmlFile("src/main/res/xml/backup_rules.xml", "app/src/main/res/xml/backup_rules.xml")
@@ -65,8 +84,8 @@ class AndroidReleaseConfigurationTest {
     @Test
     fun sentryServiceChecksOptInBeforeStarting() {
         val source = sourceFile(
-            "src/main/java/com/cashu/me/Core/SentryService.kt",
-            "app/src/main/java/com/cashu/me/Core/SentryService.kt",
+            "src/main/java/com/cashu/me/diagnostics/SentryService.kt",
+            "app/src/main/java/com/cashu/me/diagnostics/SentryService.kt",
         ).readText()
 
         assertTrue(source.contains("if (!isEnabled()"))

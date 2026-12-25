@@ -1123,7 +1123,7 @@ right tool for the job.
   iOS 18–25. `.body.weight(.semibold)`, `.padding(.vertical, 18)`. Pressed
   state: opacity 0.85 with a `.snappy(0.18)` animation. Disabled: opacity 0.4.
   **This is the only button surface vocabulary in the app.** Defined in
-  `ios/CashuWallet/Views/Components/LiquidGlassModifiers.swift`. Used everywhere a
+  `ios/CashuWallet/DesignSystem/ButtonStyles.swift`. Used everywhere a
   button needs a visible affordance: Create Wallet, Continue, Pay, Send,
   Receive, Copy, Restore, etc. *(2026-10-18: a payment's commit is no longer
   the white primary. Send's "Pay {amount} sat", the Cashu request's Pay and
@@ -1158,7 +1158,7 @@ right tool for the job.
   custom mint URL") stays at the call site, since text links range from inline
   ("Copy") to full-width ("Skip", "Add custom mint URL"). Used for "Skip" /
   "Skip for now", "Copy", and "Add custom mint URL". Defined
-  in `ios/CashuWallet/Views/Components/LiquidGlassModifiers.swift`. Every
+  in `ios/CashuWallet/DesignSystem/ButtonStyles.swift`. Every
   inline Retry is a text link too (restore rows, Lightning Address, mint
   detail), so it dims while its retry runs. *(2026-12-10: Home's "View all
   activity" and the Retry in Receive ecash's fee row moved onto this style from
@@ -1224,7 +1224,7 @@ The canonical list pattern. Defined in
   capitalized kind, lowercase verb** across all six cases — "Ecash received",
   "Ecash sent", "Lightning received", "Lightning paid", "Bitcoin received",
   "Bitcoin sent". Single source of truth: `WalletTransaction.displayTitle`
-  (Models.swift), reused by the History/Home rows **and** the transaction detail
+  (`WalletTransaction.swift`), reused by the History/Home rows **and** the transaction detail
   nav title, so a row and the sheet it opens always read identically. *(2026-06-01:
   was verb-first lowercase "Received ecash"; unified to kind-first.)*
   *(2026-07-21: a BOLT11 mint quote still awaiting payment titles as
@@ -1370,9 +1370,9 @@ section. Defined in `HistoryView.swift` → `cashuRequestRow(request:, staggerIn
   Nostr settings hub reads as one family with Locked Ecash. New settings inputs
   should follow that glass field, not `.roundedBorder`.* Any remaining
   `.roundedBorder` fields are legacy.
-- **Amount entry**: never a raw TextField. The dedicated
-  `ios/CashuWallet/Views/Components/AmountEntryView.swift` view owns this — a
-  full-screen canvas with `CurrencyAmountDisplay`, fiat-primary toggle, mint
+- **Amount entry**: never a raw TextField. `CurrencyAmountDisplay` and
+  `NumberPadAmountInput` (`ios/CashuWallet/Views/Send/Components/`) own this — a
+  full-screen canvas with the amount, fiat-primary toggle, mint
   selector, and inline number pad. Amount is a *moment*, not a form field.
 - **Keyboards** *(2026-12-10)*: every field names its keyboard. Addresses a
   person types (mint and relay URLs) take the URL keyboard. Fields that only
@@ -1723,7 +1723,7 @@ OpenCV's built-in detector, which can't find them. Full results:
 
 ### Signature: ActivityOrb
 
-`ios/CashuWallet/Views/Components/ActivityOrbView.swift` — a pulsing `circle.dotted`
+*(No longer in the app; kept as the record of the design.)* A pulsing `circle.dotted`
 SF Symbol that fades in (`.easeIn(0.3)`), rotates linearly forever
 (`.linear(2).repeatForever()`), and fades out (`.easeOut(0.5)`) when work
 finishes. Used as a quiet "something is happening in the background" indicator
@@ -2307,7 +2307,7 @@ curve or a delight beat):*
   timing). Never on a money value (Numbers Are Sacred), never ambient, always
   dropped under `accessibilityReduceMotion`. Bounce stays reserved for the one
   celebration beat: a failure or historical-review glyph never bounces.
-  (`AnyTransition.materializeBlur` lives in `LiquidGlassModifiers.swift`; the
+  (`AnyTransition.materializeBlur` lives in `MaterializeTransition.swift`; the
   onboarding exemption below additionally rides it on stage and headline
   entrances — pre-wallet only.)
 - **Blur as a cross-fade *mask*** *(added 2026-08-06 — onboarding button-morph

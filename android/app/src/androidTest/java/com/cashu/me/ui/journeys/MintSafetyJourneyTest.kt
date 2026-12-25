@@ -2,7 +2,7 @@ package com.cashu.me.ui.journeys
 
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Models.MintTransferRecord
+import com.cashu.me.model.MintTransferRecord
 import com.cashu.me.test.UiFailureArtifactsRule
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.*
