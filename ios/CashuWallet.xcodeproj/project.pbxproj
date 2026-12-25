@@ -141,6 +141,7 @@
 		D200000000000107 /* WalletManager+MintQuoteSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000107 /* WalletManager+MintQuoteSync.swift */; };
 		D200000000000108 /* WalletManager+Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000108 /* WalletManager+Backup.swift */; };
 		D200000000000109 /* WalletErrors.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000109 /* WalletErrors.swift */; };
+		WK00000000000001 /* WalletFailureKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = WK00000000000011 /* WalletFailureKind.swift */; };
 		AC5100000000000000000003 /* ActionErrorMessages.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC5100000000000000000004 /* ActionErrorMessages.swift */; };
 		D20000000000010A /* WalletManager+PendingMelts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000010A /* WalletManager+PendingMelts.swift */; };
 		D20000000000010C /* PendingTokenClaim.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000010C /* PendingTokenClaim.swift */; };
@@ -445,6 +446,7 @@
 		D100000000000107 /* WalletManager+MintQuoteSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+MintQuoteSync.swift"; sourceTree = "<group>"; };
 		D100000000000108 /* WalletManager+Backup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+Backup.swift"; sourceTree = "<group>"; };
 		D100000000000109 /* WalletErrors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletErrors.swift; sourceTree = "<group>"; };
+		WK00000000000011 /* WalletFailureKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletFailureKind.swift; sourceTree = "<group>"; };
 		AC5100000000000000000004 /* ActionErrorMessages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionErrorMessages.swift; sourceTree = "<group>"; };
 		D10000000000010A /* WalletManager+PendingMelts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+PendingMelts.swift"; sourceTree = "<group>"; };
 		D10000000000010C /* PendingTokenClaim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingTokenClaim.swift; sourceTree = "<group>"; };
@@ -1047,6 +1049,7 @@
 				D100000000000214 /* WalletManager+TransactionDetails.swift */,
 				D100000000000108 /* WalletManager+Backup.swift */,
 				D100000000000109 /* WalletErrors.swift */,
+				WK00000000000011 /* WalletFailureKind.swift */,
 				AC5100000000000000000004 /* ActionErrorMessages.swift */,
 				D10000000000010C /* PendingTokenClaim.swift */,
 				D10000000000010D /* WalletOperationCoordinator.swift */,
@@ -1556,6 +1559,7 @@
 				D200000000000107 /* WalletManager+MintQuoteSync.swift in Sources */,
 				D200000000000108 /* WalletManager+Backup.swift in Sources */,
 				D200000000000109 /* WalletErrors.swift in Sources */,
+				WK00000000000001 /* WalletFailureKind.swift in Sources */,
 				AC5100000000000000000003 /* ActionErrorMessages.swift in Sources */,
 				D20000000000010C /* PendingTokenClaim.swift in Sources */,
 				D20000000000010D /* WalletOperationCoordinator.swift in Sources */,

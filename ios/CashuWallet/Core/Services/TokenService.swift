@@ -205,9 +205,7 @@ class TokenService: ObservableObject {
         // deterministically from the keyset counter (NUT-13). If that counter is
         // behind what the mint has already signed (e.g. the same seed received
         // from this mint before, or a reinstall/DB reset that kept the seed), the
-        // mint rejects the swap — worded either "Duplicate outputs" (Nutshell) or
-        // "Blinded Message is already signed" (macadamia et al.), both matched by
-        // isCounterDesyncError.
+        // mint rejects the swap: `WalletFailureKind.outputsAlreadySigned`.
         //
         // Two recovery levers, both advancing the counter past already-signed
         // indices: (1) a one-shot restore() rescan on the first collision jumps
@@ -230,7 +228,7 @@ class TokenService: ObservableObject {
                 return amount.value
             } catch {
                 lastError = error
-                guard Self.isCounterDesyncError(error), attempt < maxAttempts - 1 else {
+                guard error.walletFailureKind == .outputsAlreadySigned, attempt < maxAttempts - 1 else {
                     throw error
                 }
                 if !didRestore {
@@ -252,18 +250,6 @@ class TokenService: ObservableObject {
             }
         }
         throw lastError ?? WalletError.notInitialized
-    }
-
-    /// Whether an error is a mint rejection caused by a stale NUT-13 keyset
-    /// counter — i.e. the wallet asked the mint to sign blinded outputs it has
-    /// already signed for this seed. Mints word this differently ("Duplicate
-    /// outputs" on Nutshell, "Blinded Message is already signed" on macadamia and
-    /// others); all are recoverable by advancing the counter and retrying.
-    static func isCounterDesyncError(_ error: Error) -> Bool {
-        let message = String(describing: error).lowercased()
-        return message.contains("duplicate outputs")
-            || message.contains("already signed")            // "Blinded Message is already signed"
-            || message.contains("outputs already signed")
     }
     
     // MARK: - Token Utilities

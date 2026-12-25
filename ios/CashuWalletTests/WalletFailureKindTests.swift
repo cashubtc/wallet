@@ -109,26 +109,20 @@ final class WalletFailureKindTests: XCTestCase {
         let description: String
     }
 
-    private let walletManager = WalletManager()
-
     private func decisions(for error: Error) -> [Decision] {
         var decisions: [Decision] = []
-        if walletManager.isAlreadyIssuedMintError(error) { decisions.append(.quoteAlreadyIssued) }
+        if error.walletFailureKind == .quoteAlreadyIssued { decisions.append(.quoteAlreadyIssued) }
         if error.isInsufficientBalanceError { decisions.append(.insufficientBalance) }
-        if TokenService.isCounterDesyncError(error) { decisions.append(.outputsAlreadySigned) }
-        if case FfiError.Cdk(_, let message) = error, LightningAddressResolver.isRecipientError(error) {
+        if error.walletFailureKind == .outputsAlreadySigned { decisions.append(.outputsAlreadySigned) }
+        if LightningAddressResolver.isRecipientError(error) {
             decisions.append(
-                LightningAddressResolver.isMissingEndpoint(message) ? .lightningAddressNotFound
-                    : message.hasPrefix("Failed to parse") ? .invalidLightningAddress
+                error.walletFailureKind == .lightningAddressNotFound ? .lightningAddressNotFound
+                    : error.walletFailureKind == .invalidLightningAddress ? .invalidLightningAddress
                     : .lightningAddressServiceFailed
             )
         }
-        if let error = error as? FfiError, NostrMintBackupService.isNoBackupFound(error) {
-            decisions.append(.mintBackupNotFound)
-        }
-        if WalletDatabaseRecoveryPolicy.shouldRecover(errorDescription: String(describing: error)) {
-            decisions.append(.databaseCorrupt)
-        }
+        if error is FfiError, error.walletFailureKind == .mintBackupNotFound { decisions.append(.mintBackupNotFound) }
+        if WalletFailureClassifier.databaseOpenKind(of: error) == .databaseCorrupt { decisions.append(.databaseCorrupt) }
         return decisions
     }
 
@@ -182,6 +176,24 @@ final class WalletFailureKindTests: XCTestCase {
 
     private static func concernsLightningAddress(_ decision: Decision) -> Bool {
         [.lightningAddressNotFound, .lightningAddressServiceFailed, .invalidLightningAddress].contains(decision)
+    }
+
+    /// Two codes stand for one failure each, so they hold when CDK or a mint
+    /// rewords the text. A text that denies the issue still wins: marking a paid
+    /// quote as minted gives up its ecash.
+    func testOnlyUnambiguousCodesCount() {
+        func kind(_ code: UInt32, _ text: String) -> WalletFailureKind? {
+            FfiError.Cdk(code: code, errorMessage: text).walletFailureKind
+        }
+        XCTAssertEqual(kind(20002, "Reworded"), .quoteAlreadyIssued)
+        XCTAssertNil(kind(20002, "Quote is not issued"))
+        XCTAssertEqual(kind(11001, "Reworded"), .tokenSpent)
+        XCTAssertEqual(FfiError.Cdk(code: 11001, errorMessage: "Reworded").userFacingWalletMessage, "This token was already redeemed.")
+        // The text says more than the code.
+        XCTAssertEqual(kind(11001, "Insufficient funds"), .insufficientBalance)
+        for code: UInt32 in [0, 10002, 11003, 11005, 11008, 20001, 20005, 50000] {
+            XCTAssertNil(kind(code, "Reworded"), "\(code)")
+        }
     }
 
     func testTypedErrorsKeepTheirMeaning() {
