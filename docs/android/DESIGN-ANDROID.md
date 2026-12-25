@@ -725,7 +725,7 @@ like a port, make the Android-native choice instead.
   both apps). Send's "Payment processing" and "Waiting for mint" faces stay
   until the outcome is final, then follow the ledger: the check when the
   mint pays, the same failure face an immediate failure gets when it gives
-  the funds back (`SendStatus.resolvedBy`). The screen asks the mint again
+  the funds back (`Step.Status.resolvedBy`). The screen asks the mint again
   every 10 s while it waits, and the glyph crossfades from the clock.
 - **A refunded payment is a plain failure** (2026-12-10, both apps). When a
   Lightning or on-chain payment fails and the mint gives the funds back,

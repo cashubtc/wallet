@@ -305,7 +305,7 @@ private struct MintTransferCatalog: View {
         Button("Transfer") { showsTransfer = true }
             .accessibilityIdentifier("transfer")
             .sheet(isPresented: $showsTransfer) {
-                MintTransferView()
+                MintTransferView(walletManager: walletManager)
                     .wallet(walletManager)
             }
             .onAppear {
@@ -616,7 +616,7 @@ private struct ActivityDetailCatalog: View {
             .navigationDestination(item: $selectedTransaction.pushed()) { pushed in
                 let transaction = pushed.value
                 if AppRuntime.current.test.showsReceiveQuote, transaction.isUnfundedAddress {
-                    ReceiveLightningView(quote: MintQuoteInfo(
+                    ReceiveLightningView(walletManager: walletManager, quote: MintQuoteInfo(
                         id: transaction.id, request: transaction.invoice ?? "", amount: nil, isAmountless: true,
                         paymentMethod: .onchain, state: .pending, expiry: nil, createdAt: date,
                         unit: "sat", mintURL: "https://mint.example", updatedAt: date

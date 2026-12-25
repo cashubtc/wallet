@@ -46,7 +46,7 @@ struct PendingSend: Identifiable, Equatable {
     let token: String?
 }
 
-struct PendingSendRecovery: Error, LocalizedError, CustomStringConvertible, CustomDebugStringConvertible {
+struct PendingSendRecovery: Error, Equatable, LocalizedError, CustomStringConvertible, CustomDebugStringConvertible {
     enum Outcome { case pending, unverified, completed, returned }
     let mintURL: String
     let unit: String

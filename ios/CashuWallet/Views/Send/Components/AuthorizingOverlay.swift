@@ -21,9 +21,8 @@ struct PaymentStatusView: View {
         case failure(message: String, isCaution: Bool = false, isTerminal: Bool = false)
     }
 
-    /// A custom primary CTA for the failure state (e.g. "Choose another mint"). When
-    /// nil, failure falls back to "Done" (terminal) or "Try Again" (retryable).
-    struct FailureCTA {
+    /// An extra action on a status face.
+    struct CTA {
         let title: String
         let action: () -> Void
     }
@@ -80,13 +79,10 @@ struct PaymentStatusView: View {
     /// failure offers Done under Try Again: leaving is as safe as retrying.
     var fundsReturned: Bool = false
 
-    /// Optional custom failure CTA (overrides the default Done / Try Again button).
-    var failureCTA: FailureCTA? = nil
-
     /// An action above Done on a completed success (Transfer's Pay invoice,
     /// when a payment waits on it). Its footprint is held from the first
     /// frame, so nothing moves when it appears.
-    var successCTA: FailureCTA? = nil
+    var successCTA: CTA? = nil
 
     /// Opens History from the awaiting-mint face. When nil, that face offers Done.
     var onViewHistory: (() -> Void)? = nil
@@ -122,8 +118,7 @@ struct PaymentStatusView: View {
         quietRetry: Bool = false,
         awaitingMint: Bool = false,
         fundsReturned: Bool = false,
-        failureCTA: FailureCTA? = nil,
-        successCTA: FailureCTA? = nil,
+        successCTA: CTA? = nil,
         onViewHistory: (() -> Void)? = nil,
         onDone: @escaping () -> Void,
         onRetry: @escaping () -> Void
@@ -139,7 +134,6 @@ struct PaymentStatusView: View {
         self.quietRetry = quietRetry
         self.awaitingMint = awaitingMint
         self.fundsReturned = fundsReturned
-        self.failureCTA = failureCTA
         self.successCTA = successCTA
         self.onViewHistory = onViewHistory
         self.onDone = onDone
@@ -407,7 +401,7 @@ struct PaymentStatusView: View {
 
     /// Shown only once the outcome is complete; until then it holds its place
     /// invisibly, like the processing face's reserved Done.
-    private func successActionButton(_ cta: FailureCTA) -> some View {
+    private func successActionButton(_ cta: CTA) -> some View {
         let shown: Bool = {
             if case .success = phase { return !settlementPending }
             return false
@@ -446,9 +440,6 @@ struct PaymentStatusView: View {
                     Button(action: onDone) { Text("Done") }
                         .flatSheetSecondaryButton()
                 }
-            } else if let failureCTA {
-                Button(action: failureCTA.action) { Text(failureCTA.title) }
-                    .glassButton()
             } else if isTerminal {
                 // Same demotion as success — there is nothing left to do here.
                 Button(action: onDone) { Text("Done") }
@@ -460,7 +451,7 @@ struct PaymentStatusView: View {
                 Button(action: onRetry) { Text("Try Again") }
                     .glassButton()
             }
-            if fundsReturned, !awaitingMint, failureCTA == nil, !isTerminal {
+            if fundsReturned, !awaitingMint, !isTerminal {
                 // Nothing was lost, so closing is a real choice beside a
                 // retry: the quiet Done under the primary Try Again.
                 Button(action: onDone) { Text("Done") }

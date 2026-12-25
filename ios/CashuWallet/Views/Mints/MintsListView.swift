@@ -66,7 +66,7 @@ struct MintsListView: View {
                     .walletSheetSurface(fillsScreen: true)
             }
             .backdropSheet(item: $transfer) { presentation in
-                MintTransferView(openedFromMintURL: presentation.mintURL)
+                MintTransferView(walletManager: walletManager, openedFromMintURL: presentation.mintURL)
                     .wallet(walletManager)
             }
             .refreshable {

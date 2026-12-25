@@ -86,27 +86,20 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.normalizedOfferDescription
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.OnchainExplorer
-import com.cashu.me.Core.OnchainPaymentObservation
 import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.ReceiveConfirmationOwner
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.WatchedMintQuote
 import com.cashu.me.Core.mintQuoteDisplayExpiry
 import com.cashu.me.Core.quoteExpiryText
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteRetryState
-import com.cashu.me.Models.MintQuoteState
 import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountFlipDisplay
@@ -144,7 +137,6 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
 import com.cashu.me.ui.testing.UiTestTags
 import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.SideEffect
 import com.cashu.me.ui.components.OnchainDepositProgress
 import com.cashu.me.ui.components.onchainDepositSpoken
 import com.cashu.me.ui.theme.rememberReducedMotion
@@ -165,7 +157,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Models.TransactionKind
 import com.cashu.me.ui.components.paymentDetailWidth
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.LocalInDetailRowGroup
@@ -219,42 +210,10 @@ internal class LatestRequestRunner(
     }
 }
 
-private sealed interface ReceiveLnFace {
-    data object Input : ReceiveLnFace
-    data class Display(val quote: MintQuoteInfo) : ReceiveLnFace
-    data class Failure(
-        val title: String,
-        val detail: String,
-        val retry: Retry,
-    ) : ReceiveLnFace
-
-    data class Retry(
-        val method: PaymentMethodKind,
-        val amountless: Boolean,
-        val forceNew: Boolean,
-        val amountOverride: Long?,
-    )
-}
-
-internal enum class MintQuoteSettlementState {
-    Waiting,
-    PaymentDetected,
-    Issuing,
-    RetryScheduled,
-    NeedsAttention,
-    Ready,
-}
-
 private fun receiveRequestHeaderTitle(method: PaymentMethodKind): String = when (method) {
     PaymentMethodKind.Bolt11 -> "Lightning Invoice"
     PaymentMethodKind.Bolt12 -> "Reusable Invoice"
     PaymentMethodKind.Onchain -> "Bitcoin Address"
-}
-
-private fun receiveRequestFailureTitle(method: PaymentMethodKind): String = when (method) {
-    PaymentMethodKind.Bolt11,
-    PaymentMethodKind.Bolt12 -> "Couldn't Create Invoice"
-    PaymentMethodKind.Onchain -> "Couldn't Create Address"
 }
 
 /** Defensive cap for the payer-facing BOLT12 offer description. */
@@ -289,49 +248,35 @@ fun ReceiveLightningScreen(
     val context = LocalContext.current
     val copyAction = rememberCopyAction()
 
-    var face: ReceiveLnFace by remember { mutableStateOf(initialQuote?.let { ReceiveLnFace.Display(it) } ?: ReceiveLnFace.Input) }
-    var method by remember { mutableStateOf(initialQuote?.paymentMethod ?: PaymentMethodKind.Bolt11) }
-    var creating by remember { mutableStateOf(false) }
-    var errorText by remember { mutableStateOf<String?>(null) }
-    // When a payment lands the body crossfades to the shared receipt while the
-    // sheet header stays mounted, matching iOS ReceiveLightningView.
-    var successInfo by remember { mutableStateOf<ReceiveSuccessInfo?>(null) }
-    val displayedQuote = (face as? ReceiveLnFace.Display)?.quote
-    // Owned outside the animated body: returning from success must retain the
-    // cumulative issuance baseline for this exact offer.
-    val reusablePaymentObservation = remember(displayedQuote?.id) {
-        ReusableMintPaymentObservation(displayedQuote?.amountIssued ?: 0)
-    }
-    // On-chain quotes abandoned via "Use new address": a payment may already be
-    // racing toward the old address, so keep checking them for the life of the
-    // sheet (mint-status checks only — no extra explorer polling). Set
-    // semantics dedupe repeated presses.
-    var abandonedOnchainQuoteIds by remember { mutableStateOf(setOf<String>()) }
-    var selectedReceiveUnit by remember { mutableStateOf<String?>(null) }
     var unitPickerOpen by remember { mutableStateOf(false) }
     var mintPickerOpen by remember { mutableStateOf(false) }
     var reusableAmountPickerOpen by remember { mutableStateOf(false) }
     var reusableDescriptionEditorOpen by remember { mutableStateOf(false) }
     // Saved, and its sheet is sliding away over the new offer being made.
     var reusableDescriptionSaved by remember { mutableStateOf(false) }
-    // Description the next reusable BOLT12 offer is minted with. Initialized
-    // once per mint/unit from the last presented amountless offer intent so
-    // re-opening the screen reloads the described offer instead of minting a
-    // duplicate (CDK never returns offer descriptions — local memo is the
-    // only record). A mint or unit switch resets and re-restores.
-    var reusableOfferDescription by remember { mutableStateOf<String?>(null) }
-    var reusableOfferDescriptionLoadedFor by remember { mutableStateOf<String?>(null) }
-    // Quote creation is serialized through this runner — a new create cancels
-    // the in-flight one so the slowest job can't clobber the freshest offer
-    // or clear loading state for its successor.
-    val createRunner = remember(scope) { LatestRequestRunner(scope) { creating = it } }
+
+    val amountDisplay = AmountDisplayContext.of(settings, priceState)
+    val flow = remember {
+        ReceiveRequestFlow(
+            wallet = walletManager,
+            requestStore = cashuRequestStore,
+            scope = scope,
+            walletState = { walletState },
+            display = amountDisplay,
+            initialQuote = initialQuote,
+        )
+    }
+    val face = flow.face
+    val creating = flow.isCreating
+    val shownRequest = flow.shownRequest
+    val displayedQuote = shownRequest?.quote
+
     var displayActionsOpen by remember { mutableStateOf(false) }
     // An on-chain deposit, once seen, takes the QR's place. The header reads
     // it for its title and menu; "Show QR Code" brings the address back.
-    val displayedQuoteId = (face as? ReceiveLnFace.Display)?.quote?.id
-    var onchainDeposit by remember(displayedQuoteId) { mutableStateOf<OnchainDepositStatus?>(null) }
-    var onchainShowsQr by remember(displayedQuoteId) { mutableStateOf(false) }
-    val onchainShowsPayment = onchainDeposit?.isSeen == true && !onchainShowsQr
+    val onchainDepositSeen = shownRequest?.depositStatus?.isSeen == true
+    var onchainShowsQr by remember(displayedQuote?.id) { mutableStateOf(false) }
+    val onchainShowsPayment = onchainDepositSeen && !onchainShowsQr
     var methodPickerOpen by remember { mutableStateOf(false) }
 
     var technicalDetailsOpen by remember(displayedQuote?.id) { mutableStateOf(false) }
@@ -351,267 +296,14 @@ fun ReceiveLightningScreen(
         }
     }
 
-    // The mint this receive uses. The picker below sets it for this screen
-    // only; the wallet's default mint is left alone.
-    var pickedMintUrl by remember { mutableStateOf<String?>(null) }
-    val activeMint = if (displayedQuote != null) {
-        walletState.mints.firstOrNull { it.url == displayedQuote.mintUrl }
-    } else receiveMintSelection(walletState.mints, pickedMintUrl, walletState.activeMint)
-    val supportedMethods = activeMint?.supportedMintMethods?.ifEmpty { listOf(PaymentMethodKind.Bolt11) }
-        ?: listOf(PaymentMethodKind.Bolt11)
-    // Fail closed: only mints that advertised NUT-04 bolt12 description=true
-    // get a Description row / description minting.
-    val mintSupportsBolt12Description = activeMint?.supportsBolt12MintDescription == true
-
-    // Mint unit: NUT-04 mintable units only; on-chain always mints sat.
-    val effectiveUnit = displayedQuote?.unit ?: if (method == PaymentMethodKind.Onchain) {
-        "sat"
-    } else {
-        activeMint?.resolvedMintUnit(selectedReceiveUnit) ?: "sat"
+    val activeMint = flow.mint
+    val supportedMethods = flow.methods
+    val effectiveUnit = flow.unit
+    LaunchedEffect(effectiveUnit, amountDisplay) { flow.entryContextChanged(amountDisplay) }
+    LaunchedEffect(flow.offerDescriptionContext, cashuRequestState.requests, flow.supportsOfferDescription) {
+        flow.restoreOfferDescription()
     }
-    val amountDisplay = AmountDisplayContext.of(settings, priceState)
-    var amount by rememberAmountEntry(effectiveUnit, amountDisplay)
-    val showsUnitSelector = activeMint?.supportsMultipleMintUnits == true &&
-        method != PaymentMethodKind.Onchain
-
-    val descriptionContext = activeMint?.url?.let { "$it|$effectiveUnit" }
-    LaunchedEffect(descriptionContext, cashuRequestState.requests, mintSupportsBolt12Description) {
-        if (reusableOfferDescriptionLoadedFor != descriptionContext) {
-            reusableOfferDescription = null
-            reusableOfferDescriptionLoadedFor = null
-        }
-        if (!mintSupportsBolt12Description) {
-            reusableOfferDescription = null
-            reusableOfferDescriptionLoadedFor = null
-            return@LaunchedEffect
-        }
-        if (reusableOfferDescriptionLoadedFor == null && activeMint != null) {
-            reusableOfferDescription = if (displayedQuote != null) {
-                cashuRequestState.requests.firstOrNull { it.quoteId == displayedQuote.id }?.memo
-                    ?: displayedQuote.description
-            } else cashuRequestStore.lastPresentedAmountlessOffer(activeMint.url, effectiveUnit)?.memo
-            reusableOfferDescriptionLoadedFor = descriptionContext
-        }
-    }
-
-    fun persistReusableOffer(quote: MintQuoteInfo) {
-        if (quote.paymentMethod != PaymentMethodKind.Bolt12) return
-        cashuRequestStore.upsertQuoteIntent(
-            quoteId = quote.id,
-            quoteKind = "bolt12",
-            // CDK reports the latest payment as the quote amount after it has
-            // been paid. Keep the intent amountless so History continues to
-            // represent this as an "Any" reusable invoice.
-            amount = quote.amount.takeUnless { quote.isAmountless },
-            unit = quote.unit,
-            mints = listOfNotNull(quote.mintUrl ?: activeMint?.url),
-            // An offer's description is immutable like the offer itself, so a
-            // null here means "unknown" and must not wipe the stored memo.
-            memo = quote.description,
-            encoded = quote.request,
-        )
-        cashuRequestStore.markQuotePresented(quote.id)
-    }
-
-    fun createMintRequest(
-        requestMethod: PaymentMethodKind,
-        amountless: Boolean,
-        forceNew: Boolean = false,
-        amountOverride: Long? = null,
-    ) {
-        // One read of the entry, so the amount and its unit always match.
-        val typed = amount
-        val override = amountOverride?.takeIf { it > 0L }
-        val explicit = override ?: typed.baseUnits.takeIf { it > 0L }
-        if (!amountless && requestMethod.requiresMintAmount && explicit == null) {
-            errorText = "Enter an amount."
-            return
-        }
-        if (activeMint == null) {
-            errorText = "Add a mint first."
-            return
-        }
-        // After validation, amountless rails mint with a null amount; everything
-        // else uses the typed base units.
-        val requestAmount = if (amountless) null else explicit
-        errorText = null
-        val requestUnit = when {
-            requestMethod == PaymentMethodKind.Onchain -> "sat"
-            requestAmount == null || override != null -> effectiveUnit
-            else -> typed.unit
-        }
-        // Offers are immutable: reuse only matches an offer carrying
-        // this exact description, so a changed description mints fresh.
-        val offerDescription = reusableOfferDescription
-            .takeIf {
-                requestMethod == PaymentMethodKind.Bolt12 &&
-                    mintSupportsBolt12Description
-            }
-        val targetMintUrl = activeMint.url
-        createRunner.launch(
-            block = {
-                if (requestMethod == PaymentMethodKind.Onchain && !forceNew) {
-                    // Hand the same address out until the mint credits it
-                    // (iOS `existingOnchainMintQuote` parity).
-                    walletManager.existingOnchainMintQuote(targetMintUrl = targetMintUrl) ?: walletManager.createMintQuote(
-                        amount = null,
-                        method = requestMethod,
-                        unit = requestUnit,
-                        description = null,
-                        targetMintUrl = targetMintUrl,
-                    )
-                } else if (
-                    requestMethod == PaymentMethodKind.Bolt12 &&
-                    amountless &&
-                    !forceNew
-                ) {
-                    walletManager.existingAmountlessBolt12Offer(
-                        unit = requestUnit,
-                        description = offerDescription,
-                        targetMintUrl = targetMintUrl,
-                    ) ?: walletManager.createMintQuote(
-                        amount = null,
-                        method = requestMethod,
-                        unit = requestUnit,
-                        description = offerDescription,
-                        targetMintUrl = targetMintUrl,
-                    )
-                } else {
-                    walletManager.createMintQuote(
-                        amount = requestAmount,
-                        method = requestMethod,
-                        unit = requestUnit,
-                        description = offerDescription,
-                        targetMintUrl = targetMintUrl,
-                    )
-                }
-            },
-            onSuccess = { quote ->
-                // createMintQuote (and the reuse path) already carry the
-                // description on the returned quote; no face-level copy.
-                face = ReceiveLnFace.Display(quote)
-            },
-            onFailure = { t ->
-                face = ReceiveLnFace.Failure(
-                    title = receiveRequestFailureTitle(requestMethod),
-                    detail = t.userFacingWalletMessage,
-                    retry = ReceiveLnFace.Retry(
-                        method = requestMethod,
-                        amountless = amountless,
-                        forceNew = forceNew,
-                        amountOverride = amountOverride,
-                    ),
-                )
-            },
-        )
-    }
-
-    fun createNewReusableInvoice() {
-        method = PaymentMethodKind.Bolt12
-        amount = amount.withRaw("")
-        errorText = null
-        createMintRequest(
-            requestMethod = PaymentMethodKind.Bolt12,
-            amountless = true,
-            forceNew = true,
-        )
-    }
-
-    /**
-     * Fresh deposit address from the overflow menu (BOLT12 "new invoice"
-     * parity). Remembers the outgoing quote first — a payment may already be
-     * racing toward it (screen-scoped watcher keeps checking it). The header
-     * can't see the Display block's live quote; the face quote is safe here
-     * because an Issued quote can't still be on screen (the success terminal
-     * takes over).
-     */
-    fun createNewOnchainAddress() {
-        val quote = (face as? ReceiveLnFace.Display)?.quote
-        if (quote != null && quote.paymentMethod == PaymentMethodKind.Onchain &&
-            quote.state != MintQuoteState.Issued
-        ) {
-            abandonedOnchainQuoteIds = abandonedOnchainQuoteIds + quote.id
-        }
-        createMintRequest(PaymentMethodKind.Onchain, amountless = true, forceNew = true)
-    }
-
-    /**
-     * Re-mints the reusable BOLT12 offer at a new amount (iOS
-     * `setReusableOfferAmount`). null / 0 → amountless (reuse existing offer);
-     * positive → a fresh fixed-amount offer.
-     */
-    fun setReusableOfferAmount(nextAmount: Long?) {
-        method = PaymentMethodKind.Bolt12
-        errorText = null
-        if (nextAmount == null || nextAmount <= 0L) {
-            amount = amount.withRaw("")
-            createMintRequest(
-                requestMethod = PaymentMethodKind.Bolt12,
-                amountless = true,
-                forceNew = false,
-            )
-        } else {
-            val quoteUnit = (face as? ReceiveLnFace.Display)?.quote?.unit ?: effectiveUnit
-            amount = AmountEntry(unit = quoteUnit, display = amountDisplay).filled(nextAmount)
-            createMintRequest(
-                requestMethod = PaymentMethodKind.Bolt12,
-                amountless = false,
-                amountOverride = nextAmount,
-            )
-        }
-    }
-
-    /**
-     * Re-mints the reusable BOLT12 offer with a new payer-facing description
-     * (iOS `setReusableOfferDescription` parity). Blank → null (plain offer,
-     * reuse allowed); non-blank → a fresh offer, since offers are immutable.
-     * The current fixed amount, if any, is preserved.
-     */
-    fun setReusableOfferDescription(next: String?) {
-        method = PaymentMethodKind.Bolt12
-        errorText = null
-        reusableOfferDescription = normalizedOfferDescription(next)
-        reusableOfferDescriptionLoadedFor = descriptionContext
-        val currentQuote = (face as? ReceiveLnFace.Display)?.quote
-        if (currentQuote != null &&
-            currentQuote.paymentMethod == PaymentMethodKind.Bolt12 &&
-            !currentQuote.isAmountless
-        ) {
-            // Preserve the displayed fixed amount, the same way as the Amount pencil.
-            setReusableOfferAmount(currentQuote.amount)
-        } else {
-            amount = amount.withRaw("")
-            createMintRequest(
-                requestMethod = PaymentMethodKind.Bolt12,
-                amountless = true,
-            )
-        }
-    }
-
-    /**
-     * Translate a picked method into state + side effects. Amountless rails
-     * (reusable BOLT12, on-chain) skip the keypad and create immediately —
-     * iOS applyMethodOption / loadOrCreateAmountlessOffer parity.
-     */
-    fun applyMethodOption(kind: PaymentMethodKind) {
-        method = kind
-        amount = amount.withRaw("")
-        errorText = null
-        if (!kind.requiresMintAmount) {
-            createMintRequest(requestMethod = kind, amountless = true)
-        }
-    }
-
-    LaunchedEffect(activeMint) {
-        if (displayedQuote != null) return@LaunchedEffect
-        selectedReceiveUnit = null
-        if (method !in supportedMethods) {
-            val fallback = supportedMethods.first()
-            // BOLT12-only (or on-chain-only) mints must land on the amountless
-            // path, not a keypad that can't create without an amount.
-            applyMethodOption(fallback)
-        }
-    }
+    LaunchedEffect(activeMint) { flow.mintChanged() }
 
 // Dismissal contract: system back = swipe = abandon to the wallet — the
     // sheet handles it at every face. Waiting for an invoice to be paid is a
@@ -623,24 +315,14 @@ fun ReceiveLightningScreen(
     // Keep watching outgoing addresses, including expired quotes whose deposits
     // may still be waiting for confirmations. The global pending-quote sweep
     // remains the fallback after dismissal.
-    if (successInfo == null) {
-        for (quoteId in abandonedOnchainQuoteIds) key(quoteId) {
-            LaunchedEffect(quoteId) {
-                val settled = walletManager.watchMintQuote(quoteId, ReceiveConfirmationOwner.InFlow)
-                    .firstOrNull { it.quote.hasSettledPayment }?.quote ?: return@LaunchedEffect
-                abandonedOnchainQuoteIds = abandonedOnchainQuoteIds - quoteId
-                successInfo = ReceiveSuccessInfo(
-                    // On-chain always mints sat.
-                    amountLabel = formatter.formatWalletSats(settled.amountIssued, settings.useBitcoinSymbol),
-                    mintName = walletState.mints.firstOrNull { it.url == settled.mintUrl }?.name
-                        ?: activeMint?.name,
-                    method = settled.paymentMethod,
-                ) // terminal owns the sheet now
-            }
+    val receipt = (flow.step as? ReceiveRequestFlow.Step.Received)?.receipt
+    if (receipt == null) {
+        for (quoteId in flow.oldAddresses) key(quoteId) {
+            LaunchedEffect(quoteId) { flow.followOldAddress(quoteId) }
         }
     }
 
-    val compactRequest = face is ReceiveLnFace.Display && successInfo == null
+    val compactRequest = flow.step is ReceiveRequestFlow.Step.Request
     LaunchedEffect(compactRequest) { onCompactSheetChanged(compactRequest) }
 
     // The paid terminal replaces the sheet body while retaining the same header
@@ -649,7 +331,7 @@ fun ReceiveLightningScreen(
     // celebration): the waiting face exits fast, the terminal fades in and
     // its own entrance stages the check → title → rows.
     AnimatedContent(
-        targetState = successInfo,
+        targetState = receipt,
         transitionSpec = { statusSwap() },
         contentKey = { it != null },
         label = "receive-ln-terminal",
@@ -671,13 +353,10 @@ fun ReceiveLightningScreen(
                 onNavigationClick = onClose,
             )
             ReceiveSuccessTerminal(
-                info = terminal,
+                receipt = terminal,
+                amountLabel = formatter.mintUnitText(terminal.amount, terminal.unit, settings.useBitcoinSymbol),
                 onDone = {
-                    if (terminal.method == PaymentMethodKind.Bolt12) {
-                        successInfo = null
-                    } else {
-                        onClose()
-                    }
+                    if (terminal.method == PaymentMethodKind.Bolt12) flow.returnToRequest() else onClose()
                 },
                 modifier = Modifier.weight(1f),
             )
@@ -690,19 +369,18 @@ fun ReceiveLightningScreen(
                 .then(inertWhileLeaving()),
         ) {
         val headerTitle = when (val current = face) {
-            ReceiveLnFace.Input -> "Receive"
-            // Not received until the ecash is in the wallet.
-            is ReceiveLnFace.Display -> if (onchainDeposit?.isSeen == true) {
+            is ReceiveRequestFlow.Step.Request -> if (onchainDepositSeen) {
+                // Not received until the ecash is in the wallet.
                 "Receiving Bitcoin"
             } else {
-                receiveRequestHeaderTitle(current.quote.paymentMethod)
+                receiveRequestHeaderTitle(current.shown.quote.paymentMethod)
             }
-            is ReceiveLnFace.Failure -> receiveRequestHeaderTitle(current.retry.method)
+            is ReceiveRequestFlow.Step.Failed -> receiveRequestHeaderTitle(current.failure.retry.method)
+            else -> "Receive"
         }
         val headerActions: @Composable RowScope.() -> Unit = {
-            val current = face
-            if (current is ReceiveLnFace.Display) {
-                val menuMethod = current.quote.paymentMethod
+            if (displayedQuote != null) {
+                val menuMethod = displayedQuote.paymentMethod
                 if (menuMethod == PaymentMethodKind.Bolt12 ||
                     menuMethod == PaymentMethodKind.Onchain
                 ) {
@@ -728,7 +406,7 @@ fun ReceiveLightningScreen(
                             onClick = {
                                 displayActionsOpen = false
                                 context.shareText(
-                                    current.quote.request,
+                                    displayedQuote.request,
                                     subject = if (isOnchainMenu) "Bitcoin Address" else "Reusable Invoice",
                                 )
                             },
@@ -752,14 +430,10 @@ fun ReceiveLightningScreen(
                             enabled = !creating,
                             onClick = {
                                 displayActionsOpen = false
-                                if (isOnchainMenu) {
-                                    createNewOnchainAddress()
-                                } else {
-                                    createNewReusableInvoice()
-                                }
+                                if (isOnchainMenu) flow.newAddress() else flow.newReusableOffer()
                             },
                         )
-                        if (isOnchainMenu && onchainDeposit?.isSeen == true) {
+                        if (isOnchainMenu && onchainDepositSeen) {
                             DropdownMenuItem(
                                 text = { Text(if (onchainShowsPayment) "Show QR Code" else "Show Payment") },
                                 leadingIcon = {
@@ -779,13 +453,13 @@ fun ReceiveLightningScreen(
                     IconButton(
                         enabled = !creating,
                         onClick = {
-                            context.shareText(current.quote.request, subject = "Payment request")
+                            context.shareText(displayedQuote.request, subject = "Payment request")
                         },
                     ) {
                         ToolbarIcon(Icons.Outlined.IosShare, contentDescription = "Share")
                     }
                 }
-            } else if (current is ReceiveLnFace.Input) {
+            } else if (face is ReceiveRequestFlow.Step.Input) {
                 // Method picker rides the header (iOS parity): an icon
                 // opening a bottom sheet, shown only when >1 method exists.
                 if (supportedMethods.size > 1) {
@@ -793,13 +467,13 @@ fun ReceiveLightningScreen(
                         // Animated glyph replacement on method switch
                         // (iOS .contentTransition(.symbolEffect(.replace))).
                         IconSwap(
-                            icon = method.menuIcon,
-                            contentDescription = "Receive method: ${method.friendlyTitle}, ${method.friendlyDescriptor}",
+                            icon = flow.method.menuIcon,
+                            contentDescription = "Receive method: ${flow.method.friendlyTitle}, ${flow.method.friendlyDescriptor}",
                             iconSize = CashuTheme.iconSizes.toolbar,
                         )
                     }
                 }
-                if (showsUnitSelector) {
+                if (flow.canChooseUnit) {
                     // A toolbar action: the shared compact text action.
                     GhostButton(
                         text = effectiveUnit.uppercase(),
@@ -817,21 +491,9 @@ fun ReceiveLightningScreen(
             title = headerTitle,
             // Existing requests use the same dismissible sheet from Receive and History.
             // A back-to-input control would expose a different flow from History.
-            navigationIcon = when (face) {
-                ReceiveLnFace.Input -> Icons.Outlined.Close
-                is ReceiveLnFace.Display -> null
-                is ReceiveLnFace.Failure -> Icons.Outlined.Close
-            },
-            navigationContentDescription = when (face) {
-                ReceiveLnFace.Input -> "Close"
-                is ReceiveLnFace.Display -> "Close"
-                is ReceiveLnFace.Failure -> "Close"
-            },
-            onNavigationClick = when (face) {
-                ReceiveLnFace.Input -> onClose
-                is ReceiveLnFace.Display -> onClose
-                is ReceiveLnFace.Failure -> onClose
-            },
+            navigationIcon = Icons.Outlined.Close.takeUnless { face is ReceiveRequestFlow.Step.Request },
+            navigationContentDescription = "Close",
+            onNavigationClick = onClose,
             actions = headerActions,
         )
         TwoFaceScreen(
@@ -841,25 +503,25 @@ fun ReceiveLightningScreen(
                 .fillMaxWidth(),
             // Display → Display (fresh on-chain address) also slides forward.
             forward = { _, target ->
-                target is ReceiveLnFace.Display || target is ReceiveLnFace.Failure
+                target !is ReceiveRequestFlow.Step.Input
             },
             label = "receive-lightning-face",
         ) { current ->
             when (current) {
-                ReceiveLnFace.Input -> {
+                is ReceiveRequestFlow.Step.Input -> {
                     // Amountless rails auto-create (BOLT12 reusable / on-chain).
                     // iOS shows a dedicated "Creating…" overlay instead of the
                     // keypad while that request is in flight.
-                    if (creating && !method.requiresMintAmount) {
-                        CreatingOverlay(method = method)
+                    if (creating && !flow.method.requiresMintAmount) {
+                        CreatingOverlay(method = flow.method)
                     } else {
                         InputFace(
                             onShowLightningAddress = { lightningAddressOpen = true }.takeIf {
                                 npcState.isEnabled && npcState.isInitialized && npcState.lightningAddress.isNotBlank()
                             },
-                            amount = amount,
-                            onAmountChange = { amount = amount.withRaw(it); errorText = null },
-                            selectedMethod = method,
+                            amount = flow.amount,
+                            onAmountChange = flow::type,
+                            selectedMethod = flow.method,
                             creating = creating,
                             mint = activeMint,
                             mintBalanceText = activeMint?.let {
@@ -872,84 +534,19 @@ fun ReceiveLightningScreen(
                             onFlipEntryPrimary = { next ->
                                 settingsManager.setAmountDisplayPrimary(next.rawValue)
                             },
-                            errorText = errorText,
-                            onCreate = {
-                                createMintRequest(
-                                    requestMethod = method,
-                                    amountless = !method.requiresMintAmount && amount.isZero,
-                                )
-                            },
+                            errorText = flow.inputError,
+                            onCreate = flow::createRequest,
                         )
                     }
                 }
 
-                is ReceiveLnFace.Display -> {
-                    // Starts from the last sighting History holds (its note keeps
-                    // the confirmation count), so a reopened address is current
-                    // before the first explorer answer — iOS restores the stored
-                    // observation the same way.
-                    var watched by remember(current.quote.id) {
-                        mutableStateOf(
-                            WatchedMintQuote(
-                                quote = current.quote,
-                                retryStatus = walletManager.mintQuoteRetryStatus(current.quote.id),
-                                deposit = walletState.transactions.firstOrNull {
-                                    it.quoteId == current.quote.id && it.kind == TransactionKind.Onchain &&
-                                        !it.preimage.isNullOrEmpty() && !it.isUnfundedAddress
-                                }?.let {
-                                    val confirmations = (it.onchainDeposit as? OnchainDepositStatus.Confirming)
-                                        ?.confirmations
-                                    OnchainPaymentObservation(
-                                        txid = it.preimage.orEmpty(),
-                                        amount = it.amount,
-                                        confirmed = confirmations != null,
-                                        confirmations = confirmations,
-                                    )
-                                },
-                            ),
-                        )
-                    }
-                    val liveQuote = watched.quote
-                    val mintRetryStatus = watched.retryStatus
-                    // A retry the user asked for shows at once, before the mint
-                    // has answered the check that comes first.
-                    var isRetrying by remember(current.quote.id) { mutableStateOf(false) }
-                    val isIssuingEcash = watched.isIssuing || isRetrying
-                    LaunchedEffect(current.quote.id) {
-                        persistReusableOffer(current.quote)
-                        walletManager.loadTransactions(includeRemoteObservations = false)
-                    }
-
-                    // Success is issued ecash. A paid invoice is not yet a
-                    // successful ecash receive, so the request stays up.
-                    fun showReceived(quote: MintQuoteInfo) {
-                        if (successInfo != null || (face as? ReceiveLnFace.Display)?.quote?.id != quote.id) return
-                        val receivedAmount = if (quote.paymentMethod == PaymentMethodKind.Bolt12) {
-                            // The receipt uses the issuance delta, and Done
-                            // restores this same QR.
-                            reusablePaymentObservation.newlyIssuedAmount(quote.amountIssued) ?: return
-                        } else {
-                            if (!quote.hasSettledPayment) return
-                            quote.amountIssued
-                        }
-                        face = ReceiveLnFace.Display(quote)
-                        successInfo = ReceiveSuccessInfo(
-                            amountLabel = formatter.mintUnitText(
-                                receivedAmount, quote.unit, settings.useBitcoinSymbol,
-                            ),
-                            mintName = walletState.mints.firstOrNull { it.url == quote.mintUrl }?.name
-                                ?: quote.mintUrl,
-                            method = quote.paymentMethod,
-                        )
-                    }
-
-                    LaunchedEffect(current.quote.id) {
-                        walletManager.watchMintQuote(current.quote.id, ReceiveConfirmationOwner.InFlow)
-                            .collect { update ->
-                                watched = update.copy(deposit = update.deposit ?: watched.deposit)
-                                if (!update.isIssuing) showReceived(update.quote)
-                            }
-                    }
+                is ReceiveRequestFlow.Step.Request -> {
+                    // This showing's own state, so a request that slides away
+                    // for a newer one does not turn into it on the way.
+                    val shown = current.shown
+                    val liveQuote = shown.watched.quote
+                    LaunchedEffect(shown) { flow.present(shown) }
+                    LaunchedEffect(shown) { flow.follow(shown) }
                     val amountLabel = liveQuote.amount?.let {
                         formatter.mintUnitText(it, liveQuote.unit, settings.useBitcoinSymbol)
                     }
@@ -960,7 +557,7 @@ fun ReceiveLightningScreen(
                         ?.let { formatter.mintUnitText(it, liveQuote.unit, settings.useBitcoinSymbol) }
 
                     val isOnchain = liveQuote.paymentMethod == PaymentMethodKind.Onchain
-                    val observation = watched.deposit
+                    val observation = shown.watched.deposit
                     val explorerUrl = if (isOnchain) {
                         val explorerMintUrl = liveQuote.mintUrl ?: activeMint?.url
                         observation?.txid?.let {
@@ -978,57 +575,9 @@ fun ReceiveLightningScreen(
                     }
                     val quoteIntent = cashuRequestState.requests
                         .firstOrNull { it.quoteId == liveQuote.id }
-                    val liveSettlementState = when {
-                        isOnchain -> null
-                        isIssuingEcash -> MintQuoteSettlementState.Issuing
-                        liveQuote.mintableAmount > 0 &&
-                            mintRetryStatus.state == MintQuoteRetryState.NeedsAttention ->
-                            MintQuoteSettlementState.NeedsAttention
-                        liveQuote.mintableAmount > 0 &&
-                            mintRetryStatus.state == MintQuoteRetryState.RetryScheduled ->
-                            MintQuoteSettlementState.RetryScheduled
-                        liveQuote.mintableAmount > 0 -> MintQuoteSettlementState.PaymentDetected
-                        liveQuote.paymentMethod == PaymentMethodKind.Bolt12 &&
-                            liveQuote.amountIssued > 0 -> MintQuoteSettlementState.Ready
-                        liveQuote.paymentMethod == PaymentMethodKind.Bolt12 ->
-                            MintQuoteSettlementState.Waiting
-                        else -> null
-                    }
-                    // Once a one-shot invoice has shown "Adding to wallet…", keep
-                    // showing it until the success face takes over. Issuance
-                    // clears `isIssuingEcash` and `mintableAmount` a frame before
-                    // the paid swap lands, and that frame used to fall back to
-                    // the expiry countdown — a one-frame flicker of "Expires in".
-                    var settlementLatched by remember(liveQuote.id) { mutableStateOf(false) }
-                    LaunchedEffect(liveSettlementState) {
-                        if (liveSettlementState == MintQuoteSettlementState.Issuing ||
-                            liveSettlementState == MintQuoteSettlementState.PaymentDetected
-                        ) {
-                            settlementLatched = true
-                        }
-                    }
-                    val settlementState = if (
-                        liveSettlementState == null && settlementLatched &&
-                        liveQuote.paymentMethod == PaymentMethodKind.Bolt11
-                    ) {
-                        MintQuoteSettlementState.Issuing
-                    } else {
-                        liveSettlementState
-                    }
-                    val depositStatus = if (isOnchain) {
-                        OnchainDepositStatus.resolve(
-                            amountPaid = liveQuote.amountPaid,
-                            amountIssued = liveQuote.amountIssued,
-                            observation = observation,
-                            retryState = if (isIssuingEcash) MintQuoteRetryState.None else mintRetryStatus.state,
-                            isPastExpiry = liveQuote.isExpired,
-                        )
-                    } else {
-                        null
-                    }
-                    SideEffect { onchainDeposit = depositStatus }
+                    val depositStatus = shown.depositStatus
                     LaunchedEffect(liveQuote.mintUrl, depositStatus?.isSeen) {
-                        if (depositStatus?.isSeen == true) liveQuote.mintUrl?.let(walletManager::refreshOnchainConfirmations)
+                        if (depositStatus?.isSeen == true) flow.depositSeen(shown)
                     }
                     DisplayFace(
                         quote = liveQuote,
@@ -1039,13 +588,13 @@ fun ReceiveLightningScreen(
                                 isOnchain
                         },
                         receivedAmountLabel = receivedAmountLabel,
-                        settlementState = settlementState,
+                        settlementState = shown.settlementState,
                         mintName = walletState.mints.firstOrNull { it.url == liveQuote.mintUrl }?.name
                             ?: liveQuote.mintUrl?.let { android.net.Uri.parse(it).host }
                             ?: activeMint?.name,
                         descriptionLabel = quoteIntent?.displayDescription
                             ?: liveQuote.description,
-                        errorText = errorText,
+                        errorText = flow.inputError,
                         display = amountDisplay,
                         onFlipAmountPrimary = {
                             settingsManager.setAmountDisplayPrimary(it.rawValue)
@@ -1062,25 +611,7 @@ fun ReceiveLightningScreen(
                             "View transaction in block explorer"
                         },
                         onCopy = { copyAction.copy(liveQuote.request, toastMessage = null, label = "Payment request") },
-                        onRetryPendingMint = {
-                            if (!isRetrying) {
-                                isRetrying = true
-                                scope.launch {
-                                    try {
-                                        // The watch above shows what comes of it.
-                                        walletManager.refreshPendingMintQuote(
-                                            liveQuote.id,
-                                            confirmationOwner = ReceiveConfirmationOwner.InFlow,
-                                            force = true,
-                                        )
-                                    } catch (t: Throwable) {
-                                        if (t is CancellationException) throw t
-                                    } finally {
-                                        isRetrying = false
-                                    }
-                                }
-                            }
-                        },
+                        onRetryPendingMint = { flow.retryIssuing(shown) },
                         onEditReusableAmount = if (
                             liveQuote.paymentMethod == PaymentMethodKind.Bolt12
                         ) {
@@ -1090,7 +621,7 @@ fun ReceiveLightningScreen(
                         },
                         onEditReusableDescription = if (
                             liveQuote.paymentMethod == PaymentMethodKind.Bolt12 &&
-                            mintSupportsBolt12Description
+                            flow.supportsOfferDescription
                         ) {
                             { reusableDescriptionEditorOpen = true }
                         } else {
@@ -1108,22 +639,16 @@ fun ReceiveLightningScreen(
                     )
                 }
 
-                is ReceiveLnFace.Failure -> PaymentStatusScreen(
+                is ReceiveRequestFlow.Step.Failed -> PaymentStatusScreen(
                     phase = PaymentStatusPhase.Failure,
-                    title = current.title,
-                    detail = current.detail,
+                    title = current.failure.title,
+                    detail = current.failure.message,
                     doneLabel = "Try Again",
-                    onDone = {
-                        val retry = current.retry
-                        face = ReceiveLnFace.Input
-                        createMintRequest(
-                            requestMethod = retry.method,
-                            amountless = retry.amountless,
-                            forceNew = retry.forceNew,
-                            amountOverride = retry.amountOverride,
-                        )
-                    },
+                    onDone = flow::tryAgain,
                 )
+
+                // The terminal above, which covers this body.
+                is ReceiveRequestFlow.Step.Received -> Unit
             }
         }
       }
@@ -1139,11 +664,7 @@ fun ReceiveLightningScreen(
             activeMintUrl = activeMint?.url,
             // Applied on the tap, to this receive only; the sheet closes
             // itself through onDismiss.
-            onSelect = { mint ->
-                mint?.let { pickedMintUrl = it.url }
-                amount = amount.withRaw("")
-                errorText = null
-            },
+            onSelect = flow::selectMint,
             onDismiss = { mintPickerOpen = false },
         )
     }
@@ -1152,11 +673,7 @@ fun ReceiveLightningScreen(
         UnitPickerSheet(
             units = activeMint?.effectiveMintUnits ?: listOf("sat"),
             selectedUnit = effectiveUnit,
-            onSelect = {
-                selectedReceiveUnit = it
-                amount = amount.withRaw("")
-                errorText = null
-            },
+            onSelect = flow::selectUnit,
             onDismiss = { unitPickerOpen = false },
         )
     }
@@ -1164,42 +681,41 @@ fun ReceiveLightningScreen(
     if (methodPickerOpen) {
         ReceiveMethodPickerSheet(
             methods = supportedMethods,
-            selectedMethod = method,
+            selectedMethod = flow.method,
             onSelect = { kind ->
                 methodPickerOpen = false
-                applyMethodOption(kind)
+                flow.selectMethod(kind)
             },
             onDismiss = { methodPickerOpen = false },
         )
     }
 
-    val displayQuote = (face as? ReceiveLnFace.Display)?.quote
-    if (reusableAmountPickerOpen && displayQuote?.paymentMethod == PaymentMethodKind.Bolt12) {
+    if (reusableAmountPickerOpen && displayedQuote?.paymentMethod == PaymentMethodKind.Bolt12) {
         ReusableAmountEditSheet(
-            initialAmount = displayQuote.amount.takeUnless { displayQuote.isAmountless },
-            unit = displayQuote.unit,
+            initialAmount = displayedQuote.amount.takeUnless { displayedQuote.isAmountless },
+            unit = displayedQuote.unit,
             display = amountDisplay,
             onFlipEntryPrimary = { next ->
                 settingsManager.setAmountDisplayPrimary(next.rawValue)
             },
             onDone = { next ->
                 reusableAmountPickerOpen = false
-                setReusableOfferAmount(next)
+                flow.setOfferAmount(next)
             },
             onDismiss = { reusableAmountPickerOpen = false },
         )
     }
 
-    val canEditDescription = displayQuote?.paymentMethod == PaymentMethodKind.Bolt12 &&
-        mintSupportsBolt12Description
+    val canEditDescription = displayedQuote?.paymentMethod == PaymentMethodKind.Bolt12 &&
+        flow.supportsOfferDescription
     if (reusableDescriptionEditorOpen && (canEditDescription || reusableDescriptionSaved)) {
         ReusableDescriptionEditSheet(
             initialDescription = cashuRequestState.requests
-                .firstOrNull { it.quoteId != null && it.quoteId == displayQuote?.id }?.memo
-                ?: displayQuote?.description,
+                .firstOrNull { it.quoteId != null && it.quoteId == displayedQuote?.id }?.memo
+                ?: displayedQuote?.description,
             onDone = { next ->
                 reusableDescriptionSaved = true
-                setReusableOfferDescription(next)
+                flow.setOfferDescription(next)
             },
             onDismiss = {
                 reusableDescriptionEditorOpen = false
@@ -2071,20 +1587,13 @@ private fun ExpiryCaption(expirySeconds: Long?, nowSeconds: Long) {
     }
 }
 
-/** Success-row data lifted out of the paid quote so the terminal renders even
- *  after the sheet body crossfades away. */
-private data class ReceiveSuccessInfo(
-    val amountLabel: String?,
-    val mintName: String?,
-    val method: PaymentMethodKind,
-)
-
 /** Full-screen shared success terminal for a paid receive (iOS
  *  `receiveSuccessView`). The mint still runs on the wallet's app-lifetime
  *  scope, while dismissal remains an explicit user action on both platforms. */
 @Composable
 private fun ReceiveSuccessTerminal(
-    info: ReceiveSuccessInfo,
+    receipt: ReceiveReceipt,
+    amountLabel: String,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2093,12 +1602,12 @@ private fun ReceiveSuccessTerminal(
         title = "Payment received",
         onDone = onDone,
         modifier = modifier,
-        successAmount = info.amountLabel,
+        successAmount = amountLabel,
         rows = {
-            if (info.method != PaymentMethodKind.Bolt11 && info.mintName != null) {
+            if (receipt.method != PaymentMethodKind.Bolt11 && receipt.mintName != null) {
                 InspectorRow(
                     label = "Mint",
-                    value = info.mintName,
+                    value = receipt.mintName,
                 )
             }
         },
