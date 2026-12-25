@@ -51,7 +51,6 @@ import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
 import com.cashu.me.Core.Wallet.WalletFailureClassifier
 import com.cashu.me.Core.Wallet.WalletFailureKind
-import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.walletFailureKind
 import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltProofSelection
@@ -139,6 +138,38 @@ class WalletManager(
         mints = { mutableState.value.mints },
         melt = { quoteId, mintUrl, selection -> meltForMintTransfer(quoteId, mintUrl, selection) },
         issue = { quoteId -> issueOwnMintQuote(quoteId, force = true)?.hasSettledPayment == true },
+    )
+    private val cashuRequestTopUps = CashuRequestTopUpEngine(
+        shortfall = ::cashuRequestShortfall,
+        createTopUpQuote = { amountSats, targetMintUrl ->
+            gateway.createMintQuote(
+                amount = amountSats,
+                method = PaymentMethodKind.Bolt11,
+                mintUrl = targetMintUrl,
+                unit = "sat",
+            ).also { mintQuoteSyncService.rememberMintQuoteTimestamp(it.id) }
+        },
+        fundingSource = { amountSats, targetMintUrl ->
+            selectCashuRequestFundingSource(
+                mints = mutableState.value.mints,
+                targetMintUrl = targetMintUrl,
+                requiredAmountSats = amountSats,
+            )
+        },
+        createFundingQuote = { request, sourceMintUrl ->
+            gateway.createMeltQuote(request = request, amountSats = null, preferredMintURL = sourceMintUrl)
+        },
+        fund = { quoteId, sourceMintUrl -> melt(quoteId, sourceMintUrl) },
+        fundingEndedUnpaid = gateway::meltEndedUnpaid,
+        issue = ::issueOwnMintQuote,
+        pay = { encoded, amountSats, targetMintUrl ->
+            payCashuPaymentRequestAndRefresh(
+                encoded, amountSats, targetMintUrl,
+                payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
+                refreshBalance = { refreshBalance() },
+                loadTransactions = { loadTransactions(includeRemoteObservations = false) },
+            )
+        },
     )
     private val mintInfoRefresher = MintInfoRefresher()
     private val transactionLoader = WalletTransactionLoader(walletStore, gateway)
@@ -1661,103 +1692,13 @@ class WalletManager(
         }
     }
 
-    /**
-     * Acquire ecash at the requested mint, then pay the Cashu Request.
-     *
-     * A different held mint funds the target over BOLT11 when possible. If no
-     * held mint can cover the transfer and its fee reserve, return the already
-     * created target quote so the UI can collect an explicit external top-up.
-     */
+    /** Fund the requested mint with what it is missing, then pay the request: [CashuRequestTopUpEngine]. */
     internal suspend fun acquireAndPayCashuPaymentRequest(
         encoded: String,
         amountSats: Long,
         targetMintUrl: String,
     ): CashuRequestAcquireResult = outgoingPayment {
-        val trackedTargetMintUrl = ensureMintTracked(targetMintUrl)
-        // Refresh live balances before computing the shortfall so we neither
-        // under-fund from a stale-high cache nor mint an unnecessary 1 sat if
-        // the target mint already holds enough balance.
-        refreshBalance()
-        val inputFeePpk = try {
-            gateway.activeMintInputFeePpk(trackedTargetMintUrl)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Throwable) {
-            null
-        }
-        // Only the shortfall: a held target's balance counts toward the request.
-        val normalizedTarget = normalizedMintUrlForSelection(trackedTargetMintUrl)
-        val heldBalance = mutableState.value.mints
-            .firstOrNull { normalizedMintUrlForSelection(it.url) == normalizedTarget }
-            ?.balance ?: 0L
-        val shortfall = cashuRequestTopUpShortfall(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
-        if (shortfall == 0L) {
-            payCashuPaymentRequestAndRefresh(
-                encoded, amountSats, trackedTargetMintUrl,
-                payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
-                refreshBalance = { refreshBalance() },
-                loadTransactions = { loadTransactions(includeRemoteObservations = false) },
-            )
-            return@outgoingPayment CashuRequestAcquireResult.Paid(null)
-        }
-        val mintAmount = shortfall
-        val targetQuote = gateway.createMintQuote(
-            amount = mintAmount,
-            method = PaymentMethodKind.Bolt11,
-            mintUrl = trackedTargetMintUrl,
-            unit = "sat",
-        ).also { mintQuoteSyncService.rememberMintQuoteTimestamp(it.id) }
-
-        val source = selectCashuRequestFundingSource(
-            mints = mutableState.value.mints,
-            targetMintUrl = trackedTargetMintUrl,
-            requiredAmountSats = mintAmount,
-        ) ?: return@outgoingPayment CashuRequestAcquireResult.NeedsExternalTopUp(
-            quote = targetQuote,
-            targetMintUrl = trackedTargetMintUrl,
-            requestedAmountSats = amountSats,
-        )
-
-        val sourceMeltQuote = try {
-            gateway.createMeltQuote(
-                request = targetQuote.request,
-                amountSats = null,
-                preferredMintURL = source.url,
-            )
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: Throwable) {
-            if (failure.isInsufficientBalance) {
-                return@outgoingPayment CashuRequestAcquireResult.NeedsExternalTopUp(
-                    quote = targetQuote,
-                    targetMintUrl = trackedTargetMintUrl,
-                    requestedAmountSats = amountSats,
-                )
-            }
-            throw failure
-        }
-
-        if (sourceMeltQuote.totalAmount > source.balance) {
-            return@outgoingPayment CashuRequestAcquireResult.NeedsExternalTopUp(
-                quote = targetQuote,
-                targetMintUrl = trackedTargetMintUrl,
-                requestedAmountSats = amountSats,
-            )
-        }
-
-        val fundingResult = melt(sourceMeltQuote.id, source.url)
-
-        try {
-            finishCashuRequestTopUpAndPayInternal(
-                encoded = encoded,
-                amountSats = amountSats,
-                targetMintUrl = trackedTargetMintUrl,
-                quoteId = targetQuote.id,
-            )
-        } catch (_: CashuRequestMintSettling) {
-            throw CashuRequestMintSettling(fundingResult)
-        }
-        CashuRequestAcquireResult.Paid(fundingResult)
+        cashuRequestTopUps.acquireAndPay(encoded, amountSats, ensureMintTracked(targetMintUrl))
     }
 
     /** Finish an externally-paid target quote, then pay the pending request. */
@@ -1766,56 +1707,26 @@ class WalletManager(
         amountSats: Long,
         targetMintUrl: String,
         quoteId: String,
-    ) {
-        outgoingPayment {
-            finishCashuRequestTopUpAndPayInternal(encoded, amountSats, targetMintUrl, quoteId)
-        }
-    }
+    ) = outgoingPayment { cashuRequestTopUps.finishAndPay(encoded, amountSats, targetMintUrl, quoteId) }
 
-    private suspend fun finishCashuRequestTopUpAndPayInternal(
-        encoded: String,
-        amountSats: Long,
-        targetMintUrl: String,
-        quoteId: String,
-    ) {
-        // Throws CashuRequestMintSettling if issuance hasn't completed yet.
-        // Once this returns, proofs are issued — do not mislabel a subsequent
-        // insufficient-balance error as still settling (retrying would double-melt).
-        mintCashuRequestTopUpWithRetries(quoteId)
-        payCashuPaymentRequestAndRefresh(
-            encoded, amountSats, targetMintUrl,
-            payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
-            refreshBalance = { refreshBalance() },
-            loadTransactions = { loadTransactions(includeRemoteObservations = false) },
-        )
-    }
-
-    private suspend fun mintCashuRequestTopUpWithRetries(quoteId: String) {
-        repeat(8) { attempt ->
-            val quote = try {
-                gateway.checkMintQuote(quoteId)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                null
-            }
-            when (quote?.state) {
-                MintQuoteState.Issued -> return
-                MintQuoteState.Paid -> {
-                    try {
-                        gateway.mintTokens(quoteId)
-                        return
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (failure: Throwable) {
-                        if (failure.walletFailureKind == WalletFailureKind.QuoteAlreadyIssued) return
-                    }
-                }
-                else -> Unit
-            }
-            if (attempt < 7) delay(2_500)
+    private suspend fun cashuRequestShortfall(amountSats: Long, targetMintUrl: String): Long {
+        // Refresh live balances before computing the shortfall so we neither
+        // under-fund from a stale-high cache nor mint an unnecessary 1 sat if
+        // the target mint already holds enough balance.
+        refreshBalance()
+        val inputFeePpk = try {
+            gateway.activeMintInputFeePpk(targetMintUrl)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            null
         }
-        throw CashuRequestMintSettling()
+        // Only the shortfall: a held target's balance counts toward the request.
+        val normalizedTarget = normalizedMintUrlForSelection(targetMintUrl)
+        val heldBalance = mutableState.value.mints
+            .firstOrNull { normalizedMintUrlForSelection(it.url) == normalizedTarget }
+            ?.balance ?: 0L
+        return cashuRequestTopUpShortfall(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
     }
 
     // MARK: - Transfers between held mints (iOS WalletManager+MintTransfer parity)
@@ -2061,6 +1972,7 @@ class WalletManager(
         startupMaintenanceJob?.cancelAndJoin()
         pendingMeltWaiters.values.toList().forEach { it.cancelAndJoin() }
         pendingMeltWaiters.clear()
+        cashuRequestTopUps.reset()
     }
 
     private suspend fun recoverWalletReplacement() = withContext(Dispatchers.IO) {
