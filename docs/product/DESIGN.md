@@ -206,9 +206,10 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
 - Liquid Glass on iOS 26+ for primary interactive surfaces. Quiet fallbacks below.
 - Hairline `CanvasDivider` (0.5pt at `Color(.separator)`) where a single-canvas
   detail needs separation. Home and History activity rows use spacing alone.
-  No card stacks, no nested containers — with two narrow, documented
-  exceptions: the seed cards (The Seed Card Exception, §5) and the one grouped
-  box that holds a screen's detail rows (The Grouped-Rows Rule, §5).
+  No card stacks, no nested containers — with three narrow, documented
+  exceptions: the seed cards (The Seed Card Exception, §5), the one grouped
+  box that holds a screen's detail rows (The Grouped-Rows Rule, §5), and the
+  card for the one phone Nearby found (`nearby-pairing.md`, Discover).
 - Motion is exponential ease-out, in the 180–350ms range. Eight named animations
   carry the full vocabulary: row stagger, badge symbol-replace, chooser cascade,
   press feedback, sheet cross-fade (in-sheet flow swap), payment-received
@@ -1086,7 +1087,9 @@ right tool for the job.
   Receive, Copy, Restore, etc. *(2026-10-18: a payment's commit is no longer
   the white primary. Send's "Pay {amount} sat", the Cashu request's Pay and
   Transfer's "Transfer {amount}" use the quiet `.flatSheetSecondaryButton()`,
-  as Android's neutral `PrimaryButton` fill already did.)* *(2026-12-10: a
+  as Android's neutral `PrimaryButton` fill already did. Nearby's "Pay {name}"
+  on the discover card is `glassButton()`: it connects, and the commit comes
+  on the screens after it.)* *(2026-12-10: a
   Settings page's main action is plain `glassButton()`, like the others there;
   Lightning address "Try setup again" dropped its `prominent:` inverted-ink
   fill. `prominent:` stays on the Lightning address Share under the QR.)*
@@ -1463,16 +1466,46 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
 - **Delivery notice** (Nostr key unavailable): first, under the code it is
   about, in the detail rows' note style (`noticeFollowsDetailRows`): no glyph,
   the title in the caution ink, the message secondary.
-- **Nearby**, only when Nearby receive is offered and the phone can be seen:
-  a centred status line, the breathing dot and "Visible nearby", in footnote
-  secondary. Once a payer connects their name takes the line ("Quiet Otter
-  connected", or "Sender connected" with no name), the dot holds still, and
-  VoiceOver announces it. Then a "Nearby name" row with your name as payers
-  see it, which opens the name sheet; it loses its pencil while a payer is
-  connected, so the name can't change under them. Without permission or with
-  Bluetooth off the status line goes, and one "Nearby" row says "Allow
-  Bluetooth" or "Turn on Bluetooth" with a `chevron.right`, doing what the old
-  pill did.
+- **Nearby**, only when Nearby receive is offered: the radar
+  (`NearbyReceiveRadar`): one centred footnote line with the pay screen's
+  radar (`NearbyReceiveRings`) to its left at the line's height (18 pt,
+  scaled with the text), two hairline rings with you as an ink dot at the
+  centre. Visible, a ring of ink
+  leaves you every 1.3 s (two rings, each 2.6 s, half a period apart) and the
+  line reads "Visible nearby as" your name, the name in primary semibold.
+  Each ring spreads on a cubic ease-out, fades in over the first 8% of its run
+  and fades as (1 − t)², so it grows out of you and is gone before it slows
+  by the outer ring; the first leaves you as you turn visible.
+  Once a payer connects the rings rest, the payer shows as a smaller dot on
+  the outer ring, their name takes the line ("Quiet Otter connected",
+  or "Sender connected" with no name), and VoiceOver announces it. Then a "Nearby name"
+  row with your name as payers see it, which opens the name sheet; it loses
+  its pencil while a payer is connected, so the name can't change under them.
+  Without permission or with Bluetooth off the rings and your dot dim and
+  hold still, the line reads "Nearby is off." and then the fix, underlined in
+  primary ("Allow Bluetooth", "Turn on Bluetooth", or "Open Settings" once
+  permission was refused), and the field and line are one button; the name
+  row goes. The button is 44 pt tall: the line's room runs up into the gap
+  under the QR, so the page is laid out as if it weren't. Under Reduce Motion
+  the rings never run.
+  *(2026-12-20: replaces the status line and the setup row. A row whose value
+  read "Allow Bluetooth" looked like a permission already granted, and when
+  Bluetooth was missing the status line simply disappeared, so nothing said
+  Nearby was not working. The radar says the state in words and shows it in
+  the picture.)*
+  *(2026-12-21: the picture was a field of dots with your monogram; it is now
+  the pay radar's own rings. A dot grid with people on it is how Cash App
+  draws Nearby payments, and borrowing the radar makes the request and pay
+  screens two ends of one thing. The pay radar sweeps because the payer is
+  looking; these rings go out because you are being found.)*
+  *(2026-12-22: the rings sit to the left of the line on every phone, at the
+  line's height, instead of at 84 pt over it. The big radar cost the QR its
+  size, and the QR is what the page is for. The usual page keeps the code at
+  its full size whatever Nearby is doing; a description, a total or an error
+  still takes from it, as any row does. The dots keep a floor so they stay
+  visible, and your halo stays inside the inner ring. The payer's slow ping
+  went: at this size it ran over your own dot, and stillness says "found"
+  better than another loop.)*
 - **The request**: Amount (the amount, or "Set an amount" while any amount
   is accepted), Mint (its name, its host, or "Choose a mint" while any mint
   is), Unit, then Description and Total received when there
@@ -1491,8 +1524,11 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   opens or closes (`reflow`), uncovered from its top edge in step with the
   rows below moving (`AnyTransition.inspectorReveal`). Nothing slides in from
   a side, and the page never jumps.
-- The Nearby status line cross-fades in place on `crossFade` when a payer
-  connects or leaves.
+- The Nearby line is one view in every state, so it changes in place: the old
+  words blur out in 0.1 s, the new ones come into focus over `crossFade`, and
+  the rings move with them to the line's new centre. Android fades through
+  (`fadeThrough`). Two lines are never read at once. Under Reduce Motion
+  nothing slides: the old line fades out, then the new one in, rings and all.
 - New Request cross-fades the code on the same white card; the card never
   dims.
 - The page appears in place: changes animate only once it is up, so Nearby
@@ -1765,7 +1801,8 @@ Android (each row one child, so the lines fall between them). It holds the rows 
 Cashu, Lightning, BOLT12 and Bitcoin request pages, History receipts and their
 Details sheet, the Send, Cashu Request and scanner pay confirms, the sent
 token, Receive Ecash, Transfer's review, pending ecash, the payment status
-screens and Nearby's pay face. The Mint detail page keeps its own sectioned
+screens and Nearby's pay face. Nearby's discover list is people to choose
+from, not facts, so its rows stay bare. The Mint detail page keeps its own sectioned
 list, and the Estimated fee line over an any-amount keypad (the scanner's on
 iOS, the pay face's on Android) stays a bare row: it belongs to the amount
 being typed, not to a block of facts.

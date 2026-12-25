@@ -125,20 +125,50 @@ Verifying carries the four indexes and the sender's name when known.
 
 ## Screens
 
-**Discover (payer).**
-- Top: "You appear as" over your name in a large title style, with Edit.
-- Radar: you at the centre as a dot (your name is in the header, so the
-  centre never repeats a phone's initial), and other phones as monogram
-  circles with their names underneath. A slow sweep turns once every 6 s, and
-  each phone pings as the sweep passes: it swells 6% and a thin ring spreads
-  out from it. Phones arrive and leave with a fade from 92% size; past four
-  phones the names fade and the circles ease to the smaller size. While a
-  phone is connecting, the sweep fades out and the other phones dim to match
-  their rows. Reduce Motion hides the sweep and pings; on iPhone the rest
-  only fades.
-- One phone found: a prominent card under the radar (name, New / remembered /
-  caution, what it is asking for) and a primary button **Pay {name}**.
-- Several phones: the list under the radar, ordered as before.
+**Discover (payer).** Who you are, the radar, then what it found. The sheet's
+top button is X (close) here, a back arrow only while a phone is connecting
+and on the later steps.
+- Top: "You appear as" over your name in a large title style, with Edit, which
+  opens the name sheet.
+- Radar: you at the centre as a dot (never a monogram, so the centre never
+  repeats a phone's initial), two hairline rings, and other phones as
+  monogram circles with their names underneath. A slow sweep turns once every
+  6 s, and each phone pings as the sweep passes: it swells 6% and a thin ring
+  spreads out from it. Phones arrive and leave with a fade from 92% size; past
+  four phones the names fade and the circles ease to the smaller size. While
+  a phone is connecting, the sweep fades out and the other phones dim to
+  match their rows. Reduce Motion hides the sweep and pings.
+- The radar holds its place: its band depends only on the page's height, the
+  name and the text size, never on what was found, so it doesn't jump when a
+  second phone turns the card into a list. It is at most 300 pt (320dp on
+  Android) and gives up size on a short screen or at large text, never under
+  200; past that the page scrolls.
+- Under the radar the empty line, the one phone's card and the list replace
+  each other with a fade through, so two are never read at once. In the list a
+  phone that turns up fades in and the others make room.
+- One phone found: a card docked at the bottom, 12 from the edges, corners 36.
+  Monogram, name, and "New", "Remembered" or the caution line; the amount
+  large ("Any amount" in grey when the request sets none) with the memo right
+  under it; then **Pay {name}**, with a spinner while connecting (tapping it
+  again cancels). The button is the sheet's main action, solid ink on both
+  apps, since a grey fill vanishes on the grey card. It only connects: the payment is confirmed
+  on a later screen, whose button stays the quiet one.
+- Several phones: plain rows on the page, no box and no hairlines, ordered as
+  before. An open request says "Any amount" in grey in the amount's place.
+  *(2026-12-25: the "You appear as" header, the card and the bare rows are
+  back, after a version that set the facts as detail rows in a grouped box
+  with Pay pinned under them. A name and an amount set large say who and how
+  much at a glance, and small label and value rows did not. The card now
+  docks at the bottom instead of floating mid-screen.)*
+
+**Bluetooth setup (payer).** The sheet's first face while Nearby can't look
+yet: one large glyph, a title, one line and one button, as before; only the
+words changed. Not asked yet: radio waves, "Pay people nearby", the button
+"Allow Bluetooth". Refused (iOS): the waves struck through, "Bluetooth is off
+for Cashu" and "Open Settings", since the system won't ask again. Bluetooth
+off: "Bluetooth is off", "Open Settings" and "Check Again". Android keeps its
+Bluetooth glyphs and, as the system may still ask once more, "Allow
+Bluetooth" with an "Open Settings" link under it after a refusal.
 
 **Check the emojis (both phones).**
 - Four emojis at 96 pt/dp, each with its label under it, on a circle.
@@ -151,26 +181,31 @@ Verifying carries the four indexes and the sender's name when known.
 - Reduce Motion: a still 2×2 grid in code order.
 - Screen readers hear the four labels in order.
 
-**Receiver status & row (Cashu Request).** A centred `"Visible nearby"` status
-line (with a breathing dot while visible, switching to `"{name} connected"` once
-a payer connects) over the shared detail rows, with `"Nearby name"` as the first
-row (tapping opens the name editor; disabled while connected). Setup states
-(permission, Bluetooth off, or Location off on older Android) sit in that row's
-place.
+**Receiver radar & row (Cashu Request).** One line under the QR with the pay
+radar's two rings before it, at the line's height, you as a dot at the centre:
+`"Visible nearby as {name}"` with a ring leaving you every 1.3 s, switching to
+`"{name} connected"` with the rings at rest and the payer as a dot on the outer
+ring once a payer connects. Then `"Nearby name"` as the first of the shared
+detail rows (tapping opens the name editor; disabled while connected). In the
+setup states (permission, Bluetooth off, or Location off on older Android) the
+field dims, the line reads `"Nearby is off."` and the fix, the radar is the
+button, and the name row goes. The rings grow with the text and
+never take room from the QR. A change happens in place: the old words go, the
+new ones come, and the rings move with them.
 
 ## Copy
 
 | Where | Words |
 |---|---|
 | Discover header | "You appear as" / "{name}" / "Edit" |
-| Single-phone button | "Pay {name}" |
+| Discover, one phone | "{name}" / "New" or "Remembered" or the caution line; the amount or "Any amount"; the memo; button "Pay {name}" |
 | Check title | "Check the emojis" |
 | Check, payer | "{name} should show the same four." / buttons "They match", "They don't match" |
 | Check, receiver | "{name} wants to pay you. They should see the same four." (no name: "Someone wants to pay you. …") / "They don't match" |
 | Matched (receiver) | "Matched" |
 | Stopped by payer (payer's status) | "Stopped" / "Nothing was sent." |
 | Stopped by receiver (payer's status) | "Stopped" / "They said the emojis didn't match. Nothing was sent." |
-| Receiver status & row | "Visible nearby" / "{name} connected" and row "Nearby name" / "{name}" |
+| Receiver radar & row | "Visible nearby as {name}" / "{name} connected" / "Nearby is off. Allow Bluetooth" and row "Nearby name" / "{name}" |
 
 ## Emoji list (contract)
 

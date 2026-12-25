@@ -98,6 +98,8 @@ like a port, make the Android-native choice instead.
   *(2026-12-18: the waiting pulse was named in this charter but missing from
   `CashuMotion`; it is now `CashuMotion.WaitingPulseMs`, first used by the
   Nearby radar.)*
+  *(2026-12-22: nothing waits with that pulse any more, so the constant is
+  gone. The Nearby rings keep their own period.)*
   *(2026-11-26: the two recipes that used to be typed at every call site are
   named there too. `quietSpec()` and `quietFade()` are the spring behind a
   value or label changing in place; `statusSwap()` is a sheet body giving way
@@ -455,7 +457,31 @@ like a port, make the Android-native choice instead.
     request's rows, with the pencil while the name can change. Allow
     Bluetooth and Bluetooth off take that row's place; see "The Cashu
     Request uses the shared detail rows" below.)*
-  - *The radar is decoration.* At most 320dp: two hairline rings
+    *(2026-12-20: the status line and the setup row become the radar,
+    `NearbyReceiveRadar`, as on iOS: the pay radar's two hairline rings at
+    84dp (`NearbyReceiveRings`) with your ink dot at the centre and one
+    `bodyMedium` line under it. Visible, a ring leaves you every 1.3 s (the
+    same curve as iOS, counted from the moment you turn visible) and
+    the line reads "Visible nearby as" your name; connected, the rings rest,
+    the payer is a dot on the outer ring and "{sender name} connected" takes
+    the line; without Bluetooth (or Location) the rings dim and hold
+    still, the line reads "Nearby is off." and the underlined fix, and the
+    picture and line are one button. The name row shows only while visible.)*
+    *(2026-12-22: the rings sit before the line on every phone, at the
+    `bodyMedium` line's height and scaled with the text, instead of at 84dp
+    over it, so they never take room from the QR; as on iOS. The line's
+    words fade through (`fadeThrough`, blurring), and the payer's slow ping
+    is gone: at this size it ran over your own dot.)*
+  - *The discover faces fade through.* The empty line, the one phone's card
+    and the list land in one spot, so what leaves is gone before what arrives
+    shows (`fadeThrough`), while the height eases on `nearbySizeSpec`. In the
+    list a phone's row opens as it turns up and closes where it was as it
+    leaves. A tapped row's amount goes before
+    its spinner comes. *(2026-12-22)*
+  - *The radar is decoration.* At most 320dp, giving up size on a
+    short phone or at large text, never under 200dp; its band depends on the
+    page and the header only, so it never moves as phones come and go
+    (`NearbyDiscoverPage`, 2026-12-25). Two hairline rings
     (`Stroke.HairlineWidth`), a dot marking you at the centre (a 12dp ink
     dot in a 28dp halo of ink at 12%, since 2026-12-19; your monogram there
     read as one more phone), and a
@@ -478,12 +504,15 @@ like a port, make the Android-native choice instead.
     connecting the sweep fades out and the other phones step back to the
     rows' `WaitingRowAlpha`.)*
   - *One phone is a card, several are rows.* A single receiver gets a
-    `surfaceContainer` card: 48dp monogram, name in `titleLarge` (with the
+    `surfaceContainer` card docked at the bottom, 12dp from the edges with
+    36dp corners: 48dp monogram, name in `titleLarge` (with the
     caution glyph when it borrows a saved name), "Remembered" / "New" or
     the caution line, the amount in
-    `amountCompact` (or just the memo when open), and a `PrimaryButton`
-    "Pay {name}" that shows its loading state while connecting. Two or more
-    are rows; connecting there is a `LoadingIndicator` in the tapped row's
+    `amountCompact` ("Any amount" in `onSurfaceVariant` when open) with the
+    memo right under it, and a `PrimaryButton` in solid ink (`ButtonDefaults.buttonColors()`;
+    a grey fill vanishes on the grey card),
+    "Pay {name}", that shows its loading state while connecting. Two or more
+    are bare rows, with no `DetailRowGroup` around them; connecting there is a `LoadingIndicator` in the tapped row's
     amount slot, the other rows stepping back, never a face of its own.
   - *Paying reuses Send's faces.* `ui/send/PayFaces.kt` holds Send's pinned
     `ToRow`, `AmountFace` (keypad) and `PayReviewScaffold` (review skeleton);
@@ -549,10 +578,10 @@ like a port, make the Android-native choice instead.
     It is a button only when it can fix something. No HCE hides it; a
     transfer keeps the ready look under its overlay.
   - *The rows*, `InspectorRow` with the label on the left and the value on
-    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" (no pencil while a
-    payer is connected), or "Nearby" with "Allow Bluetooth" / "Turn on
-    Bluetooth" and a chevron while Bluetooth needs it (TalkBack hears "Allow
-    Bluetooth for Nearby" / "Turn on Bluetooth for Nearby"); Amount (the
+    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" while this phone is
+    visible (no pencil while a payer is connected; without Bluetooth the
+    radar above asks for it, and TalkBack hears "Allow Bluetooth for Nearby"
+    / "Turn on Bluetooth for Nearby" as its action); Amount (the
     amount, or "Set an amount"), Mint (or "Choose a mint"; "Any amount" and
     "Any mint" while the rows can't be edited), Unit, Description when
     set, Total received when above zero, and Details, which opens the

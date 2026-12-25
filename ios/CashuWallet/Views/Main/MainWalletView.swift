@@ -911,7 +911,6 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                 .presentationDetents([.large])
         case .nearbyPay:
             NearbyPaySheet(
-                onBack: { navigationManager.activeWalletSheet = .send(prefill: nil) },
                 onClose: { navigationManager.activeWalletSheet = nil }
             )
             .environmentObject(walletManager)
