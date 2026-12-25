@@ -936,6 +936,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         onTransferToMint: ((String, SendAmountDestination) -> Void)? = nil
     ) -> some View {
         UnifiedSendView(
+            walletManager: walletManager,
             initialDestination: initialDestination,
             initialAmountDestination: initialAmountDestination,
             autoAdvanceInitialDestination: autoAdvanceInitialDestination,

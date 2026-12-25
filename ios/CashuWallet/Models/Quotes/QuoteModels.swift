@@ -328,7 +328,7 @@ struct MeltQuoteInfo: Identifiable {
 }
 
 /// Result for a settled or asynchronously accepted melt payment.
-struct MeltPaymentResult {
+struct MeltPaymentResult: Equatable {
     /// How the mint answered the melt confirmation. `.settled` is final; the fee
     /// can be unavailable after recovery. `.pending` means the mint accepted
     /// asynchronous NUT-05 processing — common for on-chain melts — so `preimage`
