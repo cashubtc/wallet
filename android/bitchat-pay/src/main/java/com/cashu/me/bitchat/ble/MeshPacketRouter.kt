@@ -60,6 +60,8 @@ class MeshPacketRouter(
     private val enableRelay: Boolean = true,
     private val acceptInboundHandshakes: Boolean = true,
     private val trustedSigningKeyProvider: ((noisePublicKeyHex: String) -> String?)? = null,
+    private val maxActiveNoiseSessions: Int = NoiseSessionManager.DEFAULT_MAX_ACTIVE_SESSIONS,
+    private val isProtectedNoisePeer: (String) -> Boolean = { false },
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) : MeshTransportListener {
 
@@ -70,7 +72,11 @@ class MeshPacketRouter(
         val signingPublicKeyHex: String get() = BitchatHex.encode(signingPublicKey)
     }
 
-    private val noiseSessions = NoiseSessionManager(identity)
+    private val noiseSessions = NoiseSessionManager(
+        localIdentity = identity,
+        maxActiveSessions = maxActiveNoiseSessions,
+        clockMs = clockMs,
+    )
     private val fragmenter = FragmentReassembler(clockMs = clockMs)
     private val peerLock = Any()
     private val peers = LinkedHashMap<String, VerifiedPeerInfo>()
@@ -196,6 +202,13 @@ class MeshPacketRouter(
 
     /** The final handshake hash of the established Noise session with [peerId], if any. */
     fun handshakeHash(peerId: String): ByteArray? = noiseSessions.handshakeHash(peerId)
+
+    fun sessionEstablishedAtMs(peerId: String): Long? = noiseSessions.sessionEstablishedAtMs(peerId)
+
+    fun pruneIdleNoiseSessions(
+        maxIdleMs: Long,
+        isProtectedPeer: (String) -> Boolean = isProtectedNoisePeer,
+    ): Int = noiseSessions.pruneIdleSessions(maxIdleMs = maxIdleMs, isProtectedPeer = isProtectedPeer)
 
     fun broadcastAnnounce(targetLinkId: String? = null) {
         val announcement = IdentityAnnouncement(
@@ -633,6 +646,7 @@ class MeshPacketRouter(
                 peerId = senderPeerId,
                 payload = packet.payload,
                 acceptInboundResponder = acceptInboundHandshakes,
+                isProtectedPeer = isProtectedNoisePeer,
             )
             result.outboundMessage?.let { reply ->
                 sendNoiseHandshake(senderPeerId, reply)

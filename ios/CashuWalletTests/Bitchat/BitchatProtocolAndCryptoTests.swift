@@ -177,10 +177,15 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         XCTAssertEqual(PaymentVerifyStatus.matched.rawValue, 0x02)
         XCTAssertEqual(PaymentVerifyStatus.stopped.rawValue, 0x03)
 
+        let nonce = Data(repeating: 0x22, count: 32)
         for status in PaymentVerifyStatus.allCases {
             let payload = CashuPaymentVerifyPayload(requestId: "r1", status: status)
             XCTAssertEqual(CashuPaymentVerifyPayload.decode(try XCTUnwrap(payload.encode())), payload)
         }
+        let startedWithNonce = CashuPaymentVerifyPayload(requestId: "r1", status: .started, nonce: nonce)
+        XCTAssertEqual(CashuPaymentVerifyPayload.decode(try XCTUnwrap(startedWithNonce.encode())), startedWithNonce)
+        XCTAssertNil(CashuPaymentVerifyPayload(requestId: "r1", status: .matched, nonce: nonce).encode())
+        XCTAssertNil(CashuPaymentVerifyPayload(requestId: "r1", status: .stopped, nonce: nonce).encode())
 
         // Contract bytes, shared with Android: [0x01][len][id][0x02][0x01][status].
         let matched = try XCTUnwrap(CashuPaymentVerifyPayload(requestId: "r1", status: .matched).encode())
@@ -193,19 +198,38 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         let reordered = Data([0x02, 0x01, 0x03, 0x01, 0x02, UInt8(ascii: "r"), UInt8(ascii: "1")])
         XCTAssertEqual(CashuPaymentVerifyPayload.decode(reordered), CashuPaymentVerifyPayload(requestId: "r1", status: .stopped))
 
-        // Unknown statuses, unknown TLVs, a wrong status length, a missing field
-        // or a truncated value make the payload invalid. No text travels.
+        // Unknown statuses, unknown TLVs, a wrong status/nonce length,
+        // a missing field or a truncated value make the payload invalid. No text travels.
         let id: [UInt8] = [0x01, 0x02, UInt8(ascii: "r"), UInt8(ascii: "1")]
-        for badStatus: UInt8 in [0x00, 0x04, 0x7F, 0xFF] {
+        for badStatus: UInt8 in [0x00, 0x04, 0x05, 0x7F, 0xFF] {
             XCTAssertNil(CashuPaymentVerifyPayload.decode(Data(id + [0x02, 0x01, badStatus])), "status \(badStatus)")
         }
         XCTAssertNil(CashuPaymentVerifyPayload.decode(Data(id + [0x02, 0x01, 0x01, 0x03, 0x01, 0x00])))
+        XCTAssertNil(CashuPaymentVerifyPayload.decode(Data(id + [0x02, 0x01, 0x01, 0x04, 0x01, 0x00])))
         XCTAssertNil(CashuPaymentVerifyPayload.decode(Data(id + [0x02, 0x02, 0x01, 0x01])))
         XCTAssertNil(CashuPaymentVerifyPayload.decode(Data(id)))
         XCTAssertNil(CashuPaymentVerifyPayload.decode(Data([0x02, 0x01, 0x01])))
         XCTAssertNil(CashuPaymentVerifyPayload.decode(Data([0x01, 0x05, UInt8(ascii: "r"), 0x02, 0x01, 0x01])))
         XCTAssertNil(CashuPaymentVerifyPayload.decode(Data([0x01, 0x01, UInt8(ascii: " "), 0x02, 0x01, 0x01])))
         XCTAssertNil(CashuPaymentVerifyPayload(requestId: "", status: .started).encode())
+    }
+
+    func testSelectCommitmentAndOfferNoncePayloadsRoundTrip() throws {
+        let commit = Data(repeating: 0x17, count: 32)
+        let select = CashuPaymentSelectPayload(requestId: "r1", sasCommit: commit)
+        XCTAssertEqual(CashuPaymentSelectPayload.decode(try XCTUnwrap(select.encode())), select)
+        XCTAssertNil(CashuPaymentSelectPayload(requestId: "r1", sasCommit: Data(repeating: 0x17, count: 16)).encode())
+
+        let receiverNonce = Data(repeating: 0x29, count: 32)
+        let offer = CashuPaymentOfferPayload(requestId: "r1", encodedRequest: "creqAabc", receiverNonce: receiverNonce)
+        XCTAssertEqual(CashuPaymentOfferPayload.decode(try XCTUnwrap(offer.encode())), offer)
+        XCTAssertNil(
+            CashuPaymentOfferPayload(
+                requestId: "r1",
+                encodedRequest: "creqAabc",
+                receiverNonce: Data(repeating: 0x29, count: 16)
+            ).encode()
+        )
     }
 
     func testBothEndsOfANoiseHandshakeShareTheHandshakeHashAndEmojis() throws {
@@ -428,5 +452,53 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         let capped514 = try XCTUnwrap(BitchatBinaryProtocol.encode(packet, padding: true, maxPaddedBytes: 514))
         XCTAssertEqual(capped514.count, 512)
         XCTAssertEqual(BitchatBinaryProtocol.decode(capped514)?.payload, payload)
+    }
+
+    func testNoiseSessionManagerCapsActiveSessionsAndPrunesIdleSessions() throws {
+        let nowLock = NSLock()
+        var now: Int64 = 1_000
+        let responderId = BitchatIdentity.generateRandom()
+        let manager = NoiseSessionManager(
+            localIdentity: responderId,
+            maxActiveSessions: 4,
+            maxResponderCandidates: 4,
+            clockMs: { nowLock.withLock { now } }
+        )
+
+        let peers = (0..<5).map { _ in BitchatIdentity.generateRandom() }
+        let protectedPeerId = peers[0].peerId
+
+        for peer in peers {
+            let initiator = NoiseXXSession(
+                peerId: responderId.peerId,
+                isInitiator: true,
+                localStaticPrivateKey: peer.noisePrivateKey,
+                localStaticPublicKey: peer.noisePublicKey
+            )
+            let msg1 = try initiator.startHandshake()
+            let r1 = try manager.processHandshakeMessage(
+                peerId: peer.peerId,
+                payload: msg1,
+                acceptInboundResponder: true,
+                isProtectedPeer: { $0 == protectedPeerId }
+            )
+            let msg3 = try XCTUnwrap(initiator.processHandshakeMessage(try XCTUnwrap(r1.outboundMessage)))
+            let r2 = try manager.processHandshakeMessage(
+                peerId: peer.peerId,
+                payload: msg3,
+                acceptInboundResponder: true,
+                isProtectedPeer: { $0 == protectedPeerId }
+            )
+            XCTAssertTrue(r2.establishedNow)
+        }
+
+        XCTAssertTrue(manager.hasEstablishedSession(peerId: protectedPeerId))
+        let establishedCount = peers.filter { manager.hasEstablishedSession(peerId: $0.peerId) }.count
+        XCTAssertEqual(establishedCount, 4)
+
+        nowLock.withLock { now += 20_000 }
+        let pruned = manager.pruneIdleSessions(maxIdleMs: 15_000, isProtectedPeer: { $0 == protectedPeerId })
+        XCTAssertEqual(pruned, 3)
+        XCTAssertTrue(manager.hasEstablishedSession(peerId: protectedPeerId))
     }
 }

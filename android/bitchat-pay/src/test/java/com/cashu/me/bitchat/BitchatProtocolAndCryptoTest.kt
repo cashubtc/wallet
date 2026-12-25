@@ -1,6 +1,7 @@
 package com.cashu.me.bitchat
 
 import com.cashu.me.bitchat.crypto.BitchatIdentity
+import com.cashu.me.bitchat.crypto.NoiseSessionManager
 import com.cashu.me.bitchat.crypto.NoiseXXSession
 import com.cashu.me.bitchat.protocol.AuthenticatedPeerStatePayload
 import com.cashu.me.bitchat.protocol.BinaryProtocol
@@ -367,5 +368,59 @@ class BitchatProtocolAndCryptoTest {
         assertEquals(peerState, AuthenticatedPeerStatePayload.decode(encoded))
         assertNull(AuthenticatedPeerStatePayload.decode(byteArrayOf(0x02, 0x01, 0x01, 0x00)))
         assertNull(AuthenticatedPeerStatePayload.decode(byteArrayOf(0x01, 0x01, 0x01, 0x00, 0x02, 0x10) + ByteArray(16)))
+    }
+
+    @Test
+    fun `select commitment and offer nonce payloads round trip and reject invalid lengths`() {
+        val commit = ByteArray(32) { (it + 7).toByte() }
+        val select = CashuPaymentSelectPayload("r1", commit)
+        assertEquals(select, CashuPaymentSelectPayload.decode(select.encode()!!))
+        assertNull(CashuPaymentSelectPayload("r1", ByteArray(16)).encode())
+
+        val receiverNonce = ByteArray(32) { (it + 19).toByte() }
+        val offer = CashuPaymentOfferPayload("r1", "creqAabc", receiverNonce)
+        assertEquals(offer, CashuPaymentOfferPayload.decode(offer.encode()!!))
+        assertNull(CashuPaymentOfferPayload("r1", "creqAabc", ByteArray(16)).encode())
+    }
+
+    @Test
+    fun `noise session manager caps active responder sessions and prunes idle ones`() {
+        var nowMs = 1_000L
+        val responderId = BitchatIdentity.generateRandom()
+        val responderMgr = NoiseSessionManager(
+            localIdentity = responderId,
+            maxActiveSessions = 4,
+            clockMs = { nowMs },
+        )
+
+        val peerIds = mutableListOf<String>()
+        repeat(6) {
+            val initiatorId = BitchatIdentity.generateRandom()
+            val initiatorMgr = NoiseSessionManager(initiatorId, clockMs = { nowMs })
+            val msg1 = initiatorMgr.initiateHandshake(responderId.peerId)
+            val msg2 = responderMgr.processHandshakeMessage(
+                peerId = initiatorId.peerId,
+                payload = msg1,
+                isProtectedPeer = { it == peerIds.firstOrNull() },
+            ).outboundMessage!!
+            val msg3 = initiatorMgr.processHandshakeMessage(responderId.peerId, msg2).outboundMessage!!
+            val res = responderMgr.processHandshakeMessage(
+                peerId = initiatorId.peerId,
+                payload = msg3,
+                isProtectedPeer = { it == peerIds.firstOrNull() },
+            )
+            assertTrue(res.establishedNow)
+            peerIds += initiatorId.peerId
+            nowMs += 100L
+        }
+
+        val protectedPeer = peerIds.first()
+        assertTrue(responderMgr.hasEstablishedSession(protectedPeer))
+        assertEquals(4, peerIds.count { responderMgr.hasEstablishedSession(it) })
+
+        nowMs += 20_000L
+        val pruned = responderMgr.pruneIdleSessions(maxIdleMs = 15_000L, isProtectedPeer = { it == protectedPeer })
+        assertEquals(3, pruned)
+        assertTrue(responderMgr.hasEstablishedSession(protectedPeer))
     }
 }

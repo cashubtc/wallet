@@ -67,6 +67,7 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
     private let enableRelay: Bool
     private let acceptInboundHandshakes: Bool
     private let trustedSigningKeyProvider: (@Sendable (String) -> String?)?
+    private let isProtectedNoisePeer: @Sendable (String) -> Bool
     private let clockMs: @Sendable () -> Int64
 
     private let noiseSessions: NoiseSessionManager
@@ -91,6 +92,8 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         enableRelay: Bool = true,
         acceptInboundHandshakes: Bool = true,
         trustedSigningKeyProvider: (@Sendable (String) -> String?)? = nil,
+        maxActiveNoiseSessions: Int = NoiseSessionManager.defaultMaxActiveSessions,
+        isProtectedNoisePeer: @escaping @Sendable (String) -> Bool = { _ in false },
         clockMs: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.identity = identity
@@ -99,8 +102,13 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         self.enableRelay = enableRelay
         self.acceptInboundHandshakes = acceptInboundHandshakes
         self.trustedSigningKeyProvider = trustedSigningKeyProvider
+        self.isProtectedNoisePeer = isProtectedNoisePeer
         self.clockMs = clockMs
-        self.noiseSessions = NoiseSessionManager(localIdentity: identity)
+        self.noiseSessions = NoiseSessionManager(
+            localIdentity: identity,
+            maxActiveSessions: maxActiveNoiseSessions,
+            clockMs: clockMs
+        )
         self.fragmenter = BitchatFragmentReassembler(clockMs: clockMs)
         self.localNickname = identity.defaultNickname
     }
@@ -246,6 +254,21 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
     /// The established Noise session's handshake hash, for the emoji check.
     func handshakeHash(_ peerId: String) -> Data? {
         noiseSessions.handshakeHash(peerId: peerId)
+    }
+
+    func sessionEstablishedAtMs(_ peerId: String) -> Int64? {
+        noiseSessions.sessionEstablishedAtMs(peerId: peerId)
+    }
+
+    @discardableResult
+    func pruneIdleNoiseSessions(
+        maxIdleMs: Int64,
+        isProtectedPeer: ((String) -> Bool)? = nil
+    ) -> Int {
+        noiseSessions.pruneIdleSessions(
+            maxIdleMs: maxIdleMs,
+            isProtectedPeer: isProtectedPeer ?? isProtectedNoisePeer
+        )
     }
 
     func broadcastAnnounce(targetLinkId: String? = nil) {
@@ -714,7 +737,8 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
             let result = try noiseSessions.processHandshakeMessage(
                 peerId: senderPeerId,
                 payload: packet.payload,
-                acceptInboundResponder: acceptInboundHandshakes
+                acceptInboundResponder: acceptInboundHandshakes,
+                isProtectedPeer: isProtectedNoisePeer
             )
             if let reply = result.outboundMessage {
                 sendNoiseHandshake(peerId: senderPeerId, handshakeBytes: reply)

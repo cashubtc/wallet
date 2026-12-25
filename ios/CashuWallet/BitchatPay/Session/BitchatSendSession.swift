@@ -93,11 +93,45 @@ private final class AsyncGate<Value: Sendable>: @unchecked Sendable {
     }
 }
 
-/// The receiver's Noise-authenticated offer, with the handshake hash of the
-/// session it arrived on (the emoji check's input).
+/// The receiver's Noise-authenticated offer, with the handshake hash and paired
+/// SAS nonces of the session it arrived on.
 private struct AuthenticatedOffer: Sendable {
     let request: NearbyPaymentRequest
     let handshakeHash: Data
+    let payerNonce: Data?
+    let receiverNonce: Data?
+}
+
+/// The receiver turned down a SELECT, so no OFFER will come.
+private struct SelectRejectedError: Error {}
+
+/// What `checkReceiverReachable` found out before any ecash is sent.
+private enum ReceiverCheck {
+    case reachable
+    case rejected
+    case unreachable
+}
+
+private final class PendingSelectContext: @unchecked Sendable {
+    let peerId: String
+    let requestId: String
+    let handshakeHash: Data
+    let payerNonce: Data
+    let sasCommit: Data
+
+    init(
+        peerId: String,
+        requestId: String,
+        handshakeHash: Data,
+        payerNonce: Data,
+        sasCommit: Data
+    ) {
+        self.peerId = peerId
+        self.requestId = requestId
+        self.handshakeHash = handshakeHash
+        self.payerNonce = payerNonce
+        self.sasCommit = sasCommit
+    }
 }
 
 /// Sender-side bitchat payment session state machine.
@@ -115,6 +149,8 @@ private struct AuthenticatedOffer: Sendable {
 final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
     private static let maxDiscoveredRequests = 64
     private static let maxRequestsPerPeer = 4
+    /// Shorter than the receiver's idle limit for sessions, so a dropped one is always noticed.
+    private static let receiverSilenceLimitMs: Int64 = 10_000
 
     let identity: BitchatIdentity
     private let transport: MeshTransport
@@ -145,6 +181,10 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
     private var activeExpectedNoiseKeyHex: String?
     private var activeRequestId: String?
     private var pendingOfferGate: AsyncGate<AuthenticatedOffer>?
+    /// Kept until the receiver is left: a repeated SELECT must carry the same commitment.
+    private var pendingSelectContext: PendingSelectContext?
+    /// When the selected receiver last sent anything over its Noise session.
+    private var lastHeardFromReceiverMs: Int64 = 0
     private var pendingReceiptGate: AsyncGate<CashuPaymentReceiptPayload>?
     private var pendingRejectionReason: PaymentReceiptReason?
     /// The offer whose emojis are on screen, while `.verifying`.
@@ -284,6 +324,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             let wasVerifying = verifyingOffer
             verifyingOffer = nil
             pendingRejectionReason = nil
+            pendingSelectContext = nil
             justMatchedOffer = nil
             forgottenNamesakesOnMatch = []
             let pendingReset = stopResetTasks.removeValue(forKey: req.peerId.lowercased())
@@ -324,7 +365,6 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             current.verificationStop = nil
         }
 
-        let retryNs = UInt64(max(handshakeRetryIntervalMs, 10)) * 1_000_000
         let timeoutNs = UInt64(max(handshakeTimeoutMs, 50)) * 1_000_000
 
         let task = Task.detached(priority: .userInitiated) { [weak self] in
@@ -340,12 +380,12 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                 // Announce first, so the receiver can name who is connecting
                 // without waiting for the next periodic announcement.
                 self.router.broadcastAnnounce()
-                var initialMsg1: Data? = nil
+                // Always a new handshake: the receiver accepts one commitment per session, so a
+                // second selection on an open session would get no OFFER.
                 if self.router.hasEstablishedNoise(selected.peerId) {
-                    self.sendSelectRequest(peerId: selected.peerId, requestId: selected.requestId)
-                } else {
-                    initialMsg1 = try self.router.initiateNoiseHandshake(peerId: selected.peerId)
+                    self.router.resetNoiseSession(peerId: selected.peerId)
                 }
+                let initialMsg1 = try self.router.initiateNoiseHandshake(peerId: selected.peerId)
 
                 let timeoutTask = Task.detached(priority: .utility) {
                     try? await Task.sleep(nanoseconds: timeoutNs)
@@ -353,27 +393,12 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                         offerGate.fail(TimeoutSentinelError())
                     }
                 }
-                let retryTask = Task.detached(priority: .utility) { [weak self] in
-                    var selectRetries = 0
-                    var cachedMsg1 = initialMsg1
-                    while !Task.isCancelled && !offerGate.isCompleted {
-                        try? await Task.sleep(nanoseconds: retryNs)
-                        guard let self, !Task.isCancelled, !offerGate.isCompleted else { break }
-                        if self.router.hasEstablishedNoise(selected.peerId) {
-                            if selectRetries == 0 {
-                                selectRetries += 1
-                                self.sendSelectRequest(peerId: selected.peerId, requestId: selected.requestId)
-                            } else {
-                                selectRetries = 0
-                                cachedMsg1 = try? self.router.initiateNoiseHandshake(peerId: selected.peerId)
-                            }
-                        } else if let msg1 = cachedMsg1 {
-                            self.router.resendNoiseHandshake(peerId: selected.peerId, handshakeBytes: msg1)
-                        } else {
-                            cachedMsg1 = try? self.router.initiateNoiseHandshake(peerId: selected.peerId)
-                        }
-                    }
-                }
+                let retryTask = self.retryUntilOffer(
+                    peerId: selected.peerId,
+                    requestId: selected.requestId,
+                    offerGate: offerGate,
+                    initialMsg1: initialMsg1
+                )
 
                 defer {
                     timeoutTask.cancel()
@@ -393,20 +418,44 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                         current.error = nil
                         current.rejection = nil
                     }
+                } else if let payerNonce = authenticated.payerNonce,
+                          payerNonce.count == NearbyEmojiCode.nonceSizeBytes,
+                          let receiverNonce = authenticated.receiverNonce,
+                          receiverNonce.count == NearbyEmojiCode.nonceSizeBytes {
+                    let indexes = NearbyEmojiCode.indexes(
+                        for: authenticated.handshakeHash,
+                        requestId: offer.requestId,
+                        payerNonce: payerNonce,
+                        receiverNonce: receiverNonce
+                    )
+                    await self.runVerification(
+                        authenticated,
+                        emojiIndexes: indexes,
+                        payerNonce: payerNonce
+                    )
                 } else {
-                    await self.runVerification(authenticated)
+                    self.lock.withLock { self.pendingSelectContext = nil }
+                    self.router.resetNoiseSession(peerId: selected.peerId)
+                    self.updateState { current in
+                        current.phase = .failure
+                        current.error = "Failed to establish Noise session."
+                    }
                 }
             } catch is CancellationError {
                 return
             } catch is TimeoutSentinelError {
+                self.lock.withLock { self.pendingSelectContext = nil }
                 self.router.resetNoiseSession(peerId: selected.peerId)
                 self.updateState { current in
+                    guard !(current.phase == .failure && current.verificationStop != nil) else { return }
                     current.phase = .failure
                     current.error = "Timed out establishing a secure session. Make sure the receiver's request screen is open."
                 }
             } catch {
+                self.lock.withLock { self.pendingSelectContext = nil }
                 self.router.resetNoiseSession(peerId: selected.peerId)
                 self.updateState { current in
+                    guard !(current.phase == .failure && current.verificationStop != nil) else { return }
                     current.phase = .failure
                     current.error = error.localizedDescription.isEmpty
                         ? "Failed to establish Noise session."
@@ -415,6 +464,93 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             }
         }
         lock.withLock { handshakeTask = task }
+    }
+
+    /// Until `offerGate` completes: resends `initialMsg1` while the handshake is open, and once
+    /// a session is up alternates between one more SELECT and a new handshake. A session that
+    /// gets no OFFER either lost msg3 or was dropped by the receiver.
+    private func retryUntilOffer(
+        peerId: String,
+        requestId: String,
+        offerGate: AsyncGate<AuthenticatedOffer>,
+        initialMsg1: Data?,
+        selectAlreadyRetried: Bool = false
+    ) -> Task<Void, Never> {
+        let retryNs = UInt64(max(handshakeRetryIntervalMs, 10)) * 1_000_000
+        return Task.detached(priority: .utility) { [weak self] in
+            var retrySelect = !selectAlreadyRetried
+            var msg1 = initialMsg1
+            while !Task.isCancelled && !offerGate.isCompleted {
+                try? await Task.sleep(nanoseconds: retryNs)
+                guard let self, !Task.isCancelled, !offerGate.isCompleted else { break }
+                if self.router.hasEstablishedNoise(peerId) {
+                    if retrySelect {
+                        retrySelect = false
+                        self.sendSelectRequest(peerId: peerId, requestId: requestId)
+                    } else {
+                        retrySelect = true
+                        msg1 = try? self.router.initiateNoiseHandshake(peerId: peerId)
+                    }
+                } else if let msg1 {
+                    self.router.resendNoiseHandshake(peerId: peerId, handshakeBytes: msg1)
+                } else {
+                    msg1 = try? self.router.initiateNoiseHandshake(peerId: peerId)
+                }
+            }
+        }
+    }
+
+    /// Makes sure the receiver still holds a session before ecash goes out. A receiver drops
+    /// quiet sessions without a word and ignores packets it cannot decrypt, so a TOKEN sent on
+    /// a dropped session would be lost while this side reports it as sent.
+    ///
+    /// Skipped when the receiver was heard from recently. Otherwise SELECT is repeated, then a
+    /// new handshake with the same static key is tried, until an OFFER confirms the request.
+    private func checkReceiverReachable(_ offer: NearbyPaymentRequest) async throws -> ReceiverCheck {
+        let now = clockMs()
+        let offerGate = AsyncGate<AuthenticatedOffer>()
+        let (recentlyHeard, oldGate) = lock.withLock { () -> (Bool, AsyncGate<AuthenticatedOffer>?) in
+            let silence = now - lastHeardFromReceiverMs
+            if silence >= 0 && silence <= Self.receiverSilenceLimitMs { return (true, nil) }
+            let prev = pendingOfferGate
+            pendingOfferGate = offerGate
+            return (false, prev)
+        }
+        if recentlyHeard { return .reachable }
+        oldGate?.cancel()
+
+        let timeoutNs = UInt64(max(handshakeTimeoutMs, 50)) * 1_000_000
+        let timeoutTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: timeoutNs)
+            if !Task.isCancelled {
+                offerGate.fail(TimeoutSentinelError())
+            }
+        }
+        sendSelectRequest(peerId: offer.peerId, requestId: offer.requestId)
+        let retryTask = retryUntilOffer(
+            peerId: offer.peerId,
+            requestId: offer.requestId,
+            offerGate: offerGate,
+            initialMsg1: nil,
+            selectAlreadyRetried: true
+        )
+        defer {
+            timeoutTask.cancel()
+            retryTask.cancel()
+            lock.withLock {
+                if pendingOfferGate === offerGate { pendingOfferGate = nil }
+            }
+        }
+        do {
+            _ = try await offerGate.wait()
+            return .reachable
+        } catch is SelectRejectedError {
+            return .rejected
+        } catch {
+            // A gate cancelled without this task means the payer left the screen: nothing has been sent.
+            try Task.checkCancellation()
+            return .unreachable
+        }
     }
 
     func returnToNearbyList() {
@@ -426,6 +562,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             let wasVerifying = verifyingOffer
             verifyingOffer = nil
             pendingRejectionReason = nil
+            pendingSelectContext = nil
             justMatchedOffer = nil
             activeRequestId = nil
             activeHandshakePeerId = nil
@@ -570,38 +707,42 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
     }
 
     /// Shows the emojis for an offer from a receiver this wallet has not
-    /// remembered, and re-sends STARTED every `verifyRetryIntervalMs` until the
-    /// payer decides (or the check is left). Runs on the handshake task, so
-    /// selecting again, going back or stopping cancels it.
-    private func runVerification(_ authenticated: AuthenticatedOffer) async {
+    /// remembered, reveals `payerNonce` in STARTED immediately, and re-sends
+    /// STARTED with the same `payerNonce` every `verifyRetryIntervalMs` as
+    /// keepalive until the payer decides (or the check is left).
+    private func runVerification(
+        _ authenticated: AuthenticatedOffer,
+        emojiIndexes: [Int],
+        payerNonce: Data
+    ) async {
         let offer = authenticated.request
-        let indexes = NearbyEmojiCode.indexes(for: authenticated.handshakeHash)
         let began = lock.withLock { () -> Bool in
             guard !Task.isCancelled,
+                  _state.phase == .handshaking,
                   activeRequestId == offer.requestId,
                   activeHandshakePeerId?.caseInsensitiveCompare(offer.peerId) == .orderedSame
             else { return false }
             verifyingOffer = authenticated
             justMatchedOffer = nil
+            _state.phase = .verifying
+            _state.selectedRequest = offer
+            _state.confirmedOffer = nil
+            _state.emojiIndexes = emojiIndexes
+            _state.message = nil
+            _state.error = nil
+            _state.rejection = nil
+            _state.verificationStop = nil
             return true
         }
         guard began else { return }
+        publishState()
 
-        updateState { current in
-            current.phase = .verifying
-            current.selectedRequest = offer
-            current.confirmedOffer = nil
-            current.emojiIndexes = indexes
-            current.message = nil
-            current.error = nil
-            current.rejection = nil
-            current.verificationStop = nil
-        }
-
+        sendVerifyPayload(.started, for: authenticated, nonce: payerNonce)
         let intervalNs = UInt64(max(verifyRetryIntervalMs, 10)) * 1_000_000
         while !Task.isCancelled && isStillVerifying(authenticated) {
-            sendVerifyPayload(.started, for: authenticated)
             try? await Task.sleep(nanoseconds: intervalNs)
+            guard !Task.isCancelled, isStillVerifying(authenticated) else { break }
+            sendVerifyPayload(.started, for: authenticated, nonce: payerNonce)
         }
     }
 
@@ -614,9 +755,16 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
     }
 
     @discardableResult
-    private func sendVerifyPayload(_ status: PaymentVerifyStatus, for authenticated: AuthenticatedOffer) -> Bool {
-        guard let body = CashuPaymentVerifyPayload(requestId: authenticated.request.requestId, status: status).encode()
-        else { return false }
+    private func sendVerifyPayload(
+        _ status: PaymentVerifyStatus,
+        for authenticated: AuthenticatedOffer,
+        nonce: Data? = nil
+    ) -> Bool {
+        guard let body = CashuPaymentVerifyPayload(
+            requestId: authenticated.request.requestId,
+            status: status,
+            nonce: nonce
+        ).encode() else { return false }
         // Only on the session the emojis came from: a newer session would
         // carry a different code.
         guard router.handshakeHash(authenticated.request.peerId) == authenticated.handshakeHash else { return false }
@@ -703,6 +851,10 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
 
     /// Delivers a prepared Cashu token over the established Noise session and awaits
     /// the receiver's encrypted settlement receipt.
+    ///
+    /// When `deferRejection` is true, a peer `REJECTED` receipt is recorded without
+    /// finalizing `.failure` until the wallet coordinator verifies whether the sent
+    /// proofs were reclaimed or already claimed via `finalizeRejectedDelivery`.
     func deliverToken(
         token: String,
         amount: Int64,
@@ -771,11 +923,13 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             current.reclaimUnconfirmed = false
         }
 
-        let sent = router.sendNoisePayload(
+        let check = try await checkReceiverReachable(offer)
+        // After a rejected SELECT the receipt is already in: handle it without sending ecash.
+        let sent = check == .reachable && router.sendNoisePayload(
             peerId: peerId,
             payload: BitchatNoisePayload(type: .cashuPaymentToken, body: tokenBody)
         )
-        if !sent {
+        if !sent && check != .rejected {
             if !deferRejection {
                 updateState { current in
                     current.phase = .failure
@@ -786,11 +940,13 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             }
             return false
         }
-        tokenTransmitted = true
+        tokenTransmitted = sent
 
-        updateState { current in
-            current.phase = .waitingReceipt
-            current.message = "Waiting for receiver confirmation…"
+        if sent {
+            updateState { current in
+                current.phase = .waitingReceipt
+                current.message = "Waiting for receiver confirmation…"
+            }
         }
 
         let retryNs = UInt64(max(tokenRetryIntervalMs, 10)) * 1_000_000
@@ -827,7 +983,6 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
         timeoutTask.cancel()
         retryTask.cancel()
 
-        // Commit terminal UI state FIRST before updating RememberedPeerStore.
         let accepted: Bool
         if let receipt {
             if receipt.status == .accepted {
@@ -837,8 +992,6 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                 }
                 updateState { current in
                     current.phase = .success
-                    // What left this wallet, matching History. The receiver's
-                    // reported net (after its mint fee) is peer-supplied.
                     current.paidAmount = amount
                     current.paidUnit = unit
                     current.paidMintUrl = mintUrl
@@ -873,7 +1026,6 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             accepted = true
         }
 
-        // Remembering happens at the emoji match; a payment only dates it.
         if rememberedPeers.findByNoiseKey(offer.noisePublicKeyHex) != nil && receipt?.status != .rejected {
             rememberedPeers.markPaid(noisePublicKeyHex: offer.noisePublicKeyHex, lastSeenNickname: offer.advertisedNickname)
         }
@@ -952,6 +1104,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             let wasVerifying = verifyingOffer
             verifyingOffer = nil
             pendingRejectionReason = nil
+            pendingSelectContext = nil
             justMatchedOffer = nil
             forgottenNamesakesOnMatch = []
             let resets = Array(stopResetTasks.values)
@@ -1004,7 +1157,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
               let transportInfo = decoded.bitchatTransport
         else { return }
 
-        // Anti-spoofing binding: the request's bitchat transport MUST match the Ed25519-verified announcing peer.
+        // Strict binding: the request's bitchat transport MUST match the Ed25519-verified announcing peer.
         guard decoded.id == broadcast.requestId else { return }
         guard transportInfo.noisePublicKeyHex.caseInsensitiveCompare(peer.noisePublicKeyHex) == .orderedSame else { return }
         if let reqSigning = transportInfo.signingPublicKeyHex,
@@ -1020,7 +1173,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
 
         let updatedNearby: [NearbyPaymentRequest]? = lock.withLock {
             let existing = discoveredByRequestId[broadcast.requestId]
-            // Anti-hijacking: never let a different peer overwrite or evict an active requestId.
+            // Never let a different peer overwrite or evict an active requestId.
             if let existing, existing.peerId.caseInsensitiveCompare(peer.peerId) != .orderedSame {
                 let existingStale = now - existing.lastSeenMs > BitchatBleConstants.nearbyStaleTimeoutMs
                 if !existingStale { return nil }
@@ -1100,6 +1253,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
 
     func onNoisePayloadReceived(peerId: String, remoteStaticPublicKey: Data, payload: BitchatNoisePayload) {
         let remoteNoiseHex = BitchatHex.encode(remoteStaticPublicKey)
+        let now = clockMs()
         let context = lock.withLock {
             () -> (String, AsyncGate<AuthenticatedOffer>?, AsyncGate<CashuPaymentReceiptPayload>?)? in
             guard let expectedPeer = activeHandshakePeerId,
@@ -1108,6 +1262,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                   peerId.caseInsensitiveCompare(expectedPeer) == .orderedSame,
                   remoteNoiseHex.caseInsensitiveCompare(expectedNoise) == .orderedSame
             else { return nil }
+            lastHeardFromReceiverMs = now
             return (reqId, pendingOfferGate, pendingReceiptGate)
         }
         guard let (expectedReqId, offerGate, receiptGate) = context else { return }
@@ -1148,6 +1303,15 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             // The emojis come from the session this OFFER arrived on.
             guard let handshakeHash = router.handshakeHash(peerId) else { return }
 
+            let payerNonce: Data? = lock.withLock {
+                guard let ctx = pendingSelectContext,
+                      ctx.peerId.caseInsensitiveCompare(peerId) == .orderedSame,
+                      ctx.requestId == offer.requestId,
+                      ctx.handshakeHash == handshakeHash
+                else { return nil }
+                return ctx.payerNonce
+            }
+
             let signingHex = resolvedSigningHex ?? ""
             let peer = !signingHex.isEmpty
                 ? router.peerInfoForSigningKey(peerId: peerId, signingPublicKeyHex: signingHex)
@@ -1175,20 +1339,33 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                 hops: peer?.hops ?? 0,
                 lastSeenMs: clockMs()
             )
-            offerGate?.complete(AuthenticatedOffer(request: authenticated, handshakeHash: handshakeHash))
+            offerGate?.complete(
+                AuthenticatedOffer(
+                    request: authenticated,
+                    handshakeHash: handshakeHash,
+                    payerNonce: payerNonce,
+                    receiverNonce: offer.receiverNonce
+                )
+            )
 
         case .cashuPaymentReceipt:
             guard let receipt = CashuPaymentReceiptPayload.decode(payload.body),
                   receipt.requestId == expectedReqId
             else { return }
-            receiptGate?.complete(receipt)
+            guard let receiptGate else { return }
+            receiptGate.complete(receipt)
+            // Ends a reachability check: this answered its SELECT, not a TOKEN.
+            if receipt.status == .rejected {
+                offerGate?.fail(SelectRejectedError())
+            }
 
         case .cashuPaymentVerify:
             guard let verify = CashuPaymentVerifyPayload.decode(payload.body),
-                  verify.requestId == expectedReqId,
-                  verify.status == .stopped
+                  verify.requestId == expectedReqId
             else { return }
-            handlePeerStopped(peerId: peerId, requestId: verify.requestId)
+            if verify.status == .stopped {
+                handlePeerStopped(peerId: peerId, requestId: verify.requestId)
+            }
 
         default:
             break
@@ -1213,6 +1390,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             () -> (Task<Void, Never>?, AsyncGate<AuthenticatedOffer>?, Task<Void, Never>?, AnyCancellable?) in
             running = false
             verifyingOffer = nil
+            pendingSelectContext = nil
             justMatchedOffer = nil
             let ht = handshakeTask; handshakeTask = nil
             let og = pendingOfferGate; pendingOfferGate = nil
@@ -1243,7 +1421,30 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
     // MARK: - Helpers
 
     private func sendSelectRequest(peerId: String, requestId: String) {
-        guard let body = CashuPaymentSelectPayload(requestId: requestId).encode() else { return }
+        guard let handshakeHash = router.handshakeHash(peerId) else { return }
+        let sasCommit: Data = lock.withLock {
+            if let existing = pendingSelectContext,
+               existing.peerId.caseInsensitiveCompare(peerId) == .orderedSame,
+               existing.requestId == requestId,
+               existing.handshakeHash == handshakeHash {
+                return existing.sasCommit
+            }
+            let payerNonce = NearbyEmojiCode.generateNonce()
+            let commit = NearbyEmojiCode.commitment(
+                handshakeHash: handshakeHash,
+                requestId: requestId,
+                payerNonce: payerNonce
+            )
+            pendingSelectContext = PendingSelectContext(
+                peerId: peerId,
+                requestId: requestId,
+                handshakeHash: handshakeHash,
+                payerNonce: payerNonce,
+                sasCommit: commit
+            )
+            return commit
+        }
+        guard let body = CashuPaymentSelectPayload(requestId: requestId, sasCommit: sasCommit).encode() else { return }
         router.sendNoisePayload(
             peerId: peerId,
             payload: BitchatNoisePayload(type: .cashuPaymentSelect, body: body)
@@ -1321,16 +1522,17 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
 
     private func setState(_ newState: BitchatSendState) {
         lock.withLock { _state = newState }
-        publishLock.withLock {
-            let snapshot = lock.withLock { _state }
-            stateSubject.send(snapshot)
-        }
+        publishState()
     }
 
     private func updateState(_ mutate: (inout BitchatSendState) -> Void) {
         lock.withLock {
             mutate(&_state)
         }
+        publishState()
+    }
+
+    private func publishState() {
         publishLock.withLock {
             let snapshot = lock.withLock { _state }
             stateSubject.send(snapshot)

@@ -38,43 +38,79 @@ receiver remembers nothing.
 
 ## Emoji code (contract)
 
-- `digest = SHA-256(ASCII("cashu-nearby-sas-v1") || handshakeHash)`, where
-  `handshakeHash` is the final Noise `h` (32 bytes) of the session the OFFER
-  arrived on. Both sides hold the same value.
-- Code = `EMOJIS[digest[0]]`, `EMOJIS[digest[1]]`, `EMOJIS[digest[2]]`,
-  `EMOJIS[digest[3]]` (bytes unsigned), shown clockwise from the top.
-- 4 × 8 bits = 32 bits. A phone in the middle runs two handshakes and would
-  have to make both codes collide live, inside the handshake timeout.
+The emoji code uses a three-move commit-reveal piggybacked onto the existing
+`SELECT` → `OFFER` → `VERIFY(STARTED)` messages over the established Noise XX
+channel, binding both peers' fresh 32-byte nonces to the Noise handshake hash
+and the active request ID with no extra roundtrips:
+
+1. In `CASHU_PAYMENT_SELECT`, the payer generates a fresh 32-byte `payerNonce`,
+   computes
+   `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || payerNonce || UTF-8(requestId))`,
+   and includes `sasCommit` in TLV `0x02` (32 bytes).
+2. The receiver locks `sasCommit` once for that `(handshakeHash, requestId)`,
+   generates a fresh 32-byte `receiverNonce`, and returns `receiverNonce` in
+   `CASHU_PAYMENT_OFFER` (TLV `0x03`, 32 bytes).
+3. When the receiver is not remembered, the payer enters **Verifying** and
+   reveals `payerNonce` in `CASHU_PAYMENT_VERIFY` (`STARTED`, TLV `0x03`,
+   32 bytes). The receiver verifies `sasCommit` in constant time before
+   entering **Verifying**.
+4. Both sides compute:
+   `digest = SHA-256(ASCII("cashu-nearby-sas-v2") || handshakeHash || payerNonce || receiverNonce || UTF-8(requestId))`
+   and take `EMOJIS[digest[0]]`, `EMOJIS[digest[1]]`, `EMOJIS[digest[2]]`,
+   `EMOJIS[digest[3]]` (bytes unsigned), shown clockwise from the top.
+- 4 × 8 bits = 32 bits, freshly committed per session.
 - The list lives in `NearbyEmojiCode` (Android `bitchat-pay/.../crypto/NearbyEmojiCode.kt`,
   iOS `ios/CashuWallet/BitchatPay/Crypto/NearbyEmojiCode.swift`), generated from one source.
   Every entry is one code point from Emoji 5.0 or older (Android 8 draws it)
   with emoji presentation by default, and has a unique short label.
 
-Test vectors:
+Test vector (v2 commit-reveal):
 
-| handshakeHash | digest[0..4] | Code |
-|---|---|---|
-| `00 01 02 … 1f` | `90 44 7c 70` | 🎾 Tennis, 🍍 Pineapple, ⛄ Snowman, 🍺 Beer |
-| `ff` × 32 | `14 97 67 00` | 🦉 Owl, 🎿 Ski, 🍪 Cookie, 🐶 Dog |
+- `handshakeHash`: `00 01 02 … 1f`
+- `requestId`: `"req-1"`
+- `payerNonce`: `11` × 32
+- `receiverNonce`: `22` × 32
+- `sasCommit`: `72f238a55abec8dc7ad850e0b44e4bca3cd01466866c5d2bfebf7495242b405c`
+- `digest[0..4]`: `a0 c4 0f 87` → 🎺 Trumpet, 📮 Mailbox, 🐔 Chicken, 🌋 Volcano
 
 ## Wire (contract)
 
-New Noise payload `CASHU_PAYMENT_VERIFY (0x34)`, TLV body:
+- `CASHU_PAYMENT_SELECT (0x33)` adds optional TLV `0x02` (1-byte length =
+  `0x20`, 32-byte `sasCommit`).
+- `CASHU_PAYMENT_OFFER (0x30)` adds optional TLV `0x03` (1-byte length =
+  `0x20`, 32-byte `receiverNonce`). Unremembered payers require TLV `0x03`
+  before starting verification.
+
+Noise payload `CASHU_PAYMENT_VERIFY (0x34)`, TLV body:
 
 | TLV | Length | Value |
 |---|---|---|
 | `0x01` request ID | 1-byte length | UTF-8 request ID |
 | `0x02` status | 1 | `0x01` STARTED, `0x02` MATCHED, `0x03` STOPPED |
+| `0x03` nonce (optional) | 32 | 32-byte `payerNonce` reveal on `STARTED` (forbidden on `MATCHED`/`STOPPED`) |
 
 Unknown TLVs or statuses make the payload invalid (ignored). No text travels.
 
-- Payer → receiver: STARTED when it enters Verifying, re-sent every 2 s while
-  Verifying (idempotent). MATCHED on confirm, STOPPED on "They don't match",
-  each sent redundantly like receipts.
-- Receiver → payer: STOPPED on "They don't match", sent redundantly.
-- The receiver acts on VERIFY only for its active, armed request, from the
-  peer whose session is established. A TOKEN arriving while it is Verifying
-  counts as MATCHED.
+- Payer → receiver: `STARTED` (with `payerNonce` revealing the committed nonce
+  from `SELECT`) when it enters Verifying, re-sent every 2 s while Verifying
+  (idempotent with the same `payerNonce`). `MATCHED` on confirm, `STOPPED` on
+  "They don't match", each sent redundantly like receipts.
+- Receiver → payer: `STOPPED` on "They don't match", sent redundantly.
+- The receiver acts on VERIFY only for its active, armed request, from a peer
+  with a fresh `SELECT` on that exact Noise handshake whose `payerNonce`
+  matches the locked `sasCommit`. A TOKEN arriving while it is Verifying counts
+  as MATCHED.
+- The receiver keeps the session of a payer that sent `SELECT` for its active
+  request for 120 s after that payer's last `SELECT`, so a payer can take its
+  time over the amount. Other quiet sessions are dropped after 15 s. When all
+  slots are taken, an older quiet session can still be dropped to make room.
+- Choosing a receiver always runs a new handshake, also for a remembered phone
+  that is still connected: a session accepts one `sasCommit` only.
+- Before sending a TOKEN, a payer that has heard nothing from the receiver for
+  10 s repeats its `SELECT` (same `sasCommit`) and waits for the `OFFER`. If
+  none comes it runs a new handshake with the same receiver key. No TOKEN is
+  sent until the receiver answers; if it never does, the payment fails and the
+  ecash stays with the payer.
 - After STOPPED either side resets that Noise session; the receiver goes back
   to Broadcasting with the request still open.
 
