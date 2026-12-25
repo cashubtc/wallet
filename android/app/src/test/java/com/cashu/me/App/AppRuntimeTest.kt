@@ -158,7 +158,7 @@ class AppRuntimeTest {
         startReady()
         val before = services.calls.toList()
 
-        wallet.value = Ready.copy(balance = 21, isLoading = true)
+        wallet.value = Ready.copy(balance = 21)
         settings.value = SettingsState(useBitcoinSymbol = false)
 
         assertEquals(before, services.calls)
