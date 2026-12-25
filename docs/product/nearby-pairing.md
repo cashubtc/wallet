@@ -89,10 +89,11 @@ Verifying carries the four indexes and the sender's name when known.
 
 ## Screens
 
-**Discover (payer).** The pay screens' own layout: the radar as the hero,
-the facts in the shared detail rows, the button pinned at the bottom. The
-sheet's top button is X (close) here, a back arrow only while a phone is
-connecting and on the later steps.
+**Discover (payer).** Who you are, the radar, then what it found. The sheet's
+top button is X (close) here, a back arrow only while a phone is connecting
+and on the later steps.
+- Top: "You appear as" over your name in a large title style, with Edit, which
+  opens the name sheet.
 - Radar: you at the centre as a dot (never a monogram, so the centre never
   repeats a phone's initial), two hairline rings, and other phones as
   monogram circles with their names underneath. A slow sweep turns once every
@@ -101,24 +102,28 @@ connecting and on the later steps.
   four phones the names fade and the circles ease to the smaller size. While
   a phone is connecting, the sweep fades out and the other phones dim to
   match their rows. Reduce Motion hides the sweep and pings.
-- Under the radar the empty line, the one phone's facts and the list replace
+- The radar holds its place: its band depends only on the page's height, the
+  name and the text size, never on what was found, so it doesn't jump when a
+  second phone turns the card into a list. It is at most 300 pt (320dp on
+  Android) and gives up size on a short screen or at large text, never under
+  200; past that the page scrolls.
+- Under the radar the empty line, the one phone's card and the list replace
   each other with a fade through, so two are never read at once. In the list a
-  phone that turns up opens its row and one that leaves closes it.
-- The radar is at most 300 pt (320dp on Android) and gives up size on a
-  short screen: 42% of the page height on iOS, 38% of the window height on
-  Android, never under 200, so the rows and the caution clear the Pay button
-  on an iPhone SE.
-- One phone found: rows To ("{name}", or "{name}, remembered"), Amount ("Any
-  amount" when it asks for none) and Memo; a phone borrowing a saved name says
-  "Not the {saved} you saved" after the rows in caution ink. **Pay {name}** is
-  pinned at the bottom in the pay screens' quiet button, with a spinner while
-  connecting; tapping it again cancels.
-- Several phones: the receiver rows in one grouped box, ordered as before.
-- Your name is not on this sheet; it is edited in Settings › Nearby payments.
-  *(2026-12-20: replaces the "You appear as" header and the card with its own
-  surface and the button inside it. The card floated mid-screen, its white
-  button went blank while connecting, and the screen shared nothing with the
-  pay screen right after it. The radar stays as it was.)*
+  phone that turns up fades in and the others make room.
+- One phone found: a card docked at the bottom, 12 from the edges, corners 36.
+  Monogram, name, and "New", "Remembered" or the caution line; the amount
+  large ("Any amount" in grey when the request sets none) with the memo right
+  under it; then **Pay {name}**, with a spinner while connecting (tapping it
+  again cancels). The button is the sheet's main action, solid ink on iPhone
+  and Android's filled tonal grey. It only connects: the payment is confirmed
+  on a later screen, whose button stays the quiet one.
+- Several phones: plain rows on the page, no box and no hairlines, ordered as
+  before. An open request says "Any amount" in grey in the amount's place.
+  *(2026-12-25: the "You appear as" header, the card and the bare rows are
+  back, after a version that set the facts as detail rows in a grouped box
+  with Pay pinned under them. A name and an amount set large say who and how
+  much at a glance, and small label and value rows did not. The card now
+  docks at the bottom instead of floating mid-screen.)*
 
 **Bluetooth setup (payer).** The sheet's first face while Nearby can't look
 yet: one large glyph, a title, one line and one button, as before; only the
@@ -156,7 +161,8 @@ new ones come, and the rings move with them.
 
 | Where | Words |
 |---|---|
-| Discover, one phone | rows "To" / "{name}" (or "{name}, remembered"), "Amount", "Memo"; button "Pay {name}" |
+| Discover header | "You appear as" / "{name}" / "Edit" |
+| Discover, one phone | "{name}" / "New" or "Remembered" or the caution line; the amount or "Any amount"; the memo; button "Pay {name}" |
 | Check title | "Check the emojis" |
 | Check, payer | "{name} should show the same four." / buttons "They match", "They don't match" |
 | Check, receiver | "{name} wants to pay you. They should see the same four." (no name: "Someone wants to pay you. …") / "They don't match" |

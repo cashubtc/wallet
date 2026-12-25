@@ -467,15 +467,16 @@ like a port, make the Android-native choice instead.
     over it, so they never take room from the QR; as on iOS. The line's
     words fade through (`fadeThrough`, blurring), and the payer's slow ping
     is gone: at this size it ran over your own dot.)*
-  - *The discover faces fade through.* The empty line, the one phone's facts
+  - *The discover faces fade through.* The empty line, the one phone's card
     and the list land in one spot, so what leaves is gone before what arrives
     shows (`fadeThrough`), while the height eases on `nearbySizeSpec`. In the
     list a phone's row opens as it turns up and closes where it was as it
-    leaves; Pay fades with the one phone. A tapped row's amount goes before
+    leaves. A tapped row's amount goes before
     its spinner comes. *(2026-12-22)*
-  - *The radar is decoration.* At most 320dp, and 38% of the window height
-    on a short phone, never under 200dp, so the rows and the caution clear
-    the Pay button (2026-12-21). Two hairline rings
+  - *The radar is decoration.* At most 320dp, giving up size on a
+    short phone or at large text, never under 200dp; its band depends on the
+    page and the header only, so it never moves as phones come and go
+    (`NearbyDiscoverPage`, 2026-12-25). Two hairline rings
     (`Stroke.HairlineWidth`), a dot marking you at the centre (a 12dp ink
     dot in a 28dp halo of ink at 12%, since 2026-12-19; your monogram there
     read as one more phone), and a
@@ -498,12 +499,14 @@ like a port, make the Android-native choice instead.
     connecting the sweep fades out and the other phones step back to the
     rows' `WaitingRowAlpha`.)*
   - *One phone is a card, several are rows.* A single receiver gets a
-    `surfaceContainer` card: 48dp monogram, name in `titleLarge` (with the
+    `surfaceContainer` card docked at the bottom, 12dp from the edges with
+    36dp corners: 48dp monogram, name in `titleLarge` (with the
     caution glyph when it borrows a saved name), "Remembered" / "New" or
     the caution line, the amount in
-    `amountCompact` (or just the memo when open), and a `PrimaryButton`
-    "Pay {name}" that shows its loading state while connecting. Two or more
-    are rows; connecting there is a `LoadingIndicator` in the tapped row's
+    `amountCompact` ("Any amount" in `onSurfaceVariant` when open) with the
+    memo right under it, and a `PrimaryButton` in the filled tonal grey,
+    "Pay {name}", that shows its loading state while connecting. Two or more
+    are bare rows, with no `DetailRowGroup` around them; connecting there is a `LoadingIndicator` in the tapped row's
     amount slot, the other rows stepping back, never a face of its own.
   - *Paying reuses Send's faces.* `ui/send/PayFaces.kt` holds Send's pinned
     `ToRow`, `AmountFace` (keypad) and `PayReviewScaffold` (review skeleton);

@@ -123,9 +123,7 @@ enum NearbyCopy {
     static let tryAgain = "Try Again"
     static let done = "Done"
     static let to = "To"
-    /// The discover face's To row for a receiver you remember.
-    static func rememberedName(_ name: String) -> String { "\(name), remembered" }
-    /// The discover face's Amount row when the request takes any amount.
+    /// The discover face's amount when the request takes any amount.
     static let anyAmount = "Any amount"
     static let mint = "Mint"
     static let amount = "Amount"

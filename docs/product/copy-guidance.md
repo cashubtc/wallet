@@ -272,7 +272,9 @@ are already on their row, so no caption repeats them.
 | Row trust, remembered | "Remembered" under the name, in the memo's grey; a memo goes on the line below it. A new phone shows nothing on its row |
 | Row trust, impersonation | caution glyph + "Not the {saved name} you saved" |
 | Row being connected | spinner in the amount slot (TalkBack: "Connecting", tap to cancel) |
-| One phone | rows "To" / "{name}" ("{name}, remembered" for a remembered receiver), "Amount" (or "Any amount"), "Memo"; the caution line after the rows; "Pay {name}" pinned at the bottom (in progress while connecting) |
+| Discover header | "You appear as" / "{your name}" / "Edit" |
+| Open request (row and card) | "Any amount", in grey, where the amount goes |
+| One phone | "{name}"; "New", "Remembered" or the caution line under it; the amount; the memo; "Pay {name}" (in progress while connecting) |
 | Emoji check, payer | "Check the emojis"; the four labels under the emojis; "{name} should show the same four."; "They match" / "They don't match"; then "Matched", with the buttons and the line faded out |
 | Emoji check, impersonation | "Not the {saved name} you saved" above the emojis |
 | Emoji check, receiver | "Check the emojis"; "{sender name} wants to pay you. They should see the same four." ("Someone" with no name); "They don't match"; then "Matched" |

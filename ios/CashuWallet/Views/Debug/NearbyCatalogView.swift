@@ -4,7 +4,7 @@ import SwiftUI
 /// Nearby's faces over fixture state, for screenshots without a second phone.
 /// Debug-only, reached through `SHOW_COMPONENT_CATALOG=nearby-<variant>`.
 ///
-/// Variants: `discover-empty`, `discover-one`, `discover-caution`,
+/// Variants: `discover-empty`, `discover-one`, `discover-caution`, `discover-one-open`,
 /// `discover-many`, `discover-crowded`, `check-payer`, `check-payer-caution`,
 /// `check-payer-xxxl`, `check-payer-ax5`, `check-receiver`,
 /// `check-receiver-matched`, `receive-card`, `receive-card-connected`,
@@ -157,9 +157,11 @@ struct NearbyCatalogView: View {
                     state.selectedRequest = Self.bakery
                     return state
                 }(),
+                localName: "Bright Falcon",
                 useBitcoinSymbol: false,
                 onSelect: { _ in },
-                onCancelConnect: {}
+                onCancelConnect: {},
+                onRename: { _ in }
             )
             .environment(\.bottomSheetSurfaceStyle, .compact)
         case "recipient":
@@ -172,9 +174,11 @@ struct NearbyCatalogView: View {
         default:
             NearbyListView(
                 state: BitchatSendState(phase: .scanning, localNickname: "Bright Falcon", nearbyRequests: discovered),
+                localName: "Bright Falcon",
                 useBitcoinSymbol: false,
                 onSelect: { _ in },
-                onCancelConnect: {}
+                onCancelConnect: {},
+                onRename: { _ in }
             )
         }
     }
@@ -202,6 +206,8 @@ struct NearbyCatalogView: View {
             ]
         case "discover-one-remembered":
             return [Self.coffeeCart]
+        case "discover-one-open":
+            return [Self.quietOtter]
         case "discover-crowded":
             return [
                 Self.request(name: "Bakery", trust: .new, amount: 2_100, rssi: -48, peer: "a1"),
@@ -327,9 +333,11 @@ private struct NearbyDiscoverScript: View {
     var body: some View {
         NearbyListView(
             state: state,
+            localName: "Bright Falcon",
             useBitcoinSymbol: false,
             onSelect: { _ in },
-            onCancelConnect: {}
+            onCancelConnect: {},
+            onRename: { _ in }
         )
         .task {
             let start = ContinuousClock.now

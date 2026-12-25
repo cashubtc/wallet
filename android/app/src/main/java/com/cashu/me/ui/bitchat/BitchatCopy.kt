@@ -22,9 +22,10 @@ internal object BitchatCopy {
     const val Back = "Back"
     const val Empty = "Ask them to open a Cashu Request."
 
-    // Discover: the one phone found, and your name.
+    // Discover: who this phone appears as, and the one phone found.
+    const val YouAppearAs = "You appear as"
     const val Edit = "Edit"
-    /** The discover face's button when one phone is found. */
+    /** The single-phone card's button. */
     fun payName(name: String): String = "Pay $name"
     /** The single-phone card's trust word for a key not saved yet. */
     const val New = "New"
@@ -118,9 +119,7 @@ internal object BitchatCopy {
     const val TryAgain = "Try Again"
     const val Done = "Done"
     const val To = "To"
-    /** The discover face's To row for a receiver you remember. */
-    fun rememberedName(name: String): String = "$name, remembered"
-    /** The discover face's Amount row when the request takes any amount. */
+    /** The discover face's amount when the request takes any amount. */
     const val AnyAmount = "Any amount"
     const val Mint = "Mint"
     const val Amount = "Amount"

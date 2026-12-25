@@ -206,9 +206,10 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
 - Liquid Glass on iOS 26+ for primary interactive surfaces. Quiet fallbacks below.
 - Hairline `CanvasDivider` (0.5pt at `Color(.separator)`) where a single-canvas
   detail needs separation. Home and History activity rows use spacing alone.
-  No card stacks, no nested containers — with two narrow, documented
-  exceptions: the seed cards (The Seed Card Exception, §5) and the one grouped
-  box that holds a screen's detail rows (The Grouped-Rows Rule, §5).
+  No card stacks, no nested containers — with three narrow, documented
+  exceptions: the seed cards (The Seed Card Exception, §5), the one grouped
+  box that holds a screen's detail rows (The Grouped-Rows Rule, §5), and the
+  card for the one phone Nearby found (`nearby-pairing.md`, Discover).
 - Motion is exponential ease-out, in the 180–350ms range. Eight named animations
   carry the full vocabulary: row stagger, badge symbol-replace, chooser cascade,
   press feedback, sheet cross-fade (in-sheet flow swap), payment-received
@@ -1086,7 +1087,9 @@ right tool for the job.
   Receive, Copy, Restore, etc. *(2026-10-18: a payment's commit is no longer
   the white primary. Send's "Pay {amount} sat", the Cashu request's Pay and
   Transfer's "Transfer {amount}" use the quiet `.flatSheetSecondaryButton()`,
-  as Android's neutral `PrimaryButton` fill already did.)* *(2026-12-10: a
+  as Android's neutral `PrimaryButton` fill already did. Nearby's "Pay {name}"
+  on the discover card is `glassButton()`: it connects, and the commit comes
+  on the screens after it.)* *(2026-12-10: a
   Settings page's main action is plain `glassButton()`, like the others there;
   Lightning address "Try setup again" dropped its `prominent:` inverted-ink
   fill. `prominent:` stays on the Lightning address Share under the QR.)*
@@ -1798,7 +1801,8 @@ Android (each row one child, so the lines fall between them). It holds the rows 
 Cashu, Lightning, BOLT12 and Bitcoin request pages, History receipts and their
 Details sheet, the Send, Cashu Request and scanner pay confirms, the sent
 token, Receive Ecash, Transfer's review, pending ecash, the payment status
-screens and Nearby's pay face. The Mint detail page keeps its own sectioned
+screens and Nearby's pay face. Nearby's discover list is people to choose
+from, not facts, so its rows stay bare. The Mint detail page keeps its own sectioned
 list, and the Estimated fee line over an any-amount keypad (the scanner's on
 iOS, the pay face's on Android) stays a bare row: it belongs to the amount
 being typed, not to a block of facts.
