@@ -411,6 +411,7 @@ class WalletManager(
     suspend fun deleteWallet() {
         loggingFailures {
             walletBoundary {
+                operationGate.retireWallet()
                 cashuRequestListener?.pauseForWalletBoundary()
                 nwcManager.stop()
                 gateway.closeWalletRepository()
@@ -2091,6 +2092,7 @@ class WalletManager(
             return@walletBoundary
         }
         replacement.requireNoStagedRestore()
+        operationGate.retireWallet()
         cashuRequestListener?.pauseForWalletBoundary()
         npcService.pauseForWalletBoundary()
         pendingQuotePollJob?.cancelAndJoin()
@@ -2319,7 +2321,8 @@ class WalletManager(
      * main thread keeps its storage reads off it too. An operation called from
      * another one is part of it. Deleting or replacing the wallet holds
      * [initializationMutex] while it waits for running operations, so an
-     * operation must never wait for that mutex.
+     * operation must never wait for that mutex. One that arrives meanwhile is
+     * held back, and ends in [WalletReplaced] if this wallet is gone after.
      */
     private suspend fun <T> walletOperation(block: suspend () -> T): T =
         if (currentCoroutineContext()[OwnedWalletOperation] != null) block() else startWalletOperation(block).await()

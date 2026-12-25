@@ -3,6 +3,7 @@ package com.cashu.me.Core
 import org.cashudevkit.NostrInboxEvent
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -336,6 +337,8 @@ class CashuRequestListener(
                         }
                     }
                     .onFailure {
+                        // The rest are this wallet's too; it may just have been replaced.
+                        if (it is CancellationException) throw it
                         AppLogger.wallet.error(
                             "CashuRequestListener: held-payment claim failed; leaving it in History",
                             it,

@@ -36,21 +36,44 @@ class WalletManagerBoundaryTest {
         closed.cancelAndJoin()
 
         val replaced = screen.async { manager.boundary() }
-        // A payment that arrives meanwhile belongs to the wallet that follows.
-        val late = screen.async { runCatching { manager.meltTokens(quote.id, MintUrl) } }
-        kotlinx.coroutines.delay(50)
+        settle()
+        val late = screen.async { runCatching { manager.meltTokens(quote.id, MintUrl) }.exceptionOrNull() }
+        settle()
         assertEquals(emptyList<String>(), events)
         held.release()
 
         withTimeout(WalletManagerHarness.TimeoutMs) {
             replaced.await()
-            late.await()
+            assertTrue("A payment held back must not run on the next wallet.", late.await() is WalletReplaced)
         }
         assertEquals(listOf("paid", "closed"), events.take(2))
-        assertEquals("One call per payment.", 2, held.calls.get())
+        assertEquals(1, held.calls.get())
         // Nothing of the old wallet was written back after it was cleared.
         assertTrue(manager.state.value.mints.isEmpty())
         assertTrue(walletStore.loadMints().isEmpty())
+    }
+
+    /** The restore turned out to be of the wallet already open, which stays as it is. */
+    @Test
+    fun `an operation held back by a restore of the same seed goes ahead`() = withWallet {
+        val held = HeldCall()
+        gateway.beforeSend = held::invoke
+        val send = screen.async { manager.sendTokens(100, null, null, MintUrl) }
+        held.awaitEntered()
+        val restore = screen.async { manager.initializeRestoredWallet(FakeWalletGateway.FixedMnemonic) }
+        settle()
+        val receive = screen.async { manager.receiveTokens("token") }
+        settle()
+        assertTrue(receive.isActive)
+        held.release()
+
+        withTimeout(WalletManagerHarness.TimeoutMs) {
+            send.await()
+            restore.await()
+            assertEquals(25L, receive.await())
+        }
+        // 500, less 100 and a fee of 1, plus the 25 received.
+        awaitState { balance == 424L }
     }
 
     @Test
@@ -63,7 +86,7 @@ class WalletManagerBoundaryTest {
         held.awaitEntered()
 
         val deletion = screen.async { manager.deleteWallet() }
-        kotlinx.coroutines.delay(50)
+        settle()
         held.release()
 
         withTimeout(WalletManagerHarness.TimeoutMs) {

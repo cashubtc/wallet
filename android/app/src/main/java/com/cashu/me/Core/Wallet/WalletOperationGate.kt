@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,12 +13,13 @@ import kotlinx.coroutines.flow.update
  *
  * An operation outlives the screen that asked for it, so deleting or replacing
  * the wallet cannot rely on that screen being gone. It closes the gate, waits
- * for the operations already running, and lets the ones that arrive meanwhile
- * in when it is done. Unlike iOS `WalletOperationCoordinator` this does not
+ * for the operations already running, and holds back the ones that arrive
+ * meanwhile. Those never start if the wallet they were meant for is gone by
+ * then. Unlike iOS `WalletOperationCoordinator` this does not
  * serialize operations with each other; the gateway does that per call.
  */
 internal class WalletOperationGate {
-    private data class State(val running: Int = 0, val closed: Boolean = false)
+    private data class State(val running: Int = 0, val closed: Boolean = false, val wallet: Int = 0)
 
     private val state = MutableStateFlow(State())
 
@@ -26,14 +28,23 @@ internal class WalletOperationGate {
 
     /** Every successful [enter] is matched by one [leave]. A cancelled caller never enters. */
     suspend fun enter() {
+        val wallet = state.value.wallet
         while (true) {
             currentCoroutineContext().ensureActive()
-            val open = state.first { !it.closed }
-            if (state.compareAndSet(open, open.copy(running = open.running + 1))) return
+            val now = state.first { !it.closed || it.wallet != wallet }
+            if (now.wallet != wallet) throw WalletReplaced()
+            if (state.compareAndSet(now, now.copy(running = now.running + 1))) return
         }
     }
 
     fun leave() = state.update { it.copy(running = it.running - 1) }
+
+    /**
+     * Called by a boundary once it is certain that the wallet goes away. A
+     * boundary that leaves the wallet alone does not, and the operations it
+     * held back then go ahead.
+     */
+    fun retireWallet() = state.update { it.copy(wallet = it.wallet + 1) }
 
     /** Runs [boundary] with no operation inside the gate. One boundary at a time. */
     suspend fun <T> whileIdle(boundary: suspend () -> T): T {
@@ -51,6 +62,13 @@ internal class WalletOperationGate {
 internal object OwnedWalletOperation : CoroutineContext.Element, CoroutineContext.Key<OwnedWalletOperation> {
     override val key: CoroutineContext.Key<*> get() = this
 }
+
+/**
+ * The operation was held back by a boundary, and its wallet is gone. A
+ * cancellation, because whoever asked was part of that wallet's screens and
+ * has nothing left to show.
+ */
+internal class WalletReplaced : CancellationException("The wallet this was meant for was deleted or replaced.")
 
 /** A payment was asked for while an earlier one, possibly from a closed screen, is still running. */
 internal class PaymentInProgress : Exception(

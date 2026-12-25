@@ -41,6 +41,26 @@ class WalletOperationGateTest {
     }
 
     @Test
+    fun `an operation held back for a wallet that goes away never starts`() = runBlocking {
+        val replacing = CompletableDeferred<Unit>()
+        val boundary = launch(start = CoroutineStart.UNDISPATCHED) {
+            gate.whileIdle {
+                replacing.await()
+                gate.retireWallet()
+            }
+        }
+        val late = async(start = CoroutineStart.UNDISPATCHED) { runCatching { gate.enter() }.exceptionOrNull() }
+        replacing.complete(Unit)
+        boundary.join()
+
+        assertTrue(late.await() is WalletReplaced)
+        // The wallet that follows is used as usual.
+        gate.enter()
+        gate.leave()
+        gate.whileIdle { }
+    }
+
+    @Test
     fun `a failed or cancelled boundary opens the gate again`() = runBlocking {
         runCatching { gate.whileIdle { error("not deleted") } }
         assertFalse(gate.isClosed)
