@@ -2,6 +2,8 @@ import SwiftUI
 
 struct HistoryView: View {
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
+    @Environment(WalletHistory.self) private var walletHistory
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var requestStore = CashuRequestStore.shared
@@ -90,7 +92,7 @@ struct HistoryView: View {
                     // fresh wallet on a blank screen.
                     if Self.showsEmptyState(
                         didInitialLoad: didInitialLoad,
-                        hasLoadedTransactions: walletManager.hasLoadedTransactions
+                        hasLoadedTransactions: walletHistory.hasLoaded
                     ) {
                         ScrollView {
                             emptyStateView
@@ -416,7 +418,7 @@ struct HistoryView: View {
     /// Identity and order of everything the wallet put on the timeline,
     /// before filter and search.
     private var timelineKey: [String] {
-        walletManager.transactions.map(\.id)
+        walletHistory.transactions.map(\.id)
             + requestStore.requests.map { "\($0.id)/\($0.receivedPayments.count)" }
     }
 
@@ -432,7 +434,7 @@ struct HistoryView: View {
     private var receivedTotalByRequestID: [String: UInt64] {
         Self.receivedTotalsByRequestID(
             requests: requestStore.requests,
-            transactions: walletManager.transactions
+            transactions: walletHistory.transactions
         )
     }
 
@@ -469,13 +471,13 @@ struct HistoryView: View {
 
     private func filteredItems(receivedTotals: [String: UInt64]) -> [HistoryItem] {
         let claimed = requestClaimedTxIds
-        let txItems: [HistoryItem] = walletManager.transactions
+        let txItems: [HistoryItem] = walletHistory.transactions
             .filter { !claimed.contains($0.id) }
             .filter { matchesFilter(transaction: $0) }
             .map(HistoryItem.transaction)
 
         let transactionDates = Dictionary(
-            walletManager.transactions.map { ($0.id, $0.date) },
+            walletHistory.transactions.map { ($0.id, $0.date) },
             uniquingKeysWith: { first, _ in first }
         )
         let reqItems: [HistoryItem] = requestStore.requests
@@ -508,7 +510,7 @@ struct HistoryView: View {
     private func matchesSearch(_ item: HistoryItem, receivedTotals: [String: UInt64]) -> Bool {
         switch item {
         case .transaction(let tx):
-            return HistorySearch.matches(query: searchText, transaction: tx, mints: walletManager.mints)
+            return HistorySearch.matches(query: searchText, transaction: tx, mints: walletMints.all)
         case .request(let req, _):
             return HistorySearch.matches(
                 query: searchText,
@@ -674,7 +676,7 @@ struct HistoryView: View {
     private func transactionRow(transaction: WalletTransaction) -> some View {
         TransactionRowView(
             transaction: transaction,
-            mints: walletManager.mints,
+            mints: walletMints.all,
             horizontalPadding: rowHorizontalPadding,
             verticalPadding: rowVerticalPadding,
             accessibilityHint: transaction.isPendingReceiveToken ? "Opens receive review" : "Opens transaction details"

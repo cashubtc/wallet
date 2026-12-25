@@ -4,6 +4,8 @@ struct TransactionDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
+    @Environment(WalletHistory.self) private var walletHistory
     /// Snapshot at open; [transaction] prefers the live wallet row so a
     /// successful open-check can flip Pending → Completed without dismissing.
     private let seed: WalletTransaction
@@ -29,7 +31,7 @@ struct TransactionDetailView: View {
     /// After a mint, CDK replaces the pending quote-id row with a new transaction
     /// id that still carries `quoteId` — follow that so status flips in place.
     private var transaction: WalletTransaction {
-        walletManager.transactions.liveDetail(
+        walletHistory.transactions.liveDetail(
             openId: seed.id,
             openQuoteId: seed.quoteId ?? seed.id
         ) ?? seed
@@ -101,7 +103,7 @@ struct TransactionDetailView: View {
     /// as `ReceiveLightningView` instead (see `ActivityReceipt`).
     var body: some View {
         ActivityDetailPage(
-            title: transaction.displayTitle(mints: walletManager.mints),
+            title: transaction.displayTitle(mints: walletMints.all),
             onShare: showsQR ? { showShareSheet = true } : nil
         ) {
             // The QR keeps its full size, even beside a description; the
@@ -303,7 +305,7 @@ struct TransactionDetailView: View {
     private var requiredConfirmations: Int? {
         guard let mintUrl = transaction.mintUrl else { return nil }
         let normalized = MintURLIdentity.normalized(mintUrl)
-        return walletManager.mints.first { MintURLIdentity.normalized($0.url) == normalized }?
+        return walletMints.all.first { MintURLIdentity.normalized($0.url) == normalized }?
             .onchainMintConfirmations
     }
 
@@ -363,7 +365,7 @@ struct TransactionDetailView: View {
 
     private var pendingReceive: PendingReceiveToken? {
         guard transaction.isPendingReceiveToken, transaction.status == .pending else { return nil }
-        return walletManager.pendingReceiveTokens.first { $0.tokenId == transaction.id }
+        return walletHistory.pendingReceiveTokens.first { $0.tokenId == transaction.id }
     }
 
     /// The hero above the amount. An actionable request shows its QR; otherwise a
@@ -449,13 +451,13 @@ struct TransactionDetailView: View {
         if let transfer = transaction.transfer {
             // Both ends are the user's own mints; the Lightning payment between
             // them is plumbing, so its proof is not shown.
-            rows.append(("From", MintInfo.displayName(for: transfer.sourceMintURL, in: walletManager.mints), nil))
-            rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletManager.mints), nil))
+            rows.append(("From", MintInfo.displayName(for: transfer.sourceMintURL, in: walletMints.all), nil))
+            rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletMints.all), nil))
             return rows
         }
         if transaction.kind == .onchain {
             if let mintUrl = transaction.mintUrl {
-                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletManager.mints), nil))
+                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletMints.all), nil))
             }
             // Address/txid are reference blobs — show the decoder's standard
             // 8…6 short form; tap-to-copy carries the full value.
@@ -467,7 +469,7 @@ struct TransactionDetailView: View {
             }
         } else {
             if let mintUrl = transaction.mintUrl {
-                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletManager.mints), nil))
+                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletMints.all), nil))
             }
             if let hash = transaction.descriptionHash {
                 rows.append(("Hash", PaymentRequestDecoder.middleTruncated(hash), hash))
