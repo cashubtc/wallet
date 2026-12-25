@@ -281,7 +281,7 @@ extension WalletManager {
                 // its durable journal blocking the next wallet installation.
                 try await deleteWallet()
             } catch {
-                errorMessage = error.userFacingWalletMessage
+                startupFailureMessage = error.userFacingWalletMessage
                 isInitialized = true
                 isRuntimeReady = false
                 return
@@ -350,6 +350,7 @@ extension WalletManager {
             )
         }
 
+        startupFailureMessage = nil
         var publishedCachedWallet = false
         do {
             try await recoverWalletReplacement()
@@ -445,7 +446,7 @@ extension WalletManager {
             SentryService.capture(error)
             isInitialized = true
             isRuntimeReady = false
-            errorMessage = error.localizedDescription
+            startupFailureMessage = error.localizedDescription
             // A runtime-open failure must not hide already-published balances
             // and history or incorrectly send an existing wallet to onboarding.
             needsOnboarding = WalletStartupPolicy.needsOnboardingAfterRuntimeFailure(
@@ -501,9 +502,6 @@ extension WalletManager {
 
     /// Create a new wallet with a fresh mnemonic
     func createNewWallet() async throws {
-        isLoading = true
-        defer { isLoading = false }
-
         let newMnemonic = try generateMnemonic()
         try await installCleanWallet(mnemonic: newMnemonic)
         SentryService.breadcrumb("Wallet created", category: "wallet.lifecycle")
@@ -513,9 +511,6 @@ extension WalletManager {
     /// After calling this, use restoreFromMint() to recover proofs via NUT-09,
     /// then call completeRestore() to finish onboarding.
     func initializeRestoredWallet(mnemonic: String) async throws {
-        isLoading = true
-        defer { isLoading = false }
-
         let normalizedMnemonic = normalizeMnemonic(mnemonic)
         guard validateMnemonic(normalizedMnemonic) else {
             throw WalletError.invalidMnemonic
@@ -579,9 +574,8 @@ extension WalletManager {
     }
 
     /// Restore wallet from mnemonic - Phase 3: Complete restore and dismiss onboarding
-    @discardableResult
-    func completeRestore() async -> Bool {
-        errorMessage = nil
+    func completeRestore() async throws {
+        startupFailureMessage = nil
         do {
             try await operationCoordinator.perform(kind: .recovery, priority: .recovery) {
                 let replacement = DurableWalletReplacement(storage: keychainService, urls: try walletDatabaseBoundaryURLs())
@@ -590,14 +584,12 @@ extension WalletManager {
                 completeOnboarding()
             }
         } catch {
-            errorMessage = "Couldn't finish restore. Your recovered wallet is still available. Try again."
-            return false
+            throw WalletError.restoreNotFinished
         }
         // Refresh the Nostr backup only if there are no unresolved iCloud mints.
         // (Must not run earlier: publishing while the repository is still empty
         // would replace the addressable backup event with an empty list.)
         Task { await NostrMintBackupService.shared.backupCurrentMintsIfEnabled() }
-        return true
     }
 
     func completeOnboarding() {
@@ -619,8 +611,6 @@ extension WalletManager {
     }
 
     func deleteWallet() async throws {
-        isLoading = true
-        defer { isLoading = false }
         try lightningService.requireNoActiveMeltSettlement()
 
         // Stop accepting listener work and let an already-started token receive
@@ -929,12 +919,11 @@ extension WalletManager {
         balancesByUnit = [:]
         pendingBalance = 0
         activeUnit = "sat"
-        errorMessage = nil
+        startupFailureMessage = nil
         npcQuotesInFlight.removeAll()
         processedQuotes.removeAll()
         mintService.clearState()
         transactionService.clearState()
-        tokenService.clearState()
         lightningService.clearState()
     }
 

@@ -82,18 +82,6 @@ final class TokenServiceTests: XCTestCase {
         XCTAssertFalse(result)
     }
 
-    // MARK: - isLoading state
-
-    func testIsLoadingFalseInitially() {
-        XCTAssertFalse(service.isLoading)
-    }
-
-    func testClearStateResetsLoading() {
-        service.isLoading = true
-        service.clearState()
-        XCTAssertFalse(service.isLoading, "clearState must reset isLoading to false")
-    }
-
     // MARK: - P2PK pubkey validation (normalizedP2PKPubkey)
     //
     // Tested directly: `sendTokens` only reaches this validator after the
