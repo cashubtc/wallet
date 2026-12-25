@@ -42,7 +42,7 @@ enum class PaymentMethodKind {
 
     /**
      * One-line descriptor shown beneath [friendlyTitle] in the receive method
-     * picker. iOS parity with PaymentMethodKind.friendlyDescriptor.
+     * picker. iOS parity with ReceiveMethodOption.friendlyDescriptor.
      */
     val friendlyDescriptor: String
         get() = when (this) {

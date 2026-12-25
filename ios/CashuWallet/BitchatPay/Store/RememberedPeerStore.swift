@@ -11,13 +11,6 @@ struct RememberedBitchatPeer: Codable, Equatable, Identifiable, Sendable {
 
     var id: String { noisePublicKeyHex }
 
-    var peerId: String {
-        if let key = BitchatHex.decode(noisePublicKeyHex), key.count == 32 {
-            return BitchatIdentity.derivePeerId(key)
-        }
-        return String(noisePublicKeyHex.prefix(16))
-    }
-
     var shortFingerprint: String {
         BitchatIdentity.formatShortFingerprint(noisePublicKeyHex)
     }
