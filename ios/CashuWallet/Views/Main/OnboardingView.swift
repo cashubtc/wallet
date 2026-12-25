@@ -527,10 +527,8 @@ struct OnboardingView: View {
         case .restoreMints:
             return OnboardingChassisModel(
                 primary: OnboardingChassisAction(
-                    label: restore.mintsToRestore.isEmpty
-                        ? "Restore"
-                        : "Restore from \(restore.mintsToRestore.count) mint\(restore.mintsToRestore.count == 1 ? "" : "s")",
-                    isDisabled: restore.mintsToRestore.isEmpty,
+                    label: restore.restoreButtonTitle,
+                    isDisabled: !restore.canRestore,
                     // Stable handle for the label, which is the only readout of
                     // how many mints got staged.
                     accessibilityIdentifier: "onboarding-restore-mints",
@@ -543,7 +541,7 @@ struct OnboardingView: View {
             return OnboardingChassisModel(
                 primary: OnboardingChassisAction(
                     label: "Continue",
-                    isDisabled: !restoreAllSettled,
+                    isDisabled: !restore.allSettled,
                     action: finishRestore
                 )
             )
@@ -579,7 +577,7 @@ struct OnboardingView: View {
                 return OnboardingChassisModel(
                     primary: OnboardingChassisAction(
                         label: "Open Wallet",
-                        isDisabled: isCompleting,
+                        isDisabled: isCompleting || restore.scanningBitcoin,
                         action: openRestoredWallet
                     ),
                     contentOpacity: isCompleting ? 0 : 1
@@ -1014,6 +1012,25 @@ struct OnboardingView: View {
                 // title to 56 pt.
                 .padding(.horizontal, OnboardingMetrics.gutter)
 
+            if restore.includeBitcoin {
+                BitcoinSyncStatus().padding(.horizontal)
+            } else {
+                VStack(spacing: 4) {
+                    Button("Restore Bitcoin · \(walletManager.bitcoinChain.label)") {
+                        restore.includeBitcoin = true
+                        restore.scanningBitcoin = true
+                        Task {
+                            await walletManager.restoreBitcoinWallet(server: walletManager.bitcoinPreferences.server)
+                            restore.scanningBitcoin = false
+                        }
+                    }
+                    Text("Scanning lets \(walletManager.bitcoinPreferences.server) link your wallet addresses.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal)
+            }
+
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 56))
                 .foregroundStyle(.green)
@@ -1042,6 +1059,7 @@ struct OnboardingView: View {
         Task { @MainActor in
             do {
                 try await walletManager.restoreFromICloudBackup()
+                restore.includeBitcoin = false
                 withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(response: 0.45, dampingFraction: 0.85)) {
                     iCloudRestorePhase = .success
                 }
@@ -1729,6 +1747,9 @@ struct OnboardingView: View {
                 .accessibilityHint("Checks your relays for a backup of your mint list")
                 .padding(.horizontal)
 
+                BitcoinRestoreOption(restore: $restore)
+                    .padding(.horizontal)
+
                 // Staged mints — the list that gets restored. Each shows its host.
                 if !restore.mintsToRestore.isEmpty {
                     VStack(spacing: 0) {
@@ -1737,7 +1758,7 @@ struct OnboardingView: View {
                         }
                     }
                     .padding(.horizontal)
-                } else {
+                } else if !restore.includeBitcoin {
                     // The list is empty far more often than not, and the
                     // disabled primary never says why. This is the only place
                     // that explains the wait and the way out.
@@ -1859,19 +1880,7 @@ struct OnboardingView: View {
     // MARK: - Restore Progress / Results (forward-only)
 
     private var restoreTotalRecovered: UInt64 {
-        restore.restorePhases.values.reduce(UInt64(0)) { acc, phase in
-            if case .recovered(let result) = phase { return acc + result.unspent }
-            return acc
-        }
-    }
-
-    private var restoreAllSettled: Bool {
-        restore.restorePhases.values.allSatisfy { phase in
-            switch phase {
-            case .recovered, .failed: return true
-            case .pending, .restoring: return false
-            }
-        }
+        restore.recoveredTotal(confirmedBitcoin: walletManager.bitcoinSnapshot?.confirmed)
     }
 
     /// First mint currently restoring — used to keep it scrolled into view.
@@ -1883,7 +1892,8 @@ struct OnboardingView: View {
     }
 
     private var restoreSubhead: String {
-        if !restoreAllSettled { return "Checking your mints…" }
+        if let status = restore.bitcoinStatus(error: walletManager.bitcoinSyncError) { return status }
+        if !restore.allSettled { return "Checking your mints…" }
         if restoreTotalRecovered > 0 { return "Here's what we restored." }
         // Zero back is the outcome the user fears most. Name the one cause
         // they can still act on instead of leaving them to guess.
@@ -1926,6 +1936,7 @@ struct OnboardingView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
+                        if restore.includeBitcoin { BitcoinSyncStatus() }
                         ForEach(restore.restoringMints, id: \.self) { url in
                             restoreProgressRow(url: url, phase: restore.restorePhases[url] ?? .pending)
                                 .id(url)
@@ -1954,7 +1965,7 @@ struct OnboardingView: View {
         }
         .padding(.top, 8)
         .animation(CashuMotion.settle, value: restoreTotalRecovered)
-        .animation(CashuMotion.settle, value: restoreAllSettled)
+        .animation(CashuMotion.settle, value: restore.allSettled)
         .onAppear {
             triggerEntrance { restoreProgressAppeared = true }
         }
@@ -2017,6 +2028,7 @@ struct OnboardingView: View {
         Task {
             do {
                 try await walletManager.initializeRestoredWallet(mnemonic: cleanedMnemonic)
+                restore.bitcoinServer = walletManager.bitcoinPreferences.server
                 advance(to: .restoreMints)
             } catch {
                 errorMessage = "Couldn't restore the wallet. \(error.userFacingWalletMessage)"
@@ -2172,6 +2184,7 @@ struct OnboardingView: View {
     /// runs the recovery and shows per-mint progress + results.
     private func startRestoreFlow() {
         mintFieldFocused = false
+        restore.scanningBitcoin = restore.includeBitcoin
         restore.restoringMints = restore.mintsToRestore
         restore.restorePhases = Dictionary(uniqueKeysWithValues: restore.mintsToRestore.map { ($0, .pending) })
         advance(to: .restoreProgress)
@@ -2179,6 +2192,12 @@ struct OnboardingView: View {
     }
 
     private func runRestore() {
+        if restore.scanningBitcoin {
+            Task {
+                await walletManager.restoreBitcoinWallet(server: restore.bitcoinServer)
+                restore.scanningBitcoin = false
+            }
+        }
         Task { @MainActor in
             for url in restore.restoringMints {
                 if case .recovered = restore.restorePhases[url] { continue }   // keep successes on retry-all

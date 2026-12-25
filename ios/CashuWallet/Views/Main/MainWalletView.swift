@@ -79,11 +79,15 @@ struct MainWalletView: View {
     /// Balances as home shows them: held while something covers home, then
     /// moved in the same beat as the rows.
     private var shownBalancesByUnit: [String: UInt64] {
-        arrival.shown?.balancesByUnit ?? walletManager.balancesByUnit
+        arrival.shown?.balancesByUnit ?? availableBalancesByUnit
     }
 
     private var shownSatBalance: UInt64 {
-        arrival.shown?.satBalance ?? walletManager.balance
+        arrival.shown?.satBalance ?? availableBalancesByUnit["sat"] ?? walletManager.balance
+    }
+
+    private var availableBalancesByUnit: [String: UInt64] {
+        walletManager.bitcoinSnapshot?.addingConfirmed(to: walletManager.balancesByUnit) ?? walletManager.balancesByUnit
     }
 
     /// Units the home hero can page through: sat, then each held non-sat unit.
@@ -121,8 +125,10 @@ struct MainWalletView: View {
             // run on under the tab bar, which fades them itself (as History's).
             .scrollEdgeFade(top: topInsetHeight, underTabBar: true)
             .refreshable {
+                async let bitcoinSync: Void = walletManager.syncBitcoinWallet()
                 await walletManager.syncPendingMintQuotes(force: true)
                 await walletManager.checkAllPendingTokens()
+                await bitcoinSync
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 fixedTopSection
@@ -427,6 +433,18 @@ struct MainWalletView: View {
                     .minimumScaleFactor(0.5)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
+            } else if walletManager.bitcoinSyncError != nil {
+                Text("Bitcoin balance may be out of date")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if !settings.hideBalances, let pending = walletManager.bitcoinSnapshot?.pending, pending > 0 {
+                Text("\(pending.formatted()) sats pending")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            } else if !settings.hideBalances, walletManager.showEcashReminder {
+                Text("Ecash above your reminder limit")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             } else if !settings.hideBalances, let secondary = display.secondary {
                 // At the accessibility sizes a long fiat figure (won, forint)
                 // outruns the line and was cut mid-number; there it scales
@@ -526,53 +544,54 @@ struct MainWalletView: View {
         AccessibilityNotification.Announcement(announcement).post()
     }
 
-    // MARK: - Action Buttons (Receive + Send)
+    // MARK: - Action Buttons
 
-    /// Scan moved to the toolbar; the action row is a two-button pair.
-    /// On iOS 26 these use Apple's native neutral Liquid Glass button style
-    /// (`.buttonStyle(.glass)`), wrapped in a `GlassEffectContainer` so the two
-    /// adjacent capsules sample light consistently. The native style owns its own
-    /// interactive press/morph, so a single gesture drives each button. iOS 18–25
-    /// falls back to the in-house `glassButton()` capsule.
     @ViewBuilder
     private var actionButtons: some View {
         if #available(iOS 26, *) {
-            GlassEffectContainer(spacing: 12) {
-                // At accessibility sizes a half-width button cannot hold its
-                // word and breaks it across lines, so the pair stacks, as the
-                // app's other button pairs do.
-                actionStack {
-                    actionButton(
-                        "Receive",
-                        identifier: "wallet-action-receive",
-                        hint: HomeActionAccessibility.receiveHint
-                    ) { navigationManager.openFromHome(.receive) }
-
-                    actionButton(
-                        "Send",
-                        identifier: "wallet-action-send",
-                        hint: HomeActionAccessibility.sendHint
-                    ) { navigationManager.openFromHome(.send(prefill: nil)) }
-                }
-            }
-            .disabled(!walletManager.isRuntimeReady)
+            GlassEffectContainer(spacing: 12) { actionColumns }
+                .disabled(!walletManager.isRuntimeReady)
         } else {
-            actionStack {
-                Button { navigationManager.openFromHome(.receive) } label: {
-                    Text("Receive")
-                }
-                .glassButton()
-                .accessibilityIdentifier("wallet-action-receive")
-                .accessibilityHint(HomeActionAccessibility.receiveHint)
+            actionColumns
+                .disabled(!walletManager.isRuntimeReady)
+        }
+    }
 
-                Button { navigationManager.openFromHome(.send(prefill: nil)) } label: {
-                    Text("Send")
+    private var actionColumns: some View {
+        actionStack {
+            if walletManager.canReceiveBitcoin, (walletManager.bitcoinSnapshot?.confirmed ?? 0) > 0 {
+                VStack(spacing: 12) {
+                    receiveButton
+                    actionButton("Move to ecash", identifier: "wallet-action-move-to-ecash", hint: "Move Bitcoin to a mint as ecash") {
+                        navigationManager.openFromHome(.moveBitcoinToEcash(mintURL: nil, amount: nil))
+                    }
                 }
-                .glassButton()
-                .accessibilityIdentifier("wallet-action-send")
-                .accessibilityHint(HomeActionAccessibility.sendHint)
+            } else {
+                receiveButton
             }
-            .disabled(!walletManager.isRuntimeReady)
+
+            if walletManager.canReceiveBitcoin, !walletManager.bitcoinPayoutMints.isEmpty {
+                VStack(spacing: 12) {
+                    sendButton
+                    actionButton("Move to Bitcoin", identifier: "wallet-action-move-to-bitcoin", hint: "Move mint ecash to your Bitcoin wallet") {
+                        navigationManager.openFromHome(.moveEcashToBitcoin)
+                    }
+                }
+            } else {
+                sendButton
+            }
+        }
+    }
+
+    private var receiveButton: some View {
+        actionButton("Receive", identifier: "wallet-action-receive", hint: HomeActionAccessibility.receiveHint) {
+            navigationManager.openFromHome(.receive)
+        }
+    }
+
+    private var sendButton: some View {
+        actionButton("Send", identifier: "wallet-action-send", hint: HomeActionAccessibility.sendHint) {
+            navigationManager.openFromHome(.send(prefill: nil))
         }
     }
 
@@ -581,28 +600,32 @@ struct MainWalletView: View {
         if typeSize.isAccessibilitySize {
             VStack(spacing: 12, content: content)
         } else {
-            HStack(spacing: 12, content: content)
+            HStack(alignment: .top, spacing: 12, content: content)
         }
     }
 
-    /// A single home action button rendered with Apple's native neutral
-    /// Liquid Glass style, sized to fill half the action row.
-    @available(iOS 26, *)
     private func actionButton(
         _ title: String,
         identifier: String,
         hint: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+        Group {
+            if #available(iOS 26, *) {
+                Button(action: action) {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .buttonBorderShape(.capsule)
+            } else {
+                Button(action: action) { Text(title) }
+                    .glassButton()
+            }
         }
-        .buttonStyle(.glass)
-        .controlSize(.large)
-        .buttonBorderShape(.capsule)
         .accessibilityIdentifier(identifier)
         .accessibilityHint(hint)
     }
@@ -732,11 +755,12 @@ struct MainWalletView: View {
     }
 
     private var liveState: LiveHomeState {
-        LiveHomeState(
+        let balances = availableBalancesByUnit
+        return LiveHomeState(
             snapshot: HomeSnapshot(
                 rows: liveRecentItems.map { .init(id: $0.id, isIncoming: $0.type == .incoming) },
-                balancesByUnit: walletManager.balancesByUnit,
-                satBalance: walletManager.balance
+                balancesByUnit: balances,
+                satBalance: balances["sat"] ?? walletManager.balance
             ),
             loaded: walletManager.hasLoadedTransactions
         )
@@ -845,6 +869,9 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                 },
                 onReceiveLightning: {
                     navigationManager.activeWalletSheet = .receiveLightning
+                },
+                onReceiveBitcoin: {
+                    navigationManager.activeWalletSheet = .receiveBitcoin
                 }
             )
             .environmentObject(walletManager)
@@ -856,20 +883,28 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                 autoAdvanceInitialDestination: false
             )
         case .sendAmount(let destination, let explanation):
-            unifiedSendSheet(
-                initialAmountDestination: destination,
-                initialRouteExplanation: explanation,
-                onEditDestination: {
-                    navigationManager.present(
-                        .sheet(.sendEdit(prefill: destination.rawInput))
-                    )
-                },
-                onTransferToMint: { mintURL, destination in
-                    navigationManager.present(
-                        .sheet(.mintTransfer(openedFromMintURL: mintURL, pendingPayment: destination))
-                    )
+            if case let .melt(request, .onchain, decoded) = destination {
+                let normalized = SendAmountDestination.melt(
+                    request: PaymentRequestParser.normalizeBitcoinRequest(request), mode: .onchain, decoded: decoded
+                )
+                if walletManager.canReceiveBitcoin {
+                    BitcoinSendView(
+                        request: request,
+                        offersMint: walletManager.mints.contains { $0.canMelt(.onchain) },
+                        onClose: { navigationManager.activeWalletSheet = nil },
+                        onViewHistory: viewHistoryFromSheet
+                    ) { amount in
+                        routedSendSheet(normalized, explanation: explanation, amount: amount)
+                    }
+                    .environmentObject(walletManager)
+                    .presentationDetents([.large])
+                } else {
+                    let amount = (try? BitcoinWallet.PaymentRequest(request))?.amount
+                    routedSendSheet(normalized, explanation: explanation, amount: amount)
                 }
-            )
+            } else {
+                routedSendSheet(destination, explanation: explanation)
+            }
         case .mintTransfer(let openedFromMintURL, let pendingPayment):
             // Handed off from Send's can't-pay face; Pay invoice hands back
             // to Send's payment sheet the same way.
@@ -885,7 +920,8 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             CashuPaymentRequestPayView(
                 request: summary,
                 onComplete: { navigationManager.activeWalletSheet = nil },
-                onViewHistory: viewHistoryFromSheet
+                onViewHistory: viewHistoryFromSheet,
+                onBitcoinTopUp: openBitcoinTopUp
             )
             .environmentObject(walletManager)
             .presentationDetents([.large])
@@ -906,7 +942,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         case .sendEcash:
             // Swapped into the sheet from Send's method row, so there is no
             // stack to pop: X and swipe-down both abandon to the wallet.
-            SendView()
+            SendView(onBitcoinTopUp: openBitcoinTopUp)
                 .environmentObject(walletManager)
                 .presentationDetents([.large])
         case .nearbyPay:
@@ -919,6 +955,27 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             // The request owns its compact detent; amount entry remains large.
             ReceiveLightningView()
                 .environmentObject(walletManager)
+        case .receiveBitcoin:
+            BitcoinReceiveView()
+                .environmentObject(walletManager)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .canvasSheetBackground()
+        case .moveBitcoinToEcash(let mintURL, let amount):
+            MoveBitcoinToEcashView(
+                mintURL: mintURL, amount: amount,
+                onClose: { navigationManager.activeWalletSheet = nil },
+                onViewHistory: viewHistoryFromSheet
+            )
+            .environmentObject(walletManager)
+            .presentationDetents([.large])
+        case .moveEcashToBitcoin:
+            MoveEcashToBitcoinView(
+                onClose: { navigationManager.activeWalletSheet = nil },
+                onViewHistory: viewHistoryFromSheet
+            )
+            .environmentObject(walletManager)
+            .presentationDetents([.large])
         case .connectMint:
             // Same surface the Send sheet shows when there are no mints — the
             // detents and canvas background live inside it.
@@ -939,6 +996,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
     private func unifiedSendSheet(
         initialDestination: String? = nil,
         initialAmountDestination: SendAmountDestination? = nil,
+        initialAmountSats: UInt64? = nil,
         initialRouteExplanation: CashuRequestRouteExplanation? = nil,
         autoAdvanceInitialDestination: Bool = true,
         onEditDestination: (() -> Void)? = nil,
@@ -947,6 +1005,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         UnifiedSendView(
             initialDestination: initialDestination,
             initialAmountDestination: initialAmountDestination,
+            initialAmountSats: initialAmountSats,
             autoAdvanceInitialDestination: autoAdvanceInitialDestination,
             onClose: { navigationManager.activeWalletSheet = nil },
             onReceive: { navigationManager.activeWalletSheet = .receive },
@@ -969,10 +1028,31 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             },
             onEditDestination: onEditDestination,
             onTransferToMint: onTransferToMint,
+            onBitcoinTopUp: openBitcoinTopUp,
             onViewHistory: viewHistoryFromSheet,
             initialRouteExplanation: initialRouteExplanation
         )
         .environmentObject(walletManager)
+    }
+
+    private func openBitcoinTopUp(mintURL: String, amount: UInt64?) {
+        navigationManager.present(.sheet(.moveBitcoinToEcash(mintURL: mintURL, amount: amount)))
+    }
+
+    private func routedSendSheet(
+        _ destination: SendAmountDestination,
+        explanation: CashuRequestRouteExplanation?,
+        amount: UInt64? = nil
+    ) -> some View {
+        unifiedSendSheet(
+            initialAmountDestination: destination,
+            initialAmountSats: amount,
+            initialRouteExplanation: explanation,
+            onEditDestination: { navigationManager.present(.sheet(.sendEdit(prefill: destination.rawInput))) },
+            onTransferToMint: { mintURL, destination in
+                navigationManager.present(.sheet(.mintTransfer(openedFromMintURL: mintURL, pendingPayment: destination)))
+            }
+        )
     }
 
     /// Close the payment sheet on the History tab, where a payment the mint

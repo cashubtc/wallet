@@ -377,6 +377,55 @@ final class WalletAuditRegressionTests: XCTestCase {
         XCTAssertEqual(quote.totalAmount, .max)
     }
 
+    func testPayoutReviewRetainsPreparationOwnerForForegroundRecovery() async throws {
+        let database = try WalletSqliteDatabase.newInMemory()
+        let wallet = try OnchainStatusWallet(database: database)
+        let repository = try OnchainStatusRepository(wallet: wallet, database: database)
+        let mint = MintInfo(url: "https://mint.example", name: "Test mint", isActive: true, balance: 10_100,
+                            supportedMeltMethods: [.onchain])
+        let service = LightningService(walletRepository: { repository }, walletDatabase: { database }, getActiveMint: { mint })
+        let owner = UUID().uuidString.lowercased()
+        let address = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"
+        let quote = MeltQuote(id: "onchain-melt", mintUrl: MintUrl(url: mint.url), amount: Amount(value: 1_000),
+                              unit: .sat, request: address, feeReserve: Amount(value: 2_065), state: .unpaid,
+                              expiry: 0, paymentProof: nil, estimatedBlocks: nil, feeIndex: 1, paymentMethod: .onchain,
+                              usedByOperation: owner, version: 0)
+        try await database.addMeltQuote(quote: quote)
+        do {
+            _ = try await service.reviewOnchainPayout(address: address, amount: 1_000, mint: mint)
+            XCTFail("Expected interrupted preparation")
+        } catch URLError.networkConnectionLost {}
+        XCTAssertTrue(service.abandonedReservationOwners.contains(owner))
+    }
+
+    func testOnchainMeltSelectsFirstAffordableFeeOption() async throws {
+        let database = try WalletSqliteDatabase.newInMemory()
+        let wallet = try OnchainStatusWallet(database: database)
+        let repository = try OnchainStatusRepository(wallet: wallet, database: database)
+        var mint = MintInfo(url: "https://mint.example", name: "Test mint", isActive: true, balance: 10_100,
+                            supportedMeltMethods: [.onchain])
+        let service = LightningService(walletRepository: { repository }, walletDatabase: { database }, getActiveMint: { mint })
+        let address = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"
+
+        let affordable = try await service.createOnchainMeltQuote(address: address, amount: 1_000, preferredMintURL: mint.url)
+        XCTAssertEqual(affordable.feeReserve, 2_065)
+        XCTAssertEqual(wallet.selectedMeltFeeIndex, 1)
+
+        mint.balance = 150_000
+        let preferred = try await service.createOnchainMeltQuote(address: address, amount: 1_000, preferredMintURL: mint.url)
+        XCTAssertEqual(preferred.feeReserve, 129_584)
+        XCTAssertEqual(wallet.selectedMeltFeeIndex, 0)
+
+        mint.balance = 1_000
+        do {
+            _ = try await service.createOnchainMeltQuote(address: address, amount: 1_000, preferredMintURL: mint.url)
+            XCTFail("Expected a shortfall for the quote and fee reserve")
+        } catch NFCPaymentError.insufficientBalance(let required, let available) {
+            XCTAssertEqual(required, 130_584)
+            XCTAssertEqual(available, 1_000)
+        }
+    }
+
     func testSeedOnlyAccountScansHistoricalOutputsBeforeNewIssuance() async throws {
         let mintURL = ProcessInfo.processInfo.environment["NUTSHELL_MINT_URL"] ?? "http://localhost:3338"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -827,11 +876,12 @@ final class WalletAuditRegressionTests: XCTestCase {
     }
 }
 
-/// Emulates CDK's persisted status result over its real SQLite backend.
+/// Emulates CDK's on-chain quotes and persisted status over its SQLite backend.
 private final class OnchainStatusWallet: Wallet, @unchecked Sendable {
     private let database: WalletSqliteDatabase
     private(set) var mintCalls = 0
     private(set) var restoreCalls = 0
+    private(set) var selectedMeltFeeIndex: UInt32?
     var failRestore = false
     var failStatus = false
 
@@ -846,6 +896,25 @@ private final class OnchainStatusWallet: Wallet, @unchecked Sendable {
     }
 
     required init(unsafeFromHandle handle: UInt64) { fatalError("Test double only") }
+
+    override func quoteOnchainMeltOptions(address: String, amount: Amount, maxFeeAmount: Amount?) async throws -> [MeltQuote] {
+        let fees: [UInt64] = [129_584, 2_065, 736]
+        return fees.enumerated().map { index, fee in
+            MeltQuote(id: "onchain-melt", mintUrl: nil, amount: amount, unit: .sat, request: address,
+                      feeReserve: Amount(value: fee), state: .unpaid, expiry: 0, paymentProof: nil,
+                      estimatedBlocks: nil, feeIndex: UInt32(index), paymentMethod: .onchain,
+                      usedByOperation: nil, version: 0)
+        }
+    }
+
+    override func prepareMelt(quoteId: String) async throws -> PreparedMelt {
+        throw URLError(.networkConnectionLost)
+    }
+
+    override func selectOnchainMeltQuote(quote: MeltQuote) async throws -> MeltQuote {
+        selectedMeltFeeIndex = quote.feeIndex
+        return quote
+    }
 
     override func restore() async throws -> Restored {
         restoreCalls += 1

@@ -22,6 +22,9 @@ enum WalletSheet: Identifiable {
     case sendEcash
     case nearbyPay
     case receiveLightning
+    case receiveBitcoin
+    case moveBitcoinToEcash(mintURL: String?, amount: UInt64?)
+    case moveEcashToBitcoin
     case connectMint
     case discoverMints
 
@@ -42,6 +45,9 @@ enum WalletSheet: Identifiable {
         case .sendEcash: return "sendEcash"
         case .nearbyPay: return "nearbyPay"
         case .receiveLightning: return "receiveLightning"
+        case .receiveBitcoin: return "receiveBitcoin"
+        case .moveBitcoinToEcash: return "moveBitcoinToEcash"
+        case .moveEcashToBitcoin: return "moveEcashToBitcoin"
         case .connectMint: return "connectMint"
         case .discoverMints: return "discoverMints"
         }
@@ -339,7 +345,7 @@ enum ScanRouter {
             return .send(.melt(request: request, mode: .lightning, decoded: decoded), explanation: nil)
         case .onchain:
             return .send(
-                .melt(request: PaymentRequestParser.normalizeBitcoinRequest(trimmed), mode: .onchain, decoded: decoded),
+                .melt(request: trimmed, mode: .onchain, decoded: decoded),
                 explanation: nil
             )
         case .lightningAddress:

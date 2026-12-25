@@ -250,6 +250,7 @@ extension WalletManager {
 
         guard let db else { return }
         let projection: StoredBalanceProjection
+        let payouts = await readBitcoinPayoutSettlements(database: db)
         do {
             let accounts = try await StoredWalletAccount.discover(database: db, repository: walletRepository)
                 .filter { account in mintUrls.contains { account.matches(mintURL: $0) } }
@@ -268,6 +269,33 @@ extension WalletManager {
         mintService.updateMintBalances(balancesByMintURL)
         balance = unitTotals["sat"] ?? 0
         balancesByUnit = unitTotals
+        if let payouts, !projection.failedAccounts.contains(where: { $0.unit == .sat }) {
+            // Publish the lower ecash balance and release payout outputs together.
+            bitcoinPayoutSettlements = payouts
+        }
         walletStore.saveBalancesByUnit(unitTotals)
+    }
+
+    private func readBitcoinPayoutSettlements(database: WalletSqliteDatabase) async -> [String: BitcoinWallet.PayoutSettlement]? {
+        guard canReceiveBitcoin else { return nil }
+        guard let attempts = try? await database.listTransactions(mintUrl: nil, direction: .outgoing, unit: .sat) else { return nil }
+        var settlements: [String: BitcoinWallet.PayoutSettlement] = [:]
+        for attempt in attempts where attempt.paymentMethod.flatMap(PaymentMethodKind.from) == .onchain {
+            guard let id = attempt.quoteId, settlements[id]?.status != .completed else { continue }
+            switch attempt.status {
+            case .completed:
+                settlements[id] = .init(status: .completed, proof: attempt.paymentProof, fee: attempt.fee.value)
+            case .failed:
+                settlements[id] = .init(status: .failed, proof: nil, fee: attempt.fee.value)
+            default:
+                break
+            }
+        }
+        for payout in rawBitcoinSnapshot?.payouts ?? [] where settlements[payout.quoteID] == nil {
+            if await lightningService.meltEndedUnpaid(quoteID: payout.quoteID) {
+                settlements[payout.quoteID] = .init(status: .failed, proof: nil, fee: 0)
+            }
+        }
+        return settlements
     }
 }

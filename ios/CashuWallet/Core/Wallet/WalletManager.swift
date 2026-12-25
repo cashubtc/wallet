@@ -21,6 +21,17 @@ class WalletManager: ObservableObject {
     /// `balance` mirrors `balancesByUnit["sat"]`.
     @Published var balancesByUnit: [String: UInt64] = [:]
 
+    @Published var rawBitcoinSnapshot: BitcoinWallet.Snapshot?
+    @Published var bitcoinPreferences: BitcoinWallet.Preferences
+    @Published var bitcoinSyncError: BitcoinWallet.SyncError?
+    var bitcoinPayoutSettlements: [String: BitcoinWallet.PayoutSettlement] = [:]
+    var bitcoinWallet: BitcoinWallet?
+    @Published var isSyncingBitcoin = false
+
+    var bitcoinSnapshot: BitcoinWallet.Snapshot? {
+        rawBitcoinSnapshot?.projectingPayouts(bitcoinPayoutSettlements, chain: bitcoinChain)
+    }
+
     /// True when the wallet holds spendable ecash in *any* unit (sat or
     /// otherwise). Send gates on this rather than `balance` (sats only) so a
     /// USD-only wallet isn't told it has "nothing to send".
@@ -126,7 +137,16 @@ class WalletManager: ObservableObject {
     
     /// All wallet transactions
     var transactions: [WalletTransaction] {
-        transactionService.transactions
+        guard let bitcoinSnapshot, !bitcoinSnapshot.transactions.isEmpty else {
+            return transactionService.transactions
+        }
+        let deposits = Set(bitcoinSnapshot.transactions.compactMap(\.bitcoinDepositQuoteID))
+        let payouts = Set(bitcoinSnapshot.payouts.map(\.quoteID))
+        let mintTransactions = transactionService.transactions.filter {
+            (!$0.isUnfundedAddress || !deposits.contains($0.quoteId ?? $0.id)) &&
+                !($0.type == .outgoing && $0.kind == .onchain && payouts.contains($0.quoteId ?? $0.id))
+        }
+        return (mintTransactions + bitcoinSnapshot.transactions).sorted { $0.date > $1.date }
     }
 
     /// False until the first transaction load, and again after a reset.
@@ -166,6 +186,7 @@ class WalletManager: ObservableObject {
     
     init(walletStore: WalletStore = WalletStore()) {
         self.walletStore = walletStore
+        bitcoinPreferences = walletStore.bitcoinPreferences
         processedQuotes = Set(walletStore.loadProcessedNPCQuotes())
         bindServiceChanges()
         configureNWCManager()

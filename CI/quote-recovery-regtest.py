@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local-only Bitcoin regtest fixture for native deposit recovery journeys.
+"""Local-only Bitcoin regtest fixture for native deposit and payout journeys.
 
 Requires a running Bitcoin regtest node and CDK mint with the BDK backend.
 Uses a fresh test mnemonic per quote; never use these wallets for real funds.
@@ -114,6 +114,7 @@ def main():
     parser.add_argument("--rpc-auth", default="regtest:local-recovery-only", help="Public regtest credentials only")
     parser.add_argument("--port", type=int, default=3340)
     parser.add_argument("--evidence-dir", required=True)
+    parser.add_argument("--with-esplora", action="store_true")
     args = parser.parse_args()
     for endpoint in (args.mint_url, args.bitcoin_rpc):
         parts = urllib.parse.urlparse(endpoint)
@@ -122,7 +123,74 @@ def main():
     fixture = Fixture(args)
 
     class Handler(BaseHTTPRequestHandler):
+        drop_payout_response = False
+        dropped_payouts = 0
+
+        def mint_request(self):
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length) if self.command == "POST" else None
+            headers = {key: self.headers[key] for key in ("Content-Type", "Prefer") if key in self.headers}
+            request = urllib.request.Request(args.mint_url + self.path, data=body, headers=headers)
+            try:
+                upstream = urllib.request.urlopen(request, timeout=15)
+            except urllib.error.HTTPError as error:
+                upstream = error
+            with upstream:
+                data = upstream.read()
+                if self.command == "POST" and self.path == "/v1/melt/quote/onchain" and upstream.status == 200:
+                    quote = json.loads(data)
+                    # The payout review must skip the first option when it exceeds the wallet's balance.
+                    quote["fee_options"].insert(0, {**quote["fee_options"][0], "fee_reserve": 500_000})
+                    data = json.dumps(quote).encode()
+                if (self.command == "POST" and self.path == "/v1/melt/onchain"
+                        and type(self).drop_payout_response and 200 <= upstream.status < 300):
+                    type(self).drop_payout_response = False
+                    type(self).dropped_payouts += 1
+                    self.close_connection = True
+                    return
+                self.send_response(upstream.status)
+                for key in ("Content-Type", "Preference-Applied"):
+                    if key in upstream.headers:
+                        self.send_header(key, upstream.headers[key])
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        def send_json(self, status, data):
+            payload = json.dumps(data).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self):
+            if args.with_esplora and self.path.startswith("/v1/"):
+                self.mint_request()
+                return
+            if args.with_esplora and self.path == "/drop-next-payout-response":
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                type(self).drop_payout_response = True
+                self.send_json(200, {"dropped": type(self).dropped_payouts})
+                return
+            if not args.with_esplora or self.path not in ("/fund", "/mine"):
+                self.send_error(404)
+                return
+            try:
+                if self.path == "/fund":
+                    address = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["address"]
+                    txid = fixture.rpc("sendtoaddress", [address, 0.00021], wallet=True)
+                    self.send_json(200, {"txid": txid})
+                else:
+                    blocks = fixture.rpc("generatetoaddress", [1, fixture.address])
+                    self.send_json(200, {"blocks": blocks})
+            except Exception as error:
+                self.send_json(500, {"error": str(error)})
+
         def do_GET(self):
+            if args.with_esplora and self.path.startswith("/v1/"):
+                self.mint_request()
+                return
             try:
                 if self.path == "/new":
                     data = fixture.create()
@@ -134,19 +202,15 @@ def main():
                     evidence["after_recovery"] = data
                     path.write_text(json.dumps(evidence, indent=2) + "\n")
                 elif self.path == "/health":
-                    data = {"chain": "regtest"}
+                    data = {"chain": "regtest", "bitcoin_wallet": args.with_esplora}
+                elif self.path == "/payout-responses" and args.with_esplora:
+                    data = {"dropped": type(self).dropped_payouts}
                 else:
                     self.send_error(404)
                     return
-                payload = json.dumps(data).encode()
-                self.send_response(200)
+                self.send_json(200, data)
             except Exception as error:
-                payload = json.dumps({"error": str(error)}).encode()
-                self.send_response(500)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+                self.send_json(500, {"error": str(error)})
 
     print(f"Regtest quote fixture listening on localhost:{args.port}", flush=True)
     server = HTTPServer(("127.0.0.1", args.port), Handler)
