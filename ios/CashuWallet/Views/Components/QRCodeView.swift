@@ -281,7 +281,7 @@ struct QRCodeView: View {
             return
         }
 
-        let disableAnimations = IntegrationTestConfig.shouldDisableAnimations
+        let disableAnimations = !AppRuntime.current.animationsEnabled
         let publish: @MainActor (String, QRSymbol?, Int) -> Void = { source, symbol, parts in
             self.totalParts = parts
             if let symbol {

@@ -154,11 +154,9 @@ struct OnboardingView: View {
         currentStep == .welcome || currentStep == .restoreMethod
     }
 
-    /// Deterministic-evidence hook: launching with
-    /// `ASCII_FIELD_STATIC_TIME=2.5` freezes the band at that moment (the
+    /// Deterministic-evidence hook: freezes the band at one moment (the
     /// docs/screenshots strips). Absent in normal launches.
-    private static let asciiFieldStaticTime: Double? =
-        ProcessInfo.processInfo.environment["ASCII_FIELD_STATIC_TIME"].flatMap(Double.init)
+    private static let asciiFieldStaticTime = AppRuntime.current.asciiFieldStaticTime
 
     /// The field layer, mounted once here at the root rather than inside
     /// the stages. Welcome and Restore Wallet are *adjacent* steps; mounted
@@ -265,7 +263,7 @@ struct OnboardingView: View {
             // still reads differently — terrain vs vault); UI-test and
             // static-evidence launches must never animate it.
             .transaction { t in
-                if reduceMotion || IntegrationTestConfig.shouldDisableAnimations
+                if reduceMotion || !AppRuntime.current.animationsEnabled
                     || Self.asciiFieldStaticTime != nil {
                     t.animation = nil
                 }
