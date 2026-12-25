@@ -52,8 +52,6 @@ struct NearbyRadarPlacement: Equatable, Sendable {
 enum NearbyPresentation {
     /// At or above this a receiver sits on the inner ring.
     static let strongRssiDbm = -65
-    /// Number of rings the radar draws.
-    static let ringCount = 2
     private static let minAngularGapDegrees: [Double] = [70, 42]
 
     static func isSat(_ unit: String) -> Bool {

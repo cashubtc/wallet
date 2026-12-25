@@ -546,19 +546,6 @@ enum AmountFormatter {
         }
     }
 
-    /// The big primary line for a typed string, formatted live in the entry
-    /// unit and partial-aware (a trailing separator and trailing zeros render
-    /// exactly as typed). Fiat reuses the locale's symbol position + separators.
-    @MainActor
-    static func entryPrimary(raw: String, unit: AmountDisplayPrimary, useBitcoinSymbol: Bool) -> String {
-        switch unit {
-        case .sats:
-            return sats(entryBaseUnits(raw: raw, decimals: 0), useBitcoinSymbol: useBitcoinSymbol)
-        case .fiat:
-            return wrapWithCurrencySymbol(partialFiatNumber(raw))
-        }
-    }
-
     /// The live entry hero, decomposed for typesetting.
     @MainActor
     static func entryPrimaryParts(
@@ -607,17 +594,6 @@ enum AmountFormatter {
         guard minorUnits.isFinite, minorUnits > 0, minorUnits < Double(UInt64.max) else { return "" }
         return entryString(baseUnits: UInt64(minorUnits), decimals: decimals)
     }
-
-    /// Wrap a partial numeric entry with the region's currency prefix/suffix.
-    @MainActor
-    private static func wrapWithCurrencySymbol(_ number: String) -> String {
-        formatterCache.wrapCurrency(
-            number,
-            currencyCode: PriceService.shared.currencyCode,
-            locale: .current,
-            fractionDigits: fiatDecimals(for: PriceService.shared.currencyCode)
-        )
-    }
 }
 
 /// Thread-safe cache of `NumberFormatter` instances keyed by currency code,
@@ -634,8 +610,6 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
     private struct CurrencyEntry {
         let fullFormatter: NumberFormatter
         let bareFormatter: NumberFormatter
-        let positivePrefix: String
-        let positiveSuffix: String
         let affix: AmountParts.Affix
     }
 
@@ -732,23 +706,6 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
         }
     }
 
-    func wrapCurrency(
-        _ number: String,
-        currencyCode: String,
-        locale: Locale,
-        fractionDigits: Int
-    ) -> String {
-        let key = CurrencyKey(
-            currencyCode: currencyCode.uppercased(),
-            localeIdentifier: locale.identifier,
-            fractionDigits: fractionDigits
-        )
-        return lock.withLock {
-            let entry = currencyEntry(for: key, locale: locale)
-            return entry.positivePrefix + number + entry.positiveSuffix
-        }
-    }
-
     private func currencyEntry(for key: CurrencyKey, locale: Locale) -> CurrencyEntry {
         if let cached = currencyEntries[key] {
             return cached
@@ -784,8 +741,6 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
         let entry = CurrencyEntry(
             fullFormatter: fullFormatter,
             bareFormatter: bareFormatter,
-            positivePrefix: positivePrefix,
-            positiveSuffix: positiveSuffix,
             affix: affix
         )
         currencyEntries[key] = entry

@@ -202,9 +202,6 @@ enum ReceiveMethodOption: Hashable, Identifiable, CaseIterable {
     /// reusable rows share BOLT12's `arrow.2.squarepath`.
     var navSymbol: String { method.navSymbol }
 
-    /// Verb-phrase CTA, reused on the amount screen for the fixed path.
-    var createActionTitle: String { method.createActionTitle }
-
     /// Ordered picker rows for a set of supported rails. BOLT12 surfaces a single
     /// amountless "Reusable invoice" row (the fixed-amount row was retired); every
     /// other rail contributes one row. Input order is preserved so it tracks

@@ -23,51 +23,19 @@ struct LightningRequestMetadata: Equatable, Sendable {
     let amountMsat: UInt64?
 }
 
-struct TokenPreview: Equatable, Sendable {
-    let amount: UInt64
-    let mintUrl: String
-    let p2pkPubkeys: [String]
-}
-
 /// Non-main CDK boundary for synchronous FFI helpers.
 ///
 /// CDK's wallet operations are mostly exposed as real async UniFFI futures, but
-/// parsing helpers like `decodeInvoice`, `decodePaymentRequest`, and
-/// `Token.decode` are synchronous. Keeping those behind this actor prevents
-/// SwiftUI body recomputation and input handling from doing FFI work on the main
-/// actor while still returning plain app values to views.
+/// parsing helpers like `decodeInvoice` are synchronous. Keeping them behind this
+/// actor prevents SwiftUI body recomputation and input handling from doing FFI
+/// work on the main actor while still returning plain app values to views.
 actor CdkRuntime {
     static let shared = CdkRuntime()
 
     private init() {}
 
-    func decodePaymentRequest(
-        _ raw: String,
-        includeCashuPaymentRequests: Bool = false,
-        preferCashuPaymentRequests: Bool = false
-    ) -> PaymentRequestDecodeResult {
-        PaymentRequestDecoder.decode(
-            raw,
-            includeCashuPaymentRequests: includeCashuPaymentRequests,
-            preferCashuPaymentRequests: preferCashuPaymentRequests
-        )
-    }
-
-    func normalizedLightningRequest(from raw: String) -> String? {
-        PaymentRequestDecoder.encodedLightningRequest(from: raw)
-    }
-
     func lightningMetadata(from raw: String) -> LightningRequestMetadata? {
         PaymentRequestDecoder.lightningMetadata(from: raw)
-    }
-
-    func tokenPreview(from tokenString: String) throws -> TokenPreview {
-        let token = try Token.decode(encodedToken: tokenString)
-        return TokenPreview(
-            amount: try token.value().value,
-            mintUrl: try token.mintUrl().url,
-            p2pkPubkeys: token.p2pkPubkeys()
-        )
     }
 }
 
@@ -145,11 +113,6 @@ enum AmountlessMeltBlock: Equatable {
     }
 }
 
-enum PaymentRequestMode: String, Equatable, Sendable {
-    case lightning
-    case onchain
-}
-
 struct DecodedInvoiceSnapshot: Equatable, Sendable {
     let paymentMethod: PaymentMethodKind
     let amountMsat: UInt64?
@@ -215,14 +178,6 @@ private final class DecodedInvoiceCache: @unchecked Sendable {
         }
     }
 
-    func reset() {
-        lock.withLock {
-            entries.removeAll()
-            insertionOrder.removeAll()
-            generation &+= 1
-        }
-    }
-
     func setDecoder(_ override: RawDecoder?) {
         lock.withLock {
             entries.removeAll()
@@ -253,17 +208,13 @@ private final class DecodedInvoiceCache: @unchecked Sendable {
 
 /// Centralized payment-request decoder. Wraps `PaymentRequestParser` +
 /// CashuDevKit's `decodeInvoice`, with a BOLT12 envelope/TLV fallback for
-/// valid amountless offers that CDK's stricter decoder rejects. The chip
-/// preview, recents tap, scan callback, and live decode feedback all share this
-/// single classification path.
+/// valid amountless offers that CDK's stricter decoder rejects. The recents tap,
+/// scan callback, and live decode feedback all share this single classification
+/// path.
 enum PaymentRequestDecoder {
     private static let invoiceCache = DecodedInvoiceCache(capacity: 256)
 
     static let invoiceCacheCapacity = 256
-
-    static func resetInvoiceCacheForTesting() {
-        invoiceCache.reset()
-    }
 
     static func setInvoiceDecoderForTesting(
         _ override: (@Sendable (String) -> DecodedInvoiceSnapshot?)?

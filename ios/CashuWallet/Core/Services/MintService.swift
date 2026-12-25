@@ -258,30 +258,6 @@ class MintService: ObservableObject {
         restoreActiveMint()
     }
 
-    /// Load mints from persistent storage and prepare matching wallet repository entries.
-    func loadMints() async {
-        loadCachedMints()
-        await prepareLoadedMintsInRepository()
-    }
-
-    /// Prepare wallet repository entries for the currently loaded mints.
-    func prepareLoadedMintsInRepository() async {
-        guard let repo = walletRepository() else { return }
-        
-        // Add each mint to wallet repository (with unit)
-        // Always call createWallet to ensure the unit is set, even if mint exists.
-        for mint in mints {
-            do {
-                let mintUrl = MintUrl(url: mint.url)
-                try await repo.createWallet(mintUrl: mintUrl, unit: .sat, targetProofCount: nil)
-            } catch {
-                AppLogger.wallet.error(
-                    "add mint failed resource=\(WalletOperationCoordinator.privacySafeIdentifier(mint.url), privacy: .public) error_type=\(String(reflecting: type(of: error)), privacy: .public)"
-                )
-            }
-        }
-    }
-
     func clearState() {
         mints = []
         activeMint = nil

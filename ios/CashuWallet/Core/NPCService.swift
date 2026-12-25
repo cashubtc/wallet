@@ -193,12 +193,6 @@ class NPCService: ObservableObject {
         }
     }
     
-    /// Get the npub (bech32 public key) for display
-    func getNpub() -> String? {
-        guard let hexPubkey = nostrPubkey else { return nil }
-        return try? hexToNpub(hexPubkey)
-    }
-
     /// The compressed public key used when minting NPubCash locked quotes.
     var p2pkPublicKey: String? {
         guard let nostrPubkey, nostrPubkey.count == 64 else { return nil }

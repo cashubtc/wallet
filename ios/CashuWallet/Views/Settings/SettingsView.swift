@@ -1143,14 +1143,6 @@ struct RestoreWalletView: View {
         step = .seed
     }
 
-    private func normalizedWords(from phrase: String) -> [String] {
-        phrase
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .split(whereSeparator: { $0.isWhitespace })
-            .map(String.init)
-    }
-
     private func normalizedMintURL(from rawUrl: String) -> String? {
         RestoreFlowState.normalizedMintURL(from: rawUrl)
     }

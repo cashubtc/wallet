@@ -74,10 +74,6 @@ enum CompactSheetPalette {
             ? Color(red: 28 / 255, green: 28 / 255, blue: 28 / 255)
             : Color(red: 237 / 255, green: 237 / 255, blue: 237 / 255)
     }
-
-    static func iconInset(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? .black : .white
-    }
 }
 
 extension View {

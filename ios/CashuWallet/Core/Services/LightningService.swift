@@ -552,14 +552,6 @@ class LightningService: ObservableObject {
         }
     }
     
-    /// Backward-compatible wrapper for older bolt11-specific call sites.
-    func createMeltQuote(
-        invoice: String,
-        preferredMintURL: String? = nil
-    ) async throws -> MeltQuoteInfo {
-        try await createMeltQuote(request: invoice, amount: nil, preferredMintURL: preferredMintURL)
-    }
-    
     /// Create a melt quote for paying a human-readable address.
     ///
     /// Resolves the address as a Lightning Address (LUD-16 / LNURL-pay) first. If the
