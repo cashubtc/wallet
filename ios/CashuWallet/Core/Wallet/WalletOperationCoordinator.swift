@@ -24,6 +24,10 @@ struct WalletLease: ~Copyable {
 /// This coordinator records ownership explicitly, so actor reentrancy cannot
 /// admit a second operation until the first native future has actually
 /// returned. Cancellation never force-releases an executing lease.
+///
+/// The lane is not reentrant: `perform` called from inside an operation waits
+/// for a lease its own caller holds. Debug builds trap on that; see
+/// `checkForNestedPerform`.
 actor WalletOperationCoordinator {
     enum Kind: String, Sendable {
         case addMint
@@ -86,9 +90,16 @@ actor WalletOperationCoordinator {
     private var waiters: [Waiter] = []
     private var nextSequence: UInt64 = 0
     private let watchdogThresholdNanoseconds: UInt64
+    private let onNestedPerform: @Sendable (String) -> Void
 
-    init(watchdogThreshold: TimeInterval = 30) {
+    /// `onNestedPerform` is replaced by tests only, and never called in release
+    /// builds.
+    init(
+        watchdogThreshold: TimeInterval = 30,
+        onNestedPerform: @escaping @Sendable (String) -> Void = { assertionFailure($0) }
+    ) {
         watchdogThresholdNanoseconds = UInt64(max(0, watchdogThreshold) * 1_000_000_000)
+        self.onNestedPerform = onNestedPerform
     }
 
     /// Queue an operation until the repository is exclusively available.
@@ -178,6 +189,9 @@ actor WalletOperationCoordinator {
     }
 
     private func acquire(kind: Kind, priority: Priority) async throws -> Lease {
+        #if DEBUG
+        checkForNestedPerform(kind: kind)
+        #endif
         let request = makeRequest(kind: kind, priority: priority)
         if activeLease == nil {
             let lease = Lease(request: request, acquiredAt: DispatchTime.now().uptimeNanoseconds)
@@ -284,7 +298,7 @@ actor WalletOperationCoordinator {
         )
 
         do {
-            let value = try await operation(WalletLease())
+            let value = try await run(operation, lease: lease)
             watchdog?.cancel()
             await backgroundLease?.end()
             let duration = Self.milliseconds(
@@ -318,6 +332,54 @@ actor WalletOperationCoordinator {
             throw error
         }
     }
+
+    private nonisolated func run<T>(
+        _ operation: (borrowing WalletLease) async throws -> T,
+        lease: Lease
+    ) async throws -> T {
+        #if DEBUG
+        let running = RunningOperation(requestID: lease.request.id, taskID: Self.currentTaskID())
+        return try await Self.$runningOperation.withValue(running) {
+            try await operation(WalletLease())
+        }
+        #else
+        return try await operation(WalletLease())
+        #endif
+    }
+
+    #if DEBUG
+    /// The operation the current task runs in, or was started from.
+    private struct RunningOperation: Sendable {
+        let requestID: UUID
+        let taskID: Int?
+    }
+
+    @TaskLocal private static var runningOperation: RunningOperation?
+
+    private nonisolated static func currentTaskID() -> Int? {
+        withUnsafeCurrentTask { $0?.hashValue }
+    }
+
+    /// The task running the active operation can never be granted another
+    /// lease, so a request from it is a certain deadlock and traps.
+    ///
+    /// Tasks started inside the operation inherit `runningOperation` too, and
+    /// Swift offers no way to tell a child task, which the operation waits for,
+    /// from an unstructured `Task`, which may rightly queue until the operation
+    /// ends. Those are only logged. A detached task inherits nothing.
+    private func checkForNestedPerform(kind: Kind) {
+        guard let running = Self.runningOperation,
+              let active = activeLease?.request,
+              active.id == running.requestID else { return }
+        if running.taskID == Self.currentTaskID() {
+            onNestedPerform("perform(\(kind.rawValue)) called from inside the \(active.kind.rawValue) operation it would wait for")
+        } else {
+            AppLogger.wallet.debug(
+                "wallet-op kind=\(kind.rawValue, privacy: .public) queued behind the operation that started its task correlation=\(Self.correlationID(for: active.id), privacy: .public) kind=\(active.kind.rawValue, privacy: .public); deadlocks if that operation awaits it"
+            )
+        }
+    }
+    #endif
 
     private nonisolated func makeWatchdog(
         kind: Kind,

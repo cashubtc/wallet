@@ -910,6 +910,91 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         XCTAssertNil(afterwards)
     }
 
+    #if DEBUG
+    func testPerformInsideAnOperationIsReported() async throws {
+        let reported = expectation(description: "Nested perform is reported")
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { message in
+            XCTAssertTrue(message.contains("balance"), message)
+            XCTAssertTrue(message.contains("send"), message)
+            reported.fulfill()
+        }
+
+        let outer = Task {
+            try await coordinator.perform(kind: .send) { _ in
+                try await coordinator.perform(kind: .balance) { _ in
+                    XCTFail("A nested operation can never be granted the lease")
+                }
+            }
+        }
+        await fulfillment(of: [reported], timeout: 3)
+
+        // Without the trap the nested call waits for its own caller, and
+        // cancelling both is the only way out.
+        outer.cancel()
+        do {
+            try await outer.value
+            XCTFail("Expected the nested operation to be cancelled")
+        } catch is CancellationError {
+            // Expected.
+        }
+        let value = try await coordinator.perform(kind: .send) { _ in 42 }
+        XCTAssertEqual(value, 42)
+    }
+
+    func testPerformInsideATaskStartedByAnOperationIsReported() async throws {
+        let reported = expectation(description: "Nested perform is reported")
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { _ in reported.fulfill() }
+
+        // The task inherits the first operation, then runs one of its own.
+        let task = try await coordinator.perform(kind: .send) { _ in
+            Task {
+                try await coordinator.perform(kind: .receive) { _ in
+                    try await coordinator.perform(kind: .balance) { _ in }
+                }
+            }
+        }
+        await fulfillment(of: [reported], timeout: 3)
+        task.cancel()
+        _ = await task.result
+    }
+    #endif
+
+    func testTasksStartedByAnOperationMayQueueForTheirOwnLease() async throws {
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
+        let order = StringRecorder()
+
+        let (unstructured, detached) = try await coordinator.perform(kind: .send) { _ in
+            let unstructured = Task {
+                try await coordinator.perform(kind: .balance) { _ in await order.append("unstructured") }
+            }
+            let detached = Task.detached {
+                try await coordinator.perform(kind: .history) { _ in await order.append("detached") }
+            }
+            // Both ask while this operation still holds the lane.
+            let bothWereQueued = await self.eventually { await coordinator.snapshot().waitingCount == 2 }
+            XCTAssertTrue(bothWereQueued)
+            await order.append("operation")
+            return (unstructured, detached)
+        }
+        try await unstructured.value
+        try await detached.value
+
+        let recordedOrder = await order.values()
+        XCTAssertEqual(recordedOrder.first, "operation")
+        XCTAssertEqual(Set(recordedOrder), ["operation", "unstructured", "detached"])
+    }
+
+    func testOneTaskMayRunOperationsInSequenceAndOnAnotherCoordinator() async throws {
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
+        let other = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
+
+        let first = try await coordinator.perform(kind: .send) { _ in
+            try await other.perform(kind: .balance) { _ in 1 }
+        }
+        let second = try await coordinator.perform(kind: .balance) { _ in 2 }
+        XCTAssertEqual([first, second], [1, 2])
+    }
+
     func testCompensatedMeltRequiresFreshQuoteAndAllowsRetry() {
         let error = MeltPaymentRecoveryError.compensated(operationID: "operation")
         let message = error.walletMessage
