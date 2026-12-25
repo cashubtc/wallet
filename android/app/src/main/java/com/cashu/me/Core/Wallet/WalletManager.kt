@@ -115,7 +115,8 @@ class WalletManager(
     private val replacement = DurableWalletReplacement(secureStorage, databasePathManager.replacementBoundaryFiles())
     private val mintQuoteSyncService = WalletMintQuoteSyncService(gateway, walletStore)
     private val mintTransferService = WalletMintTransferService(
-        gateway = gateway,
+        mintQuotes = gateway,
+        melts = gateway,
         walletStore = walletStore,
         mints = { mutableState.value.mints },
         melt = { quoteId, mintUrl, selection -> meltForMintTransfer(quoteId, mintUrl, selection) },

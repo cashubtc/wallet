@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Core.CDK.CdkWalletGateway
+import com.cashu.me.Core.CDK.MintQuoteGateway
 import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Models.MintQuoteRetryStatus
 import com.cashu.me.Models.MintQuoteScheduleRecord
@@ -75,7 +75,7 @@ internal class WalletMintQuoteSyncService private constructor(
     private val scheduleMonitor = Any()
 
     constructor(
-        gateway: CdkWalletGateway,
+        gateway: MintQuoteGateway,
         walletStore: WalletStore,
     ) : this(
         checkQuote = gateway::checkMintQuote,

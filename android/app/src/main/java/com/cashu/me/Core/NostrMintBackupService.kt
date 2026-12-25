@@ -3,7 +3,7 @@ package com.cashu.me.Core
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.cashu.me.Core.CDK.CdkWalletGateway
+import com.cashu.me.Core.CDK.MintBackupGateway
 
 data class NostrMintBackupState(
     val isBackingUp: Boolean = false,
@@ -28,7 +28,7 @@ sealed class NostrMintBackupException(message: String) : IllegalStateException(m
 class NostrMintBackupService(
     private val settingsManager: SettingsManager,
     private val settingsStore: SettingsStore,
-    private val gateway: CdkWalletGateway,
+    private val gateway: MintBackupGateway,
 ) {
     private val mutableState = MutableStateFlow(
         NostrMintBackupState(lastBackupDateEpochMillis = settingsStore.nostrMintBackupLastBackupDate),
