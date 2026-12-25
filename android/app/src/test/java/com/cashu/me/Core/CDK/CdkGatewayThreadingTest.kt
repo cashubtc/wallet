@@ -11,6 +11,8 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
@@ -119,6 +121,35 @@ class CdkGatewayThreadingTest {
         assertEquals(1, peak.get())
         listOf("getWallets", "getUnissuedMintQuotes", "getMeltQuotes", "getIncompleteSagas", "startNwc").forEach { name ->
             assertEquals(name, rounds, cdk.names().count { it == name })
+        }
+    }
+
+    /** CDK blocks on storage and the network, so it must not depend on, or use up, the CPU pool. */
+    @Test
+    fun theGatewayRunsWhileTheCpuPoolIsBusy() = runBlocking {
+        val poolSize = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+        val busy = CountDownLatch(poolSize)
+        val free = CountDownLatch(1)
+        repeat(poolSize) {
+            background.launch {
+                busy.countDown()
+                // Bounded, so a failure here cannot starve the tests after it.
+                free.await(2 * TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            }
+        }
+        try {
+            assertTrue(busy.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            val cdk = FakeCdk()
+            cdk.addWallet(MINT)
+            cdk.mintQuotes[QUOTE] = quote(QuoteState.PAID)
+            cdk.subscription.updates.send(update(QUOTE))
+            withTimeout(TIMEOUT_MS) {
+                val gateway = cdk.openGateway()
+                assertTrue(gateway.hasWallets())
+                assertEquals(1, gateway.subscribeToMintQuote(QUOTE) { true }.toList().size)
+            }
+        } finally {
+            free.countDown()
         }
     }
 

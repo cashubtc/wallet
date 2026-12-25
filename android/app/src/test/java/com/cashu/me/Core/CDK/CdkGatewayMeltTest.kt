@@ -211,7 +211,7 @@ class CdkGatewayMeltTest {
 
     /** Answers every request as a mint whose proof [y] is unspent. */
     private fun mintReportingUnspent(y: String): ServerSocket {
-        val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         thread(isDaemon = true) {
             runCatching {
                 while (true) server.accept().use { client ->
