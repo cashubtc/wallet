@@ -1150,6 +1150,9 @@ struct UnifiedSendView: View {
     /// with the payment, and the recommendation with them. Nil when the attempt
     /// was still to add its mint.
     @State private var creqPayingMint: MintInfo?
+    /// What the last attempt paid, fixed at the tap: a typed fiat amount is
+    /// worth other sats at the next price, and the receipt must not follow it.
+    @State private var creqPaidAmount: UInt64?
 
     // Flow control
     @State private var sendRecovery: PendingSendRecovery?
@@ -2480,7 +2483,7 @@ struct UnifiedSendView: View {
             // value (the mint in the acquire path) fills its reserved slot in place
             // instead of inserting mid-list and shoving the rows below down. A
             // payment that cost nothing has no Fees row.
-            let amount = paidTopUp?.amount ?? paymentAmountForCreq
+            let amount = paidTopUp?.amount ?? creqPaidAmount
             rows.append(.init(
                 label: "Amount",
                 isAmount: true,
@@ -2897,12 +2900,14 @@ struct UnifiedSendView: View {
             return
         }
 
-        guard let creq = currentCreq, creqCanPay, let mint = selectedPaymentMint else { return }
+        guard let creq = currentCreq, creqCanPay, let mint = selectedPaymentMint,
+              let amount = paymentAmountForCreq else { return }
         activeRouteExplanation = creqRouteExplanation
         HapticFeedback.impact(.medium)
         errorMessage = nil
         withAnimation(CashuMotion.reflow) {
             creqPayingMint = mint
+            creqPaidAmount = amount
             fundingFee = nil
             step = .sending
         }
@@ -2910,7 +2915,7 @@ struct UnifiedSendView: View {
             do {
                 try await walletManager.payCashuPaymentRequest(
                     encoded: creq.encoded,
-                    customAmountSats: creq.amount == nil ? paymentAmountForCreq : nil,
+                    customAmountSats: creq.amount == nil ? amount : nil,
                     preferredMintURL: mint.url
                 )
                 withAnimation(CashuMotion.reflow) { step = .sent }
@@ -2954,6 +2959,7 @@ struct UnifiedSendView: View {
         errorMessage = nil
         withAnimation(CashuMotion.reflow) {
             creqPayingMint = selectedPaymentMint
+            creqPaidAmount = amount
             fundingFee = .awaiting
             step = .sending
         }
