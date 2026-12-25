@@ -147,7 +147,6 @@ struct LoadingView: View {
 }
 
 struct MainTabView: View {
-    @EnvironmentObject var walletManager: WalletManager
     @EnvironmentObject var navigationManager: NavigationManager
     @State private var selectedTab: Tab
 

@@ -599,7 +599,7 @@ private struct ActivityDetailCatalog: View {
                         .accessibilityIdentifier(transaction.id)
                     } else {
                         // Titled as History titles it, so a transfer names its mint.
-                        Button(transaction.displayTitle(mints: walletManager.mints)) { selectedTransaction = transaction }
+                        Button(transaction.displayTitle(mints: walletManager.mintList.all)) { selectedTransaction = transaction }
                             .accessibilityIdentifier(transaction.id)
                     }
                 }
