@@ -1,0 +1,94 @@
+package com.cashu.me.Core
+
+import com.cashu.me.Core.CDK.ReceiveRecoveryCandidate
+import com.cashu.me.Core.WalletAreaFixture.Companion.MintUrl
+import com.cashu.me.Core.WalletAreaFixture.Companion.OtherMintUrl
+import com.cashu.me.Core.WalletAreaFixture.Companion.withArea
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EcashTokenCoordinatorTest {
+    @Test
+    fun `a payment on a request is received once`() = withArea {
+        val ecash = coordinator()
+
+        assertEquals(25L, ecash.receiveCashuRequestPayment("token", requestId = "request"))
+        assertEquals(0L, ecash.receiveCashuRequestPayment("token", requestId = "request"))
+
+        assertEquals(525L, state.balance)
+        assertEquals(listOf("request"), walletStore.loadProcessedCashuRequests())
+        assertEquals(listOf(25L), published.map { it.amount })
+    }
+
+    @Test
+    fun `a swap whose answer was lost is resumed and not sent again`() = withArea {
+        var swaps = 0
+        gateway.beforeReceive = {
+            swaps++
+            // The mint swapped the token; the wallet does not have the ecash yet.
+            gateway.receiveCandidates = listOf(ReceiveRecoveryCandidate(OtherMintUrl, "sat"))
+            error("The connection was lost.")
+        }
+
+        assertTrue(runCatching { coordinator().receiveTokens("token") }.isFailure)
+
+        assertEquals(1, swaps)
+        assertEquals(1, gateway.receiveRecoveryCalls)
+        assertEquals(listOf(MintUrl, OtherMintUrl), state.mints.map { it.url })
+        assertEquals(emptyList<ReceivedPaymentEvent>(), published)
+    }
+
+    @Test
+    fun `every interrupted receipt is shown before any of them is recovered`() = withArea {
+        walletStore.setMintRemoved("https://removed.test", removed = true)
+        gateway.receiveCandidates = listOf(OtherMintUrl, "https://removed.test", "https://third.test").map { ReceiveRecoveryCandidate(it, "sat") }
+        gateway.nextFailure = IllegalStateException("offline")
+
+        coordinator().reconcileReceivedAccounts()
+
+        assertEquals(listOf(MintUrl, OtherMintUrl, "https://third.test"), state.mints.map { it.url })
+        // The first one failed, and the mint the user removed was not asked.
+        assertEquals(2, gateway.receiveRecoveryCalls)
+        assertEquals(emptyList<ReceivedPaymentEvent>(), published)
+    }
+
+    @Test
+    fun `recovering receipts does not hold up a deletion`() = withArea {
+        gateway.receiveCandidates = listOf(ReceiveRecoveryCandidate(OtherMintUrl, "sat"))
+
+        val deletion = operations.walletOperation {
+            val waiting = scope.launch { operations.gate.whileIdle { } }
+            while (!operations.gate.isClosed) yield()
+            coordinator().reconcileReceivedAccounts()
+            waiting
+        }
+        deletion.join()
+
+        assertEquals(0, gateway.receiveRecoveryCalls)
+    }
+
+    @Test
+    fun `a sent token is kept under its transaction`() = withArea {
+        gateway.sentTransactionId = "transaction"
+
+        val sent = coordinator().sendTokens(21, memo = null, p2pkPubkey = null, mintUrl = null)
+
+        assertEquals(mapOf("transaction" to sent.token), walletStore.loadSavedTokens())
+        assertEquals(478L, state.balance)
+    }
+
+    private fun WalletAreaFixture.coordinator() = EcashTokenCoordinator(
+        lane = lane,
+        ledger = ledger,
+        operations = operations,
+        walletStore = walletStore,
+        cashuRequestStore = cashuRequestStore,
+        settingsManager = settingsManager,
+        receivedPayments = receivedPayments,
+        gateway = gateway,
+        mints = mints,
+    )
+}

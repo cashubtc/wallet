@@ -6,12 +6,13 @@ import SwiftUI
 struct TransactionTechnicalDetailsView: View {
     let transaction: WalletTransaction
     @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletHistory.self) private var walletHistory
     @ObservedObject private var settings = SettingsManager.shared
     @State private var quote = TransactionTechnicalDetails.QuoteSnapshot()
     @State private var loadedQuoteID: String?
 
     private var current: WalletTransaction {
-        walletManager.transactions.first { $0.id == transaction.id } ?? transaction
+        walletHistory.transactions.first { $0.id == transaction.id } ?? transaction
     }
 
     var body: some View {
@@ -28,6 +29,7 @@ struct TransactionTechnicalDetailsView: View {
 struct RequestTechnicalDetailsView: View {
     let request: CashuRequest
     @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletHistory.self) private var walletHistory
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var store = CashuRequestStore.shared
     @State private var quote: TransactionTechnicalDetails.MintQuoteSnapshot?
@@ -36,7 +38,7 @@ struct RequestTechnicalDetailsView: View {
     private var current: CashuRequest { store.request(withId: request.id) ?? request }
     private var payments: [TechnicalDetailsContent.Payment] {
         current.receivedPayments.enumerated().compactMap { index, payment in
-            walletManager.transactions.first { $0.id == payment.transactionId }.map {
+            walletHistory.transactions.first { $0.id == payment.transactionId }.map {
                 TechnicalDetailsContent.Payment(number: index + 1, transaction: $0)
             }
         }

@@ -82,7 +82,7 @@ struct ContentView: View {
                 tokenString: token,
                 onComplete: { navigationManager.activeFlowCover = nil }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
             .canvasSheetBackground()
         case .heldApproval(let pending):
             // Incoming NUT-18 payment that needs an explicit user decision (mint
@@ -100,7 +100,7 @@ struct ContentView: View {
                     navigationManager.activeFlowCover = nil
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
             .canvasSheetBackground()
         }
     }
@@ -147,7 +147,6 @@ struct LoadingView: View {
 }
 
 struct MainTabView: View {
-    @EnvironmentObject var walletManager: WalletManager
     @EnvironmentObject var navigationManager: NavigationManager
     @State private var selectedTab: Tab
 
@@ -445,6 +444,6 @@ struct PrivacyCoverView: View {
 
 #Preview {
     ContentView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
         .environmentObject(NavigationManager())
 }

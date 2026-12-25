@@ -232,5 +232,5 @@ struct AddMintSheet: View {
 
 #Preview {
     AddMintSheet()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

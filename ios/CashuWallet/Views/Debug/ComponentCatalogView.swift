@@ -306,7 +306,7 @@ private struct MintTransferCatalog: View {
             .accessibilityIdentifier("transfer")
             .sheet(isPresented: $showsTransfer) {
                 MintTransferView()
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
             }
             .onAppear {
                 walletManager.mints = [
@@ -492,7 +492,7 @@ struct SendRecoveryCatalog: View {
                 .sheet(isPresented: .constant(true)) {
                     NavigationStack {
                         PendingSendRecoveryView(recovery: recovery, onDone: {})
-                            .environmentObject(walletManager)
+                            .wallet(walletManager)
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbarBackground(.hidden, for: .navigationBar)
                             .toolbar {
@@ -599,7 +599,7 @@ private struct ActivityDetailCatalog: View {
                         .accessibilityIdentifier(transaction.id)
                     } else {
                         // Titled as History titles it, so a transfer names its mint.
-                        Button(transaction.displayTitle(mints: walletManager.mints)) { selectedTransaction = transaction }
+                        Button(transaction.displayTitle(mints: walletManager.mintList.all)) { selectedTransaction = transaction }
                             .accessibilityIdentifier(transaction.id)
                     }
                 }

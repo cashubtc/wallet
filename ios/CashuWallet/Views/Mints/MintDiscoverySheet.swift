@@ -8,6 +8,7 @@ struct MintDiscoveryList: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var discoveryManager = MintDiscoveryManager.shared
     @ObservedObject private var settings = SettingsManager.shared
 
@@ -117,7 +118,7 @@ struct MintDiscoveryList: View {
 
     private func isAlreadyAdded(_ mint: DiscoveredMint) -> Bool {
         addStates[mint.url] == .added
-            || walletManager.mints.contains(where: {
+            || walletMints.all.contains(where: {
                 canonicalDiscoveredMintURL($0.url) == mint.url
             })
     }
@@ -259,5 +260,5 @@ struct MintDiscoverySheet: View {
 
 #Preview {
     MintDiscoverySheet()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

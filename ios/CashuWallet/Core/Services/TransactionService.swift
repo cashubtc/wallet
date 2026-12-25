@@ -1,7 +1,24 @@
 import Foundation
+import Observation
 import Cdk
 
 // MARK: - Transaction Service
+
+/// The wallet's activity as the screens show it. Only `TransactionService`
+/// changes it.
+@MainActor
+@Observable
+final class WalletHistory {
+    /// All wallet transactions (incoming/outgoing)
+    fileprivate(set) var transactions: [WalletTransaction] = []
+
+    /// Pending tokens that have been received but not yet claimed by user
+    fileprivate(set) var pendingReceiveTokens: [PendingReceiveToken] = []
+
+    /// False until the first load publishes `transactions`, and again after a
+    /// reset, so an empty list can be told apart from one not read yet.
+    fileprivate(set) var hasLoaded = false
+}
 
 /// Service responsible for transaction history and token persistence.
 ///
@@ -12,19 +29,26 @@ import Cdk
 /// on-chain quotes (a quote exists before any transaction does) and incoming
 /// ecash held for user approval ("Receive Later" / NUT-18).
 @MainActor
-class TransactionService: ObservableObject {
+class TransactionService {
 
-    // MARK: - Published Properties
+    // MARK: - What the Screens Show
 
-    /// All wallet transactions (incoming/outgoing)
-    @Published var transactions: [WalletTransaction] = []
+    let observable = WalletHistory()
 
-    /// Pending tokens that have been received but not yet claimed by user
-    @Published var pendingReceiveTokens: [PendingReceiveToken] = []
+    var transactions: [WalletTransaction] {
+        get { observable.transactions }
+        set { observable.transactions = newValue }
+    }
 
-    /// False until the first load publishes `transactions`, and again after a
-    /// reset, so an empty list can be told apart from one not read yet.
-    @Published private(set) var hasLoadedTransactions = false
+    var pendingReceiveTokens: [PendingReceiveToken] {
+        get { observable.pendingReceiveTokens }
+        set { observable.pendingReceiveTokens = newValue }
+    }
+
+    private(set) var hasLoadedTransactions: Bool {
+        get { observable.hasLoaded }
+        set { observable.hasLoaded = newValue }
+    }
 
     #if DEBUG
     /// Publishes fixture rows as a finished load, for the debug component

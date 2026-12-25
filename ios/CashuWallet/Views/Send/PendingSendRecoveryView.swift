@@ -11,6 +11,7 @@ import SwiftUI
 /// payment status screen.
 struct PendingSendRecoveryView: View {
     @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -416,7 +417,7 @@ struct PendingSendRecoveryView: View {
     }
 
     private var mintName: String {
-        MintInfo.displayName(for: recovery.mintURL, in: walletManager.mints)
+        MintInfo.displayName(for: recovery.mintURL, in: walletMints.all)
     }
 
     private func formatted(_ amount: UInt64) -> String {
