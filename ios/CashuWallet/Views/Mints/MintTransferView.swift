@@ -15,6 +15,7 @@ struct MintTransferView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
 
@@ -136,14 +137,14 @@ struct MintTransferView: View {
     /// Read live so balances follow the wallet while the sheet is up.
     private func mint(_ url: String) -> MintInfo? {
         let identity = MintURLIdentity.normalized(url)
-        return walletManager.mints.first { MintURLIdentity.normalized($0.url) == identity }
+        return walletMints.all.first { MintURLIdentity.normalized($0.url) == identity }
     }
 
     private func openRoute() {
         guard route == nil else { return }
         route = MintTransferRoute.initial(
-            mints: walletManager.mints,
-            activeMintURL: walletManager.activeMint?.url,
+            mints: walletMints.all,
+            activeMintURL: walletMints.active?.url,
             openedFromMintURL: openedFromMintURL
         )
         #if DEBUG
@@ -158,7 +159,7 @@ struct MintTransferView: View {
     #endif
 
     /// With only two mints there is nothing to pick: the arrow is the control.
-    private var canChooseMint: Bool { walletManager.mints.count > 2 }
+    private var canChooseMint: Bool { walletMints.all.count > 2 }
 
     private var canSwap: Bool {
         guard let sourceMint, let destinationMint else { return false }
@@ -206,7 +207,7 @@ struct MintTransferView: View {
     @ViewBuilder
     private var entryFace: some View {
         if let sourceMint, let destinationMint {
-            if walletManager.mints.allSatisfy({ $0.balance == 0 }) {
+            if walletMints.all.allSatisfy({ $0.balance == 0 }) {
                 NativeEmptyState(
                     title: "Nothing to transfer yet",
                     systemImage: "arrow.left.arrow.right",
@@ -711,7 +712,7 @@ struct MintTransferView: View {
     }
 
     private func mintRow(label: String, mintURL: String) -> some View {
-        let name = MintInfo.displayName(for: mintURL, in: walletManager.mints)
+        let name = MintInfo.displayName(for: mintURL, in: walletMints.all)
         return PaymentDetailPair(label: label) {
             Text(name)
                 .fontWeight(.regular)
@@ -790,11 +791,11 @@ struct MintTransferView: View {
     }
 
     private var sourceName: String {
-        plan.map { MintInfo.displayName(for: $0.sourceMintURL, in: walletManager.mints) } ?? "The mint"
+        plan.map { MintInfo.displayName(for: $0.sourceMintURL, in: walletMints.all) } ?? "The mint"
     }
 
     private var destinationName: String {
-        plan.map { MintInfo.displayName(for: $0.destinationMintURL, in: walletManager.mints) } ?? "The mint"
+        plan.map { MintInfo.displayName(for: $0.destinationMintURL, in: walletMints.all) } ?? "The mint"
     }
 
     /// Where the ecash is while it moves. The user's money is between two
@@ -847,10 +848,10 @@ struct MintTransferView: View {
     private var statusRows: [PaymentStatusView.DetailRow] {
         guard let plan else { return [] }
         let from = PaymentStatusView.DetailRow(
-            label: "From", value: MintInfo.displayName(for: plan.sourceMintURL, in: walletManager.mints)
+            label: "From", value: MintInfo.displayName(for: plan.sourceMintURL, in: walletMints.all)
         )
         let to = PaymentStatusView.DetailRow(
-            label: "To", value: MintInfo.displayName(for: plan.destinationMintURL, in: walletManager.mints)
+            label: "To", value: MintInfo.displayName(for: plan.destinationMintURL, in: walletMints.all)
         )
         guard phase == .success, case .completed(_, let feePaid) = outcome else {
             // While it runs, fails or settles, the review's rows exactly, so

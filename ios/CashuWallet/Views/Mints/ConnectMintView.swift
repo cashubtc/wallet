@@ -298,6 +298,7 @@ final class SheetPresence {
 struct ConnectMintSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var settings = SettingsManager.shared
 
     @State private var route: ConnectMintRoute?
@@ -341,7 +342,7 @@ struct ConnectMintSheet: View {
                         context: .addMint,
                         route: $route,
                         onAdd: addMint,
-                        existingURLs: Set(walletManager.mints.map(\.url)),
+                        existingURLs: Set(walletMints.all.map(\.url)),
                         discoveryAvailable: settings.useWebsockets,
                         errorMessage: addMintError,
                         onHeightChange: { pickerHeight = $0 }

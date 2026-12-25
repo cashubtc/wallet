@@ -3,6 +3,7 @@ import Cdk
 
 struct MintDetailView: View {
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @Environment(\.dismiss) private var dismiss
@@ -13,9 +14,9 @@ struct MintDetailView: View {
     let mint: MintInfo
 
     /// Navigation carries a stable URL, while balances and metadata keep
-    /// following WalletManager publications after this screen is open.
+    /// following the wallet after this screen is open.
     private var liveMint: MintInfo {
-        walletManager.mints.first(where: { $0.url == mint.url }) ?? mint
+        walletMints.all.first(where: { $0.url == mint.url }) ?? mint
     }
 
     @State private var infoLoader = MintDetailInfoLoader<Cdk.MintInfo>()
@@ -56,7 +57,7 @@ struct MintDetailView: View {
     }
 
     private var isDefaultMint: Bool {
-        walletManager.activeMint?.url == liveMint.url
+        walletMints.active?.url == liveMint.url
     }
 
     var body: some View {
