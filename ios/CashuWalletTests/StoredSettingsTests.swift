@@ -46,9 +46,9 @@ final class StoredSettingsTests: XCTestCase {
         Pin(key: "settings.nostrMintBackupEnabled", absent: "true",
             read: { $0.nostrMintBackupEnabled }, write: { $0.nostrMintBackupEnabled = false }, stored: "false"),
         Pin(key: "settings.amountDisplayPrimary", absent: "fiat",
-            read: { $0.amountDisplayPrimary }, write: { $0.amountDisplayPrimary = "sats" }, stored: #""sats""#),
+            read: { $0.amountDisplayPrimary }, write: { $0.amountDisplayPrimary = .sats }, stored: #""sats""#),
         Pin(key: "settings.homeBalancePrimary", absent: "sats",
-            read: { $0.homeBalancePrimary }, write: { $0.homeBalancePrimary = "fiat" }, stored: #""fiat""#),
+            read: { $0.homeBalancePrimary }, write: { $0.homeBalancePrimary = .fiat }, stored: #""fiat""#),
         Pin(key: "settings.hideBalances", absent: "false",
             read: { $0.hideBalances }, write: { $0.hideBalances = true }, stored: "true"),
         Pin(key: "settings.appLockEnabled", absent: "false",
@@ -196,6 +196,21 @@ final class StoredSettingsTests: XCTestCase {
         XCTAssertTrue(settings.hideBalances)
         XCTAssertTrue(settings.appLockEnabled)
         XCTAssertTrue(settings.sentryEnabled)
+    }
+
+    func testANewValueIsAnnouncedThenSavedAndKept() {
+        let settings = SettingsManager(settingsStore: store)
+        var announced: [Bool] = []
+        let observation = settings.objectWillChange.sink { announced.append(settings.hideBalances) }
+
+        settings.hideBalances = true
+        settings.homeBalancePrimary = .fiat
+
+        XCTAssertEqual(announced, [false, true])
+        XCTAssertTrue(settings.hideBalances)
+        XCTAssertEqual(settings.homeBalancePrimary, .fiat)
+        XCTAssertEqual(onDisk, ["settings.hideBalances": "true", "settings.homeBalancePrimary": #""fiat""#])
+        observation.cancel()
     }
 
     func testTheKeysOfP2PKAndTheirPendingRemovals() throws {

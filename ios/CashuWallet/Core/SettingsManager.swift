@@ -1,11 +1,50 @@
 import SwiftUI
+import Combine
 
 // MARK: - Settings Manager
+
+/// A setting that screens observe. `SettingsStore` declares it; its first value
+/// comes from there, and a new value is saved there before `didSet` runs.
+@propertyWrapper
+struct ObservedSetting<Value> {
+    private let setting: ReferenceWritableKeyPath<SettingsStore, Value>
+    private var value: Value?
+
+    init(_ setting: ReferenceWritableKeyPath<SettingsStore, Value>) {
+        self.setting = setting
+    }
+
+    @available(*, unavailable, message: "Only SettingsManager can observe a setting")
+    var wrappedValue: Value {
+        get { fatalError() }
+        set { fatalError() }
+    }
+
+    @MainActor
+    static subscript(
+        _enclosingInstance settings: SettingsManager,
+        wrapped _: ReferenceWritableKeyPath<SettingsManager, Value>,
+        storage storage: ReferenceWritableKeyPath<SettingsManager, Self>
+    ) -> Value {
+        get {
+            if let value = settings[keyPath: storage].value { return value }
+            let stored = settings.settingsStore[keyPath: settings[keyPath: storage].setting]
+            settings[keyPath: storage].value = stored
+            return stored
+        }
+        set {
+            settings.objectWillChange.send()
+            settings[keyPath: storage].value = newValue
+            settings.settingsStore[keyPath: settings[keyPath: storage].setting] = newValue
+        }
+    }
+}
 
 @MainActor
 class SettingsManager: ObservableObject {
     static let shared = SettingsManager()
-    private let settingsStore: SettingsStore
+    nonisolated let objectWillChange = ObservableObjectPublisher()
+    fileprivate let settingsStore: SettingsStore
     private var suppressPaymentRequestSideEffects = false
     
     /// USD and EUR first, then alphabetical. Every code here must be one the
@@ -18,72 +57,43 @@ class SettingsManager: ObservableObject {
         "UAH", "VND", "ZAR"
     ]
 
-    static let defaultNostrRelays: [String] = [
-        "wss://relay.damus.io",
-        "wss://nos.lol",
-        "wss://relay.primal.net"
-    ]
+    // MARK: - Observed Settings
+    
+    @ObservedSetting(\.useBitcoinSymbol) var useBitcoinSymbol: Bool
 
-    // MARK: - Published Settings
-    
-    @Published var useBitcoinSymbol: Bool {
-        didSet { settingsStore.useBitcoinSymbol = useBitcoinSymbol }
-    }
-    
-    @Published var showFiatBalance: Bool {
-        didSet { 
-            settingsStore.showFiatBalance = showFiatBalance
+    @ObservedSetting(\.showFiatBalance) var showFiatBalance: Bool {
+        didSet {
             guard showFiatBalance != oldValue else { return }
             // Enable/disable price service based on this setting
             PriceService.shared.isEnabled = showFiatBalance
         }
     }
 
-    @Published var bitcoinPriceCurrency: String {
+    @ObservedSetting(\.bitcoinPriceCurrency) var bitcoinPriceCurrency: String {
         didSet {
-            settingsStore.bitcoinPriceCurrency = bitcoinPriceCurrency
             guard bitcoinPriceCurrency != oldValue else { return }
             PriceService.shared.currencyCode = bitcoinPriceCurrency
         }
     }
 
-    @Published var checkSentTokens: Bool {
-        didSet {
-            settingsStore.checkSentTokens = checkSentTokens
-        }
+    @ObservedSetting(\.checkSentTokens) var checkSentTokens: Bool
+
+    @ObservedSetting(\.useWebsockets) var useWebsockets: Bool
+
+    @ObservedSetting(\.showP2PKButtonInDrawer) var showP2PKButtonInDrawer: Bool
+
+    @ObservedSetting(\.checkIncomingInvoices) var checkIncomingInvoices: Bool {
+        didSet { NPCService.shared.applyPollingPreferences() }
     }
 
-    @Published var useWebsockets: Bool {
-        didSet {
-            settingsStore.useWebsockets = useWebsockets
-        }
-    }
-
-    @Published var showP2PKButtonInDrawer: Bool {
-        didSet {
-            settingsStore.showP2PKButtonInDrawer = showP2PKButtonInDrawer
-        }
-    }
-
-    @Published var checkIncomingInvoices: Bool {
-        didSet {
-            settingsStore.checkIncomingInvoices = checkIncomingInvoices
-            NPCService.shared.applyPollingPreferences()
-        }
-    }
-
-    @Published var periodicallyCheckIncomingInvoices: Bool {
-        didSet {
-            settingsStore.periodicallyCheckIncomingInvoices = periodicallyCheckIncomingInvoices
-            NPCService.shared.applyPollingPreferences()
-        }
+    @ObservedSetting(\.periodicallyCheckIncomingInvoices) var periodicallyCheckIncomingInvoices: Bool {
+        didSet { NPCService.shared.applyPollingPreferences() }
     }
 
     /// Master switch for the NUT-18 Cashu Request listener (incoming ecash over
     /// Nostr). Off tears the relay subscription down entirely.
-    @Published var enablePaymentRequests: Bool {
+    @ObservedSetting(\.enablePaymentRequests) var enablePaymentRequests: Bool {
         didSet {
-            settingsStore.enablePaymentRequests = enablePaymentRequests
             guard !suppressPaymentRequestSideEffects else { return }
             guard enablePaymentRequests != oldValue else { return }
             if enablePaymentRequests {
@@ -97,9 +107,8 @@ class SettingsManager: ObservableObject {
     /// Whether incoming Cashu Request payments are redeemed without asking.
     /// Off routes each payment through the approval queue (receive screen)
     /// instead — nothing is dropped, every payment just needs a tap.
-    @Published var receivePaymentRequestsAutomatically: Bool {
+    @ObservedSetting(\.receivePaymentRequestsAutomatically) var receivePaymentRequestsAutomatically: Bool {
         didSet {
-            settingsStore.receivePaymentRequestsAutomatically = receivePaymentRequestsAutomatically
             guard !suppressPaymentRequestSideEffects else { return }
             guard receivePaymentRequestsAutomatically, !oldValue else { return }
             // Payments held while auto-claim was off can claim silently now
@@ -110,51 +119,29 @@ class SettingsManager: ObservableObject {
         }
     }
 
-    @Published var nostrRelays: [String] {
-        didSet {
-            settingsStore.nostrRelays = nostrRelays
-        }
-    }
+    @ObservedSetting(\.nostrRelays) var nostrRelays: [String]
 
-    @Published var nostrMintBackupEnabled: Bool {
-        didSet {
-            settingsStore.nostrMintBackupEnabled = nostrMintBackupEnabled
-        }
-    }
+    @ObservedSetting(\.nostrMintBackupEnabled) var nostrMintBackupEnabled: Bool
 
-    @Published var amountDisplayPrimary: AmountDisplayPrimary {
-        didSet {
-            settingsStore.amountDisplayPrimary = amountDisplayPrimary.rawValue
-        }
-    }
+    @ObservedSetting(\.amountDisplayPrimary) var amountDisplayPrimary: AmountDisplayPrimary
 
     /// Home and history-row amount ordering. Payment entry keeps [amountDisplayPrimary].
-    @Published var homeBalancePrimary: AmountDisplayPrimary {
-        didSet {
-            settingsStore.homeBalancePrimary = homeBalancePrimary.rawValue
-        }
-    }
+    @ObservedSetting(\.homeBalancePrimary) var homeBalancePrimary: AmountDisplayPrimary
 
     /// The private step of the home balance cycle: masks the home balance and
     /// the Recent and History row amounts. Detail screens and pay flows still
     /// show amounts.
-    @Published var hideBalances: Bool {
-        didSet {
-            settingsStore.hideBalances = hideBalances
-        }
-    }
+    @ObservedSetting(\.hideBalances) var hideBalances: Bool
 
-    @Published var appLockEnabled: Bool {
+    @ObservedSetting(\.appLockEnabled) var appLockEnabled: Bool {
         didSet {
-            settingsStore.appLockEnabled = appLockEnabled
             guard appLockEnabled != oldValue else { return }
             AppLockManager.shared.setEnabled(appLockEnabled)
         }
     }
 
-    @Published var sentryEnabled: Bool {
+    @ObservedSetting(\.sentryEnabled) var sentryEnabled: Bool {
         didSet {
-            settingsStore.sentryEnabled = sentryEnabled
             guard sentryEnabled != oldValue else { return }
             if sentryEnabled {
                 SentryService.initialize()
@@ -168,23 +155,6 @@ class SettingsManager: ObservableObject {
     
     init(settingsStore: SettingsStore = .shared) {
         self.settingsStore = settingsStore
-        self.useBitcoinSymbol = settingsStore.useBitcoinSymbol
-        self.showFiatBalance = settingsStore.showFiatBalance
-        self.bitcoinPriceCurrency = settingsStore.bitcoinPriceCurrency
-        self.checkSentTokens = settingsStore.checkSentTokens
-        self.useWebsockets = settingsStore.useWebsockets
-        self.showP2PKButtonInDrawer = settingsStore.showP2PKButtonInDrawer
-        self.checkIncomingInvoices = settingsStore.checkIncomingInvoices
-        self.periodicallyCheckIncomingInvoices = settingsStore.periodicallyCheckIncomingInvoices
-        self.enablePaymentRequests = settingsStore.enablePaymentRequests
-        self.receivePaymentRequestsAutomatically = settingsStore.receivePaymentRequestsAutomatically
-        self.nostrRelays = settingsStore.nostrRelays
-        self.nostrMintBackupEnabled = settingsStore.nostrMintBackupEnabled
-        self.amountDisplayPrimary = AmountDisplayPrimary(rawValue: settingsStore.amountDisplayPrimary) ?? .fiat
-        self.homeBalancePrimary = AmountDisplayPrimary(rawValue: settingsStore.homeBalancePrimary) ?? .sats
-        self.hideBalances = settingsStore.hideBalances
-        self.appLockEnabled = settingsStore.appLockEnabled
-        self.sentryEnabled = settingsStore.sentryEnabled
 
         let priceService = PriceService.shared
         if !priceService.isEnabled, priceService.currencyCode != bitcoinPriceCurrency {
@@ -210,7 +180,7 @@ class SettingsManager: ObservableObject {
     }
 
     func resetNostrRelaysToDefault() {
-        nostrRelays = Self.defaultNostrRelays
+        nostrRelays = SettingsStore.defaultNostrRelays
     }
 
     func resetWalletScopedData(resetRuntimeServices: Bool = true) {

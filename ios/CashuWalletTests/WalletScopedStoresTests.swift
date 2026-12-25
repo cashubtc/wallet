@@ -136,14 +136,29 @@ final class WalletScopedStoresTests: XCTestCase {
                 var direct: Int { get { value(StorageKeys.direct) } set { set(newValue, forKey: StorageKeys.direct) } }
                 var optional: Int? { get { nil } set { setOptional(newValue, forKey: StorageKeys.Nested.optional) } }
                 func local(id: String) { let key = StorageKeys.perID(id); set(1, forKey: key) }
+                @Setting(StorageKeys.declared, legacy: "never.written") var declared = 1
+                @Setting(StorageKeys.Nested.declared) var nestedDeclared: Int?
                 private func set<T: Codable>(_ value: T, forKey key: String) { storage.saveValue(value, forKey: key) }
                 private func setOptional<T: Codable>(_ value: T?, forKey key: String) { storage.saveOptionalValue(value, forKey: key) }
             }
             """#,
             "Storage.swift": #"""
+            @propertyWrapper
+            struct Setting<Value> {
+                init(wrappedValue: Value, _ key: String, legacy: String? = nil) where Value: Codable {
+                    write = { $0.saveValue($1, forKey: key) }
+                }
+                init<Wrapped: Codable>(_ key: String, legacy: String? = nil) where Value == Wrapped? {
+                    write = { $0.saveOptionalValue($1, forKey: key) }
+                }
+            }
             enum StorageKeys {
                 static let direct = "settings.direct"
-                enum Nested { static let optional = "settings.optional" }
+                static let declared = "settings.declared"
+                enum Nested {
+                    static let optional = "settings.optional"
+                    static let declared = "settings.nestedDeclared"
+                }
                 static func perID(_ id: String) -> String {
                     "\(direct).\(id.lowercased())"
                 }
@@ -158,6 +173,8 @@ final class WalletScopedStoresTests: XCTestCase {
         XCTAssertEqual(unclaimed(found.stores), [
             .defaultsKey("settings.direct"),
             .defaultsKey("settings.optional"),
+            .defaultsKey("settings.declared"),
+            .defaultsKey("settings.nestedDeclared"),
             .defaultsPrefix("settings.direct."),
         ])
     }

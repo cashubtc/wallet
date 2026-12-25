@@ -1,48 +1,135 @@
 import Foundation
 
+/// One stored setting: its key, the key that an older version saved it under,
+/// and what it is while nothing is stored. Everything that reads or writes the
+/// setting goes through this declaration.
+@propertyWrapper
+struct Preference<Value> {
+    private let read: (StorageProtocol) -> Value
+    private let write: (StorageProtocol, Value) -> Void
+
+    init(wrappedValue: Value, _ key: String, legacy: String? = nil) where Value: Codable {
+        read = { $0.migratedValue(forKey: key, legacyKeys: legacy.map { [$0] } ?? []) ?? wrappedValue }
+        write = { $0.saveValue($1, forKey: key) }
+    }
+
+    /// Nothing is stored for a setting that is nil.
+    init<Wrapped: Codable>(_ key: String, legacy: String? = nil) where Value == Wrapped? {
+        read = { $0.migratedValue(forKey: key, legacyKeys: legacy.map { [$0] } ?? []) }
+        write = { $0.saveOptionalValue($1, forKey: key) }
+    }
+
+    @available(*, unavailable, message: "Only SettingsStore can declare a preference")
+    var wrappedValue: Value {
+        get { fatalError() }
+        set { fatalError() }
+    }
+
+    static subscript(
+        _enclosingInstance store: SettingsStore,
+        wrapped _: ReferenceWritableKeyPath<SettingsStore, Value>,
+        storage preference: ReferenceWritableKeyPath<SettingsStore, Self>
+    ) -> Value {
+        get { store[keyPath: preference].read(store.storage) }
+        set { store[keyPath: preference].write(store.storage, newValue) }
+    }
+}
+
 final class SettingsStore {
     static let shared = SettingsStore()
-    private static let defaultNostrRelays: [String] = [
+    static let defaultNostrRelays: [String] = [
         "wss://relay.damus.io",
         "wss://nos.lol",
         "wss://relay.primal.net"
     ]
 
-    private let storage: StorageProtocol
+    fileprivate let storage: StorageProtocol
 
     init(storage: StorageProtocol = UserDefaultsStorage()) {
         self.storage = storage
     }
 
-    var useBitcoinSymbol: Bool {
-        get { bool(StorageKeys.useBitcoinSymbol, legacy: StorageKeys.Legacy.useBitcoinSymbol, default: true) }
-        set { set(newValue, forKey: StorageKeys.useBitcoinSymbol) }
-    }
+    @Preference(StorageKeys.useBitcoinSymbol, legacy: StorageKeys.Legacy.useBitcoinSymbol)
+    var useBitcoinSymbol = true
 
-    var showFiatBalance: Bool {
-        get { bool(StorageKeys.showFiatBalance, legacy: StorageKeys.Legacy.showFiatBalance, default: false) }
-        set { set(newValue, forKey: StorageKeys.showFiatBalance) }
-    }
+    @Preference(StorageKeys.showFiatBalance, legacy: StorageKeys.Legacy.showFiatBalance)
+    var showFiatBalance = false
 
-    var bitcoinPriceCurrency: String {
-        get { value(StorageKeys.bitcoinPriceCurrency, legacy: StorageKeys.Legacy.bitcoinPriceCurrency) ?? "USD" }
-        set { set(newValue, forKey: StorageKeys.bitcoinPriceCurrency) }
-    }
+    @Preference(StorageKeys.bitcoinPriceCurrency, legacy: StorageKeys.Legacy.bitcoinPriceCurrency)
+    var bitcoinPriceCurrency = "USD"
 
-    var checkSentTokens: Bool {
-        get { bool(StorageKeys.checkSentTokens, legacy: StorageKeys.Legacy.checkSentTokens, default: true) }
-        set { set(newValue, forKey: StorageKeys.checkSentTokens) }
-    }
+    @Preference(StorageKeys.checkSentTokens, legacy: StorageKeys.Legacy.checkSentTokens)
+    var checkSentTokens = true
 
-    var useWebsockets: Bool {
-        get { bool(StorageKeys.useWebsockets, legacy: StorageKeys.Legacy.useWebsockets, default: true) }
-        set { set(newValue, forKey: StorageKeys.useWebsockets) }
-    }
+    @Preference(StorageKeys.useWebsockets, legacy: StorageKeys.Legacy.useWebsockets)
+    var useWebsockets = true
 
-    var showP2PKButtonInDrawer: Bool {
-        get { bool(StorageKeys.showP2PKButtonInDrawer, legacy: StorageKeys.Legacy.showP2PKButtonInDrawer, default: false) }
-        set { set(newValue, forKey: StorageKeys.showP2PKButtonInDrawer) }
-    }
+    @Preference(StorageKeys.showP2PKButtonInDrawer, legacy: StorageKeys.Legacy.showP2PKButtonInDrawer)
+    var showP2PKButtonInDrawer = false
+
+    @Preference(StorageKeys.checkIncomingInvoices, legacy: StorageKeys.Legacy.checkIncomingInvoices)
+    var checkIncomingInvoices = true
+
+    @Preference(
+        StorageKeys.periodicallyCheckIncomingInvoices,
+        legacy: StorageKeys.Legacy.periodicallyCheckIncomingInvoices
+    )
+    var periodicallyCheckIncomingInvoices = true
+
+    @Preference(StorageKeys.enablePaymentRequests, legacy: StorageKeys.Legacy.enablePaymentRequests)
+    var enablePaymentRequests = true
+
+    @Preference(
+        StorageKeys.receivePaymentRequestsAutomatically,
+        legacy: StorageKeys.Legacy.receivePaymentRequestsAutomatically
+    )
+    var receivePaymentRequestsAutomatically = true
+
+    @Preference(StorageKeys.nostrRelays, legacy: StorageKeys.Legacy.nostrRelays)
+    var nostrRelays = SettingsStore.defaultNostrRelays
+
+    @Preference(StorageKeys.nostrSignerType, legacy: StorageKeys.Legacy.nostrSignerType)
+    var nostrSignerType: String?
+
+    @Preference(StorageKeys.nostrMintBackupEnabled) var nostrMintBackupEnabled = true
+
+    @Preference(StorageKeys.amountDisplayPrimary) var amountDisplayPrimary = AmountDisplayPrimary.fiat
+
+    @Preference(StorageKeys.homeBalancePrimary) var homeBalancePrimary = AmountDisplayPrimary.sats
+
+    /// Private mode for the home balance, History rows and Recent rows. A device
+    /// preference like `homeBalancePrimary`, so wallet resets keep it.
+    @Preference(StorageKeys.hideBalances) var hideBalances = false
+
+    @Preference(StorageKeys.appLockEnabled) var appLockEnabled = false
+
+    @Preference(StorageKeys.sentryEnabled) var sentryEnabled = false
+
+    @Preference(StorageKeys.priceEnabled, legacy: StorageKeys.Legacy.priceEnabled)
+    var priceEnabled = false
+
+    @Preference(StorageKeys.priceCurrencyCode, legacy: StorageKeys.Legacy.priceCurrencyCode)
+    var priceCurrencyCode = "USD"
+
+    @Preference(StorageKeys.npcEnabled) var npcEnabled = false
+
+    @Preference(StorageKeys.npcAutomaticClaim) var npcAutomaticClaim = true
+
+    @Preference(StorageKeys.npcSelectedMint) var npcSelectedMint: String?
+
+    @Preference(StorageKeys.npcLastCheck) var npcLastCheck: Date?
+
+    // MARK: - NWC (Nostr Wallet Connect)
+
+    @Preference(StorageKeys.nwcEnabled) var nwcEnabled = false
+
+    @Preference(StorageKeys.nwcConnectionUri) var nwcConnectionUri: String?
+
+    @Preference(StorageKeys.nwcSelectedMint) var nwcSelectedMint: String?
+
+    @Preference(StorageKeys.nwcBudgetSats) var nwcBudgetSats: UInt64?
+
+    // MARK: - P2PK key metadata
 
     var p2pkKeys: [P2PKKey] {
         get { value(StorageKeys.p2pkKeys, legacy: StorageKeys.Legacy.p2pkKeys) ?? [] }
@@ -90,137 +177,7 @@ final class SettingsStore {
         }
     }
 
-    var checkIncomingInvoices: Bool {
-        get { bool(StorageKeys.checkIncomingInvoices, legacy: StorageKeys.Legacy.checkIncomingInvoices, default: true) }
-        set { set(newValue, forKey: StorageKeys.checkIncomingInvoices) }
-    }
-
-    var periodicallyCheckIncomingInvoices: Bool {
-        get {
-            bool(
-                StorageKeys.periodicallyCheckIncomingInvoices,
-                legacy: StorageKeys.Legacy.periodicallyCheckIncomingInvoices,
-                default: true
-            )
-        }
-        set { set(newValue, forKey: StorageKeys.periodicallyCheckIncomingInvoices) }
-    }
-
-    var enablePaymentRequests: Bool {
-        get {
-            bool(
-                StorageKeys.enablePaymentRequests,
-                legacy: StorageKeys.Legacy.enablePaymentRequests,
-                default: true
-            )
-        }
-        set { set(newValue, forKey: StorageKeys.enablePaymentRequests) }
-    }
-
-    var receivePaymentRequestsAutomatically: Bool {
-        get {
-            bool(
-                StorageKeys.receivePaymentRequestsAutomatically,
-                legacy: StorageKeys.Legacy.receivePaymentRequestsAutomatically,
-                default: true
-            )
-        }
-        set { set(newValue, forKey: StorageKeys.receivePaymentRequestsAutomatically) }
-    }
-
-    var nostrRelays: [String] {
-        get { value(StorageKeys.nostrRelays, legacy: StorageKeys.Legacy.nostrRelays) ?? Self.defaultNostrRelays }
-        set { set(newValue, forKey: StorageKeys.nostrRelays) }
-    }
-
-    var nostrSignerType: String? {
-        get { value(StorageKeys.nostrSignerType, legacy: StorageKeys.Legacy.nostrSignerType) }
-        set { setOptional(newValue, forKey: StorageKeys.nostrSignerType) }
-    }
-
-    var nostrMintBackupEnabled: Bool {
-        get { bool(StorageKeys.nostrMintBackupEnabled, default: true) }
-        set { set(newValue, forKey: StorageKeys.nostrMintBackupEnabled) }
-    }
-
-    var amountDisplayPrimary: String {
-        get { value(StorageKeys.amountDisplayPrimary) ?? "fiat" }
-        set { set(newValue, forKey: StorageKeys.amountDisplayPrimary) }
-    }
-
-    var homeBalancePrimary: String {
-        get { value(StorageKeys.homeBalancePrimary) ?? "sats" }
-        set { set(newValue, forKey: StorageKeys.homeBalancePrimary) }
-    }
-
-    /// Private mode for the home balance, History rows and Recent rows. A device
-    /// preference like `homeBalancePrimary`, so wallet resets keep it.
-    var hideBalances: Bool {
-        get { bool(StorageKeys.hideBalances, default: false) }
-        set { set(newValue, forKey: StorageKeys.hideBalances) }
-    }
-
-    var appLockEnabled: Bool {
-        get { bool(StorageKeys.appLockEnabled, default: false) }
-        set { set(newValue, forKey: StorageKeys.appLockEnabled) }
-    }
-
-    var sentryEnabled: Bool {
-        get { bool(StorageKeys.sentryEnabled, default: false) }
-        set { set(newValue, forKey: StorageKeys.sentryEnabled) }
-    }
-
-    var priceEnabled: Bool {
-        get { bool(StorageKeys.priceEnabled, legacy: StorageKeys.Legacy.priceEnabled, default: false) }
-        set { set(newValue, forKey: StorageKeys.priceEnabled) }
-    }
-
-    var priceCurrencyCode: String {
-        get { value(StorageKeys.priceCurrencyCode, legacy: StorageKeys.Legacy.priceCurrencyCode) ?? "USD" }
-        set { set(newValue, forKey: StorageKeys.priceCurrencyCode) }
-    }
-
-    var npcEnabled: Bool {
-        get { bool(StorageKeys.npcEnabled, default: false) }
-        set { set(newValue, forKey: StorageKeys.npcEnabled) }
-    }
-
-    var npcAutomaticClaim: Bool {
-        get { bool(StorageKeys.npcAutomaticClaim, default: true) }
-        set { set(newValue, forKey: StorageKeys.npcAutomaticClaim) }
-    }
-
-    var npcSelectedMint: String? {
-        get { value(StorageKeys.npcSelectedMint) }
-        set { setOptional(newValue, forKey: StorageKeys.npcSelectedMint) }
-    }
-
-    var npcLastCheck: Date? {
-        get { value(StorageKeys.npcLastCheck) }
-        set { setOptional(newValue, forKey: StorageKeys.npcLastCheck) }
-    }
-
-    // MARK: - NWC (Nostr Wallet Connect)
-
-    var nwcEnabled: Bool {
-        get { bool(StorageKeys.nwcEnabled, default: false) }
-        set { set(newValue, forKey: StorageKeys.nwcEnabled) }
-    }
-
-    var nwcConnectionUri: String? {
-        get { value(StorageKeys.nwcConnectionUri) }
-        set { setOptional(newValue, forKey: StorageKeys.nwcConnectionUri) }
-    }
-
-    var nwcSelectedMint: String? {
-        get { value(StorageKeys.nwcSelectedMint) }
-        set { setOptional(newValue, forKey: StorageKeys.nwcSelectedMint) }
-    }
-
-    var nwcBudgetSats: UInt64? {
-        get { value(StorageKeys.nwcBudgetSats) }
-        set { setOptional(newValue, forKey: StorageKeys.nwcBudgetSats) }
-    }
+    // MARK: - Cached price
 
     func cachedPrice(currency: String) -> Double? {
         let key = StorageKeys.cachedBTCPrice(currency: currency)
@@ -278,10 +235,6 @@ final class SettingsStore {
         remove(keys: storage.keys(withPrefix: StorageKeys.nwcDataPrefix))
     }
 
-    private func bool(_ key: String, legacy: String? = nil, default defaultValue: Bool) -> Bool {
-        value(key, legacyKeys: legacy.map { [$0] } ?? []) ?? defaultValue
-    }
-
     private func value<T: Codable>(_ key: String, legacy: String? = nil) -> T? {
         value(key, legacyKeys: legacy.map { [$0] } ?? [])
     }
@@ -292,10 +245,6 @@ final class SettingsStore {
 
     private func set<T: Codable>(_ value: T, forKey key: String) {
         storage.saveValue(value, forKey: key)
-    }
-
-    private func setOptional<T: Codable>(_ value: T?, forKey key: String) {
-        storage.saveOptionalValue(value, forKey: key)
     }
 
     private func remove(keys: [String]) {
