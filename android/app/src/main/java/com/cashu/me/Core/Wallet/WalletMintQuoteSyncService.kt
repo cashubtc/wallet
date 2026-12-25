@@ -1,6 +1,8 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.MintQuoteGateway
+import com.cashu.me.Core.Wallet.WalletFailureClassifier
+import com.cashu.me.Core.Wallet.WalletFailureKind
 import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Models.MintQuoteRetryStatus
 import com.cashu.me.Models.MintQuoteScheduleRecord
@@ -181,7 +183,7 @@ internal class WalletMintQuoteSyncService private constructor(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            if (!isMissingQuoteError(error)) {
+            if (WalletFailureClassifier.quoteRefreshKind(error) != WalletFailureKind.QuoteNotFound) {
                 logFailure("Failed to refresh pending quote $quoteId", error)
             }
             val local = storedQuoteOrNull(quoteId) ?: cached
@@ -287,29 +289,5 @@ internal class WalletMintQuoteSyncService private constructor(
 
     private fun persistSchedulesLocked(schedules: Map<String, MintQuoteScheduleRecord>) {
         saveSchedules(schedules)
-    }
-
-    fun isAlreadyIssuedMintError(error: Throwable): Boolean {
-        val message = "${error.message.orEmpty()} $error".lowercase()
-        if (
-            message.contains("already being minted") ||
-            message.contains("not issued") ||
-            message.contains("not yet") ||
-            message.contains("unissued")
-        ) {
-            return false
-        }
-        return message.contains("already issued") ||
-            message.contains("already minted") ||
-            message.contains("quote is issued") ||
-            message.contains("state=issued") ||
-            message.contains("tokens already issued")
-    }
-
-    private fun isMissingQuoteError(error: Throwable): Boolean {
-        val message = "${error.message.orEmpty()} $error".lowercase()
-        return message.contains("not found") ||
-            message.contains("no stored mint quote") ||
-            message.contains("missing quote")
     }
 }

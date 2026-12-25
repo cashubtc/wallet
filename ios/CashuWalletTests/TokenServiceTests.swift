@@ -161,9 +161,9 @@ final class TokenServiceTests: XCTestCase {
         XCTAssertFalse(error.errorDescription?.isEmpty ?? true)
     }
 
-    // MARK: - isCounterDesyncError (stale NUT-13 keyset counter detection)
+    // MARK: - Stale NUT-13 keyset counter detection
     //
-    // The receive retry loop only fires when this returns true, so it must match
+    // The receive retry loop only fires for `outputsAlreadySigned`, so it must match
     // every wording mints use for the same "you asked me to re-sign an output I
     // already signed" rejection — notably macadamia's "Blinded Message is already
     // signed", which the original "duplicate outputs"-only check missed (the bug).
@@ -173,39 +173,39 @@ final class TokenServiceTests: XCTestCase {
     }
 
     func testCounterDesyncMatchesBlindedMessageAlreadySigned() {
-        XCTAssertTrue(TokenService.isCounterDesyncError(
-            StubError(description: "Blinded Message is already signed")))
+        XCTAssertEqual(
+            StubError(description: "Blinded Message is already signed").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncMatchesDuplicateOutputs() {
-        XCTAssertTrue(TokenService.isCounterDesyncError(
-            StubError(description: "NUT03: Duplicate outputs")))
+        XCTAssertEqual(
+            StubError(description: "NUT03: Duplicate outputs").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncMatchesOutputsAlreadySigned() {
-        XCTAssertTrue(TokenService.isCounterDesyncError(
-            StubError(description: "outputs already signed")))
+        XCTAssertEqual(
+            StubError(description: "outputs already signed").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncIsCaseInsensitive() {
-        XCTAssertTrue(TokenService.isCounterDesyncError(
-            StubError(description: "BLINDED MESSAGE IS ALREADY SIGNED")))
+        XCTAssertEqual(
+            StubError(description: "BLINDED MESSAGE IS ALREADY SIGNED").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncDoesNotMatchAlreadySpent() {
         // "already spent" / "already redeemed" is a real, distinct terminal error
         // — it must NOT be treated as a recoverable counter desync.
-        XCTAssertFalse(TokenService.isCounterDesyncError(
-            StubError(description: "Token already spent")))
-        XCTAssertFalse(TokenService.isCounterDesyncError(
-            StubError(description: "proofs are already redeemed")))
+        XCTAssertNotEqual(
+            StubError(description: "Token already spent").walletFailureKind, .outputsAlreadySigned)
+        XCTAssertNotEqual(
+            StubError(description: "proofs are already redeemed").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncDoesNotMatchUnrelatedErrors() {
-        XCTAssertFalse(TokenService.isCounterDesyncError(
-            StubError(description: "insufficient funds")))
-        XCTAssertFalse(TokenService.isCounterDesyncError(
-            StubError(description: "Could not connect to the server.")))
+        XCTAssertNotEqual(
+            StubError(description: "insufficient funds").walletFailureKind, .outputsAlreadySigned)
+        XCTAssertNotEqual(
+            StubError(description: "Could not connect to the server.").walletFailureKind, .outputsAlreadySigned)
     }
 }
 

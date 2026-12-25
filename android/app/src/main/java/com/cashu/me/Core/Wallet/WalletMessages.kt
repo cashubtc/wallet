@@ -59,7 +59,7 @@ val Throwable.userFacingWalletMessage: String
  * doesn't.
  */
 val Throwable.isInsufficientBalance: Boolean
-    get() = walletMessage.text == "Not enough balance."
+    get() = walletFailureKind == WalletFailureKind.InsufficientBalance
 
 object WalletErrorMessages {
 
@@ -99,18 +99,14 @@ object WalletErrorMessages {
                 )
             }
         }
-        val raw = when (error) {
-            is org.cashudevkit.FfiException.Cdk -> error.errorMessage
-            is org.cashudevkit.FfiException.Internal -> error.errorMessage
-            else -> error.message ?: error.toString()
-        }
+        val raw = WalletFailureClassifier.reportedMessage(error)
 
         classifyRawMessage(raw)?.let { return it }
 
         // No mapping matched: surface the CDK/mint's own message if it reads like
         // a sentence, otherwise fall back to clean generic copy instead of leaking
         // `code=11001, errorMessage=…` FFI wrappers.
-        val extracted = extractCdkMessage(raw).trim()
+        val extracted = WalletFailureClassifier.reportedText(raw).trim()
         if (extracted.isNotEmpty() && !looksLikeRawCdkError(extracted)) {
             return WalletMessage(extracted)
         }
@@ -120,7 +116,7 @@ object WalletErrorMessages {
     /** Convenience for call sites holding a raw message string instead of a Throwable. */
     fun classifyMessage(rawMessage: String): WalletMessage {
         classifyRawMessage(rawMessage)?.let { return it }
-        val extracted = extractCdkMessage(rawMessage).trim()
+        val extracted = WalletFailureClassifier.reportedText(rawMessage).trim()
         if (extracted.isNotEmpty() && !looksLikeRawCdkError(extracted)) {
             return WalletMessage(extracted)
         }
@@ -150,187 +146,102 @@ object WalletErrorMessages {
             error("The transfer didn't go through. Your funds were not moved.")
     }
 
-    // Substring table ported from iOS WalletErrors.swift `classified(forRawMessage:)`.
-    private fun classifyRawMessage(rawMessage: String): WalletMessage? {
-        val normalized = extractCdkMessage(rawMessage).lowercase()
-        if (normalized.isBlank()) return null
+    private fun classifyRawMessage(rawMessage: String): WalletMessage? =
+        WalletFailureClassifier.kindOfMessage(rawMessage)?.let { messageFor(it, rawMessage) }
 
-        fun has(vararg needles: String): Boolean = needles.any { normalized.contains(it) }
-
-        return when {
-            normalized.startsWith("failed to parse lightning address:") ->
-                error("That Lightning address does not look valid. Check it and try again.")
-
-            normalized.startsWith("failed to request invoice from lightning address service:") -> {
-                val status = Regex("^failed to request invoice from lightning address service: (?:failed to fetch pay request data: )?http transport error Some\\((\\d{3})\\):", RegexOption.IGNORE_CASE)
-                    .find(extractCdkMessage(rawMessage))?.groupValues?.get(1)
-                error(if (status != null)
-                    "The recipient’s Lightning address service is unavailable (HTTP $status). Try again later."
-                else "Couldn't get an invoice from the recipient’s Lightning address service. Check the address or try again later.")
-            }
-
-            normalized.startsWith("failed to resolve bip353 address:") ||
-                normalized.startsWith("failed to parse bip353 address:") ||
-                normalized.startsWith("no bolt12 offer found in bip353") ||
-                normalized.startsWith("failed to parse bip321 payment instruction:") ->
-                error("Couldn't resolve the recipient’s BIP-353 address. Check the address or try again later.")
-
-            has("already being minted") ->
-                error("This payment is already being claimed. Give it a moment and refresh.")
-
-            has("already issued", "already minted", "quote is issued", "tokens already issued") ->
-                terminal("Ecash has already been issued for this quote.")
-
-            has("already paid", "request already paid", "invoice already paid") ->
-                terminal("This invoice has already been paid.")
-
-            has("not paid", "unpaid quote", "quote is not paid") ->
-                error("The invoice has not been paid yet.")
-
-            has("not credited this on-chain quote yet") ||
-                (has("not credited") && has("on-chain")) ->
-                error("The mint has not credited this on-chain payment yet. Try again shortly.")
-
-            has("pending quote", "payment pending", "quote pending") ->
-                error("The payment is still pending. Try again shortly.")
-
-            has("expired quote", "quote expired", "invoice expired") ->
-                error("This quote has expired. Create a new request.")
-
-            has("payment failed") ->
-                error("The payment failed. Try again or use another mint.")
-
-            has("max fee exceeded", "fee exceeded", "fee is higher") ->
-                caution("The fee is higher than this wallet allows. Lower the amount or try another mint.")
-
-            has("incorrect quote amount", "quote amount mismatch", "mismatched quote amount") ->
-                error("The mint declined the payment amount. Try again or use another mint.")
-
-            // Same zeroing defect as the amount-limit rule below: a decoded 11002 response
-            // becomes `TransactionUnbalanced(0, 0, 0)`, which CDK renders as
-            // "Inputs: `0`, Outputs: `0`, Expected Fee: `0`". Unbalanced almost always means
-            // the wallet and mint disagreed on the fee, and re-quoting usually clears it.
-            has("transaction unbalanced", "expected fee") ->
-                error("The wallet and mint disagreed on the fee. Try again or use another mint.")
-
-            has("insufficient", "not enough", "no spendable", "no available proofs", "balance too low") ->
-                error("Not enough balance.")
-
-            has("duplicate outputs", "already signed", "outputs already signed") ->
-                error("The wallet fell out of sync with this mint. Tap Try Again to resync and receive.")
-
-            has("token already spent", "proof already used", "already redeemed", "proofs are spent") ->
-                terminal("This token was already redeemed.")
-
-            has("token not verified", "invalid proof", "could not verify", "dleq") ->
-                error("This token could not be verified. Ask the sender for a new token.")
-
-            has("keyset not found", "unknown keyset", "keyset id not known") ->
-                error("This token uses a keyset this mint doesn't recognize. Add the matching mint and try again.")
-
-            has("keyset inactive", "inactive keyset") ->
-                error("This mint no longer accepts this token's keyset.")
-
-            has("unsupported unit", "unit unsupported") ->
-                caution("This mint doesn't support that unit. Choose another mint.")
-
-            has("unsupported payment method", "invalid payment method", "payment method not supported") ->
-                caution("This mint doesn't support that payment method. Choose another mint.")
-
-            has("no key for amount", "amount key", "no active keyset") ->
-                error("This mint can't issue ecash for that amount right now. Try another mint.")
-
-            // The mint refused NUT-05 amountless for this invoice. cdk-common renders the
-            // decoded response as "Amount Less Invoice is not allowed"; its wallet-side
-            // twin is "Amountless invoices are not supported for unit … and method …".
-            has("amount less invoice is not allowed", "amountless invoices are not supported") ->
-                caution("This mint can't pay invoices without an amount. Choose another mint.")
-
-            has(
-                "invoice has no amount", "has no amount", "amountless invoice",
-                "invoice amount undefined", "amount is required",
-            ) ->
-                caution("This invoice doesn't set an amount. Ask the sender for one with the amount set.")
-
-            // CDK's own wording for a NUT-04/05 limit rejection is "Amount must be between
-            // `{min}` and `{max}` is `{amount}`". Wallet-side that message is worthless: when
-            // the mint's 11006 response is decoded back into an Error, cdk-common rebuilds the
-            // variant with three `Amount::default()`, so it always reads `0`/`0`/`0` and the
-            // mint's real limits (carried in the response `detail`) are dropped. Match the
-            // phrasing here so the raw zeros never reach the UI.
-            has("amount out", "outside of allowed", "amount is outside", "amount must be between") ->
-                caution("This amount is outside the mint's limits. Try a different amount.")
-
-            // CDK words these "Minting is disabled" / "Melting is disabled".
-            has("minting disabled", "minting is disabled") ->
-                caution("This mint has paused deposits. Choose another mint.")
-
-            has("melting disabled", "melting is disabled") ->
-                caution("This mint has paused payments. Choose another mint.")
-
-            has("clear auth required") ->
-                error("This mint requires authentication before this action.")
-
-            has("clear auth failed") ->
-                error("Mint authentication failed. Check your mint credentials.")
-
-            has("blind auth required") ->
-                error("This mint requires blind authentication before this action.")
-
-            has("blind auth failed") ->
-                error("Blind authentication failed. Check the mint and try again.")
-
-            has("no on-chain melt fee options") ->
-                caution("This mint can't quote an on-chain payment right now. Try another mint.")
-
-            has("invalid payment request", "invalid invoice") ||
-                (has("bolt11") && has("parse")) ||
-                (has("bolt12") && has("parse")) ->
-                error("That payment request isn't valid. Check it and try again.")
-
-            has("timeout", "timed out") ->
-                error("The mint took too long to respond. Check your connection and try again.")
-
-            has(
-                "network", "http", "connection", "connect", "dns", "resolve",
-                "offline", "tls", "ssl", "certificate", "couldn't reach", "could not reach",
-            ) ->
-                error("Couldn't reach the mint. Check your connection and try again.")
-
-            has("not found") ->
-                error("The mint could not find that quote. Create a new request and try again.")
-
-            has("keystore", "keychain", "secure storage") ->
-                error("Couldn't access the wallet's secure storage. Restart the app and try again.")
-
-            has("sqlite", "database", "corrupt", "malformed") ->
-                error("The wallet database could not be opened. Restart the app and try again.")
-
-            else -> null
+    /** The copy for a failure. Null when the reported text is shown instead. */
+    private fun messageFor(kind: WalletFailureKind, rawMessage: String): WalletMessage? = when (kind) {
+        WalletFailureKind.InvalidLightningAddress ->
+            error("That Lightning address does not look valid. Check it and try again.")
+        WalletFailureKind.LightningAddressNotFound, WalletFailureKind.LightningAddressServiceFailed -> {
+            val status = WalletFailureClassifier.lightningAddressServiceStatus(rawMessage)
+            error(if (status != null)
+                "The recipient’s Lightning address service is unavailable (HTTP $status). Try again later."
+            else "Couldn't get an invoice from the recipient’s Lightning address service. Check the address or try again later.")
         }
-    }
+        WalletFailureKind.Bip353AddressUnresolved ->
+            error("Couldn't resolve the recipient’s BIP-353 address. Check the address or try again later.")
 
-    /**
-     * Pull the human sentence out of a raw CDK/FFI wrapper. Handles both quoted
-     * Rust-debug forms (`errorMessage: "Token Already Spent"`) and the Kotlin
-     * data-class form the bindings throw (`code=11001, errorMessage=Token Already Spent`).
-     */
-    private fun extractCdkMessage(rawMessage: String): String {
-        for (key in listOf("errorMessage: \"", "error_message: \"", "message: \"")) {
-            val start = rawMessage.indexOf(key)
-            if (start >= 0) {
-                val begin = start + key.length
-                val end = rawMessage.indexOf('"', begin)
-                if (end > begin) return rawMessage.substring(begin, end)
-            }
-        }
-        for (key in listOf("errorMessage=", "error_message=", "message=")) {
-            val start = rawMessage.indexOf(key)
-            if (start >= 0) {
-                return rawMessage.substring(start + key.length).trim().removeSuffix(")")
-            }
-        }
-        return rawMessage
+        WalletFailureKind.QuoteBeingIssued ->
+            error("This payment is already being claimed. Give it a moment and refresh.")
+        WalletFailureKind.QuoteAlreadyIssued ->
+            terminal("Ecash has already been issued for this quote.")
+        WalletFailureKind.InvoiceAlreadyPaid ->
+            terminal("This invoice has already been paid.")
+        WalletFailureKind.QuoteUnpaid ->
+            error("The invoice has not been paid yet.")
+        WalletFailureKind.OnchainPaymentNotCredited ->
+            error("The mint has not credited this on-chain payment yet. Try again shortly.")
+        WalletFailureKind.PaymentPending ->
+            error("The payment is still pending. Try again shortly.")
+        WalletFailureKind.QuoteExpired ->
+            error("This quote has expired. Create a new request.")
+        WalletFailureKind.PaymentFailed ->
+            error("The payment failed. Try again or use another mint.")
+        WalletFailureKind.FeeTooHigh ->
+            caution("The fee is higher than this wallet allows. Lower the amount or try another mint.")
+        WalletFailureKind.QuoteAmountMismatch ->
+            error("The mint declined the payment amount. Try again or use another mint.")
+        // Unbalanced almost always means the wallet and mint disagreed on the fee, and
+        // re-quoting usually clears it.
+        WalletFailureKind.TransactionUnbalanced ->
+            error("The wallet and mint disagreed on the fee. Try again or use another mint.")
+        WalletFailureKind.InsufficientBalance ->
+            error("Not enough balance.")
+        WalletFailureKind.OnchainFeeOptionsMissing ->
+            caution("This mint can't quote an on-chain payment right now. Try another mint.")
+        WalletFailureKind.InvalidPaymentRequest ->
+            error("That payment request isn't valid. Check it and try again.")
+        WalletFailureKind.QuoteNotFound ->
+            error("The mint could not find that quote. Create a new request and try again.")
+
+        WalletFailureKind.OutputsAlreadySigned ->
+            error("The wallet fell out of sync with this mint. Tap Try Again to resync and receive.")
+        WalletFailureKind.TokenSpent ->
+            terminal("This token was already redeemed.")
+        WalletFailureKind.TokenUnverified ->
+            error("This token could not be verified. Ask the sender for a new token.")
+        WalletFailureKind.KeysetUnknown ->
+            error("This token uses a keyset this mint doesn't recognize. Add the matching mint and try again.")
+        WalletFailureKind.KeysetInactive ->
+            error("This mint no longer accepts this token's keyset.")
+        WalletFailureKind.AmountKeyMissing ->
+            error("This mint can't issue ecash for that amount right now. Try another mint.")
+
+        WalletFailureKind.UnitUnsupported ->
+            caution("This mint doesn't support that unit. Choose another mint.")
+        WalletFailureKind.PaymentMethodUnsupported ->
+            caution("This mint doesn't support that payment method. Choose another mint.")
+        WalletFailureKind.AmountlessInvoiceUnsupported ->
+            caution("This mint can't pay invoices without an amount. Choose another mint.")
+        WalletFailureKind.InvoiceAmountMissing ->
+            caution("This invoice doesn't set an amount. Ask the sender for one with the amount set.")
+        WalletFailureKind.AmountOutOfLimits ->
+            caution("This amount is outside the mint's limits. Try a different amount.")
+        WalletFailureKind.MintingDisabled ->
+            caution("This mint has paused deposits. Choose another mint.")
+        WalletFailureKind.MeltingDisabled ->
+            caution("This mint has paused payments. Choose another mint.")
+        WalletFailureKind.ClearAuthRequired ->
+            error("This mint requires authentication before this action.")
+        WalletFailureKind.ClearAuthFailed ->
+            error("Mint authentication failed. Check your mint credentials.")
+        WalletFailureKind.BlindAuthRequired ->
+            error("This mint requires blind authentication before this action.")
+        WalletFailureKind.BlindAuthFailed ->
+            error("Blind authentication failed. Check the mint and try again.")
+
+        WalletFailureKind.TimedOut ->
+            error("The mint took too long to respond. Check your connection and try again.")
+        WalletFailureKind.MintUnreachable ->
+            error("Couldn't reach the mint. Check your connection and try again.")
+        WalletFailureKind.SecureStorageUnavailable ->
+            error("Couldn't access the wallet's secure storage. Restart the app and try again.")
+        WalletFailureKind.DatabaseUnavailable ->
+            error("The wallet database could not be opened. Restart the app and try again.")
+
+        // `kindOfMessage` never answers these: they only steer the wallet.
+        WalletFailureKind.DatabaseCorrupt, WalletFailureKind.MintBackupNotFound -> null
     }
 
     private fun looksLikeRawCdkError(message: String): Boolean {

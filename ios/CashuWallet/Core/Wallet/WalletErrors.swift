@@ -242,7 +242,7 @@ enum WalletErrorMessage {
     }
 
     private static func cleanedCDKMessage(_ rawMessage: String) -> WalletMessage {
-        let message = extractedCDKMessage(from: rawMessage)
+        let message = WalletFailureClassifier.reportedText(in: rawMessage)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !message.isEmpty, !looksLikeRawCDKError(message) {
             return .error(message)
@@ -251,271 +251,109 @@ enum WalletErrorMessage {
     }
 
     private static func classified(forRawMessage rawMessage: String) -> WalletMessage? {
-        let message = extractedCDKMessage(from: rawMessage)
-        let normalized = message.lowercased()
-
-        guard !normalized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
-        }
-
-        if normalized.hasPrefix("failed to parse lightning address:") {
-            return .error("That Lightning address does not look valid. Check it and try again.")
-        }
-        if normalized.hasPrefix("failed to request invoice from lightning address service:") {
-            let pattern = #"^Failed to request invoice from Lightning address service: (?:Failed to fetch pay request data: )?Http transport error Some\((\d{3})\):"#
-            if let expression = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
-               let match = expression.firstMatch(in: message, range: NSRange(message.startIndex..., in: message)),
-               let range = Range(match.range(at: 1), in: message) {
-                return .error("The recipient’s Lightning address service is unavailable (HTTP \(message[range])). Try again later.")
-            }
-            return .error("Couldn't get an invoice from the recipient’s Lightning address service. Check the address or try again later.")
-        }
-        if normalized.hasPrefix("failed to resolve bip353 address:")
-            || normalized.hasPrefix("failed to parse bip353 address:")
-            || normalized.hasPrefix("no bolt12 offer found in bip353")
-            || normalized.hasPrefix("failed to parse bip321 payment instruction:") {
-            return .error("Couldn't resolve the recipient’s BIP-353 address. Check the address or try again later.")
-        }
-
-        if normalized.contains("already being minted") {
-            return .error("This payment is already being claimed. Give it a moment and refresh.")
-        }
-
-        if normalized.contains("already issued")
-            || normalized.contains("already minted")
-            || normalized.contains("quote is issued")
-            || normalized.contains("tokens already issued") {
-            return .error("Ecash has already been issued for this quote.").terminal()
-        }
-
-        if normalized.contains("already paid")
-            || normalized.contains("request already paid")
-            || normalized.contains("invoice already paid") {
-            return .error("This invoice has already been paid.").terminal()
-        }
-
-        if normalized.contains("not paid")
-            || normalized.contains("unpaid quote")
-            || normalized.contains("quote is not paid") {
-            return .error("The invoice has not been paid yet.")
-        }
-
-        if normalized.contains("not credited this on-chain quote yet")
-            || (normalized.contains("not credited") && normalized.contains("on-chain")) {
-            return .error("The mint has not credited this on-chain payment yet. Try again shortly.")
-        }
-
-        if normalized.contains("pending quote")
-            || normalized.contains("payment pending")
-            || normalized.contains("quote pending") {
-            return .error("The payment is still pending. Try again shortly.")
-        }
-
-        if normalized.contains("expired quote")
-            || normalized.contains("quote expired")
-            || normalized.contains("invoice expired") {
-            return .error("This quote has expired. Create a new request.")
-        }
-
-        if normalized.contains("payment failed") {
-            return .error("The payment failed. Try again or use another mint.")
-        }
-
-        if normalized.contains("max fee exceeded")
-            || normalized.contains("fee exceeded")
-            || normalized.contains("fee is higher") {
-            return .caution("The fee is higher than this wallet allows. Lower the amount or try another mint.")
-        }
-
-        // Raw CDK "Incorrect quote amount": the mint declined the amount for this quote
-        // (amount drift / MPP / amountless mismatch). Curate it into the app's voice
-        // rather than leaking the jargon; switching mints is the reliable recovery.
-        if normalized.contains("incorrect quote amount")
-            || normalized.contains("quote amount mismatch")
-            || normalized.contains("mismatched quote amount") {
-            return .error("The mint declined the payment amount. Try again or use another mint.")
-        }
-
-        // Same zeroing defect as the amount-limit rule below: a decoded 11002 response
-        // becomes `TransactionUnbalanced(0, 0, 0)`, which CDK renders as
-        // "Inputs: `0`, Outputs: `0`, Expected Fee: `0`". Unbalanced almost always means
-        // the wallet and mint disagreed on the fee, and re-quoting usually clears it.
-        if normalized.contains("transaction unbalanced")
-            || normalized.contains("expected fee") {
-            return .error("The wallet and mint disagreed on the fee. Try again or use another mint.")
-        }
-
-        if normalized.contains("insufficient")
-            || normalized.contains("not enough")
-            || normalized.contains("no spendable")
-            || normalized.contains("no available proofs")
-            || normalized.contains("balance too low") {
-            return .error("Not enough balance.")
-        }
-
-        // Stale NUT-13 keyset counter: the wallet asked the mint to re-sign blinded
-        // outputs it already signed for this seed. TokenService auto-recovers on
-        // receive (restore + retry); this copy is the fallback if that recovery is
-        // exhausted, and stays non-terminal so "Try Again" (which re-runs the
-        // recovery) remains available.
-        if normalized.contains("duplicate outputs")
-            || normalized.contains("already signed")
-            || normalized.contains("outputs already signed") {
-            return .error("The wallet fell out of sync with this mint. Tap Try Again to resync and receive.")
-        }
-
-        if normalized.contains("token already spent")
-            || normalized.contains("proof already used")
-            || normalized.contains("already redeemed")
-            || normalized.contains("proofs are spent") {
-            return .error("This token was already redeemed.").terminal()
-        }
-
-        if normalized.contains("token not verified")
-            || normalized.contains("invalid proof")
-            || normalized.contains("could not verify")
-            || normalized.contains("dleq") {
-            return .error("This token could not be verified. Ask the sender for a new token.")
-        }
-
-        if normalized.contains("keyset not found")
-            || normalized.contains("unknown keyset")
-            || normalized.contains("keyset id not known") {
-            return .error("This token uses a keyset this mint doesn't recognize. Add the matching mint and try again.")
-        }
-
-        if normalized.contains("keyset inactive")
-            || normalized.contains("inactive keyset") {
-            return .error("This mint no longer accepts this token's keyset.")
-        }
-
-        if normalized.contains("unsupported unit")
-            || normalized.contains("unit unsupported") {
-            return .caution("This mint doesn't support that unit. Choose another mint.")
-        }
-
-        if normalized.contains("unsupported payment method")
-            || normalized.contains("invalid payment method")
-            || normalized.contains("payment method not supported") {
-            return .caution("This mint doesn't support that payment method. Choose another mint.")
-        }
-
-        if normalized.contains("no key for amount")
-            || normalized.contains("amount key")
-            || normalized.contains("no active keyset") {
-            return .error("This mint can't issue ecash for that amount right now. Try another mint.")
-        }
-
-        // The mint refused NUT-05 amountless for this invoice. cdk-common renders the
-        // decoded response as "Amount Less Invoice is not allowed"; its wallet-side
-        // twin is "Amountless invoices are not supported for unit … and method …".
-        if normalized.contains("amount less invoice is not allowed")
-            || normalized.contains("amountless invoices are not supported") {
-            return .caution("This mint can't pay invoices without an amount. Choose another mint.")
-        }
-
-        if normalized.contains("invoice has no amount")
-            || normalized.contains("has no amount")
-            || normalized.contains("amountless invoice")
-            || normalized.contains("invoice amount undefined")
-            || normalized.contains("amount is required") {
-            return .caution("This invoice doesn't set an amount. Ask the sender for one with the amount set.")
-        }
-
-        // CDK's own wording for a NUT-04/05 limit rejection is "Amount must be between
-        // `{min}` and `{max}` is `{amount}`". Wallet-side that message is worthless: when
-        // the mint's 11006 response is decoded back into an Error, cdk-common rebuilds the
-        // variant with three `Amount::default()`, so it always reads `0`/`0`/`0` and the
-        // mint's real limits (carried in the response `detail`) are dropped. Match the
-        // phrasing here so the raw zeros never reach the UI.
-        if normalized.contains("amount out")
-            || normalized.contains("outside of allowed")
-            || normalized.contains("amount is outside")
-            || normalized.contains("amount must be between") {
-            return .caution("This amount is outside the mint's limits. Try a different amount.")
-        }
-
-        // CDK words these "Minting is disabled" / "Melting is disabled".
-        if normalized.contains("minting disabled") || normalized.contains("minting is disabled") {
-            return .caution("This mint has paused deposits. Choose another mint.")
-        }
-
-        if normalized.contains("melting disabled") || normalized.contains("melting is disabled") {
-            return .caution("This mint has paused payments. Choose another mint.")
-        }
-
-        if normalized.contains("clear auth required") {
-            return .error("This mint requires authentication before this action.")
-        }
-
-        if normalized.contains("clear auth failed") {
-            return .error("Mint authentication failed. Check your mint credentials.")
-        }
-
-        if normalized.contains("blind auth required") {
-            return .error("This mint requires blind authentication before this action.")
-        }
-
-        if normalized.contains("blind auth failed") {
-            return .error("Blind authentication failed. Check the mint and try again.")
-        }
-
-        if normalized.contains("no on-chain melt fee options") {
-            return .caution("This mint can't quote an on-chain payment right now. Try another mint.")
-        }
-
-        if normalized.contains("invalid payment request")
-            || normalized.contains("invalid invoice")
-            || (normalized.contains("bolt11") && normalized.contains("parse"))
-            || (normalized.contains("bolt12") && normalized.contains("parse")) {
-            return .error("That payment request isn't valid. Check it and try again.")
-        }
-
-        if normalized.contains("timeout")
-            || normalized.contains("timed out") {
-            return .error("The mint took too long to respond. Check your connection and try again.")
-        }
-
-        if normalized.contains("network")
-            || normalized.contains("http")
-            || normalized.contains("connection")
-            || normalized.contains("connect")
-            || normalized.contains("dns")
-            || normalized.contains("resolve")
-            || normalized.contains("offline")
-            || normalized.contains("tls")
-            || normalized.contains("ssl")
-            || normalized.contains("certificate")
-            || normalized.contains("couldn't reach")
-            || normalized.contains("could not reach") {
-            return .error("Couldn't reach the mint. Check your connection and try again.")
-        }
-
-        if normalized.contains("not found") {
-            return .error("The mint could not find that quote. Create a new request and try again.")
-        }
-
-        if normalized.contains("sqlite")
-            || normalized.contains("database")
-            || normalized.contains("corrupt")
-            || normalized.contains("malformed") {
-            return .error("The wallet database could not be opened. Restart the app and try again.")
-        }
-
-        return nil
+        guard let kind = WalletFailureClassifier.kind(ofMessage: rawMessage) else { return nil }
+        return message(for: kind, rawMessage: rawMessage)
     }
 
-    private static func extractedCDKMessage(from rawMessage: String) -> String {
-        let keys = ["errorMessage: \"", "error_message: \"", "message: \""]
-        for key in keys {
-            guard let keyRange = rawMessage.range(of: key) else { continue }
-            let remainder = rawMessage[keyRange.upperBound...]
-            if let end = remainder.firstIndex(of: "\"") {
-                return String(remainder[..<end])
+    /// The copy for a failure. Nil when the reported text is shown instead.
+    private static func message(for kind: WalletFailureKind, rawMessage: String) -> WalletMessage? {
+        switch kind {
+        case .invalidLightningAddress:
+            return .error("That Lightning address does not look valid. Check it and try again.")
+        case .lightningAddressNotFound, .lightningAddressServiceFailed:
+            if let status = WalletFailureClassifier.lightningAddressServiceStatus(in: rawMessage) {
+                return .error("The recipient’s Lightning address service is unavailable (HTTP \(status)). Try again later.")
             }
-        }
+            return .error("Couldn't get an invoice from the recipient’s Lightning address service. Check the address or try again later.")
+        case .bip353AddressUnresolved:
+            return .error("Couldn't resolve the recipient’s BIP-353 address. Check the address or try again later.")
 
-        return rawMessage
+        case .quoteBeingIssued:
+            return .error("This payment is already being claimed. Give it a moment and refresh.")
+        case .quoteAlreadyIssued:
+            return .error("Ecash has already been issued for this quote.").terminal()
+        case .invoiceAlreadyPaid:
+            return .error("This invoice has already been paid.").terminal()
+        case .quoteUnpaid:
+            return .error("The invoice has not been paid yet.")
+        case .onchainPaymentNotCredited:
+            return .error("The mint has not credited this on-chain payment yet. Try again shortly.")
+        case .paymentPending:
+            return .error("The payment is still pending. Try again shortly.")
+        case .quoteExpired:
+            return .error("This quote has expired. Create a new request.")
+        case .paymentFailed:
+            return .error("The payment failed. Try again or use another mint.")
+        case .feeTooHigh:
+            return .caution("The fee is higher than this wallet allows. Lower the amount or try another mint.")
+        // The mint declined the amount for this quote (amount drift / MPP / amountless
+        // mismatch). Switching mints is the reliable recovery.
+        case .quoteAmountMismatch:
+            return .error("The mint declined the payment amount. Try again or use another mint.")
+        // Unbalanced almost always means the wallet and mint disagreed on the fee, and
+        // re-quoting usually clears it.
+        case .transactionUnbalanced:
+            return .error("The wallet and mint disagreed on the fee. Try again or use another mint.")
+        case .insufficientBalance:
+            return .error("Not enough balance.")
+        case .onchainFeeOptionsMissing:
+            return .caution("This mint can't quote an on-chain payment right now. Try another mint.")
+        case .invalidPaymentRequest:
+            return .error("That payment request isn't valid. Check it and try again.")
+        case .quoteNotFound:
+            return .error("The mint could not find that quote. Create a new request and try again.")
+
+        // TokenService auto-recovers on receive (restore + retry); this copy is the
+        // fallback if that recovery is exhausted, and stays non-terminal so "Try Again"
+        // (which re-runs the recovery) remains available.
+        case .outputsAlreadySigned:
+            return .error("The wallet fell out of sync with this mint. Tap Try Again to resync and receive.")
+        case .tokenSpent:
+            return .error("This token was already redeemed.").terminal()
+        case .tokenUnverified:
+            return .error("This token could not be verified. Ask the sender for a new token.")
+        case .keysetUnknown:
+            return .error("This token uses a keyset this mint doesn't recognize. Add the matching mint and try again.")
+        case .keysetInactive:
+            return .error("This mint no longer accepts this token's keyset.")
+        case .amountKeyMissing:
+            return .error("This mint can't issue ecash for that amount right now. Try another mint.")
+
+        case .unitUnsupported:
+            return .caution("This mint doesn't support that unit. Choose another mint.")
+        case .paymentMethodUnsupported:
+            return .caution("This mint doesn't support that payment method. Choose another mint.")
+        case .amountlessInvoiceUnsupported:
+            return .caution("This mint can't pay invoices without an amount. Choose another mint.")
+        case .invoiceAmountMissing:
+            return .caution("This invoice doesn't set an amount. Ask the sender for one with the amount set.")
+        case .amountOutOfLimits:
+            return .caution("This amount is outside the mint's limits. Try a different amount.")
+        case .mintingDisabled:
+            return .caution("This mint has paused deposits. Choose another mint.")
+        case .meltingDisabled:
+            return .caution("This mint has paused payments. Choose another mint.")
+        case .clearAuthRequired:
+            return .error("This mint requires authentication before this action.")
+        case .clearAuthFailed:
+            return .error("Mint authentication failed. Check your mint credentials.")
+        case .blindAuthRequired:
+            return .error("This mint requires blind authentication before this action.")
+        case .blindAuthFailed:
+            return .error("Blind authentication failed. Check the mint and try again.")
+
+        case .timedOut:
+            return .error("The mint took too long to respond. Check your connection and try again.")
+        case .mintUnreachable:
+            return .error("Couldn't reach the mint. Check your connection and try again.")
+        case .databaseUnavailable:
+            return .error("The wallet database could not be opened. Restart the app and try again.")
+
+        // `kind(ofMessage:)` never answers these: `KeychainError` has its copy
+        // above, and the other two only steer the wallet.
+        case .secureStorageUnavailable, .databaseCorrupt, .mintBackupNotFound:
+            return nil
+        }
     }
 
     private static func looksLikeRawCDKError(_ message: String) -> Bool {
@@ -597,10 +435,7 @@ extension Error {
     /// True when the error is an out-of-balance condition — lets a call site
     /// render the richer "you have X here · choose another mint" notice.
     var isInsufficientBalanceError: Bool {
-        if let walletError = self as? WalletError, case .insufficientBalance = walletError {
-            return true
-        }
-        return WalletErrorMessage.classified(for: self).text == "Not enough balance."
+        walletFailureKind == .insufficientBalance
     }
 
     var meltRetryRequiresFreshQuote: Bool {
