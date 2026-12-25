@@ -17,9 +17,9 @@ interface MintQuoteGateway {
     /** Last durable local quote snapshot, without contacting the mint. */
     suspend fun storedMintQuote(quoteId: String): MintQuoteInfo? = null
 
-    /** Push updates may trigger CDK saga recovery, so callers can defer the
-     * network refresh while their persisted retry deadline is in the future. */
-    fun subscribeToMintQuote(quoteId: String, mayRefresh: () -> Boolean = { true }): Flow<MintQuoteInfo>
+    /** Emits whenever the mint reports a change to the quote. It only says that a check is worth it
+     * and never makes one, because a check can also recover an interrupted issuance. */
+    fun subscribeToMintQuote(quoteId: String): Flow<Unit>
 
     suspend fun listUnissuedMintQuotes(): List<MintQuoteInfo>
     suspend fun mintTokens(quoteId: String): Long

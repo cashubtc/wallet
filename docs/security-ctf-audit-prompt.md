@@ -125,7 +125,7 @@ are they presented?), `MintService`, mint icon/logo fetching
 
 **FLAG{state_race}** — Concurrency bugs that duplicate or lose payments.
 Hunt targets: `WalletManager+PendingMelts.swift`,
-`WalletManager+MintQuoteSync.swift`, `MintQuotePollingPolicy.kt`, double-tap
+`WalletManager+MintQuoteSync.swift`, `FocusedMintQuoteMonitor.kt`, double-tap
 on Send/Pay buttons, quote expiry races, re-entrancy across the `@MainActor`
 /`CdkRuntime` boundary.
 

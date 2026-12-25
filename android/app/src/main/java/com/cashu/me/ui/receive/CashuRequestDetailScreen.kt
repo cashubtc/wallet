@@ -49,6 +49,7 @@ import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
 import com.cashu.me.Core.NfcReceive.NfcReceivePhase
 import com.cashu.me.Core.NfcReceive.shouldOfferNfcReceive
 import com.cashu.me.Core.PaymentRequestBuilder
+import kotlinx.coroutines.flow.collect
 import com.cashu.me.Core.ReceiveConfirmationOwner
 import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.SettingsManager
@@ -295,9 +296,9 @@ fun CashuRequestDetailScreen(
         // STARTED keeps monitoring through a native sheet/dialog, while still
         // cancelling when the screen leaves composition or the app backgrounds.
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            walletManager.monitorDisplayedMintQuote(
+            walletManager.watchMintQuote(
                 quoteId, confirmationOwner = ReceiveConfirmationOwner.InFlow,
-            )
+            ).collect()
         }
     }
 

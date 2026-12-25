@@ -32,12 +32,32 @@ internal object MintQuoteSchedulePolicy {
         val records: Map<String, MintQuoteScheduleRecord>,
     )
 
+    /** Paid and issued, and not a reusable offer that someone can pay again. */
+    fun isSettled(quote: MintQuoteInfo): Boolean = quote.paymentMethod != PaymentMethodKind.Bolt12 &&
+        quote.mintableAmount == 0L &&
+        (quote.state == MintQuoteState.Issued || quote.hasSettledPayment)
+
+    /**
+     * Whether nothing more can happen to a quote the mint reported on after
+     * [nowEpochMillis]: it is settled, or a Lightning invoice ran out unpaid.
+     * An invoice that was paid in time stays open until its ecash is issued,
+     * and deposits seen before an on-chain quote expires can confirm later.
+     */
+    fun isComplete(quote: MintQuoteInfo, nowEpochMillis: Long): Boolean {
+        val expiry = quote.expiryEpochSeconds?.takeIf { it > 0 }
+        val ranOut = quote.paymentMethod == PaymentMethodKind.Bolt11 && quote.mintableAmount == 0L &&
+            expiry != null && nowEpochMillis / 1_000 >= expiry
+        return isSettled(quote) || ranOut
+    }
+
+    /** [watchedQuoteIds] keep their records but are not selected: their screen checks them. */
     fun select(
         quoteIds: Collection<String>,
         existing: Map<String, MintQuoteScheduleRecord>,
         nowEpochMillis: Long,
         force: Boolean,
         reopenedQuoteIds: Set<String> = emptySet(),
+        watchedQuoteIds: Set<String> = emptySet(),
     ): Selection {
         val uniqueIds = quoteIds.asSequence().filter(String::isNotBlank).toSet()
         val records = existing
@@ -63,7 +83,8 @@ internal object MintQuoteSchedulePolicy {
         val selected = uniqueIds.asSequence()
             .filter { quoteId ->
                 val record = checkNotNull(records[quoteId])
-                !record.isComplete && (force || record.nextAttemptAtEpochMillis <= nowEpochMillis)
+                !record.isComplete && quoteId !in watchedQuoteIds &&
+                    (force || record.nextAttemptAtEpochMillis <= nowEpochMillis)
             }
             .sortedWith(
                 compareBy<String> { records[it]?.lastAttemptAtEpochMillis ?: Long.MIN_VALUE }
@@ -98,16 +119,7 @@ internal object MintQuoteSchedulePolicy {
         val record = previous ?: MintQuoteScheduleRecord(
             firstObservedAtEpochMillis = nowEpochMillis,
         )
-        val reusable = quote.paymentMethod == PaymentMethodKind.Bolt12
-        val expired = quote.expiryEpochSeconds
-            ?.takeIf { it > 0 }
-            ?.let { nowEpochMillis / 1_000 >= it }
-            ?: false
-        // Deposits seen before an on-chain quote expires can confirm later.
-        val expiredInvoice = quote.paymentMethod == PaymentMethodKind.Bolt11 && expired
-        val complete = !reusable && (
-            expiredInvoice || quote.state == MintQuoteState.Issued || quote.hasSettledPayment
-        )
+        val complete = isComplete(quote, nowEpochMillis)
         val age = (nowEpochMillis - record.firstObservedAtEpochMillis).coerceAtLeast(0)
         val nextInterval = if (age < RECENT_QUOTE_WINDOW_MS) {
             RECENT_QUOTE_INTERVAL_MS
@@ -119,7 +131,7 @@ internal object MintQuoteSchedulePolicy {
             nextAttemptAtEpochMillis = if (complete) Long.MAX_VALUE else nowEpochMillis + nextInterval,
             consecutiveFailures = 0,
             hadOutstandingPayment = false,
-            isReusable = reusable,
+            isReusable = quote.paymentMethod == PaymentMethodKind.Bolt12,
             isComplete = complete,
         )
     }
