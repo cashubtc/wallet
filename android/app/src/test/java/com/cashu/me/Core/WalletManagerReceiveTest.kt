@@ -8,7 +8,6 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,7 +32,7 @@ class WalletManagerReceiveTest {
         closed.cancelAndJoin()
 
         val reopened = screen.async { manager.receiveTokens("token") }
-        delay(50)
+        settle()
         held.release()
 
         assertEquals(25L, reopened.await())
@@ -77,16 +76,16 @@ class WalletManagerReceiveTest {
         assertEquals(1, receives.get())
     }
 
-    /** The sender published it twice, so it arrives under two event ids. */
+    /** A held payment is claimed by hand while the relay delivers the same token under another event id. */
     @Test
-    fun `one token is one payment on its request however often it arrives`() = withWallet {
+    fun `one token claimed twice at once is one payment on its request`() = withWallet {
         val request = cashuRequestStore.createNew(amount = 25, unit = "sat", mints = listOf(MintUrl), encoded = "request")
         val held = HeldCall()
         gateway.beforeReceive = held::invoke
         val first = screen.async { manager.receiveCashuRequestPayment("token", request.id, processedId = "event") }
         held.awaitEntered()
         val second = screen.async { manager.receiveCashuRequestPayment("token", request.id, processedId = "again") }
-        delay(50)
+        settle()
         held.release()
 
         assertEquals(listOf(25L, 25L), listOf(first.await(), second.await()))
@@ -154,7 +153,7 @@ class WalletManagerReceiveTest {
         val reopened = screen.async {
             manager.refreshPendingMintQuote(quote, confirmationOwner = ReceiveConfirmationOwner.InFlow)
         }
-        delay(50)
+        settle()
         held.release()
 
         assertTrue(reopened.await().hasSettledPayment)
@@ -183,7 +182,7 @@ class WalletManagerReceiveTest {
         held.awaitEntered()
 
         val deletion = screen.async { manager.deleteWallet() }
-        delay(50)
+        settle()
         held.release()
 
         assertEquals(1, sweep.await())

@@ -7,7 +7,6 @@ import com.cashu.me.test.fixtures.FakeWalletGateway
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,7 +81,7 @@ class WalletManagerSendTest {
         }
         delivery.awaitEntered()
         val deletion = screen.async { manager.deleteWallet() }
-        delay(50)
+        settle()
         assertEquals("The wallet waits for the payment on it.", emptyList<String>(), events)
 
         payment.cancelAndJoin()

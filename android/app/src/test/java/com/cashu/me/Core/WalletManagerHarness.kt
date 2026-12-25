@@ -26,7 +26,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The production [WalletManager] on the JVM: real stores in a temporary
@@ -96,6 +95,9 @@ internal class WalletManagerHarness private constructor(private val root: File) 
     suspend fun awaitState(condition: WalletState.() -> Boolean): WalletState =
         withTimeout(TimeoutMs) { manager.state.first { it.condition() } }
 
+    /** Lets everything already queued on the main thread run, and what that queues in turn. */
+    suspend fun settle() = repeat(20) { screen.launch { }.join() }
+
     /** For what the wallet state does not show, such as an operation having ended. */
     suspend fun eventually(condition: suspend () -> Boolean) =
         withTimeout(TimeoutMs) { while (!condition()) delay(5) }
@@ -145,9 +147,9 @@ internal class WalletManagerHarness private constructor(private val root: File) 
                 harness.manager.refreshBalance()
                 android.util.Log.ERRORS.clear()
                 withTimeout(TestTimeoutMs) { harness.test() }
+                // Waits for the operations the test left running, so none of them reaches the next one.
+                withTimeout(TimeoutMs) { harness.manager.deleteWallet() }
             } finally {
-                // Waits for whatever the test left running, so none of it reaches the next one.
-                withTimeoutOrNull(TimeoutMs) { runCatching { harness.manager.deleteWallet() } }
                 harness.close()
             }
         }
