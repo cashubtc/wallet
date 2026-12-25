@@ -134,9 +134,10 @@ final class AmountFormatterTests: XCTestCase {
     /// the split must find the symbol and join back to that string for every
     /// currency offered.
     func testParsedFiatJoinsBackToTheSameString() {
+        let locale = Locale(identifier: "en_US")
         for code in SettingsManager.supportedFiatCurrencies {
             for amount in [0.0, 0.01, 60.0, 1_234.56] {
-                let fiat = AmountFormatter.fiat(amount, currencyCode: code)
+                let fiat = AmountFormatter.fiat(amount, currencyCode: code, locale: locale)
                 let parts = AmountParts.parse(fiat)
                 XCTAssertNotEqual(parts.affix, .none, "no symbol found in \(fiat)")
                 XCTAssertEqual(parts.joined, fiat)
