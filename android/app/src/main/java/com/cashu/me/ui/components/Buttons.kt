@@ -144,7 +144,8 @@ fun neutralActionButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
  * Pass [colors] to override. Inverted ink (`ButtonDefaults.buttonColors()`) is
  * used only where a sheet's CTA is that sheet's single irreversible commit:
  * Add Mint, the Nostr / P2PK key reveal sheets, and the recovery-phrase
- * reveal sheet. Every payment CTA — Pay, Receive —
+ * reveal sheet; and Nearby's "Pay {name}", which only connects and sits on a
+ * grey card where the neutral fill would vanish. Every payment CTA — Pay, Receive —
  * stays on this neutral fill, matching iOS's non-prominent glass capsule.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

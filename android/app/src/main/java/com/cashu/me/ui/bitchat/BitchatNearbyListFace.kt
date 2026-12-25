@@ -380,7 +380,8 @@ internal fun BitchatSingleReceiverCard(
                 clickableWhileLoading = true,
                 loadingStateDescription = BitchatCopy.Connecting,
                 loadingOnClickLabel = BitchatCopy.CancelAction,
-                colors = ButtonDefaults.filledTonalButtonColors(),
+                // Solid ink, as on iOS: a grey fill all but vanishes on the grey card.
+                colors = ButtonDefaults.buttonColors(),
                 // The whole name is at the top of the card.
                 maxLines = 2,
                 modifier = Modifier.testTag("bitchatPaySingle"),

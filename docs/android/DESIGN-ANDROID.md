@@ -504,7 +504,8 @@ like a port, make the Android-native choice instead.
     caution glyph when it borrows a saved name), "Remembered" / "New" or
     the caution line, the amount in
     `amountCompact` ("Any amount" in `onSurfaceVariant` when open) with the
-    memo right under it, and a `PrimaryButton` in the filled tonal grey,
+    memo right under it, and a `PrimaryButton` in solid ink (`ButtonDefaults.buttonColors()`;
+    a grey fill vanishes on the grey card),
     "Pay {name}", that shows its loading state while connecting. Two or more
     are bare rows, with no `DetailRowGroup` around them; connecting there is a `LoadingIndicator` in the tapped row's
     amount slot, the other rows stepping back, never a face of its own.

@@ -114,8 +114,8 @@ and on the later steps.
   Monogram, name, and "New", "Remembered" or the caution line; the amount
   large ("Any amount" in grey when the request sets none) with the memo right
   under it; then **Pay {name}**, with a spinner while connecting (tapping it
-  again cancels). The button is the sheet's main action, solid ink on iPhone
-  and Android's filled tonal grey. It only connects: the payment is confirmed
+  again cancels). The button is the sheet's main action, solid ink on both
+  apps, since a grey fill vanishes on the grey card. It only connects: the payment is confirmed
   on a later screen, whose button stays the quiet one.
 - Several phones: plain rows on the page, no box and no hairlines, ordered as
   before. An open request says "Any amount" in grey in the amount's place.
