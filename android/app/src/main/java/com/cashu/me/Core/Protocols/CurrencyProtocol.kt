@@ -118,10 +118,6 @@ data class CurrencyAmount(
                 isGroupingUsed = true
             }.also { cache[key] = it }
         }
-
-        fun sats(value: Long): CurrencyAmount = CurrencyAmount(value, WalletCurrencies.Satoshi)
-        fun usdCents(cents: Long): CurrencyAmount = CurrencyAmount(cents, WalletCurrencies.Usd)
-        fun eurCents(cents: Long): CurrencyAmount = CurrencyAmount(cents, WalletCurrencies.Eur)
     }
 }
 
@@ -129,17 +125,6 @@ object CurrencyRegistry {
     private val satoshiUnitNames = setOf("sat", "sats", "satoshi", "satoshis")
     private val usdUnitNames = setOf("usd", "dollar", "dollars")
     private val eurUnitNames = setOf("eur", "euro", "euros")
-
-    val supportedCurrencies: List<WalletCurrency> = listOf(
-        WalletCurrencies.Satoshi,
-        WalletCurrencies.Usd,
-        WalletCurrencies.Eur,
-    )
-
-    fun currencyForCode(code: String): WalletCurrency? {
-        val normalized = code.trim()
-        return supportedCurrencies.firstOrNull { it.code.equals(normalized, ignoreCase = true) }
-    }
 
     /**
      * Whether a mint unit represents Bitcoin's satoshi account. History can

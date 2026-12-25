@@ -35,21 +35,18 @@ class OnchainExplorerTest {
     }
 
     @Test
-    fun apiUrlUsesMatchingExplorerNetwork() {
+    fun observePaymentAsksTheMatchingExplorerNetwork() {
         assertEquals(
             "https://mempool.space/api/address/bc1qexample/txs",
-            OnchainExplorer.addressTransactionsApiUrl("bitcoin:bc1qexample?amount=1", mintUrl = null),
+            observedUrl("bitcoin:bc1qexample?amount=1", mintUrl = null),
         )
         assertEquals(
             "https://mempool.space/signet/api/address/tb1qexample/txs",
-            OnchainExplorer.addressTransactionsApiUrl("tb1qexample", mintUrl = null),
+            observedUrl("tb1qexample", mintUrl = null),
         )
         assertEquals(
             "https://mutinynet.com/api/address/tb1qexample/txs",
-            OnchainExplorer.addressTransactionsApiUrl(
-                address = "tb1qexample",
-                mintUrl = "https://onchain.cashudevkit.org",
-            ),
+            observedUrl("tb1qexample", mintUrl = "https://onchain.cashudevkit.org"),
         )
     }
 
@@ -148,5 +145,22 @@ class OnchainExplorerTest {
         assertEquals(3, second?.confirmations)
         assertEquals(3, third?.confirmations)
         assertEquals(2, requestedUrls.count { it.endsWith("/blocks/tip/height") })
+    }
+
+    /** The one URL [OnchainExplorer.observePayment] fetches for an address without transactions. */
+    private fun observedUrl(address: String, mintUrl: String?): String = runBlocking {
+        val requestedUrls = mutableListOf<String>()
+        OnchainExplorer.observePayment(
+            address = address,
+            mintUrl = mintUrl,
+            expectedAmount = 1,
+            createdAfterEpochMillis = 0,
+            nowEpochMillis = { 1_000L },
+            fetch = { url ->
+                requestedUrls += url
+                "[]"
+            },
+        )
+        requestedUrls.single()
     }
 }

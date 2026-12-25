@@ -64,13 +64,6 @@ enum class PaymentMethodKind {
             Onchain -> "Create address"
         }
 
-    val symbol: String
-        get() = when (this) {
-            Bolt11 -> "\u26A1"
-            Bolt12 -> "\uD83D\uDD17"
-            Onchain -> "\u20BF"
-        }
-
     val sortOrder: Int
         get() = when (this) {
             Bolt11 -> 0
@@ -81,9 +74,6 @@ enum class PaymentMethodKind {
     /** True when a mint quote for this rail requires a positive amount up front. */
     val requiresMintAmount: Boolean
         get() = this != Bolt12 && this != Onchain
-
-    val supportsOptionalMintAmount: Boolean
-        get() = this == Bolt12
 
     companion object {
         fun fromRaw(value: String?): PaymentMethodKind? = when (value?.lowercase()) {

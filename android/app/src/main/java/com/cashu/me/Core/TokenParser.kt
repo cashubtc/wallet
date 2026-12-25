@@ -12,10 +12,6 @@ object TokenParser {
         return withoutScheme.takeIf { tokenPrefixes.any { prefix -> it.startsWith(prefix, ignoreCase = true) } }
     }
 
-    fun normalizedToken(raw: String): String? = extractToken(raw)
-
-    fun isCashuToken(raw: String): Boolean = extractToken(raw) != null
-
     fun malformedTokenMessage(raw: String): String? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null

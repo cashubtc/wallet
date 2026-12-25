@@ -36,8 +36,6 @@ object LightningRequestParser {
         return bolt11Prefixes.any { lower.startsWith(it) }
     }
 
-    fun isBolt12(raw: String): Boolean = parseBolt12Offer(raw) != null
-
     /**
      * Parses the BOLT12 text envelope and the offer TLVs needed by Send. CDK's
      * decoder currently rejects valid amountless offers whose description is

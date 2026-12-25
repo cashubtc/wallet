@@ -63,7 +63,7 @@ class PendingTokenClaimTest {
             throw IllegalStateException("network connection failed")
         } as PendingTokenClaimCheckResult.Failed
         assertEquals("Couldn't reach the mint. Check your connection and try again.", failed.message.text)
-        assertTrue(failed.message.isRetryable)
+        assertFalse(failed.message.isTerminal)
     }
 
     @Test(expected = CancellationException::class)

@@ -3,17 +3,6 @@ package com.cashu.me.Core
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.PaymentMethodKind
 
-internal fun recommendedSendMint(
-    mints: List<MintInfo>,
-    activeMintUrl: String?,
-    minimumAmount: Long?,
-): MintInfo? {
-    val candidates = affordableOrAll(mints, minimumAmount)
-    val active = normalizedMintUrlForSelection(activeMintUrl)
-    return candidates.firstOrNull { normalizedMintUrlForSelection(it.url) == active }
-        ?: candidates.sortedWith(mintBalanceNameComparator()).firstOrNull()
-}
-
 /** The NUT-05 rail a locked melt pays over (iOS `meltPaymentMethod`). */
 internal fun meltPaymentMethod(decoded: PaymentRequestDecodeResult): PaymentMethodKind? = when (decoded) {
     is PaymentRequestDecodeResult.Bolt11,
@@ -46,19 +35,6 @@ internal fun selectMintForMeltPayment(
     return candidates.firstOrNull { normalizedMintUrlForSelection(it.url) == selected }
         ?: candidates.firstOrNull { normalizedMintUrlForSelection(it.url) == active }
         ?: candidates.sortedWith(mintBalanceNameComparator()).firstOrNull()
-}
-
-internal fun rankedMintsForDisplay(
-    mints: List<MintInfo>,
-    selectedMintUrl: String?,
-    minimumAmount: Long?,
-): List<MintInfo> {
-    val selected = normalizedMintUrlForSelection(selectedMintUrl)
-    return mints.sortedWith(
-        compareByDescending<MintInfo> { normalizedMintUrlForSelection(it.url) == selected }
-            .thenByDescending { minimumAmount == null || it.balance >= minimumAmount }
-            .then(mintBalanceNameComparator()),
-    )
 }
 
 internal fun mintBalanceNameComparator(): Comparator<MintInfo> =

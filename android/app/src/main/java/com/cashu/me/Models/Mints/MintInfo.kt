@@ -76,8 +76,6 @@ data class MintInfo(
     /** Ecash units this mint holds/advertises (send-side gating). */
     val supportsMultipleUnits: Boolean get() = units.size > 1
     val defaultUnit: String get() = defaultOf(units)
-    fun resolvedUnit(unit: String?): String =
-        if (unit != null && units.contains(unit)) unit else defaultUnit
 
     /** Units mintable over Lightning per NUT-04 (receive-side gating). */
     val supportsMultipleMintUnits: Boolean get() = effectiveMintUnits.size > 1

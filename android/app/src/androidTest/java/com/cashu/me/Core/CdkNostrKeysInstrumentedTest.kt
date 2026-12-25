@@ -65,7 +65,6 @@ class CdkNostrKeysInstrumentedTest {
         assertEquals(NIP06_PUBLIC, state.publicKeyHex)
         assertEquals(NIP06_NPUB, state.npub)
         assertEquals(NIP06_PUBLIC, service.seedDerivedPublicKeyHex())
-        assertEquals(NIP06_NPUB, service.seedDerivedNpub())
     }
 
     @Test

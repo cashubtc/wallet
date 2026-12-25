@@ -128,10 +128,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 
 private enum class TransferStep { Entry, Review }
 
-// Where the app's other layouts switch for large text (MintSelectorRow,
-// InspectorRow). iOS switches this screen at `.xxLarge`, a step short of its
-// accessibility sizes. From here the pad alone takes most of the screen, so
-// everything above it scrolls instead.
+// Where the app's other layouts switch for large text (InspectorRow). iOS
+// switches this screen at `.xxLarge`, a step short of its accessibility sizes.
+// From here the pad alone takes most of the screen, so everything above it
+// scrolls instead.
 private const val LargeTextScale = 1.3f
 
 // Said on the source's line when Max finds its whole balance would not pay the fee.
