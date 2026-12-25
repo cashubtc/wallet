@@ -1,6 +1,7 @@
 package com.cashu.me.App
 
 import android.app.Application
+import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,9 @@ open class CashuWalletApplication : Application() {
     protected fun publishContainer(container: AppContainer) {
         pendingDeepLink?.let(container.navigationManager::handleDeepLink)
         pendingDeepLink = null
+        // Before anything can compose the container, so its services never
+        // wait for, or depend on, the screens.
+        container.runtime.start(ProcessLifecycleOwner.get().lifecycle)
         mutableContainer.value = container
     }
 }

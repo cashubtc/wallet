@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -67,6 +66,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.cashu.me.R
 import com.cashu.me.App.AppContainer
+import com.cashu.me.App.AppStage
+import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.Navigation.CashuRoute
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
@@ -175,141 +176,22 @@ fun CashuApp(containerFlow: StateFlow<AppContainer?>) {
 
 @Composable
 private fun CashuAppContent(container: AppContainer) {
-    val walletState by container.walletManager.state.collectAsState()
+    val stage by container.runtime.stage.collectAsState()
     val settings by container.settingsManager.state.collectAsState()
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val isAuthenticated = walletState.isInitialized && !walletState.needsOnboarding
-    val isRuntimeReady = isAuthenticated && walletState.isRuntimeReady
     // StartupTimingMetric's full-display boundary: cached balance and
     // transaction history have both been decoded into WalletState.
-    ReportDrawnWhen { walletState.isInitialized }
+    ReportDrawnWhen { stage != AppStage.Loading }
     SecureWindowEffect(enabled = settings.appLockEnabled)
+    AppLockActivityEffect(container.appLockManager)
 
-    LaunchedEffect(Unit) {
-        container.walletManager.initialize()
-    }
-    LaunchedEffect(isAuthenticated) {
-        if (isAuthenticated) {
-            container.appLockManager.startAuthenticatedSession()
-        } else {
-            container.appLockManager.endAuthenticatedSession()
-        }
-    }
-
-    val isRuntimeReadyRef by rememberUpdatedState(isRuntimeReady)
-    val shouldListenForRequests =
-        container.runtimePolicy.startExternalListeners &&
-            isRuntimeReady &&
-            settings.enablePaymentRequests
-    val shouldListenForRequestsRef by rememberUpdatedState(shouldListenForRequests)
-
-    LaunchedEffect(isRuntimeReady) {
-        if (isRuntimeReady) {
-            val currentSettings = container.settingsManager.state.value
-            if (container.runtimePolicy.runStartupMaintenance &&
-                currentSettings.checkPendingOnStartup &&
-                currentSettings.checkSentTokens
-            ) {
-                container.walletManager.checkAllPendingTokens()
-            }
-            // Runtime became ready while the process is already foregrounded —
-            // ProcessLifecycle ON_START won't re-fire. Arm quote detection now
-            // (iOS deferred-startup parity).
-            if (container.runtimePolicy.pollQuotesInForeground &&
-                ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            ) {
-                container.walletManager.onAppEnteredForeground()
-            }
-        } else {
-            container.cashuRequestListener.stop()
-            container.walletManager.stopPendingQuoteForegroundPolling()
-        }
-    }
-    LaunchedEffect(shouldListenForRequests) {
-        if (shouldListenForRequests) {
-            container.cashuRequestListener.start()
-        } else {
-            container.cashuRequestListener.stop()
-        }
-    }
-    // App-process foreground (not Activity): M3 ModalBottomSheet runs in its own
-    // Dialog window and can ON_STOP the Activity while the user is still in the
-    // app. Quote, price, and NPC polling must track app-process foreground — iOS
-    // scenePhase parity.
-    DisposableEffect(container) {
-        val processLifecycle = ProcessLifecycleOwner.get().lifecycle
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> {
-                    container.readPhoneClockFormat()
-                    container.priceService.startAutoRefresh()
-                    if (container.runtimePolicy.startExternalListeners) {
-                        container.npcService.startBackgroundRefresh()
-                    }
-                    if (container.runtimePolicy.pollQuotesInForeground && isRuntimeReadyRef) {
-                        container.walletManager.onAppEnteredForeground()
-                    }
-                }
-                Lifecycle.Event.ON_STOP -> {
-                    container.walletManager.stopPendingQuoteForegroundPolling()
-                    container.priceService.stopAutoRefresh()
-                    container.npcService.stopBackgroundRefresh()
-                }
-                else -> Unit
-            }
-        }
-        processLifecycle.addObserver(observer)
-        onDispose {
-            processLifecycle.removeObserver(observer)
-            container.walletManager.stopPendingQuoteForegroundPolling()
-            container.priceService.stopAutoRefresh()
-            container.npcService.stopBackgroundRefresh()
-        }
-    }
-
-    // Activity lifecycle: app-lock + Cashu-request listener only. Do not stop
-    // quote polling here — sheets/overlays pause the Activity without leaving
-    // the app.
-    DisposableEffect(lifecycleOwner, container) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START,
-                Lifecycle.Event.ON_RESUME -> {
-                    container.appLockManager.appBecameActive()
-                    if (shouldListenForRequestsRef) {
-                        container.cashuRequestListener.start()
-                    }
-                }
-                Lifecycle.Event.ON_PAUSE,
-                Lifecycle.Event.ON_STOP -> {
-                    container.appLockManager.appResignedActive()
-                    if (event == Lifecycle.Event.ON_STOP) {
-                        container.cashuRequestListener.stop()
-                    }
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            container.cashuRequestListener.stop()
-        }
-    }
-
-    // Root gating cross-fades (fade-through) instead of hard-cutting.
-    val gate = when {
-        !walletState.isInitialized -> AppGate.Loading
-        walletState.needsOnboarding -> AppGate.Onboarding
-        else -> AppGate.Shell
-    }
     // The onboarding→wallet ASCII handoff. Hoisted here — above the gate's
     // AnimatedContent — so the curtain survives the onboarding teardown it
     // conceals. See OnboardingHandoff.kt.
     val onboardingHandoff = remember { OnboardingHandoffController() }
     Box(modifier = Modifier.fillMaxSize()) {
+        // Root gating cross-fades (fade-through) instead of hard-cutting.
         AnimatedContent(
-            targetState = gate,
+            targetState = stage,
             transitionSpec = {
                 (fadeIn(quietSpec()) +
                     scaleIn(initialScale = 0.98f, animationSpec = quietSpec()))
@@ -318,15 +200,15 @@ private fun CashuAppContent(container: AppContainer) {
             label = "app-gate",
         ) { target ->
             when (target) {
-                AppGate.Loading -> LoadingScreen()
-                AppGate.Onboarding -> OnboardingScreen(
+                AppStage.Loading -> LoadingScreen()
+                AppStage.Onboarding -> OnboardingScreen(
                     walletManager = container.walletManager,
                     nostrMintBackupService = container.nostrMintBackupService,
                     handoff = onboardingHandoff,
                     allowCleartextLocalTestMints =
                         container.runtimePolicy.allowCleartextLocalTestMints,
                 )
-                AppGate.Shell -> AuthenticatedShell(container = container)
+                AppStage.Wallet -> AuthenticatedShell(container = container)
             }
         }
         // Covers pushed nav destinations and the base shell; money-flow sheets
@@ -342,7 +224,28 @@ private fun CashuAppContent(container: AppContainer) {
     }
 }
 
-private enum class AppGate { Loading, Onboarding, Shell }
+/**
+ * Covers and relocks the wallet on the activity's own pause and resume. The
+ * process lifecycle that AppRuntime follows reports them about 700 ms late,
+ * after the system has taken its picture for the recent-apps screen.
+ */
+@Composable
+private fun AppLockActivityEffect(appLockManager: AppLockManager) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, appLockManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START,
+                Lifecycle.Event.ON_RESUME -> appLockManager.appBecameActive()
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> appLockManager.appResignedActive()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+}
 
 @Composable
 private fun AuthenticatedShell(container: AppContainer) {
