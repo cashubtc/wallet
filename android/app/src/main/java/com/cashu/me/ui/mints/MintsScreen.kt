@@ -128,7 +128,7 @@ fun MintsScreen(
     }
 
     // Non-blocking NUT-06 refresh — same as iOS MintsListView `.task`.
-    // Does not flip isLoading, so the list stays interactive.
+    // The list stays interactive while it runs.
     LaunchedEffect(Unit) {
         walletManager.refreshMintInfo()
     }

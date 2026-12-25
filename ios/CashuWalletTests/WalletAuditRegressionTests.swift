@@ -88,9 +88,61 @@ final class WalletAuditRegressionTests: XCTestCase {
         XCTAssertEqual(afterCounter, beforeCounter)
         // Finish the isolated fixture explicitly so no staged journal leaks into
         // the other tests; there was no previous wallet to discard.
-        let completed = await manager.completeRestore()
-        XCTAssertTrue(completed)
+        try await manager.completeRestore()
         try await manager.deleteWallet()
+    }
+
+    /// Onboarding is the only place a failed launch can be explained, so the
+    /// reason must reach it and must go away once a retry succeeds.
+    func testStartupFailureIsPublishedUntilARetrySucceeds() async throws {
+        let manager = WalletManager()
+        try plantUnreadableReplacementJournal(manager.keychainService)
+        defer { try? manager.keychainService.deleteSecret(forKey: DurableWalletReplacement.key) }
+
+        await manager.initialize()
+
+        XCTAssertFalse(try XCTUnwrap(manager.startupFailureMessage).isEmpty)
+        XCTAssertTrue(manager.isInitialized)
+        XCTAssertFalse(manager.isRuntimeReady)
+        XCTAssertTrue(manager.needsOnboarding)
+
+        try manager.keychainService.deleteSecret(forKey: DurableWalletReplacement.key)
+        // There is no seed, so address setup itself still fails after the
+        // wallet has started.
+        try? await manager.retryLightningAddressSetup()
+
+        XCTAssertTrue(manager.isRuntimeReady)
+        XCTAssertNil(manager.startupFailureMessage)
+    }
+
+    func testUnfinishedRestoreThrowsAndStaysInOnboarding() async throws {
+        let manager = WalletManager()
+        try plantUnreadableReplacementJournal(manager.keychainService)
+        defer { try? manager.keychainService.deleteSecret(forKey: DurableWalletReplacement.key) }
+        manager.needsOnboarding = true
+        manager.startupFailureMessage = "Earlier startup failure"
+
+        do {
+            try await manager.completeRestore()
+            XCTFail("A journal that cannot be read must not finish the restore")
+        } catch {
+            XCTAssertEqual(
+                error.userFacingWalletMessage,
+                "Couldn't finish restore. Your recovered wallet is still available. Try again."
+            )
+        }
+
+        XCTAssertTrue(manager.needsOnboarding)
+        XCTAssertNil(manager.startupFailureMessage)
+    }
+
+    /// Like the same-seed test, never touch a wallet that is already there.
+    private func plantUnreadableReplacementJournal(_ keychain: KeychainService) throws {
+        guard try keychain.loadMnemonic() == nil,
+              try keychain.loadSecret(forKey: DurableWalletReplacement.key) == nil else {
+            throw XCTSkip("This integration regression requires an empty test wallet container.")
+        }
+        try keychain.saveSecret("not a journal", forKey: DurableWalletReplacement.key)
     }
 
     func testRestoreIdentityPreservesSameSeedAndIsolatesDifferentSeed() throws {

@@ -82,9 +82,6 @@ class MintService: ObservableObject {
         }
     }
     
-    /// Whether an operation is in progress
-    @Published var isLoading = false
-    
     // MARK: - Constants
 
     /// Minimum interval between passive NUT-06 metadata fetches for a mint.
@@ -135,9 +132,6 @@ class MintService: ObservableObject {
     /// - Parameter url: The mint URL to add
     /// - Throws: WalletError if already exists or if initialization fails
     func addMint(url: String) async throws -> MintInfo {
-        isLoading = true
-        defer { isLoading = false }
-        
         guard let repo = walletRepository() else {
             throw WalletError.notInitialized
         }
@@ -285,7 +279,6 @@ class MintService: ObservableObject {
     func clearState() {
         mints = []
         activeMint = nil
-        isLoading = false
         lastCheckedAtByURL.removeAll()
     }
 

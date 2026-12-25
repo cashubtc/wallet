@@ -80,9 +80,7 @@ extension WalletManager {
         }
     }
 
-    @discardableResult
-    func removeMint(_ mint: MintInfo) async -> Bool {
-        errorMessage = nil
+    func removeMint(_ mint: MintInfo) async throws {
         do {
             try await operationCoordinator.perform(kind: .removeMint) {
                 // An unfinished transfer stays recorded and resumes when the
@@ -90,20 +88,18 @@ extension WalletManager {
                 try await self.mintService.removeMint(mint)
                 ICloudRestoreState.removePendingMint(mint.url)
             }
-        } catch is CancellationError {
-            return false
+        } catch let cancellation as CancellationError {
+            throw cancellation
         } catch {
-            errorMessage = error.userFacingWalletMessage
             AppLogger.wallet.error(
                 "remove mint failed error_type=\(String(reflecting: type(of: error)), privacy: .public)"
             )
-            return false
+            throw error
         }
         await refreshBalance()
         performICloudBackup()
         Task { await NostrMintBackupService.shared.backupCurrentMintsIfEnabled() }
         SentryService.breadcrumb("Mint removed", category: "wallet.mint")
-        return true
     }
 
     /// A transfer into or out of the mint has been paid for and not finished.

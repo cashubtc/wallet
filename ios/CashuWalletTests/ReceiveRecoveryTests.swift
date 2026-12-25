@@ -66,14 +66,54 @@ final class ReceiveRecoveryTests: XCTestCase {
         manager.mintService.loadCachedMints()
         XCTAssertTrue(manager.hasUnfinishedMintTransfer(mintURL: source))
 
-        let removed = await manager.removeMint(try XCTUnwrap(manager.mints.first { $0.url == source }))
+        try await manager.removeMint(try XCTUnwrap(manager.mints.first { $0.url == source }))
 
-        XCTAssertTrue(removed)
-        XCTAssertNil(manager.errorMessage)
         XCTAssertEqual(manager.mints.map(\.url), [destination])
         XCTAssertTrue(store.isMintRemoved(url: source))
         XCTAssertEqual(store.loadMintTransfers(), [transfer])
         XCTAssertTrue(manager.hasUnfinishedMintTransfer(mintURL: destination))
+    }
+
+    func testFailedRemovalThrowsItsOwnErrorAndKeepsTheMint() async throws {
+        let (manager, store, mint) = try managerWithoutRepository()
+
+        do {
+            try await manager.removeMint(mint)
+            XCTFail("CDK cannot let go of the mint while no repository is open")
+        } catch {
+            XCTAssertEqual(error.mintRemovalMessage, "The wallet is still starting up. Try again in a moment.")
+        }
+
+        XCTAssertEqual(manager.mints.map(\.url), [mint.url])
+        XCTAssertFalse(store.isMintRemoved(url: mint.url))
+    }
+
+    func testCancelledRemovalStaysACancellationAndKeepsTheMint() async throws {
+        let (manager, store, mint) = try managerWithoutRepository()
+
+        let removal = Task { try await manager.removeMint(mint) }
+        removal.cancel()
+        do {
+            try await removal.value
+            XCTFail("A cancelled removal must not report success")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+            XCTAssertEqual(
+                error.mintRemovalMessage,
+                "The mint could not be removed. Keep it connected and try again."
+            )
+        }
+
+        XCTAssertEqual(manager.mints.map(\.url), [mint.url])
+        XCTAssertFalse(store.isMintRemoved(url: mint.url))
+    }
+
+    private func managerWithoutRepository() throws -> (WalletManager, CashuWallet.WalletStore, CashuWallet.MintInfo) {
+        let store = WalletStore(storage: InMemoryStorage())
+        store.saveMints([MintInfo(url: mintURL, name: "Test", isActive: true, balance: 0)])
+        let manager = WalletManager(walletStore: store)
+        manager.mintService.loadCachedMints()
+        return (manager, store, try XCTUnwrap(manager.mints.first))
     }
 
     func testRemovalBeforeMetadataCommitSurvivesReloadAndClearsWithTheWallet() {

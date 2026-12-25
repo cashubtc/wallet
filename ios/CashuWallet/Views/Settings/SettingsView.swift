@@ -1118,9 +1118,11 @@ struct RestoreWalletView: View {
         isFinishing = true
         completionError = nil
         Task { @MainActor in
-            if await walletManager.completeRestore() { dismiss() }
-            else {
-                completionError = walletManager.errorMessage
+            do {
+                try await walletManager.completeRestore()
+                dismiss()
+            } catch {
+                completionError = error.userFacingWalletMessage
                 isFinishing = false
             }
         }

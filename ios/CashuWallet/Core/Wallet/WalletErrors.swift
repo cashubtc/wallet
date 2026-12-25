@@ -203,6 +203,8 @@ enum WalletErrorMessage {
             return .error("That seed phrase doesn't look right. Check the spelling and try again.")
         case .insufficientBalance:
             return .error("Not enough balance.")
+        case .restoreNotFinished:
+            return .error("Couldn't finish restore. Your recovered wallet is still available. Try again.")
         case .networkError(let message):
             if let mapped = classified(forRawMessage: message) {
                 return mapped
@@ -579,6 +581,14 @@ extension Error {
         WalletErrorMessage.message(for: self)
     }
 
+    /// Why a mint stayed in the wallet. A removal still queued when the wallet
+    /// was replaced is cancelled, which has no message of its own.
+    var mintRemovalMessage: String {
+        self is CancellationError
+            ? "The mint could not be removed. Keep it connected and try again."
+            : userFacingWalletMessage
+    }
+
     /// User-facing message paired with the severity tier the UI should render.
     var walletMessage: WalletMessage {
         WalletErrorMessage.classified(for: self)
@@ -611,6 +621,7 @@ enum WalletError: LocalizedError {
     case mintAlreadyExists
     case invalidMnemonic
     case insufficientBalance
+    case restoreNotFinished
     case networkError(String)
 
     var errorDescription: String? {
@@ -623,7 +634,7 @@ enum WalletError: LocalizedError {
             return "That seed phrase doesn't look right. Check the spelling and try again."
         case .insufficientBalance:
             return "Not enough balance."
-        case .networkError:
+        case .restoreNotFinished, .networkError:
             return WalletErrorMessage.message(for: self)
         }
     }

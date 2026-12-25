@@ -679,7 +679,7 @@ struct OnboardingView: View {
 
             Spacer(minLength: 0)
 
-            if let error = walletManager.errorMessage {
+            if let error = walletManager.startupFailureMessage {
                 ErrorBannerView(message: "Couldn't start the wallet. \(error)", severity: .error)
                     .padding(.horizontal)
                     .padding(.bottom, 8)
@@ -695,7 +695,7 @@ struct OnboardingView: View {
         }
         .frame(maxWidth: .infinity)
         .animation(CashuMotion.settle, value: errorMessage)
-        .animation(CashuMotion.settle, value: walletManager.errorMessage)
+        .animation(CashuMotion.settle, value: walletManager.startupFailureMessage)
         .onAppear {
             triggerEntrance { welcomeAppeared = true }
         }
@@ -1064,8 +1064,10 @@ struct OnboardingView: View {
         // transition (opacity is vestibular-safe).
         if reduceMotion {
             handoff.begin(reduceMotion: true) {
-                if !(await walletManager.completeRestore()) {
-                    errorMessage = walletManager.errorMessage
+                do {
+                    try await walletManager.completeRestore()
+                } catch {
+                    errorMessage = error.userFacingWalletMessage
                     isCompleting = false
                 }
             }
@@ -1076,8 +1078,10 @@ struct OnboardingView: View {
         // over both and the handoff flips `needsOnboarding` at full cover.
         withAnimation(.easeOut(duration: 0.22)) { isCompleting = true }
         handoff.begin(reduceMotion: false) {
-            if !(await walletManager.completeRestore()) {
-                errorMessage = walletManager.errorMessage
+            do {
+                try await walletManager.completeRestore()
+            } catch {
+                errorMessage = error.userFacingWalletMessage
                 isCompleting = false
             }
         }
@@ -1892,7 +1896,9 @@ struct OnboardingView: View {
 
     private var restoreProgressStage: some View {
         VStack(spacing: 0) {
-            if let error = walletManager.errorMessage {
+            // Restoring the seed that is already installed keeps a failed launch's
+            // reason until the restore is finished.
+            if let error = errorMessage ?? walletManager.startupFailureMessage {
                 InlineNotice(message: error, severity: .error)
                     .padding(.horizontal)
             }
@@ -2212,8 +2218,11 @@ struct OnboardingView: View {
 
     private func finishRestore() {
         handoff.begin(reduceMotion: reduceMotion) {
-            if !(await walletManager.completeRestore()) {
-                errorMessage = walletManager.errorMessage
+            errorMessage = nil
+            do {
+                try await walletManager.completeRestore()
+            } catch {
+                errorMessage = error.userFacingWalletMessage
             }
         }
     }
