@@ -195,7 +195,8 @@ Rules this generalizes to:
   to a dead screen with no pointer.
 
 Both platforms hold these strings in one place (`RestoreMints*` constants in
-`RestoreWalletFlow.kt`; `emptyMintListNotice` in `OnboardingView.swift`).
+`RestoreWalletFlow.kt`; `emptyMintListNotice` in
+`OnboardingRestoreMintsStage.swift`).
 
 ## Seed entry, word by word
 

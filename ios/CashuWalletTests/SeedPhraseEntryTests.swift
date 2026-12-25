@@ -285,13 +285,16 @@ final class SeedPhraseEntryTests: XCTestCase {
     // MARK: - Shared restore host state
 
     @MainActor
-    func testRestoreHostsKeepIndependentSeedAndMintState() {
-        var settings = RestoreFlowState()
-        let onboarding = RestoreFlowState()
-        _ = settings.pasteSeed(vector.joined(separator: " "), validate: { _ in true })
-        settings.mintsToRestore.append("https://mint.example")
-        settings.stagedMintNames["https://mint.example"] = "Mint"
+    func testRestoreHostsKeepIndependentSeedAndMintState() async {
+        let wallet = FakeRestoreWallet()
+        wallet.previews["https://mint.example"] = MintPreviewInfo(name: "Mint", iconUrl: nil, methods: [])
+        let settings = RestoreFlowModel(wording: .settings)
+        let onboarding = RestoreFlowModel(wording: .onboarding)
+        settings.pasteSeed(vector.joined(separator: " "), using: wallet)
+        settings.pasteMints("https://mint.example", using: wallet)
+        await settings.fetchStagedMintInfo("https://mint.example", using: wallet)?.value
         XCTAssertTrue(settings.seedEntry.isComplete)
+        XCTAssertEqual(settings.stagedMintNames, ["https://mint.example": "Mint"])
         XCTAssertFalse(onboarding.seedEntry.isComplete)
         XCTAssertTrue(onboarding.mintsToRestore.isEmpty)
         XCTAssertTrue(onboarding.stagedMintNames.isEmpty)
@@ -300,13 +303,16 @@ final class SeedPhraseEntryTests: XCTestCase {
 
     @MainActor
     func testRestorePasteValidatesCompletePhraseAndClearsStaleNotice() {
-        var state = RestoreFlowState()
-        state.seedNotice = SeedEntryNotice(message: "Previous warning", severity: .caution)
+        let wallet = FakeRestoreWallet()
+        let state = RestoreFlowModel(wording: .settings)
+        state.pasteSeed(nil, using: wallet)
+        XCTAssertNotNil(state.seedNotice)
         let phrase = vector.joined(separator: " ")
         var checkedPhrase: String?
-        let focused = state.pasteSeed(phrase) { checkedPhrase = $0; return true }
+        wallet.validate = { checkedPhrase = $0; return true }
+        state.pasteSeed(phrase, using: wallet)
         XCTAssertEqual(checkedPhrase, phrase)
-        XCTAssertTrue(focused)
+        XCTAssertTrue(state.isSeedFieldFocused)
         XCTAssertTrue(state.seedEntry.isComplete)
         XCTAssertFalse(state.seedEntry.isReviewing)
         XCTAssertNil(state.seedNotice)
@@ -314,9 +320,12 @@ final class SeedPhraseEntryTests: XCTestCase {
 
     @MainActor
     func testRestoreChecksumFailureEntersReviewAndDismissesKeyboard() {
-        var state = RestoreFlowState()
-        let focused = state.pasteSeed(vector.joined(separator: " "), validate: { _ in false })
-        XCTAssertFalse(focused)
+        let wallet = FakeRestoreWallet()
+        wallet.validate = { _ in false }
+        let state = RestoreFlowModel(wording: .settings)
+        state.isSeedFieldFocused = true
+        state.pasteSeed(vector.joined(separator: " "), using: wallet)
+        XCTAssertFalse(state.isSeedFieldFocused)
         XCTAssertTrue(state.seedEntry.isReviewing)
         XCTAssertEqual(state.seedNotice?.message, SeedEntryCopy.checksumBody)
         XCTAssertEqual(state.seedNotice?.title, SeedEntryCopy.checksumTitle)
@@ -324,42 +333,48 @@ final class SeedPhraseEntryTests: XCTestCase {
 
     @MainActor
     func testRestorePartialAndInvalidPastesNeverRunChecksum() {
-        var state = RestoreFlowState()
-        let neverValidate: (String) -> Bool = { _ in
+        let wallet = FakeRestoreWallet()
+        wallet.validate = { _ in
             XCTFail("Checksum must wait until every word is valid")
             return false
         }
-        XCTAssertTrue(state.pasteSeed("abandon ability able about", validate: neverValidate))
+        let state = RestoreFlowModel(wording: .settings)
+        func pasteKeepsFocus(_ content: String) -> Bool {
+            state.isSeedFieldFocused = false
+            state.pasteSeed(content, using: wallet)
+            return state.isSeedFieldFocused
+        }
+        XCTAssertTrue(pasteKeepsFocus("abandon ability able about"))
         XCTAssertEqual(state.seedEntry.index, 4)
         XCTAssertEqual(state.seedNotice?.message, SeedEntryCopy.pastePartial(4))
         var broken = vector
         broken[3] = "zzzz"
-        XCTAssertTrue(state.pasteSeed(broken.joined(separator: " "), validate: neverValidate))
+        XCTAssertTrue(pasteKeepsFocus(broken.joined(separator: " ")))
         XCTAssertEqual(state.seedEntry.index, 3)
         XCTAssertEqual(state.seedNotice?.message, SeedEntryCopy.pasteInvalid(at: 3))
-        XCTAssertTrue(state.pasteSeed("https://mint.example", validate: neverValidate))
+        XCTAssertTrue(pasteKeepsFocus("https://mint.example"))
         XCTAssertEqual(state.seedNotice?.message, SeedEntryCopy.pasteUnusable)
     }
 
     func testRestoreMintInputPreservesSchemePathAndQuoteHandling() {
-        XCTAssertEqual(RestoreFlowState.normalizedMintURL(from: "  \"mint.example/path/\"  "), "https://mint.example/path")
-        XCTAssertEqual(RestoreFlowState.normalizedMintURL(from: "http://mint.example:8080/path/"), "http://mint.example:8080/path")
-        XCTAssertEqual(RestoreFlowState.normalizedMintURL(from: "https://mint.example/Path"), "https://mint.example/Path")
-        XCTAssertNil(RestoreFlowState.normalizedMintURL(from: "  "))
-        XCTAssertNil(RestoreFlowState.normalizedMintURL(from: "https://"))
+        XCTAssertEqual(RestoreFlowModel.normalizedMintURL(from: "  \"mint.example/path/\"  "), "https://mint.example/path")
+        XCTAssertEqual(RestoreFlowModel.normalizedMintURL(from: "http://mint.example:8080/path/"), "http://mint.example:8080/path")
+        XCTAssertEqual(RestoreFlowModel.normalizedMintURL(from: "https://mint.example/Path"), "https://mint.example/Path")
+        XCTAssertNil(RestoreFlowModel.normalizedMintURL(from: "  "))
+        XCTAssertNil(RestoreFlowModel.normalizedMintURL(from: "https://"))
     }
 
     func testRestoreMintInputRejectsAnotherSchemeInsteadOfReadingItAsAHost() {
-        XCTAssertNil(RestoreFlowState.normalizedMintURL(from: "ftp://nope"))
-        XCTAssertNil(RestoreFlowState.normalizedMintURL(from: "wss://mint.example"))
-        XCTAssertEqual(RestoreFlowState.normalizedMintURL(from: "HTTPS://mint.example/"), "HTTPS://mint.example")
-        XCTAssertEqual(RestoreFlowState.normalizedMintURL(from: "mint.example:3338"), "https://mint.example:3338")
+        XCTAssertNil(RestoreFlowModel.normalizedMintURL(from: "ftp://nope"))
+        XCTAssertNil(RestoreFlowModel.normalizedMintURL(from: "wss://mint.example"))
+        XCTAssertEqual(RestoreFlowModel.normalizedMintURL(from: "HTTPS://mint.example/"), "HTTPS://mint.example")
+        XCTAssertEqual(RestoreFlowModel.normalizedMintURL(from: "mint.example:3338"), "https://mint.example:3338")
     }
 
     func testRestoreMintInputRejectsAMistypedSchemeInsteadOfReadingItAsAHost() {
         // Without "://" these got https:// put in front, and the host read as "https".
         for typo in ["https:/mint.example", "https//mint.example", "HTTP:/mint.example", "https:mint.example"] {
-            XCTAssertNil(RestoreFlowState.normalizedMintURL(from: typo), typo)
+            XCTAssertNil(RestoreFlowModel.normalizedMintURL(from: typo), typo)
         }
         XCTAssertTrue(MintURLIdentity.isMistypedSchemeHost("HTTPS"))
         XCTAssertFalse(MintURLIdentity.isMistypedSchemeHost("mint.example"))
