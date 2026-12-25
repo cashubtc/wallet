@@ -77,6 +77,24 @@ class WalletManagerReceiveTest {
         assertEquals(1, receives.get())
     }
 
+    /** The sender published it twice, so it arrives under two event ids. */
+    @Test
+    fun `one token is one payment on its request however often it arrives`() = withWallet {
+        val request = cashuRequestStore.createNew(amount = 25, unit = "sat", mints = listOf(MintUrl), encoded = "request")
+        val held = HeldCall()
+        gateway.beforeReceive = held::invoke
+        val first = screen.async { manager.receiveCashuRequestPayment("token", request.id, processedId = "event") }
+        held.awaitEntered()
+        val second = screen.async { manager.receiveCashuRequestPayment("token", request.id, processedId = "again") }
+        delay(50)
+        held.release()
+
+        assertEquals(listOf(25L, 25L), listOf(first.await(), second.await()))
+        assertEquals(1, held.calls.get())
+        assertEquals(listOf("again", "event"), walletStore.loadProcessedCashuRequests())
+        assertEquals(1, cashuRequestStore.request(request.id)!!.receivedPayments.size)
+    }
+
     @Test
     fun `an approved token leaves the pending list after its sheet closed`() = withWallet {
         val request = cashuRequestStore.createNew(amount = 25, unit = "sat", mints = listOf(MintUrl), encoded = "request")

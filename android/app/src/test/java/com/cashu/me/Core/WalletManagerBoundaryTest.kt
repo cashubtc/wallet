@@ -47,7 +47,7 @@ class WalletManagerBoundaryTest {
             late.await()
         }
         assertEquals(listOf("paid", "closed"), events.take(2))
-        assertEquals("The first payment ran once.", 2, held.calls.get())
+        assertEquals("One call per payment.", 2, held.calls.get())
         // Nothing of the old wallet was written back after it was cleared.
         assertTrue(manager.state.value.mints.isEmpty())
         assertTrue(walletStore.loadMints().isEmpty())

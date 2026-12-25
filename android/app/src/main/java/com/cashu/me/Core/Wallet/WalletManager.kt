@@ -122,7 +122,7 @@ class WalletManager(
     // second payment once it has been reopened.
     private val outgoingPaymentInFlight = AtomicBoolean(false)
     // Tokens being redeemed right now, for the same reason.
-    private val receivesInFlight = ConcurrentHashMap<String, CompletableDeferred<Long>>()
+    private val redemptionsInFlight = ConcurrentHashMap<String, CompletableDeferred<TokenRedemption>>()
     private val replacement = DurableWalletReplacement(secureStorage, databasePathManager.replacementBoundaryFiles())
     private val mintQuoteSyncService = WalletMintQuoteSyncService(gateway, walletStore)
     private val mintTransferService = WalletMintTransferService(
@@ -1279,15 +1279,12 @@ class WalletManager(
     }
 
     suspend fun receiveTokens(tokenString: String): Long =
-        receiveTokens(
-            tokenString = tokenString,
-            confirmationOwner = ReceiveConfirmationOwner.InFlow,
-        )
+        walletOperation { redeem(tokenString, ReceiveConfirmationOwner.InFlow).amount }
 
-    private suspend fun receiveTokens(
+    private suspend fun redeem(
         tokenString: String,
         confirmationOwner: ReceiveConfirmationOwner?,
-    ): Long = walletOperation {
+    ): TokenRedemption =
         redeemOnce(tokenString) {
             val tokenInfo = com.cashu.me.Models.TokenInfo.parse(tokenString)
             val unit = tokenInfo?.unit ?: "sat"
@@ -1327,6 +1324,13 @@ class WalletManager(
                 confirmationOwner?.let { publishReceivedPayment(received, unit, it) }
             }
         }
+
+    /** What one token credited, shared by everyone who asked for it while it was being redeemed. */
+    private class TokenRedemption(val amount: Long) {
+        private val recordedRequests = ConcurrentHashMap.newKeySet<String>()
+
+        /** True for the first of them that pays [requestId], so one token is one payment on it. */
+        fun recordOn(requestId: String): Boolean = recordedRequests.add(requestId)
     }
 
     /**
@@ -1334,16 +1338,16 @@ class WalletManager(
      * redeemed, such as a reopened screen or a replayed request payment, gets
      * the result of that redemption instead of an "already redeemed" error.
      */
-    private suspend fun redeemOnce(tokenString: String, redeem: suspend () -> Long): Long {
-        val result = CompletableDeferred<Long>()
-        receivesInFlight.putIfAbsent(tokenString, result)?.let { return it.await() }
+    private suspend fun redeemOnce(tokenString: String, redeem: suspend () -> Long): TokenRedemption {
+        val result = CompletableDeferred<TokenRedemption>()
+        redemptionsInFlight.putIfAbsent(tokenString, result)?.let { return it.await() }
         try {
-            return redeem().also(result::complete)
+            return TokenRedemption(redeem()).also(result::complete)
         } catch (error: Throwable) {
             result.completeExceptionally(error)
             throw error
         } finally {
-            receivesInFlight.remove(tokenString)
+            redemptionsInFlight.remove(tokenString)
         }
     }
 
@@ -1358,21 +1362,21 @@ class WalletManager(
         if (normalizedProcessedId != null && normalizedProcessedId in walletStore.loadProcessedCashuRequests()) {
             return@walletOperation 0
         }
-        val amount = receiveTokens(tokenString, confirmationOwner)
+        val redemption = redeem(tokenString, confirmationOwner)
         normalizedProcessedId?.let { id ->
             walletStore.saveProcessedCashuRequests((walletStore.loadProcessedCashuRequests() + id).distinct().sorted())
         }
         // Part of the receive: once the payment counts as processed, nothing
         // would come back to attach it.
-        if (amount > 0 && !requestId.isNullOrBlank()) {
+        if (redemption.amount > 0 && !requestId.isNullOrBlank() && redemption.recordOn(requestId)) {
             cashuRequestStore.attachPayment(
                 requestId = requestId,
                 transactionId = processedId ?: requestId,
-                amount = amount,
+                amount = redemption.amount,
                 mintUrl = com.cashu.me.Models.TokenInfo.parse(tokenString)?.mint,
             )
         }
-        amount
+        redemption.amount
     }
 
     fun isMintKnown(url: String): Boolean {
@@ -1468,7 +1472,7 @@ class WalletManager(
                 processedId = token.processedId,
             )
         } else {
-            receiveTokens(token.token, ReceiveConfirmationOwner.InFlow)
+            receiveTokens(token.token)
         }
         removePendingReceiveToken(token.tokenId)
         amount

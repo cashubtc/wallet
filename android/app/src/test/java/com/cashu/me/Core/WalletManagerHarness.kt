@@ -26,6 +26,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The production [WalletManager] on the JVM: real stores in a temporary
@@ -145,6 +146,8 @@ internal class WalletManagerHarness private constructor(private val root: File) 
                 android.util.Log.ERRORS.clear()
                 withTimeout(TestTimeoutMs) { harness.test() }
             } finally {
+                // Waits for whatever the test left running, so none of it reaches the next one.
+                withTimeoutOrNull(TimeoutMs) { runCatching { harness.manager.deleteWallet() } }
                 harness.close()
             }
         }
