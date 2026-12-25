@@ -315,6 +315,32 @@ class TransactionTechnicalDetailsTest {
         assertNull(sections.row("Status"))
     }
 
+    @Test fun satAmountsFollowTheBitcoinSymbolSetting() {
+        val tx = transaction(type = TransactionType.Outgoing).copy(quoteId = "melt-quote", fee = 2)
+        val quote = MeltQuoteInfo(
+            id = "melt-quote", mintUrl = "https://mint.example.com", amount = 21, feeReserve = 4,
+            paymentMethod = PaymentMethodKind.Bolt11, state = MeltQuoteState.Paid,
+            expiryEpochSeconds = 0, request = "lnbc500n1pmeltinvoice", paymentProof = null,
+        )
+
+        val symbol = TransactionTechnicalDetails.sections(tx, meltQuote = quote, useBitcoinSymbol = true)
+        assertEquals("₿21", symbol.row("Amount")?.value)
+        assertEquals("₿2", symbol.row("Fee")?.value)
+        assertEquals("₿21", symbol.row("Quote amount")?.value)
+        assertEquals("₿4", symbol.row("Fee reserve")?.value)
+
+        val words = TransactionTechnicalDetails.sections(tx, meltQuote = quote, useBitcoinSymbol = false)
+        assertEquals("21 sat", words.row("Amount")?.value)
+        assertEquals("4 sat", words.row("Fee reserve")?.value)
+
+        val request = CashuRequest(id = "creq", encoded = "creqAfixture", amount = 21,
+            mints = listOf("https://mint.example.com"), createdAtEpochMillis = dateMillis,
+            receivedPayments = listOf(CashuRequestPayment("payment-one", 21, dateMillis)))
+        val requestSections = TransactionTechnicalDetails.requestSections(request, useBitcoinSymbol = true)
+        assertEquals("₿21", requestSections.row("Amount")?.value)
+        assertEquals("₿21", requestSections.row("Total received")?.value)
+    }
+
     @Test fun requestWithoutStoredQuoteRetainsRequestAndPaymentReferences() {
         val request = CashuRequest(id = "offer", encoded = "lno1fixture", createdAtEpochMillis = dateMillis,
             quoteId = "missing-quote", quoteKind = "bolt12")

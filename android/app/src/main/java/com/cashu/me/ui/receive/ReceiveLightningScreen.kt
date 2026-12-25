@@ -329,11 +329,11 @@ fun ReceiveLightningScreen(
     }
     if (technicalDetailsOpen) {
         if (detailRequest != null) {
-            com.cashu.me.ui.history.RequestTechnicalDetailsSheet(detailRequest, walletManager) {
+            com.cashu.me.ui.history.RequestTechnicalDetailsSheet(detailRequest, walletManager, settings.useBitcoinSymbol) {
                 technicalDetailsOpen = false
             }
         } else if (detailTransaction != null) {
-            com.cashu.me.ui.history.TransactionTechnicalDetailsSheet(detailTransaction, walletManager) {
+            com.cashu.me.ui.history.TransactionTechnicalDetailsSheet(detailTransaction, walletManager, settings.useBitcoinSymbol) {
                 technicalDetailsOpen = false
             }
         }

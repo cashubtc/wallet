@@ -335,7 +335,8 @@ class ActivityDetailJourneyTest {
         val completed = hasText("Completed") and hasAnyAncestor(hasTestTag(UiTestTags.TransactionDetailsSheet))
         compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodes(completed).fetchSemanticsNodes().size == 1 }
         compose.onNode(completed).assertIsDisplayed()
-        compose.onNode(hasText("2 sat") and hasAnyAncestor(hasTestTag(UiTestTags.TransactionDetailsSheet)))
+        // The sheet follows the ₿ setting, on by default.
+        compose.onNode(hasText("₿2") and hasAnyAncestor(hasTestTag(UiTestTags.TransactionDetailsSheet)))
             .performScrollTo().assertIsDisplayed()
         compose.onNode(hasText("Payment Proof") and hasAnyAncestor(hasTestTag(UiTestTags.TransactionDetailsSheet)))
             .performScrollTo().assertIsDisplayed()

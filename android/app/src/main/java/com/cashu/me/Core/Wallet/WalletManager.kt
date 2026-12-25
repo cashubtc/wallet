@@ -1470,25 +1470,33 @@ class WalletManager(
         }
     }
 
-    suspend fun transactionTechnicalDetails(transaction: WalletTransaction): List<TechnicalDetailSection> {
+    suspend fun transactionTechnicalDetails(
+        transaction: WalletTransaction,
+        useBitcoinSymbol: Boolean = false,
+    ): List<TechnicalDetailSection> {
         val quoteId = transaction.quoteId
         if (quoteId == null || transaction.kind == TransactionKind.Ecash) {
-            return TransactionTechnicalDetails.sections(transaction)
+            return TransactionTechnicalDetails.sections(transaction, useBitcoinSymbol = useBitcoinSymbol)
         }
         return try {
             if (transaction.type == TransactionType.Incoming) {
-                TransactionTechnicalDetails.sections(transaction, mintQuote = gateway.storedMintQuote(quoteId))
+                TransactionTechnicalDetails.sections(
+                    transaction,
+                    mintQuote = gateway.storedMintQuote(quoteId),
+                    useBitcoinSymbol = useBitcoinSymbol,
+                )
             } else {
                 TransactionTechnicalDetails.sections(
                     transaction,
                     meltQuote = gateway.listMeltQuotes().firstOrNull { it.id == quoteId },
+                    useBitcoinSymbol = useBitcoinSymbol,
                 )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             AppLogger.wallet.error("Transaction details quote read failed", error)
-            TransactionTechnicalDetails.sections(transaction)
+            TransactionTechnicalDetails.sections(transaction, useBitcoinSymbol = useBitcoinSymbol)
         }
     }
 

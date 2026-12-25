@@ -35,16 +35,18 @@ data class TechnicalDetailSection(
  * iOS `TransactionTechnicalDetails` parity: same sections, labels and order.
  */
 object TransactionTechnicalDetails {
+    /** [useBitcoinSymbol] is the user's ₿ or sat setting, so sat amounts read as on the receipt. */
     fun sections(
         transaction: WalletTransaction,
         mintQuote: MintQuoteInfo? = null,
         meltQuote: MeltQuoteInfo? = null,
+        useBitcoinSymbol: Boolean = false,
     ): List<TechnicalDetailSection> = buildList {
         val unit = transaction.unit
         add(
             TechnicalDetailSection(
                 "Transaction",
-                transactionRows(transaction, quoteMethod = mintQuote?.paymentMethod ?: meltQuote?.paymentMethod),
+                transactionRows(transaction, quoteMethod = mintQuote?.paymentMethod ?: meltQuote?.paymentMethod, useBitcoinSymbol = useBitcoinSymbol),
             ),
         )
 
@@ -56,11 +58,11 @@ object TransactionTechnicalDetails {
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { add(reference("Request", it)) }
                 if (mintQuote != null) {
-                    addAll(mintQuoteRows(mintQuote, unit))
+                    addAll(mintQuoteRows(mintQuote, unit, useBitcoinSymbol))
                 } else if (meltQuote != null) {
                     add(plain("State", meltQuote.state.name))
-                    add(plain("Quote amount", nativeAmount(meltQuote.amount, unit)))
-                    add(plain("Fee reserve", nativeAmount(meltQuote.feeReserve, unit)))
+                    add(plain("Quote amount", nativeAmount(meltQuote.amount, unit, useBitcoinSymbol)))
+                    add(plain("Fee reserve", nativeAmount(meltQuote.feeReserve, unit, useBitcoinSymbol)))
                     add(expiryRow(meltQuote.expiryEpochSeconds))
                 }
             }
@@ -81,7 +83,11 @@ object TransactionTechnicalDetails {
     }
 
     /** Receive-artifact details retain the offer's identity and payment breakdown. */
-    fun requestSections(request: CashuRequest, mintQuote: MintQuoteInfo? = null): List<TechnicalDetailSection> = buildList {
+    fun requestSections(
+        request: CashuRequest,
+        mintQuote: MintQuoteInfo? = null,
+        useBitcoinSymbol: Boolean = false,
+    ): List<TechnicalDetailSection> = buildList {
         val method = when (request.quoteKind?.lowercase()) {
             "bolt11" -> "Lightning (BOLT11)"
             "bolt12" -> "Lightning (BOLT12)"
@@ -92,8 +98,8 @@ object TransactionTechnicalDetails {
             add(reference("ID", request.id))
             add(plain("Method", method))
             add(dateRow("Created", request.createdAtEpochMillis))
-            add(plain("Amount", request.amount?.let { nativeAmount(it, request.unit) } ?: "Any"))
-            add(plain("Total received", nativeAmount(request.totalReceived, request.unit)))
+            add(plain("Amount", request.amount?.let { nativeAmount(it, request.unit, useBitcoinSymbol) } ?: "Any"))
+            add(plain("Total received", nativeAmount(request.totalReceived, request.unit, useBitcoinSymbol)))
             request.mints.forEachIndexed { index, mint ->
                 add(TechnicalDetailRow(if (request.mints.size == 1) "Mint" else "Mint ${index + 1}", mint, copyable = true))
             }
@@ -104,13 +110,13 @@ object TransactionTechnicalDetails {
                 add(reference("Quote ID", quoteID))
                 add(plain("Type", "Mint quote"))
                 add(reference("Request", mintQuote?.request ?: request.encoded))
-                if (mintQuote != null) addAll(mintQuoteRows(mintQuote, request.unit))
+                if (mintQuote != null) addAll(mintQuoteRows(mintQuote, request.unit, useBitcoinSymbol))
             }))
         }
         request.receivedPayments.forEachIndexed { index, payment ->
             add(TechnicalDetailSection("Payment ${index + 1}", listOf(
                 reference("Transaction ID", payment.transactionId),
-                plain("Amount", nativeAmount(payment.amount, request.unit)),
+                plain("Amount", nativeAmount(payment.amount, request.unit, useBitcoinSymbol)),
                 dateRow("Date", payment.receivedAtEpochMillis),
             )))
         }
@@ -137,10 +143,10 @@ object TransactionTechnicalDetails {
         else -> quote.state.name
     }
 
-    private fun mintQuoteRows(quote: MintQuoteInfo, unit: String): List<TechnicalDetailRow> = buildList {
+    private fun mintQuoteRows(quote: MintQuoteInfo, unit: String, useBitcoinSymbol: Boolean): List<TechnicalDetailRow> = buildList {
         add(plain("State", mintQuoteStateLabel(quote)))
-        add(plain("Amount paid", nativeAmount(quote.amountPaid, unit)))
-        add(plain("Amount issued", nativeAmount(quote.amountIssued, unit)))
+        add(plain("Amount paid", nativeAmount(quote.amountPaid, unit, useBitcoinSymbol)))
+        add(plain("Amount issued", nativeAmount(quote.amountIssued, unit, useBitcoinSymbol)))
         add(expiryRow(quote.expiryEpochSeconds))
         if (quote.updatedAtEpochSeconds > 0) add(dateRow("Last updated", quote.updatedAtEpochSeconds * 1000))
     }
@@ -182,6 +188,7 @@ object TransactionTechnicalDetails {
     private fun transactionRows(
         transaction: WalletTransaction,
         quoteMethod: PaymentMethodKind?,
+        useBitcoinSymbol: Boolean,
     ): List<TechnicalDetailRow> = buildList {
         // App-synthesized rows (a quote awaiting payment, a held token) have no
         // CDK transaction yet; their id is the quote/token id shown elsewhere.
@@ -195,8 +202,8 @@ object TransactionTechnicalDetails {
             ?.takeIf { transaction.status == TransactionStatus.Pending && it.isNotEmpty() }
             ?.let { add(plain("Status detail", it)) }
         add(dateRow("Date", transaction.dateEpochMillis))
-        add(plain("Amount", nativeAmount(transaction.amount, transaction.unit)))
-        add(plain("Fee", nativeAmount(transaction.fee, transaction.unit)))
+        add(plain("Amount", nativeAmount(transaction.amount, transaction.unit, useBitcoinSymbol)))
+        add(plain("Fee", nativeAmount(transaction.fee, transaction.unit, useBitcoinSymbol)))
         // A URL stays legible; the row wraps instead of cutting it 8…6.
         transaction.mintUrl?.takeIf { it.isNotEmpty() }?.let {
             add(TechnicalDetailRow("Mint", it, it, copyable = true))
@@ -226,11 +233,11 @@ object TransactionTechnicalDetails {
         return dateRow("Expiry", expiry * 1000)
     }
 
-    // Grouped like every other sat amount in the app, so a deposit reads the
-    // same here as on its History row.
-    private fun nativeAmount(amount: Long, unit: String): String =
+    // Grouped, and with the ₿ or sat the user chose, like every other sat
+    // amount in the app, so a deposit reads the same here as on its History row.
+    private fun nativeAmount(amount: Long, unit: String, useBitcoinSymbol: Boolean): String =
         if (CurrencyRegistry.isSatoshiUnit(unit)) {
-            AmountFormatter().formatSats(amount, includeUnit = true, useBitcoinSymbol = false)
+            AmountFormatter().formatSats(amount, includeUnit = true, useBitcoinSymbol = useBitcoinSymbol)
         } else {
             TransactionDisplay.formatNativeAmount(amount, unit)
         }
