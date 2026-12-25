@@ -31,9 +31,12 @@ struct HistoryView: View {
     @State private var isSearchMounted = false
     @State private var isSearchPresented = false
     @FocusState private var isSearchFocused: Bool
-    @State private var selectedTransaction: WalletTransaction?
-    @State private var selectedRequest: CashuRequest?
-    @State private var isSheetDismissing = false
+    /// The receipt pushed on this tab's stack from a row.
+    @State private var openReceipt: ActivityReceipt?
+    /// Counts row taps, so only the latest one pushes its page.
+    @State private var openGeneration = 0
+    /// False while a pushed page or another tab covers the list.
+    @State private var isListOnScreen = false
     @State private var requestPendingDeletion: CashuRequest?
     @State private var receiveTokenPendingDeletion: WalletTransaction?
     @State private var didInitialLoad = false
@@ -71,10 +74,6 @@ struct HistoryView: View {
     // same from Home → History (16pt vertical padding, 4pt title/time gap).
     private let rowVerticalPadding: CGFloat = 16
 
-    private var isBottomSheetPresented: Bool {
-        selectedTransaction != nil || selectedRequest != nil
-    }
-
     var body: some View {
         let receivedTotals = receivedTotalByRequestID
         let items = filteredItems(receivedTotals: receivedTotals)
@@ -109,6 +108,8 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("History")
+            .onAppear { isListOnScreen = true }
+            .onDisappear { isListOnScreen = false }
             .toolbar {
                 // Search left of Filter — same trailing action order as Android.
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -163,15 +164,10 @@ struct HistoryView: View {
                     isSearchMounted = false
                 }
             }
-            .sheet(item: $selectedTransaction) { transaction in
-                TransactionDetailView(transaction: transaction)
-                    .environmentObject(walletManager)
-                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
-            }
-            .sheet(item: $selectedRequest) { request in
-                CashuRequestReceiptView(request: request)
-                    .environmentObject(walletManager)
-                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
+            // Receipts push as pages on this tab's stack, with Back and the
+            // edge swipe, as Settings and a mint's page do.
+            .navigationDestination(item: $openReceipt) { receipt in
+                ActivityReceiptPage(receipt: receipt)
             }
             .backdropSheet(item: $requestPendingDeletion) { request in
                 ActionConfirmationSheet(
@@ -209,17 +205,24 @@ struct HistoryView: View {
                 visibleCount = min(visibleCount, max(pageStep, filteredItems.count))
             }
         }
+        // Hosts the Remove confirmations' blur; receipts no longer need one.
         .bottomSheetBackdropHost()
         .accessibilityIdentifier("history-screen")
-        .bottomSheetBackdrop(
-            isPresented: isBottomSheetPresented && !isSheetDismissing
-        )
-        .onChange(of: isBottomSheetPresented) { _, presented in
-            if presented { isSheetDismissing = false }
-        }
     }
 
     // MARK: - History List
+
+    /// Pushes a row's page once its stored quote is read. A read that lands
+    /// after a later tap, or after the list has left the screen (another
+    /// tab, a page pushed over it), opens nothing.
+    private func open(_ resolve: (@escaping (ActivityReceipt) -> Void) -> Void) {
+        openGeneration &+= 1
+        let generation = openGeneration
+        resolve { receipt in
+            guard generation == openGeneration, isListOnScreen else { return }
+            openReceipt = receipt
+        }
+    }
 
     private func toggleSearch() {
         if isSearchPresented || isSearchMounted {
@@ -562,7 +565,7 @@ struct HistoryView: View {
         return Button {
             HapticFeedback.selection()
             isSearchFocused = false
-            selectedRequest = request
+            open { ActivityReceipt.open(request, in: walletManager, then: $0) }
         } label: {
             // The transaction rows' layout (`TransactionRowView`): beside the
             // title the amount and time are never cut short and the title
@@ -680,7 +683,7 @@ struct HistoryView: View {
         ) {
             HapticFeedback.selection()
             isSearchFocused = false
-            selectedTransaction = transaction
+            open { ActivityReceipt.open(transaction, in: walletManager, then: $0) }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if transaction.isPendingReceiveToken {

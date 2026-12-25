@@ -36,7 +36,7 @@ jobs:
         java-version: '21'
         cache: gradle
         cache-dependency-path: |
-          android/*.gradle.kts
+          android/**/*.gradle.kts
           android/gradle/libs.versions.toml
           android/gradle/wrapper/gradle-wrapper.properties
 
@@ -59,7 +59,7 @@ jobs:
         key: android-local-mints-v2-${{ runner.os }}-${{ runner.arch }}-python-${{ steps.python.outputs.python-version }}-${{ hashFiles('CI/setup-nutshell.sh', 'CI/nutshell-overrides.txt', 'CI/setup-cdk.sh') }}
 
     - name: Run Android JVM tests
-      run: ./gradlew --no-daemon :app:testDebugUnitTest
+      run: ./gradlew --no-daemon :bitchat-pay:testDebugUnitTest :app:testDebugUnitTest
 
     - name: Setup Android local test mints
       working-directory: .
@@ -88,7 +88,7 @@ jobs:
         ./CI/stop-cdk.sh
 
     - name: Run Android lint
-      run: ./gradlew --no-daemon :app:lintDebug
+      run: ./gradlew --no-daemon :bitchat-pay:lintDebug :app:lintDebug
 
     - name: Build Android release APK
       run: ./gradlew --no-daemon :app:assembleRelease

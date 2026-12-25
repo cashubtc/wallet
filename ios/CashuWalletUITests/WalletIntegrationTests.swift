@@ -470,14 +470,10 @@ final class LivePendingEcashUITests: LivePaymentUITestBase {
         capture("ecash-reclaimed")
 
         tapWhenReady(app.buttons["Done"])
-        let receiptBar = app.navigationBars.firstMatch
-        if receiptBar.waitForExistence(timeout: 5) {
-            receiptBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .press(forDuration: 0.05,
-                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)),
-                       withVelocity: XCUIGestureVelocity(rawValue: 1_500), thenHoldForDuration: 0)
-            _ = receiptBar.waitForNonExistence(timeout: 5)
-        }
+        // Done returns to the receipt page, which hides the tab bar; Back
+        // leaves it for History.
+        let back = app.navigationBars.buttons["BackButton"]
+        if back.waitForExistence(timeout: 5) { tapWhenReady(back) }
         tapTab("Wallet")
         waitForMainTab()
         let balance = app.descendants(matching: .any).matching(NSPredicate(

@@ -4,6 +4,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -63,6 +64,39 @@ class CashuRequestFeeEstimateTest {
     }
 
     @Test
+    fun reviewHasNoFeeRowOnlyOnceTheFeeIsKnownToBeZero() {
+        assertNull(
+            CashuRequestFeeEstimate.NoFee(key).reviewPresentation(
+                usesNetworkRoute = false,
+                formatAmount = { "$it sat" },
+            ),
+        )
+        // An estimate still loading is not "no fee": its row shows the skeleton.
+        assertEquals(
+            CashuRequestFeePresentation(value = "", loading = true, valueMonospaced = true),
+            CashuRequestFeeEstimate.Loading(key).reviewPresentation(
+                usesNetworkRoute = false,
+                formatAmount = { "$it sat" },
+            ),
+        )
+        assertEquals(
+            CashuRequestFeePresentation(value = "3 sat", valueMonospaced = true),
+            CashuRequestFeeEstimate.Amount(key, 3).reviewPresentation(
+                usesNetworkRoute = false,
+                formatAmount = { "$it sat" },
+            ),
+        )
+        // Funding the mint first always carries a Lightning fee, named before it is known.
+        assertEquals(
+            CashuRequestFeePresentation(value = "Network fee"),
+            CashuRequestFeeEstimate.Loading(key).reviewPresentation(
+                usesNetworkRoute = true,
+                formatAmount = { "$it sat" },
+            ),
+        )
+    }
+
+    @Test
     fun amountEntryDescribesAcquireAndPayAsANetworkFee() {
         assertEquals(
             CashuRequestFeePresentation(value = "Network fee"),
@@ -74,7 +108,7 @@ class CashuRequestFeeEstimateTest {
     }
 
     @Test
-    fun zeroFeeIsPresentedAsNoFee() = runBlocking {
+    fun zeroFeeIsPresentedAsNoFeeOverTheKeypad() = runBlocking {
         val result = resolveCashuRequestFeeEstimate(key) { _, _ -> 0L }
 
         assertEquals(CashuRequestFeeEstimate.NoFee(key), result)

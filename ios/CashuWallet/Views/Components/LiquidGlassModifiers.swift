@@ -629,10 +629,16 @@ private struct ContentFitMeasure: ViewModifier {
         // The grabber area and the inline navigation bar, as this sheet
         // actually lays them out. Unlike the height, this inset does not move
         // with the detent, so feeding it back into the detent is no loop.
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.safeAreaInsets.top
+        //
+        // `nil` while the sheet has no height: a keyboard rising with the sheet
+        // lays it out at zero for a moment, with no bar. Taken as real, that
+        // shrank the detent by the bar, and UIKit ignores the correction that
+        // follows while the sheet is moving, so the field ended up under the
+        // keyboard.
+        .onGeometryChange(for: CGFloat?.self) { proxy in
+            proxy.size.height > 0 ? proxy.safeAreaInsets.top : nil
         } action: { top in
-            chrome?.top = top
+            if let top { chrome?.top = top }
         }
     }
 
@@ -1103,15 +1109,18 @@ struct FullWidthCapsuleButtonStyle: ButtonStyle {
         let onInk = destructive ? Color.white : (colorScheme == .dark ? Color.black : Color.white)
         let solid = prominent || destructive || bottomSheetSurfaceStyle != .glass
 
+        let labelInk = isEnabled
+            ? (solid ? onInk : Color.primary)
+            : Color.primary.opacity(DisabledControlOpacity.content)
         let label = configuration.label
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 18)
-            .foregroundStyle(
-                isEnabled
-                    ? (solid ? onInk : Color.primary)
-                    : Color.primary.opacity(DisabledControlOpacity.content)
-            )
+            .foregroundStyle(labelInk)
+            // A spinner in the label (`LoadingButtonLabel`) takes its colour
+            // from the tint, not the foreground: without this it stays the
+            // system's light grey and vanishes into the white capsule in dark.
+            .tint(labelInk)
             .contentShape(Capsule())
 
         return Group {

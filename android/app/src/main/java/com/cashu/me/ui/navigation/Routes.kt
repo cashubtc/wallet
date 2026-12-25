@@ -20,7 +20,16 @@ object Routes {
     const val MINT_DETAIL = "mints/{mintUrl}"
     // Keep the legacy `fresh` query in the route pattern so restored back stacks
     // from earlier builds continue to resolve. Success behavior is now uniform.
-    const val CASHU_REQUEST_DETAIL = "request/{requestId}?fresh={fresh}"
+    // `history` marks a request reopened from History or Home: it wears Back
+    // instead of the Close a new request from Receive has.
+    const val CASHU_REQUEST_DETAIL = "request/{requestId}?fresh={fresh}&history={history}"
+    const val REQUEST_TECHNICAL_DETAILS = "request/{requestId}/details"
+
+    // A transaction's receipt and the pages it pushes, opened from Home or History.
+    const val TRANSACTION_DETAIL = "transaction/{txId}"
+    const val TRANSACTION_TECHNICAL_DETAILS = "transaction/{txId}/details"
+    const val TRANSACTION_PENDING_ECASH = "transaction/{txId}/pending-ecash"
+    const val DESCRIPTION = "description?label={label}&text={text}"
 
     // Wallet settings and sub-screens
     const val SETTINGS = "settings"
@@ -29,6 +38,8 @@ object Routes {
     const val SETTINGS_RECOVER_DEPOSIT = "settings/backup-restore/recover-deposit"
     const val SETTINGS_APP_LOCK = "settings/app-lock"
     const val SETTINGS_CONTACTLESS = "settings/contactless"
+    const val SETTINGS_NEARBY = "settings/nearby"
+    const val SETTINGS_NEARBY_RECEIVER = "settings/nearby/receiver/{key}"
     const val SETTINGS_LIGHTNING = "settings/lightning"
     const val SETTINGS_P2PK = "settings/p2pk"
     const val SETTINGS_P2PK_ADVANCED = "settings/p2pk/advanced"

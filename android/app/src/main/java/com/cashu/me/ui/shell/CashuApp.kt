@@ -76,6 +76,7 @@ import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Views.Components.ScannerView
 import com.cashu.me.Views.Components.ScannerDefaultPrompt
 import com.cashu.me.Views.Send.ContactlessPayView
+import com.cashu.me.ui.bitchat.BitchatNearbySheet
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.home.HomePresence
 import com.cashu.me.ui.home.HomeReceipt
@@ -464,16 +465,18 @@ private fun AuthenticatedShell(container: AppContainer) {
             )
         }
     }
-    var receiptSheetOpen by remember { mutableStateOf(false) }
     val homeBackStack by navController.currentBackStackEntryAsState()
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val homePresence = when {
-        homeBackStack?.destination?.route == Routes.HISTORY -> HomePresence.SeenElsewhere
+        // A receipt opened from History stands for History: the payment was
+        // seen there, so Home doesn't replay it on return.
+        homeBackStack?.destination?.route == Routes.HISTORY ||
+            navController.previousBackStackEntry?.destination?.route == Routes.HISTORY -> HomePresence.SeenElsewhere
+        // Any other page covers Home and holds its arrivals.
         homeBackStack?.destination?.route != Routes.HOME ||
             activeFlow != null ||
             receiveTokenDetail != null ||
             scannerTarget != null ||
-            receiptSheetOpen ||
             appLockState.isLocked ||
             appLockState.isObscured ||
             !lifecycleState.isAtLeast(Lifecycle.State.RESUMED) -> HomePresence.Covered
@@ -637,7 +640,6 @@ private fun AuthenticatedShell(container: AppContainer) {
                 openFromBehindSheet(FlowHandoffDestination.ReceiveDetail(token)) { openReceiveDetail(token) }
             },
             homeArrival = homeArrival,
-            onReceiptSheetChanged = { receiptSheetOpen = it },
             navController = navController,
             // A full-screen overlay (the scanner, the Receive claim page)
             // covers the tabs completely; keep what it hides out of reach of
@@ -937,6 +939,8 @@ private fun AuthenticatedShell(container: AppContainer) {
                 // Android has no system NFC sheet — the Material reader is
                 // another flow face, so Tap is a content swap, not a teardown.
                 onContactless = { activeFlow = WalletFlow.Contactless },
+                // Bitchat's radar is another face of the open sheet, like Tap.
+                onBitchat = { activeFlow = WalletFlow.BitchatPay },
                 onSendEcash = {
                     sendEcashDraft = null
                     activeFlow = WalletFlow.SendEcash
@@ -1002,6 +1006,17 @@ private fun AuthenticatedShell(container: AppContainer) {
                 onDismissLockChanged = { flowDismissLocked = it },
                 // A tag touched as the sheet closes pays nothing; the close stands.
                 acceptsReads = { !flowHandoff.sheetClosing },
+            )
+
+            WalletFlow.BitchatPay -> BitchatNearbySheet(
+                coordinator = container.bitchatPaymentCoordinator,
+                walletManager = container.walletManager,
+                settingsManager = container.settingsManager,
+                priceService = container.priceService,
+                onBack = { activeFlow = WalletFlow.Send },
+                onClose = close,
+                onDismissLockChanged = { flowDismissLocked = it },
+                onCompactSheetChanged = { flowUsesCompactSheet = it },
             )
 
             is WalletFlow.Transfer -> MintTransferScreen(

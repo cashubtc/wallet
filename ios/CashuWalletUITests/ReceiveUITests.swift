@@ -137,12 +137,13 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         editDescription("Updated coffee note")
         assertDescription("Updated coffee note")
         editDescription("   ")
-        assertDescription("None")
+        assertNoDescription()
         dismissOffer()
         openOffer()
-        assertDescription("None")
+        assertNoDescription()
+        // An offer for any amount: the row reads as its action until one is set.
+        tapWhenReady(app.buttons["Set an amount"])
         let amountRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Amount")).firstMatch
-        tapWhenReady(amountRow)
         tapWhenReady(app.buttons["2"])
         tapWhenReady(app.buttons["1"])
         tapWhenReady(app.buttons["Done"])
@@ -151,7 +152,7 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         assertDescription("Fixed amount coffee")
         assertAmount(amountRow)
         editDescription("   ")
-        assertDescription("None")
+        assertNoDescription()
         assertAmount(amountRow)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Live BOLT12 offer after clearing and reopening"
@@ -166,8 +167,11 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         XCTAssertTrue(screen("receive-lightning-screen").waitForNonExistence(timeout: 10))
     }
 
+    /// The Description row, or "Add a description" while there is none.
     private var descriptionRow: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Description")).firstMatch
+        app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH %@ OR label == %@", "Description", "Add a description"
+        )).firstMatch
     }
 
     private func openOffer() {
@@ -203,6 +207,12 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         let updated = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label CONTAINS %@", text), object: descriptionRow)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 30), .completed)
+    }
+
+    /// With no description the row reads as its action, with no value.
+    private func assertNoDescription() {
+        XCTAssertTrue(app.buttons["Add a description"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.staticTexts["None"].exists)
     }
 
     private func assertAmount(_ row: XCUIElement) {

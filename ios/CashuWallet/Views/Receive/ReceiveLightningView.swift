@@ -50,6 +50,10 @@ struct RequestSheetSize {
 
 struct ReceiveLightningView: View {
     private let opensOnRequest: Bool
+    /// Pushed from a History or Home row as a page on that tab's stack, rather
+    /// than presented as Receive's own sheet: no stack, close button or detent
+    /// of its own, and its nested Details push onto the same stack.
+    private let isPushedPage: Bool
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
@@ -102,7 +106,6 @@ struct ReceiveLightningView: View {
     /// until it credits a deposit, so this is the only source of "in mempool"
     /// and confirmations (DESIGN.md → On-chain receive status).
     @State private var onchainObservationTask: Task<Void, Never>?
-    @State private var quoteCreatedAt: Date?
     @State private var monitoredQuoteId: String?
     /// On-chain quotes abandoned via "Use new address" — a payment may already
     /// be racing toward the old address, so keep checking them for the life of
@@ -115,12 +118,12 @@ struct ReceiveLightningView: View {
     @State private var selectedReceiveUnit: String?
     @State private var showUnitPicker = false
 
-    init(quote: MintQuoteInfo? = nil) {
+    init(quote: MintQuoteInfo? = nil, pushed: Bool = false) {
         opensOnRequest = quote != nil
+        isPushedPage = pushed && quote != nil
         _mintQuote = State(initialValue: quote)
         _selectedMethod = State(initialValue: quote?.paymentMethod ?? .bolt11)
         _isAmountless = State(initialValue: quote?.isAmountless ?? false)
-        _quoteCreatedAt = State(initialValue: quote?.createdAt ?? quote?.updatedAt)
         _offerDescription = State(initialValue: quote.flatMap {
             CashuRequestStore.shared.intent(forQuoteId: $0.id)?.memo ?? $0.description
         })
@@ -146,7 +149,34 @@ struct ReceiveLightningView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        if isPushedPage {
+            screen
+                .accessibilityIdentifier("receive-lightning-screen")
+                .activityPageChrome(title: screenTitle)
+        } else {
+            NavigationStack { screen }
+                .accessibilityIdentifier("receive-lightning-screen")
+                .walletSheetSurface(fillsScreen: !showsCompactRequest)
+                .contentFitDetent(
+                    requestSize.height ?? 0,
+                    enabled: usesRequestDetent,
+                    estimate: 580,
+                    navigationBar: true,
+                    stabilizeOpening: opensOnRequest,
+                    // Keypad to request is a step change, as in Send: the sheet moves
+                    // from full height to the request's height with the face swap.
+                    // Flipping `enabled` alone asks UIKit to snap off `.large`, which
+                    // it ignores, leaving the request on a full-height sheet.
+                    step: usesRequestDetent,
+                    stepResize: SharedAxis.duration
+                )
+                .presentationDragIndicator(showsCompactRequest ? .visible : .automatic)
+                .accessibilityAction(.escape) { dismiss() }
+        }
+    }
+
+    /// The faces and their toolbar, shared by the sheet and the pushed page.
+    private var screen: some View {
             Group {
                 // Every face stops taking touches as it leaves: Copy and Share
                 // on the request sit where Done lands when the payment arrives.
@@ -193,7 +223,8 @@ struct ReceiveLightningView: View {
             // clear the safe-area inset so nothing overlaps.
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
-                if !showsCompactRequest {
+                // A pushed page leaves by Back, even once its payment lands.
+                if !showsCompactRequest && !isPushedPage {
                     ToolbarItem(placement: .cancellationAction) {
                         SheetCloseButton()
                     }
@@ -392,24 +423,6 @@ struct ReceiveLightningView: View {
                 onchainObservationTask?.cancel()
                 onchainObservationTask = nil
             }
-        }
-        .accessibilityIdentifier("receive-lightning-screen")
-        .walletSheetSurface(fillsScreen: !showsCompactRequest)
-        .contentFitDetent(
-            requestSize.height ?? 0,
-            enabled: usesRequestDetent,
-            estimate: 580,
-            navigationBar: true,
-            stabilizeOpening: opensOnRequest,
-            // Keypad to request is a step change, as in Send: the sheet moves
-            // from full height to the request's height with the face swap.
-            // Flipping `enabled` alone asks UIKit to snap off `.large`, which
-            // it ignores, leaving the request on a full-height sheet.
-            step: usesRequestDetent,
-            stepResize: SharedAxis.duration
-        )
-        .presentationDragIndicator(showsCompactRequest ? .visible : .automatic)
-        .accessibilityAction(.escape) { dismiss() }
     }
 
     // MARK: - Computed Properties
@@ -760,7 +773,7 @@ struct ReceiveLightningView: View {
                             ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
                     }
 
-                    VStack(spacing: 0) {
+                    DetailRowGroup {
                         if quote.paymentMethod == .onchain {
                             // An address that expired with nothing paid has no
                             // amount to show, so it says so in a Status row.
@@ -779,10 +792,14 @@ struct ReceiveLightningView: View {
                         }
                         PaymentMetadataRow(label: "Mint", value: mintDisplayValue(for: quote) ?? "Unknown mint")
                         if quote.paymentMethod == .bolt12 && mintSupportsBolt12Description {
+                            // With nothing written yet the row is the action itself.
+                            let written = CashuRequestStore.shared.intent(forQuoteId: quote.id)?.memo ?? quote.description
+                            let description = written?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                                ? written : nil
                             PaymentMetadataRow(
                                 label: "Description",
-                                value: CashuRequestStore.shared.intent(forQuoteId: quote.id)?.memo
-                                    ?? quote.description ?? "None",
+                                value: description ?? "",
+                                actionLabel: description == nil ? "Add a description" : nil,
                                 action: { showReusableDescriptionEditor = true }
                             )
                             .disabled(isCreatingRequest)
@@ -792,10 +809,12 @@ struct ReceiveLightningView: View {
                             DescriptionDetailRow(description: description)
                         }
                         if quote.paymentMethod == .bolt12 {
+                            // An offer for any amount: the row is the action itself.
+                            let fixedAmount = quote.isAmountless ? nil : quote.amount
                             PaymentMetadataRow(
                                 label: "Amount",
-                                value: quote.isAmountless ? "Any"
-                                    : quote.amount.map { formatQuoteAmount($0, unit: quote.unit) } ?? "Any",
+                                value: fixedAmount.map { formatQuoteAmount($0, unit: quote.unit) } ?? "",
+                                actionLabel: fixedAmount == nil ? "Set an amount" : nil,
                                 action: { showReusableAmountPicker = true }
                             )
                             .disabled(isCreatingRequest)
@@ -805,10 +824,6 @@ struct ReceiveLightningView: View {
                                           value: formatQuoteAmount(quote.amountIssued, unit: quote.unit))
                             }
                         }
-                        if let created = quote.createdAt ?? quoteCreatedAt {
-                            PaymentMetadataRow(label: "Created",
-                                      value: created.formatted(date: .abbreviated, time: .shortened))
-                        }
                         if let explorerURL = blockExplorerURL(for: quote) {
                             PaymentExplorerLink(label: blockExplorerLabel(for: quote), url: explorerURL)
                         }
@@ -816,7 +831,6 @@ struct ReceiveLightningView: View {
                             PaymentDetailsButton { showTechnicalDetails = true }
                         }
                     }
-                    .padding(.horizontal, 4)
                 }
             }
             .contentFitMeasured { requestSize.body = $0 }
@@ -834,7 +848,7 @@ struct ReceiveLightningView: View {
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { requestSize.action = $0 }
         }
-        .sheet(isPresented: $showTechnicalDetails) {
+        .activityNestedSurface(isPresented: $showTechnicalDetails, pushes: isPushedPage) {
             if let request = CashuRequestStore.shared.intent(forQuoteId: quote.id) {
                 RequestTechnicalDetailsView(request: request)
             } else if let transaction = detailTransaction(for: quote) {
@@ -1401,7 +1415,6 @@ struct ReceiveLightningView: View {
         isPaid = false
         isExpired = false
         onchainObservation = nil
-        quoteCreatedAt = nil
         monitoredQuoteId = nil
         expiryTimeRemaining = 0
         quoteStatusTask?.cancel()
@@ -1433,7 +1446,6 @@ struct ReceiveLightningView: View {
                 try? await Task.sleep(for: .milliseconds(1))
                 guard !Task.isCancelled else { return }
                 withAnimation(CashuMotion.reflow) {
-                    quoteCreatedAt = quote.updatedAt ?? Date()
                     mintQuote = quote
                     isCreatingRequest = false
                 }
@@ -1478,7 +1490,6 @@ struct ReceiveLightningView: View {
         isPaid = false
         isExpired = false
         onchainObservation = nil
-        quoteCreatedAt = nil
         monitoredQuoteId = nil
         expiryTimeRemaining = 0
         quoteStatusTask?.cancel()
@@ -1506,10 +1517,7 @@ struct ReceiveLightningView: View {
                 // Own run-loop pass for the landing; see the BOLT11 path above.
                 try? await Task.sleep(for: .milliseconds(1))
                 guard !Task.isCancelled else { return }
-                // A reused address keeps the date it was made, the same date
-                // its History row shows.
                 withAnimation(CashuMotion.reflow) {
-                    quoteCreatedAt = quote.updatedAt ?? Date()
                     mintQuote = quote
                     isCreatingRequest = false
                 }
@@ -1874,7 +1882,7 @@ struct OnchainDepositStatusRow: View {
         Group {
             if let retry {
                 Button(action: retry) { row }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.detailRow)
                     .accessibilityHint("Tries to add the payment to your wallet again")
             } else {
                 row.accessibilityElement(children: .ignore)

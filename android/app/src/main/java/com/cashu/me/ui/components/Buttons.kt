@@ -42,11 +42,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
@@ -142,7 +144,8 @@ fun neutralActionButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
  * Pass [colors] to override. Inverted ink (`ButtonDefaults.buttonColors()`) is
  * used only where a sheet's CTA is that sheet's single irreversible commit:
  * Add Mint, the Nostr / P2PK key reveal sheets, and the recovery-phrase
- * reveal sheet. Every payment CTA — Pay, Receive —
+ * reveal sheet; and Nearby's "Pay {name}", which only connects and sits on a
+ * grey card where the neutral fill would vanish. Every payment CTA — Pay, Receive —
  * stays on this neutral fill, matching iOS's non-prominent glass capsule.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -153,7 +156,13 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     loading: Boolean = false,
+    clickableWhileLoading: Boolean = false,
+    loadingStateDescription: String = "In progress",
+    loadingOnClickLabel: String? = null,
     colors: ButtonColors? = null,
+    // A label that carries a name ("Pay {name}") stops at this many lines, so
+    // a long name at large text can't grow a pinned button over the page.
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val scaleState = rememberPressScale(interactionSource)
@@ -162,7 +171,7 @@ fun PrimaryButton(
     // its slot cross-fade on style, not on colors) would otherwise hard-cut its
     // fill under the cross-fading label. Baking `active` in is why the disabled
     // entries can carry the same animated values.
-    val active = enabled && !loading
+    val active = enabled && (!loading || clickableWhileLoading)
     val target = colors ?: neutralActionButtonColors()
     val container by animateColorAsState(
         targetValue = if (active) target.containerColor else target.disabledContainerColor,
@@ -195,7 +204,10 @@ fun PrimaryButton(
                 if (loading) {
                     Modifier.semantics {
                         contentDescription = text
-                        stateDescription = "In progress"
+                        stateDescription = loadingStateDescription
+                        loadingOnClickLabel?.let { label ->
+                            onClick(label = label, action = null)
+                        }
                     }
                 } else {
                     Modifier
@@ -218,6 +230,8 @@ fun PrimaryButton(
                     .graphicsLayer { alpha = 0f }
                     .clearAndSetSemantics {},
                 style = CashuTheme.type.buttonLabel,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
             )
             // The spinner is a morph *target*, not a branch outside the
             // animation — a `if (loading)` wrapper around this AnimatedContent
@@ -266,6 +280,8 @@ fun PrimaryButton(
                         text = current,
                         modifier = morph,
                         style = CashuTheme.type.buttonLabel,
+                        maxLines = maxLines,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

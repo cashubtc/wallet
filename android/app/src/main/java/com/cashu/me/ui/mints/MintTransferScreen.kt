@@ -79,6 +79,7 @@ import com.cashu.me.Models.MintTransferStage
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.AmountNoteStyle
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.EmptyStateSize
@@ -1070,14 +1071,9 @@ private fun ReviewFace(
                             // The snug gap under the hero, as Send's confirm and
                             // the status screen have: the status screen's rows
                             // land exactly on these at commit.
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = CashuTheme.spacing.snug),
-                            ) {
-                                // In the status screen's row style, as they
-                                // become its rows.
-                                CompositionLocalProvider(LocalStatusDetailRows provides true) {
+                            // In the status screen's row style, as they become its rows.
+                            CompositionLocalProvider(LocalStatusDetailRows provides true) {
+                                DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
                                     TransferDetailRow(label = "From", value = mintName(shownPlan.sourceMintUrl))
                                     TransferDetailRow(label = "To", value = mintName(shownPlan.destinationMintUrl))
                                     // Pending while the quote is asked for again;

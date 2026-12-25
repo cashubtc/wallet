@@ -1,5 +1,4 @@
 import SwiftUI
-import CoreImage.CIFilterBuiltins
 import Cdk
 
 // MARK: - QR Speed/Size Settings
@@ -67,15 +66,35 @@ struct PaymentCodeCard: View {
     var isLoading = false
     let onCopy: () -> Void
     let onShare: () -> Void
+    @Environment(\.isActivityPage) private var isActivityPage
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+
+    /// On a receipt page in light mode the white card sits on a white page,
+    /// so a hairline keeps its edge. A sheet's grey and the dark canvas
+    /// already set it apart.
+    private var outlinesCard: Bool { isActivityPage && colorScheme == .light }
 
     var body: some View {
-        QRCodeView(content: content, showControls: false, staticOnly: staticOnly,
-                   onCopy: isLoading ? nil : onCopy, onShare: isLoading ? nil : onShare)
+        // A new code fades in over the old one on the same white card, when
+        // the caller animates the change (a Cashu Request's New Request).
+        ZStack {
+            QRCodeView(content: content, showControls: false, staticOnly: staticOnly,
+                       onCopy: isLoading ? nil : onCopy, onShare: isLoading ? nil : onShare)
+                .id(content)
+                .transition(.opacity)
+        }
             .opacity(isLoading ? 0.25 : 1)
             .accessibilityHidden(isLoading)
             .frame(width: size, height: size)
             .padding(16)
             .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
+            .overlay {
+                if outlinesCard {
+                    RoundedRectangle(cornerRadius: 20)
+                        .strokeBorder(Color(uiColor: .separator), lineWidth: 1 / displayScale)
+                }
+            }
             .overlay {
                 if isLoading {
                     ProgressView()
@@ -98,9 +117,8 @@ struct PaymentCodeCard: View {
 /// QR Code display view with animation support for large data
 /// Includes per-QR speed and size controls like cashu.me
 struct QRCodeView: View {
-    private nonisolated(unsafe) static let ciContext = CIContext()
-    private nonisolated(unsafe) static let imageCache: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
+    private nonisolated(unsafe) static let symbolCache: NSCache<NSString, QRSymbol> = {
+        let cache = NSCache<NSString, QRSymbol>()
         cache.countLimit = 32
         return cache
     }()
@@ -132,22 +150,22 @@ struct QRCodeView: View {
 
     @State private var totalParts: Int = 1
 
-    // Generating the QR on every body pass handed SwiftUI a fresh UIImage each
-    // time; inside an animated update (a quote refresh while the invoice is
-    // showing) the old and new images cross-dissolved and the modules went
-    // grey for a frame. Cache per source string so re-renders reuse the image.
-    @State private var renderedQR: (source: String, image: UIImage)?
+    // Encoding the QR on every body pass rebuilt the symbol each time; inside
+    // an animated update (a quote refresh while the invoice is showing) the
+    // old and new codes cross-dissolved and the modules went grey for a
+    // frame. Cache per source string so re-renders reuse the same symbol.
+    @State private var renderedQR: (source: String, symbol: QRSymbol)?
 
     private var isDirectlyStatic: Bool {
         staticOnly || content.count <= size.chunkSize
     }
 
-    private var displayedQRImage: UIImage? {
+    private var displayedSymbol: QRSymbol? {
         if isDirectlyStatic {
-            if let renderedQR, renderedQR.source == content { return renderedQR.image }
-            return Self.cachedQRImage(for: content)
+            if let renderedQR, renderedQR.source == content { return renderedQR.symbol }
+            return Self.cachedSymbol(for: content)
         }
-        return renderedQR?.image
+        return renderedQR?.symbol
     }
 
     private var playbackKey: PlaybackKey {
@@ -158,11 +176,10 @@ struct QRCodeView: View {
         VStack(spacing: 8) {
             // QR Code
             Group {
-                if let image = displayedQRImage {
-                    Image(uiImage: image)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
+                if let symbol = displayedSymbol {
+                    QRSymbolView(symbol: symbol)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityAddTraits(.isImage)
                         .accessibilityLabel("QR code")
                         .accessibilityHint("Contains scannable payment data")
                         .accessibilityActions {
@@ -255,36 +272,36 @@ struct QRCodeView: View {
         interval: Double
     ) async {
         // Static-only and short payloads stay a single standard QR frame and
-        // reuse the 1x module cache with no background encoding work.
+        // reuse the symbol cache with no background encoding work.
         if staticOnly || content.count <= chunkSize {
             totalParts = 1
             if renderedQR?.source != content {
-                renderedQR = Self.cachedQRImage(for: content).map { (content, $0) }
+                renderedQR = Self.cachedSymbol(for: content).map { (content, $0) }
             }
             return
         }
 
         let disableAnimations = IntegrationTestConfig.shouldDisableAnimations
-        let publish: @MainActor (String, UIImage?, Int) -> Void = { source, image, parts in
+        let publish: @MainActor (String, QRSymbol?, Int) -> Void = { source, symbol, parts in
             self.totalParts = parts
-            if let image {
-                self.renderedQR = (source, image)
+            if let symbol {
+                self.renderedQR = (source, symbol)
             } else {
                 self.renderedQR = nil
             }
         }
 
-        // Decode tokens, step the NUT-16 fountain encoder, and rasterize frames
-        // off the main actor so animated QR playback never stalls UI interaction.
+        // Decode tokens, step the NUT-16 fountain encoder, and build each frame's
+        // symbol off the main actor so animated QR playback never stalls UI interaction.
         let worker = Task.detached(priority: .userInitiated) {
             if let token = try? Token.decode(encodedToken: content),
                let urEncoder = try? token.urEncoder(maxFragmentLength: UInt32(chunkSize)),
                !urEncoder.isSingleFragment() {
                 let parts = max(1, Int(urEncoder.fragmentCount()))
                 let firstPart = (try? urEncoder.nextPart()) ?? content
-                let firstImage = Self.generateQRImage(from: firstPart)
+                let firstSymbol = QRSymbol(encoding: firstPart)
                 guard !Task.isCancelled else { return }
-                await publish(firstPart, firstImage, parts)
+                await publish(firstPart, firstSymbol, parts)
 
                 // Keep the initial encoded frame in deterministic UI journeys. Updating
                 // it every 100 ms prevents XCTest accessibility snapshots from settling.
@@ -295,16 +312,16 @@ struct QRCodeView: View {
                     try? await Task.sleep(nanoseconds: sleepNanos)
                     guard !Task.isCancelled else { break }
                     guard let part = try? urEncoder.nextPart(),
-                          let image = Self.generateQRImage(from: part) else {
+                          let symbol = QRSymbol(encoding: part) else {
                         continue
                     }
                     guard !Task.isCancelled else { break }
-                    await publish(part, image, parts)
+                    await publish(part, symbol, parts)
                 }
             } else {
-                let image = Self.cachedQRImage(for: content)
+                let symbol = Self.cachedSymbol(for: content)
                 guard !Task.isCancelled else { return }
-                await publish(content, image, 1)
+                await publish(content, symbol, 1)
             }
         }
 
@@ -315,32 +332,15 @@ struct QRCodeView: View {
         }
     }
 
-    private nonisolated static func cachedQRImage(for string: String) -> UIImage? {
+    private nonisolated static func cachedSymbol(for string: String) -> QRSymbol? {
         guard !string.isEmpty else { return nil }
         let key = string as NSString
-        if let cached = imageCache.object(forKey: key) {
+        if let cached = symbolCache.object(forKey: key) {
             return cached
         }
-        guard let image = generateQRImage(from: string) else { return nil }
-        imageCache.setObject(image, forKey: key)
-        return image
-    }
-
-    /// Rasterizes the QR at native 1 px per module; `Image.interpolation(.none)`
-    /// scales modules crisply on the GPU without allocating a multi-megapixel bitmap.
-    nonisolated static func generateQRImage(from string: String) -> UIImage? {
-        guard !string.isEmpty else { return nil }
-
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(string.utf8)
-        filter.correctionLevel = "M"
-
-        guard let outputImage = filter.outputImage,
-              let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else {
-            return nil
-        }
-
-        return UIImage(cgImage: cgImage)
+        guard let symbol = QRSymbol(encoding: string) else { return nil }
+        symbolCache.setObject(symbol, forKey: key)
+        return symbol
     }
 }
 

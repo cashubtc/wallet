@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -41,6 +43,12 @@ import androidx.compose.runtime.setValue
 
 private const val MintAvatarFadeMs = 250
 
+/** The avatar a list row leads with (Material's 40 dp leading slot). */
+val RowAvatarSize = 40.dp
+
+/** The avatar that sits inside a line of text: the mint chip, a recipient. */
+val InlineAvatarSize = 22.dp
+
 /**
  * Round avatar for a mint. Loads [MintInfo.iconUrl] through Coil into
  * [MintLogoBitmapCache], keeps the last decoded bitmap across recompositions, and
@@ -57,7 +65,7 @@ private const val MintAvatarFadeMs = 250
 fun MintAvatar(
     mint: MintInfo,
     modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
+    size: Dp = RowAvatarSize,
     bankGlyphFallback: Boolean = false,
 ) {
     // Chip/row sizes stay circular; hero sizes (mint detail) square off with the
@@ -174,7 +182,37 @@ internal fun mintMonogram(name: String): String? {
 
 @Composable
 private fun GeneratedFallback(mint: MintInfo, size: Dp, bankGlyph: Boolean) {
-    val initial = mintMonogram(mint.name)
+    MonogramFill(
+        initial = mintMonogram(mint.name).takeUnless { bankGlyph },
+        size = size,
+        fallbackIcon = Icons.Outlined.AccountBalance,
+    )
+}
+
+/**
+ * A person or phone drawn the way a mint without a logo is: the name's first
+ * whole character on the grey disc, sized from the avatar ([mintMonogram]),
+ * in secondary ink. Colour stays reserved for payment state, so it carries
+ * none. A blank name shows the person glyph.
+ */
+@Composable
+fun NameMonogram(
+    name: String,
+    modifier: Modifier = Modifier,
+    size: Dp = RowAvatarSize,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        MonogramFill(initial = mintMonogram(name), size = size, fallbackIcon = Icons.Outlined.Person)
+    }
+}
+
+@Composable
+private fun MonogramFill(initial: String?, size: Dp, fallbackIcon: ImageVector) {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = Modifier
@@ -182,9 +220,9 @@ private fun GeneratedFallback(mint: MintInfo, size: Dp, bankGlyph: Boolean) {
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
-        if (bankGlyph || initial.isNullOrBlank()) {
+        if (initial.isNullOrBlank()) {
             Icon(
-                imageVector = Icons.Outlined.AccountBalance,
+                imageVector = fallbackIcon,
                 contentDescription = null,
                 tint = ink,
                 modifier = Modifier.size(size * 0.45f),

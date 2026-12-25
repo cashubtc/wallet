@@ -153,6 +153,7 @@ fun CashuRequestRow(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     animated = false,
+                    rollDigits = true,
                     maxLines = 1,
                 )
             }

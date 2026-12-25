@@ -55,6 +55,13 @@ sealed interface WalletFlow {
     data object Contactless : WalletFlow
 
     /**
+     * Pay a nearby Cashu Request over Bitchat BLE, opened from Send's method
+     * rows. Fills the sheet for the radar and review; its permission faces
+     * shrink it back through `onCompactSheetChanged`.
+     */
+    data object BitchatPay : WalletFlow
+
+    /**
      * Connect-a-mint, opened from the wallet-home empty state. Hosted here rather
      * than as a Home-local sheet so its URL step can hand off to the camera
      * through [WalletFlowHandoffCoordinator] — overlays render under the sheet's
@@ -76,7 +83,7 @@ sealed interface WalletFlow {
 
     /** Whether the sheet wraps this flow's content rather than filling the screen. */
     val wrapsContent: Boolean
-        get() = this != ReceiveLightning && this != SendEcash && this !is Transfer
+        get() = this != ReceiveLightning && this != SendEcash && this !is Transfer && this != BitchatPay
 }
 
 /**
@@ -253,6 +260,9 @@ fun WalletFlowSheetHost(
             shouldDismissOnClickOutside = !dismissLocked,
         ),
         containerColor = containerColor,
+        // Where the colour is going, not where it is mid-way: grouped rows
+        // pick their fill from it, and should not change it as it settles.
+        onSheetGround = compactContent,
         onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         contentWindowInsets = { if (keyboardBlind) sheetInsets.exclude(imeInsets) else sheetInsets },
     ) {

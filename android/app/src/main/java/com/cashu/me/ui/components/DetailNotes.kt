@@ -49,23 +49,20 @@ data class DetailNote(
 
 /**
  * The notes that follow a screen's detail rows: New mint, a failed payment, a
- * fee that changed. They sit in the rows' column, their text lined up with the
- * row labels, in the rows' type, with no glyph, under one hairline. A note
- * under a field or an amount keeps `InlineNotice`'s own look.
+ * fee that changed. They sit under the rows' [DetailRowGroup] like a section
+ * footer in Settings: just below the box, as wide as it, their text lined up
+ * with the row text inside it, in the rows' type, with no glyph. A note under
+ * a field or an amount keeps `InlineNotice`'s own look.
  *
- * Place it right after the rows, with the same outer padding as them. With no
- * notes it draws nothing, hairline included; the group fades and grows in,
- * and fades out with the last notes it held.
- *
- * @param style the rows' style: [InspectorRowStyle.Payment]'s centred column,
- *   or [InspectorRowStyle.History]'s full width
+ * Place it right after the group, with the same outer padding as it. With no
+ * notes it draws nothing; the notes fade and grow in, and fade out with the
+ * last notes they held.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DetailNotes(
     notes: List<DetailNote>,
     modifier: Modifier = Modifier,
-    style: InspectorRowStyle = InspectorRowStyle.Payment,
 ) {
     // Keep the last notes so the exit fade shows them, not an empty rule.
     // Stored in a plain holder (not Compose state) so remembering new notes
@@ -89,11 +86,10 @@ fun DetailNotes(
     ) {
         Column(
             modifier = Modifier
-                .then(if (style == InspectorRowStyle.Payment) Modifier.paymentDetailWidth() else Modifier.fillMaxWidth())
-                .padding(top = DetailNotesRuleTopGap)
+                .detailGroupWidth()
+                .padding(top = DetailNotesTopGap)
                 .padding(horizontal = CashuTheme.spacing.comfortable),
         ) {
-            CanvasDivider(leadingInset = 0.dp, trailingInset = 0.dp)
             shown.forEachIndexed { index, note ->
                 key(note) {
                     DetailNoteText(note, Modifier.padding(top = detailNoteGap(index)))
@@ -103,8 +99,14 @@ fun DetailNotes(
     }
 }
 
+/**
+ * One note in the detail rows' style, on its own: the rows' type, no glyph,
+ * the tier in the first line's ink. [DetailNotes] stacks these under the
+ * rows; a note that leads the rows (a request's delivery notice) uses it
+ * bare.
+ */
 @Composable
-private fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
+internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
     val type = MaterialTheme.typography.bodyMedium
     val spoken = note.spokenText()
     Column(
@@ -197,8 +199,8 @@ internal val NoteDismissSpec = spring(
     visibilityThreshold = IntSize.VisibilityThreshold,
 )
 
-/** Above the hairline: with the last row's own padding, the gap a row group leaves. */
-internal val DetailNotesRuleTopGap: Dp = 8.dp
+/** Between the rows' box and the first note, as a Settings section footer sits under its list. */
+internal val DetailNotesTopGap: Dp = 8.dp
 
-/** Space above the note at [index]: under the hairline, then between notes. */
-internal fun detailNoteGap(index: Int): Dp = if (index == 0) 10.dp else 12.dp
+/** Space above the note at [index]: none for the first, then between notes. */
+internal fun detailNoteGap(index: Int): Dp = if (index == 0) 0.dp else 12.dp

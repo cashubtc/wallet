@@ -9,8 +9,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -39,6 +37,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.HomeBalanceCycle
+import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
@@ -164,8 +163,6 @@ fun BalanceDisplay(
                 transitionSpec = {
                     if (initialState is BalanceStatusLine.Secondary && targetState is BalanceStatusLine.Secondary) {
                         // Same slot, new value: the line rolls its own digits.
-                        // No size transform either — it would clip the digits
-                        // leaving a narrower amount mid-roll.
                         return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     }
                     // Celebration spring only when the delta beat lands; everything
@@ -173,17 +170,19 @@ fun BalanceDisplay(
                     // Reduce-motion collapses the beat to the same cross-fade.
                     val enter = if (targetState is BalanceStatusLine.Delta && !reduceMotion) {
                         fadeIn(quietSpec()) + scaleIn(
-                            animationSpec = spring(
-                                dampingRatio = 0.7f,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
+                            animationSpec = successGrowSpec(),
                             initialScale = 0.9f,
                         )
                     } else {
                         fadeIn(quietSpec())
                     }
-                    enter.togetherWith(fadeOut(quietSpec()))
+                    // No size transform. The amounts are as wide as the slot and
+                    // the empty line is a sliver, so animating between the two
+                    // widths dragged the amount sideways and cut it as the
+                    // balance was hidden or shown.
+                    enter.togetherWith(fadeOut(quietSpec())).using(null)
                 },
+                contentAlignment = Alignment.Center,
                 // Every fiat value shares one slot, so a new value reaches the
                 // same rolling text instead of fading in a fresh one.
                 contentKey = { line -> if (line is BalanceStatusLine.Secondary) BalanceStatusLine.Secondary::class else line },

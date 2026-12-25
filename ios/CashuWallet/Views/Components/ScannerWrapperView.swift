@@ -655,6 +655,7 @@ struct CashuPaymentRequestPayView: View {
 
     @State private var feeState: FeeState = .idle
     @State private var feeTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Cache of each mint's input-fee ppk so live amount entry doesn't refetch
     /// keysets on every keystroke; ppk doesn't depend on the amount.
     @State private var feePpkByMint: [String: UInt64] = [:]
@@ -709,23 +710,31 @@ struct CashuPaymentRequestPayView: View {
                         }
                     }
                 } details: {
-                    requestDetailsSection
+                    VStack(spacing: 0) {
+                        requestDetailsSection
 
-                    // Transient warnings sit below the request facts (flexible zone)
-                    // so they never push the details anchor.
-                    DetailNotes {
-                        if !request.isSatUnit {
-                            InlineNotice(
-                                message: "This wallet can only pay sat-denominated Cashu Requests.",
-                                severity: .caution
-                            )
-                        }
+                        // Transient warnings sit below the request facts (flexible zone)
+                        // so they never push the details anchor.
+                        DetailNotes {
+                            if !request.isSatUnit {
+                                InlineNotice(
+                                    message: "This wallet can only pay sat-denominated Cashu Requests.",
+                                    severity: .caution
+                                )
+                            }
 
-                        if let errorMessage {
-                            InlineNotice(message: errorMessage, severity: errorSeverity)
+                            if let errorMessage {
+                                InlineNotice(message: errorMessage, severity: errorSeverity)
+                            }
                         }
                     }
                     .padding(.horizontal)
+                    // A fee that turns out to be zero closes its row, and the
+                    // notes under the box move with it.
+                    .animation(
+                        reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow,
+                        value: request.amount != nil && showsFeesRow
+                    )
                 } footer: {
                     VStack(spacing: 16) {
                         if request.amount == nil {
@@ -1014,19 +1023,18 @@ struct CashuPaymentRequestPayView: View {
         if request.isSatUnit {
             let memo = requestMemo
 
-            VStack(spacing: 0) {
+            DetailRowGroup {
                 if let routeExplanation {
                     CashuRequestRouteExplanationRow(explanation: routeExplanation)
                 }
                 if let memo {
                     detailRow(label: "Memo", value: memo)
                 }
-                if request.amount != nil {
+                if request.amount != nil, showsFeesRow {
                     feesRow
                 }
             }
             .padding(.top, 16)
-            .padding(.horizontal)
         }
     }
 
@@ -1074,8 +1082,19 @@ struct CashuPaymentRequestPayView: View {
         }
     }
 
-    /// Fee row. "No fee" is exact (the mint charges no swap fee); a sat value is
-    /// the exact fee for a fee-charging mint; "—" before an amount exists.
+    /// Whether the Fees row shows. Not once the payment is known to cost
+    /// nothing. While the fee is still being worked out the row holds a
+    /// spinner, so an unknown fee never reads as no fee.
+    private var showsFeesRow: Bool {
+        if needsAcquire { return true }
+        switch feeState {
+        case .free: return false
+        case .loading, .amount, .idle, .unavailable: return true
+        }
+    }
+
+    /// Fee row: the exact fee for a fee-charging mint; "—" before an amount
+    /// exists. A free payment has none (`showsFeesRow`).
     private var feesRow: some View {
         PaymentDetailPair(label: "Fees") {
             feeValueText
@@ -1503,9 +1522,10 @@ struct CashuPaymentRequestPayView: View {
     /// facts (amount / mint / fee / memo) as rows. onDone completes like the old
     /// overlay's onDismiss did; onRetry returns to the confirm screen.
     private func statusView(_ phase: PaymentStatusView.Phase) -> some View {
-        // Fixed slot order — every row is present from the first frame, so values that
-        // resolve late (the fee, or the mint in the acquire path) fill their reserved
-        // slot in place instead of inserting and shoving the rows below them.
+        // Fixed slot order: the rows are present from the first frame, so a value that
+        // resolves late (the mint in the acquire path) fills its reserved slot in place
+        // instead of inserting and shoving the rows below it. A payment that cost
+        // nothing has no Fees row.
         let amount = paidTopUp?.amount ?? paymentAmount
         var rows: [PaymentStatusView.DetailRow] = [
             .init(
@@ -1524,7 +1544,9 @@ struct CashuPaymentRequestPayView: View {
                 value: explanation.localizedValue
             ))
         }
-        rows.append(statusFeeRow)
+        if let feeRow = statusFeeRow {
+            rows.append(feeRow)
+        }
         if let memo = requestMemo {
             rows.append(.init(label: "Memo", value: memo))
         }
@@ -1558,16 +1580,18 @@ struct CashuPaymentRequestPayView: View {
         return .init(label: "Mint", value: "", isPending: true)
     }
 
-    /// The swap fee as a detail row, always present so its slot is reserved. Mirrors
-    /// the confirm screen's `feeValueText`: a spinner while the fee computes, then the
-    /// value. A payment that funded its mint first shows that transfer's fee once it
-    /// is known; an external top-up was paid from another wallet, whose fee this
-    /// wallet never sees.
-    private var statusFeeRow: PaymentStatusView.DetailRow {
+    /// The swap fee as a detail row. Nil once the payment is known to cost
+    /// nothing, as on the confirm (`showsFeesRow`); a spinner while the estimate is
+    /// still being worked out. A payment that funded its mint first shows
+    /// that transfer's fee once it is known, with a spinner while the transfer runs,
+    /// since a Lightning transfer nearly always costs something; an external top-up
+    /// was paid from another wallet, whose fee this wallet never sees.
+    private var statusFeeRow: PaymentStatusView.DetailRow? {
         if paidTopUp != nil {
             return .init(label: "Fees", value: "Unavailable")
         }
         if let fundingFee {
+            if fundingFee.isFree { return nil }
             guard let text = fundingFee.text(format: {
                 AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
             }) else {
@@ -1579,7 +1603,7 @@ struct CashuPaymentRequestPayView: View {
         case .loading:
             return .init(label: "Fees", value: "", isPending: true)
         case .free:
-            return .init(label: "Fees", value: "No fee")
+            return nil
         case .amount(let fee):
             return .init(
                 label: "Fees",

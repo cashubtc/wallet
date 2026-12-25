@@ -161,6 +161,7 @@ fun TransactionRow(
                         .withMonoDigits(),
                     color = amountColor,
                     animated = false,
+                    rollDigits = true,
                     maxLines = 1,
                 )
             }

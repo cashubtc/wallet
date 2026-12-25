@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -87,7 +88,8 @@ fun EmptyState(
     prominentAction: Boolean = false,
 ) {
     val reduceMotion = rememberReducedMotion()
-    val allowsEntranceMotion = size != EmptyStateSize.FullScreen
+    // Previews and screenshot tests never run the entrance, so they draw it at rest.
+    val allowsEntranceMotion = size != EmptyStateSize.FullScreen && !LocalInspectionMode.current
     var appeared by remember(allowsEntranceMotion) { mutableStateOf(!allowsEntranceMotion) }
     LaunchedEffect(allowsEntranceMotion) { appeared = true }
     val alpha by animateFloatAsState(

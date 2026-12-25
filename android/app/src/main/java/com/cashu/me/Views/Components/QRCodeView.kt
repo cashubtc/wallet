@@ -1,7 +1,5 @@
 package com.cashu.me.Views.Components
 
-import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.TextButtonContext
 import androidx.compose.ui.unit.dp
@@ -77,10 +72,10 @@ fun QRCodeView(
     var speed by remember { mutableStateOf(QRSpeed.Fast) }
     var size by remember { mutableStateOf(QRSize.Large) }
     val isDirectlyStatic = staticOnly || content.length <= size.chunkSize
-    val staticBitmap = remember(content, isDirectlyStatic) {
-        if (isDirectlyStatic) runCatching { qrBitmap(content).asImageBitmap() }.getOrNull() else null
+    val staticSymbol = remember(content, isDirectlyStatic) {
+        if (isDirectlyStatic) runCatching { QrSymbol.encode(content) }.getOrNull() else null
     }
-    var animatedBitmap by remember(content) { mutableStateOf<ImageBitmap?>(null) }
+    var animatedSymbol by remember(content) { mutableStateOf<QrSymbol?>(null) }
     var animatedFailed by remember(content) { mutableStateOf(false) }
     var totalParts by remember(content) { mutableIntStateOf(1) }
 
@@ -95,27 +90,27 @@ fun QRCodeView(
         }
         totalParts = sequence.totalParts
         var currentFrame = sequence.firstFrame
-        val firstImage = withContext(Dispatchers.Default) {
-            runCatching { qrBitmap(currentFrame).asImageBitmap() }.getOrNull()
+        val firstSymbol = withContext(Dispatchers.Default) {
+            runCatching { QrSymbol.encode(currentFrame) }.getOrNull()
         }
-        animatedBitmap = firstImage
-        animatedFailed = firstImage == null
+        animatedSymbol = firstSymbol
+        animatedFailed = firstSymbol == null
         val encoder = sequence.encoder ?: return@LaunchedEffect
         while (true) {
             delay(speed.intervalMillis)
-            val nextImage = withContext(Dispatchers.Default) {
+            val nextSymbol = withContext(Dispatchers.Default) {
                 val nextFrame = runCatching { encoder.nextPart() }.getOrDefault(currentFrame)
                 currentFrame = nextFrame
-                runCatching { qrBitmap(nextFrame).asImageBitmap() }.getOrNull()
+                runCatching { QrSymbol.encode(nextFrame) }.getOrNull()
             }
-            if (nextImage != null) {
-                animatedBitmap = nextImage
+            if (nextSymbol != null) {
+                animatedSymbol = nextSymbol
             }
         }
     }
 
-    val imageBitmap = if (isDirectlyStatic) staticBitmap else animatedBitmap
-    val unavailable = if (isDirectlyStatic) staticBitmap == null else animatedFailed
+    val symbol = if (isDirectlyStatic) staticSymbol else animatedSymbol
+    val unavailable = if (isDirectlyStatic) staticSymbol == null else animatedFailed
     Column(
         // An animated QR takes several seconds of steady scanning, so the
         // screen stays awake while one shows. Brightness is left alone.
@@ -124,17 +119,10 @@ fun QRCodeView(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {
-            imageBitmap != null -> {
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = "QR code",
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                    // QR modules must stay on a hard black/white pixel grid.
-                    // Platform-dependent bitmap filtering introduces gray edge
-                    // pixels and can make both scanners and screenshot goldens
-                    // less reliable when the bitmap is scaled.
-                    filterQuality = FilterQuality.None,
-                )
+            symbol != null -> {
+                // Drawn as a vector path in the shared QR style, so the code is
+                // sharp at any size; see QrSymbolStyle.kt.
+                QrSymbolImage(symbol = symbol, modifier = Modifier.fillMaxWidth())
             }
             unavailable -> {
                 Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
@@ -219,19 +207,3 @@ internal fun qrBitMatrix(content: String): BitMatrix = QRCodeWriter().encode(
     0,
     mapOf(EncodeHintType.MARGIN to 1),
 )
-
-private fun qrBitmap(content: String): Bitmap {
-    val matrix = qrBitMatrix(content)
-    val width = matrix.width
-    val height = matrix.height
-    val pixels = IntArray(width * height)
-    for (y in 0 until height) {
-        val rowOffset = y * width
-        for (x in 0 until width) {
-            pixels[rowOffset + x] = if (matrix[x, y]) 0xff000000.toInt() else 0xffffffff.toInt()
-        }
-    }
-    return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-        setPixels(pixels, 0, width, 0, 0, width, height)
-    }
-}

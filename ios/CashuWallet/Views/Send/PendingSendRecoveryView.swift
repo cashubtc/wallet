@@ -28,6 +28,9 @@ struct PendingSendRecoveryView: View {
     @State private var factsHeight: CGFloat = 0
     let onDone: () -> Void
     var onWorkingChanged: (Bool) -> Void = { _ in }
+    /// False when pushed from a receipt: the navigation bar already says
+    /// "Pending Ecash".
+    private let showsHeading: Bool
 
     private enum Activity { case idle, checking, reclaiming }
 
@@ -56,13 +59,15 @@ struct PendingSendRecoveryView: View {
         var id: String { token }
     }
 
-    init(recovery: PendingSendRecovery, onDone: @escaping () -> Void, onWorkingChanged: @escaping (Bool) -> Void = { _ in }) {
+    init(recovery: PendingSendRecovery, showsHeading: Bool = true, onDone: @escaping () -> Void,
+         onWorkingChanged: @escaping (Bool) -> Void = { _ in }) {
         _recovery = State(initialValue: recovery)
         // An unverified snapshot is checked on arrival, so it opens on the
         // spinner instead of flashing the caution it may never need.
         _activity = State(initialValue: recovery.outcome == .unverified ? .checking : .idle)
         self.onDone = onDone
         self.onWorkingChanged = onWorkingChanged
+        self.showsHeading = showsHeading
     }
 
     private var isWorking: Bool { activity != .idle }
@@ -117,10 +122,12 @@ struct PendingSendRecoveryView: View {
                     ScrollView {
                         VStack(spacing: Self.blockSpacing) {
                             VStack(spacing: 8) {
-                                Text("Pending Ecash")
-                                    .font(.title2.weight(.semibold))
-                                    .multilineTextAlignment(.center)
-                                    .accessibilityAddTraits(.isHeader)
+                                if showsHeading {
+                                    Text("Pending Ecash")
+                                        .font(.title2.weight(.semibold))
+                                        .multilineTextAlignment(.center)
+                                        .accessibilityAddTraits(.isHeader)
+                                }
                                 Text(pendingSubtitle)
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
@@ -276,24 +283,22 @@ struct PendingSendRecoveryView: View {
             }
 
             VStack(spacing: 0) {
-                if let sent = sentDate(of: send) {
-                    PaymentDetailTextRow(label: "Date", value: sent.formatted(date: .abbreviated, time: .shortened))
-                }
-                PaymentDetailTextRow(label: "Mint", value: mintName)
-                if let token = send.token {
-                    // The receipts' way with an opaque value: the fixed short
-                    // cut, and a tap copies all of it.
-                    PaymentMetadataRow(
-                        label: "Token", value: PaymentRequestDecoder.middleTruncated(token),
-                        symbol: "doc.on.doc", hint: "Copies the ecash token to clipboard"
-                    ) { copy(token) }
+                DetailRowGroup {
+                    PaymentDetailTextRow(label: "Mint", value: mintName)
+                    if let token = send.token {
+                        // The receipts' way with an opaque value: the fixed short
+                        // cut, and a tap copies all of it.
+                        PaymentMetadataRow(
+                            label: "Token", value: PaymentRequestDecoder.middleTruncated(token),
+                            symbol: "doc.on.doc", hint: "Copies the ecash token to clipboard"
+                        ) { copy(token) }
+                    }
                 }
 
                 if send.id == shownSend?.id {
                     noticeLine
                 }
             }
-            .padding(.horizontal, 4)
         }
     }
 
@@ -396,8 +401,10 @@ struct PendingSendRecoveryView: View {
             )
             .frame(minHeight: 220, alignment: .top)
         } details: {
-            PaymentDetailTextRow(label: "Mint", value: mintName, layout: .status)
-                .padding(.horizontal, 24)
+            DetailRowGroup {
+                PaymentDetailTextRow(label: "Mint", value: mintName, layout: .status)
+            }
+            .padding(.horizontal)
         } footer: {
             Button("Check Again") { Task { await resolve() } }
                 .flatSheetSecondaryButton()
@@ -420,12 +427,6 @@ struct PendingSendRecoveryView: View {
 
     private var mintName: String {
         MintInfo.displayName(for: recovery.mintURL, in: walletManager.mints)
-    }
-
-    /// History holds the send under its operation ID, which is all that says
-    /// when this ecash left.
-    private func sentDate(of send: PendingSend) -> Date? {
-        walletManager.transactions.first { $0.sagaId == send.id }?.date
     }
 
     private func formatted(_ amount: UInt64) -> String {

@@ -115,6 +115,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":bitchat-pay"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
