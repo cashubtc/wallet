@@ -3,6 +3,7 @@ import Foundation
 
 extension WalletManager {
     func sendRecoverySnapshot(
+        holding lease: borrowing WalletLease,
         wallet: Wallet,
         context: PendingSendRecovery
     ) async throws -> PendingSendRecovery {
@@ -20,13 +21,13 @@ extension WalletManager {
     }
 
     func checkSendRecovery(_ context: PendingSendRecovery) async throws -> PendingSendRecovery {
-        let result = try await operationCoordinator.perform(kind: .tokenStatus, resourceID: context.mintURL) {
+        let result = try await operationCoordinator.perform(kind: .tokenStatus, resourceID: context.mintURL) { lease in
             guard let wallet = try await self.walletRepository?.getWallet(
                 mintUrl: MintUrl(url: context.mintURL),
                 unit: PaymentRequestDecoder.currencyUnit(from: context.unit)
             ) else { throw WalletError.notInitialized }
             _ = try await wallet.recoverIncompleteSagas()
-            return try await self.sendRecoverySnapshot(wallet: wallet, context: context)
+            return try await self.sendRecoverySnapshot(holding: lease, wallet: wallet, context: context)
         }
         await refreshBalance()
         await loadTransactions(includeRemoteObservations: false)
@@ -35,7 +36,7 @@ extension WalletManager {
 
     @discardableResult
     func reclaimPendingSend(operationID: String, mintURL: String, unit: String) async throws -> UInt64 {
-        let amount = try await operationCoordinator.perform(kind: .send, resourceID: mintURL, protectsBackgroundExecution: true) {
+        let amount = try await operationCoordinator.perform(kind: .send, resourceID: mintURL, protectsBackgroundExecution: true) { _ in
             guard let wallet = try await self.walletRepository?.getWallet(
                 mintUrl: MintUrl(url: mintURL), unit: PaymentRequestDecoder.currencyUnit(from: unit)
             ) else { throw WalletError.notInitialized }

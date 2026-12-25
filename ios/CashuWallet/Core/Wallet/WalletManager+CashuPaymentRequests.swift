@@ -243,7 +243,7 @@ extension WalletManager {
             resourceID: selectedMint.url,
             protectsBackgroundExecution: true,
             defaultFailureOutcome: .ambiguousFailure
-        ) {
+        ) { lease in
             let wallet = try await walletRepository.getWallet(
                 mintUrl: MintUrl(url: selectedMint.url), unit: .sat
             )
@@ -254,7 +254,7 @@ extension WalletManager {
                     inspect: { ids in
                         var current = context
                         current.operationIDs = ids
-                        return try await self.sendRecoverySnapshot(wallet: wallet, context: current)
+                        return try await self.sendRecoverySnapshot(holding: lease, wallet: wallet, context: current)
                     },
                     recover: { _ = try await wallet.recoverIncompleteSagas() },
                     prepare: {
@@ -266,12 +266,12 @@ extension WalletManager {
                     reclaim: { _ = try await wallet.revokeSend(operationId: $0) }
                 )
             } catch {
-                await self.refreshBalanceAssumingWalletOperationLease()
-                await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+                await self.refreshBalance(holding: lease)
+                await self.loadTransactions(holding: lease, includeRemoteObservations: false)
                 throw error
             }
-            await self.refreshBalanceAssumingWalletOperationLease()
-            await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+            await self.refreshBalance(holding: lease)
+            await self.loadTransactions(holding: lease, includeRemoteObservations: false)
         }
     }
 
@@ -288,7 +288,7 @@ extension WalletManager {
                 kind: .feeEstimate,
                 resourceID: mintURL,
                 defaultFailureOutcome: .ambiguousFailure
-            ) {
+            ) { _ in
                 let wallet = try await walletRepository.getWallet(mintUrl: MintUrl(url: mintURL), unit: .sat)
                 let keysets = try await wallet.keysets(policy: .refresh)
                 let active = keysets.first(where: { $0.active == true }) ?? keysets.first
@@ -314,7 +314,7 @@ extension WalletManager {
             return try await operationCoordinator.perform(
                 kind: .feeEstimate,
                 resourceID: mintURL
-            ) {
+            ) { lease in
                 do {
                     let wallet = try await walletRepository.getWallet(mintUrl: MintUrl(url: mintURL), unit: .sat)
                     let options = SendOptions(
@@ -334,12 +334,13 @@ extension WalletManager {
                     try await prepared.cancel()
                     return fee
                 } catch {
-                    await self.captureWalletFailureDiagnostics(kind: .feeEstimate)
-                    await self.recoverWalletStateAfterFailureAssumingWalletOperationLease(
+                    await self.captureWalletFailureDiagnostics(holding: lease, kind: .feeEstimate)
+                    await self.recoverWalletStateAfterFailure(
+                        holding: lease,
                         kind: .feeEstimate,
                         preferredMintURL: mintURL
                     )
-                    await self.captureWalletFailureDiagnostics(kind: .feeEstimate)
+                    await self.captureWalletFailureDiagnostics(holding: lease, kind: .feeEstimate)
                     throw error
                 }
             }
@@ -395,7 +396,7 @@ extension WalletManager {
         try await operationCoordinator.perform(
             kind: .addMint,
             resourceID: targetMintURL
-        ) {
+        ) { _ in
             await self.mintService.ensureMintTracked(url: targetMintURL)
         }
 

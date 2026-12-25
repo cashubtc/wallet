@@ -662,7 +662,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
 
         let tasks = (0..<12).map { index in
             Task {
-                try await coordinator.perform(kind: index.isMultiple(of: 2) ? .receiveFee : .receive) {
+                try await coordinator.perform(kind: index.isMultiple(of: 2) ? .receiveFee : .receive) { _ in
                     await probe.enter()
                     try await Task.sleep(nanoseconds: 5_000_000)
                     await probe.leave()
@@ -687,7 +687,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
 
         let tasks = kinds.map { kind in
             Task {
-                try await coordinator.perform(kind: kind) {
+                try await coordinator.perform(kind: kind) { _ in
                     await probe.enter()
                     try await Task.sleep(nanoseconds: 5_000_000)
                     await probe.leave()
@@ -707,7 +707,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let coordinator = WalletOperationCoordinator(watchdogThreshold: 0)
 
         do {
-            _ = try await coordinator.perform(kind: .receive) {
+            _ = try await coordinator.perform(kind: .receive) { _ in
                 throw TestFailure.expected
             }
             XCTFail("Expected the first operation to throw")
@@ -715,7 +715,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
             // Expected.
         }
 
-        let value = try await coordinator.perform(kind: .send) { 42 }
+        let value = try await coordinator.perform(kind: .send) { _ in 42 }
         XCTAssertEqual(value, 42)
     }
 
@@ -724,7 +724,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let gate = AsyncTestGate()
 
         let active = Task {
-            try await coordinator.perform(kind: .receive) {
+            try await coordinator.perform(kind: .receive) { _ in
                 await gate.wait()
             }
         }
@@ -732,7 +732,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         XCTAssertTrue(receiveBecameActive)
 
         let waiting = Task {
-            try await coordinator.perform(kind: .send) { 1 }
+            try await coordinator.perform(kind: .send) { _ in 1 }
         }
         let waiterWasQueued = await eventually { await coordinator.snapshot().waitingCount == 1 }
         XCTAssertTrue(waiterWasQueued)
@@ -757,7 +757,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let secondStarted = BooleanProbe()
 
         let first = Task {
-            try await coordinator.perform(kind: .melt) {
+            try await coordinator.perform(kind: .melt) { _ in
                 // CheckedContinuation intentionally ignores Swift cancellation,
                 // matching the iOS UniFFI bridge described by the regression.
                 await nativeGate.wait()
@@ -769,7 +769,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         first.cancel()
 
         let second = Task {
-            try await coordinator.perform(kind: .receive) {
+            try await coordinator.perform(kind: .receive) { _ in
                 await secondStarted.setTrue()
                 return 2
             }
@@ -794,14 +794,14 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let gate = AsyncTestGate()
 
         let active = Task {
-            try await coordinator.perform(kind: .send) {
+            try await coordinator.perform(kind: .send) { _ in
                 await gate.wait()
             }
         }
         let sendBecameActive = await eventually { await coordinator.snapshot().activeKind == .send }
         XCTAssertTrue(sendBecameActive)
 
-        let performed = try await coordinator.performIfIdle(kind: .quotePoll) {
+        let performed = try await coordinator.performIfIdle(kind: .quotePoll) { _ in
             XCTFail("Passive operation should have been skipped")
         }
         XCTAssertFalse(performed)
@@ -816,7 +816,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let order = StringRecorder()
 
         let active = Task {
-            try await coordinator.perform(kind: .restore) {
+            try await coordinator.perform(kind: .restore) { _ in
                 await gate.wait()
             }
         }
@@ -824,12 +824,12 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         XCTAssertTrue(restoreBecameActive)
 
         let maintenance = Task {
-            try await coordinator.perform(kind: .history, priority: .maintenance) {
+            try await coordinator.perform(kind: .history, priority: .maintenance) { _ in
                 await order.append("maintenance")
             }
         }
         let user = Task {
-            try await coordinator.perform(kind: .receive) {
+            try await coordinator.perform(kind: .receive) { _ in
                 await order.append("user")
             }
         }
@@ -851,7 +851,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let order = StringRecorder()
 
         let melt = Task {
-            try await coordinator.perform(kind: .melt) {
+            try await coordinator.perform(kind: .melt) { _ in
                 await order.append("prepare")
                 await nativeGate.wait()
                 await order.append("confirm")
@@ -860,13 +860,13 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let meltBecameActive = await eventually { await coordinator.snapshot().activeKind == .melt }
         XCTAssertTrue(meltBecameActive)
 
-        let pollRan = try await coordinator.performIfIdle(kind: .quotePoll) {
+        let pollRan = try await coordinator.performIfIdle(kind: .quotePoll) { _ in
             await order.append("poll")
         }
         XCTAssertFalse(pollRan)
 
         let history = Task {
-            try await coordinator.perform(kind: .history) {
+            try await coordinator.perform(kind: .history) { _ in
                 await order.append("history")
             }
         }
@@ -879,6 +879,35 @@ final class WalletOperationCoordinatorTests: XCTestCase {
 
         let recordedOrder = await order.values()
         XCTAssertEqual(recordedOrder, ["prepare", "confirm", "history"])
+    }
+
+    // MARK: - Lease
+
+    /// Stands in for a wallet helper that needs the repository to itself.
+    private func activeKind(
+        in coordinator: WalletOperationCoordinator,
+        holding lease: borrowing WalletLease
+    ) async -> WalletOperationCoordinator.Kind? {
+        await coordinator.snapshot().activeKind
+    }
+
+    func testOperationsAreLentTheLeaseWhileTheyHoldTheLane() async throws {
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0)
+
+        let queued = try await coordinator.perform(kind: .send) { lease in
+            await self.activeKind(in: coordinator, holding: lease)
+        }
+        XCTAssertEqual(queued, .send)
+
+        var passive: WalletOperationCoordinator.Kind?
+        let performed = try await coordinator.performIfIdle(kind: .quotePoll) { lease in
+            passive = await self.activeKind(in: coordinator, holding: lease)
+        }
+        XCTAssertTrue(performed)
+        XCTAssertEqual(passive, .quotePoll)
+
+        let afterwards = await coordinator.snapshot().activeKind
+        XCTAssertNil(afterwards)
     }
 
     func testCompensatedMeltRequiresFreshQuoteAndAllowsRetry() {

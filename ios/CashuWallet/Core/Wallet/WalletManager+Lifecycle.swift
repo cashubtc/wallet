@@ -485,9 +485,10 @@ extension WalletManager {
 
     private func refreshLocalWalletStateForLaunch() async {
         do {
-            try await operationCoordinator.perform(kind: .history) {
-                await self.refreshBalanceAssumingWalletOperationLease()
-                await self.loadTransactionsAssumingWalletOperationLease(
+            try await operationCoordinator.perform(kind: .history) { lease in
+                await self.refreshBalance(holding: lease)
+                await self.loadTransactions(
+                    holding: lease,
                     includeRemoteObservations: false
                 )
             }
@@ -540,7 +541,7 @@ extension WalletManager {
             priority: .recovery,
             resourceID: normalizedUrl,
             protectsBackgroundExecution: true
-        ) {
+        ) { lease in
             let mintUrl = MintUrl(url: normalizedUrl)
             self.walletStore.setMintRemoved(url: normalizedUrl, removed: false)
 
@@ -563,7 +564,7 @@ extension WalletManager {
             await self.mintService.ensureMintTracked(url: normalizedUrl, name: mintName)
 
             // Refresh balance while this restore still owns the repository.
-            await self.refreshBalanceAssumingWalletOperationLease()
+            await self.refreshBalance(holding: lease)
 
             ICloudRestoreState.removePendingMint(normalizedUrl)
             SentryService.breadcrumb("Wallet restore from mint completed", category: "wallet.lifecycle")
@@ -583,7 +584,7 @@ extension WalletManager {
     func completeRestore() async -> Bool {
         errorMessage = nil
         do {
-            try await operationCoordinator.perform(kind: .recovery, priority: .recovery) {
+            try await operationCoordinator.perform(kind: .recovery, priority: .recovery) { _ in
                 let replacement = DurableWalletReplacement(storage: keychainService, urls: try walletDatabaseBoundaryURLs())
                 try replacement.finishRestore()
                 try await recoverWalletReplacement()
@@ -628,9 +629,9 @@ extension WalletManager {
         await CashuRequestListener.shared.resetForWalletBoundary()
         await NWCManager.shared.stop()
         do {
-            try await operationCoordinator.perform(kind: .recovery, priority: .recovery) {
+            try await operationCoordinator.perform(kind: .recovery, priority: .recovery) { lease in
                 try lightningService.requireNoActiveMeltSettlement()
-                await self.operationCoordinator.cancelPendingOperations()
+                await self.operationCoordinator.cancelPendingOperations(holding: lease)
                 resetRuntimeState()
                 try await recoverWalletReplacement()
                 try DurableWalletReplacement(storage: keychainService, urls: walletDatabaseBoundaryURLs()).finishRestore()
@@ -708,11 +709,11 @@ extension WalletManager {
         await CashuRequestListener.shared.resetForWalletBoundary()
         await NWCManager.shared.stop()
         do {
-            try await operationCoordinator.perform(kind: .recovery, priority: .recovery) {
+            try await operationCoordinator.perform(kind: .recovery, priority: .recovery) { lease in
                 // Recheck with the lease held: a payment could have started while
                 // listener/NWC shutdown was suspended above.
                 try lightningService.requireNoActiveMeltSettlement()
-                try await self.installCleanWalletAssumingLease(mnemonic: newMnemonic, restoring: restoring)
+                try await self.installCleanWallet(holding: lease, mnemonic: newMnemonic, restoring: restoring)
             }
             if OnboardingCompletionState.isCompleted() {
                 await resumeServicesAfterWalletBoundaryFailure()
@@ -729,7 +730,11 @@ extension WalletManager {
         await NWCManager.shared.startIfEnabled()
     }
 
-    private func installCleanWalletAssumingLease(mnemonic newMnemonic: String, restoring: Bool) async throws {
+    private func installCleanWallet(
+        holding lease: borrowing WalletLease,
+        mnemonic newMnemonic: String,
+        restoring: Bool
+    ) async throws {
         try await recoverWalletReplacement()
         let previousMnemonic = try keychainService.loadMnemonic()
         if restoring, WalletRestorePolicy.reusesExistingWallet(
@@ -745,7 +750,7 @@ extension WalletManager {
             return
         }
         try DurableWalletReplacement(storage: keychainService, urls: walletDatabaseBoundaryURLs()).requireNoStagedRestore()
-        await operationCoordinator.cancelPendingOperations()
+        await operationCoordinator.cancelPendingOperations(holding: lease)
         let defaultsSnapshot = walletBoundaryDefaultsSnapshot()
         var secrets: [String: String] = [:]
         for key in SettingsManager.shared.walletReplacementSecretKeys {
@@ -1271,23 +1276,23 @@ extension WalletManager {
                 kind: .recovery,
                 priority: .recovery,
                 protectsBackgroundExecution: true
-            ) {
-                await self.performBestEffortWalletStartupRecoveryAssumingLease()
+            ) { lease in
+                await self.performBestEffortWalletStartupRecovery(holding: lease)
             }
         } catch {
             return false
         }
     }
 
-    private func performBestEffortWalletStartupRecoveryAssumingLease() async -> Bool {
+    private func performBestEffortWalletStartupRecovery(holding lease: borrowing WalletLease) async -> Bool {
         guard walletRepository != nil else { return false }
-        let reconciledReceipts = await reconcileReceivedAccountsAssumingLease()
+        let reconciledReceipts = await reconcileReceivedAccounts(holding: lease)
         let mintUrls = trackedMintUrlsForWalletAccess()
         guard !mintUrls.isEmpty else { return reconciledReceipts }
 
         var recoveredWalletState = reconciledReceipts
 
-        let wallets = await trackedWalletsAssumingWalletOperationLease()
+        let wallets = await trackedWallets(holding: lease)
         for mintUrlString in mintUrls {
             guard !Task.isCancelled else { break }
             let mintWallets = wallets.filter {
@@ -1295,7 +1300,7 @@ extension WalletManager {
             }
             for wallet in mintWallets {
                 guard !Task.isCancelled else { break }
-                if await recoverIncompleteSagasIfNeeded(wallet: wallet, mintUrl: mintUrlString) {
+                if await recoverIncompleteSagasIfNeeded(holding: lease, wallet: wallet, mintUrl: mintUrlString) {
                     recoveredWalletState = true
                 }
             }
@@ -1303,7 +1308,7 @@ extension WalletManager {
 
         // After saga recovery, so a transfer interrupted mid-melt is judged on
         // its recovered state rather than mistaken for one that never started.
-        await discardAbandonedMintTransferDraftsAssumingWalletOperationLease()
+        await discardAbandonedMintTransferDrafts(holding: lease)
 
         return recoveredWalletState
     }
@@ -1332,8 +1337,9 @@ extension WalletManager {
             try await operationCoordinator.perform(
                 kind: .mintInfo,
                 priority: .maintenance
-            ) {
-                await self.refreshStartupKeysetsAssumingLease(
+            ) { lease in
+                await self.refreshStartupKeysets(
+                    holding: lease,
                     mintUrls: dueMintUrls,
                     storedKeysetRefreshTimestamps: prunedTimestamps,
                     now: now
@@ -1344,7 +1350,8 @@ extension WalletManager {
         }
     }
 
-    private func refreshStartupKeysetsAssumingLease(
+    private func refreshStartupKeysets(
+        holding lease: borrowing WalletLease,
         mintUrls: [String],
         storedKeysetRefreshTimestamps: [String: TimeInterval],
         now: TimeInterval
@@ -1353,7 +1360,7 @@ extension WalletManager {
         var keysetRefreshTimestamps = storedKeysetRefreshTimestamps
         var timestampsChanged = false
 
-        let wallets = await trackedWalletsAssumingWalletOperationLease()
+        let wallets = await trackedWallets(holding: lease)
         mintLoop: for mintUrlString in mintUrls {
             guard !Task.isCancelled else { break }
             if await operationCoordinator.hasWaitingUserOperation() { break }
@@ -1372,6 +1379,7 @@ extension WalletManager {
                     break mintLoop
                 }
                 let refreshed = await refreshKeysetsIfNeeded(
+                    holding: lease,
                     wallet: wallet,
                     mintUrl: mintUrlString,
                     lastRefresh: storedKeysetRefreshTimestamps[mintUrlString],
@@ -1390,13 +1398,13 @@ extension WalletManager {
         }
     }
 
-    func recoverIncompleteSagasAssumingWalletOperationLease() async -> Bool {
+    func recoverIncompleteSagas(holding lease: borrowing WalletLease) async -> Bool {
         guard walletRepository != nil else { return false }
         let mintUrls = trackedMintUrlsForWalletAccess()
         guard !mintUrls.isEmpty else { return false }
 
         var recoveredAny = false
-        let wallets = await trackedWalletsAssumingWalletOperationLease()
+        let wallets = await trackedWallets(holding: lease)
         for mintUrlString in mintUrls {
             guard !Task.isCancelled else { break }
             let mintWallets = wallets.filter {
@@ -1404,7 +1412,7 @@ extension WalletManager {
             }
             for wallet in mintWallets {
                 guard !Task.isCancelled else { break }
-                if await recoverIncompleteSagasIfNeeded(wallet: wallet, mintUrl: mintUrlString) {
+                if await recoverIncompleteSagasIfNeeded(holding: lease, wallet: wallet, mintUrl: mintUrlString) {
                     recoveredAny = true
                 }
             }
@@ -1412,7 +1420,7 @@ extension WalletManager {
         return recoveredAny
     }
 
-    func recoverIncompleteSagasIfNeeded(wallet: Wallet, mintUrl: String) async -> Bool {
+    func recoverIncompleteSagasIfNeeded(holding lease: borrowing WalletLease, wallet: Wallet, mintUrl: String) async -> Bool {
         do {
             let beforeSagaCount = (try? await db?.getIncompleteSagas().count) ?? -1
             let beforeReservedBalance = (try? await wallet.totalReservedBalance().value) ?? UInt64.max
@@ -1435,6 +1443,7 @@ extension WalletManager {
     }
 
     private func refreshKeysetsIfNeeded(
+        holding lease: borrowing WalletLease,
         wallet: Wallet,
         mintUrl: String,
         lastRefresh: TimeInterval?,
@@ -1458,7 +1467,7 @@ extension WalletManager {
         }
     }
 
-    func ensureMintTrackedForToken(_ tokenString: String) async throws {
+    func ensureMintTrackedForToken(_ tokenString: String, holding lease: borrowing WalletLease) async throws {
         let token = try tokenService.decodeToken(tokenString: tokenString)
         let tokenMintUrl = try token.mintUrl().url
         await mintService.ensureMintTracked(url: tokenMintUrl)

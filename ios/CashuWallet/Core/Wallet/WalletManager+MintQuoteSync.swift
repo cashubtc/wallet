@@ -32,9 +32,10 @@ extension WalletManager {
             result = try await operationCoordinator.perform(
                 kind: .mintQuote,
                 resourceID: quoteId
-            ) {
-                guard let result = await self.reconcileMintQuoteAssumingLease(quoteId: quoteId, force: force) else {
-                    await self.loadTransactionsAssumingWalletOperationLease(
+            ) { lease in
+                guard let result = await self.reconcileMintQuote(holding: lease, quoteId: quoteId, force: force) else {
+                    await self.loadTransactions(
+                        holding: lease,
                         includeRemoteObservations: false
                     )
                     shouldObserveOnchain = observingQuoteID != nil
@@ -43,13 +44,14 @@ extension WalletManager {
                 // A previous status observer may already have recovered the
                 // saga. Settled receives still need their visible balance read.
                 if result.newlyIssued > 0 || result.hasSettledPayment {
-                    await self.refreshBalanceAssumingWalletOperationLease()
+                    await self.refreshBalance(holding: lease)
                 }
                 if self.shouldReloadTransactionsAfterMintQuoteRefresh(
                     quoteId: quoteId,
                     result: result
                 ) {
-                    await self.loadTransactionsAssumingWalletOperationLease(
+                    await self.loadTransactions(
+                        holding: lease,
                         includeRemoteObservations: false
                     )
                     shouldObserveOnchain = observingQuoteID != nil && result.quote.paymentMethod == .onchain
@@ -188,8 +190,8 @@ extension WalletManager {
                 guard let self else { return }
                 var shouldObserveOnchain = false
                 do {
-                    shouldObserveOnchain = try await self.operationCoordinator.perform(kind: .quotePoll) {
-                        await self.mintUnissuedQuotesAcrossWallets(force: true)
+                    shouldObserveOnchain = try await self.operationCoordinator.perform(kind: .quotePoll) { lease in
+                        await self.mintUnissuedQuotesAcrossWallets(holding: lease, force: true)
                     }
                 } catch {
                     // Best-effort: coordinator may reject if the wallet is shutting down.
@@ -204,8 +206,8 @@ extension WalletManager {
 
         var shouldObserveOnchain = false
         do {
-            try await operationCoordinator.performIfIdle(kind: .quotePoll) {
-                shouldObserveOnchain = await self.mintUnissuedQuotesAcrossWallets(force: false)
+            try await operationCoordinator.performIfIdle(kind: .quotePoll) { lease in
+                shouldObserveOnchain = await self.mintUnissuedQuotesAcrossWallets(holding: lease, force: false)
             }
         } catch {
             // Passive maintenance is best effort and will run again next tick.
@@ -215,17 +217,17 @@ extension WalletManager {
         }
     }
 
-    private func mintUnissuedQuotesAcrossWallets(force: Bool) async -> Bool {
+    private func mintUnissuedQuotesAcrossWallets(holding lease: borrowing WalletLease, force: Bool) async -> Bool {
         guard walletRepository != nil else { return false }
         guard force || !focusedMintQuoteMonitor.isActive else { return false }
         lastMintQuoteSyncAt = Date()
 
         var recoveredAny = false
         if force {
-            recoveredAny = await recoverIncompleteSagasAssumingWalletOperationLease()
+            recoveredAny = await recoverIncompleteSagas(holding: lease)
         }
 
-        await failEndedMintTransfersAssumingWalletOperationLease()
+        await failEndedMintTransfers(holding: lease)
         let transfers = walletStore.loadMintTransfers()
         let transferQuoteIDs = transfers.ownedMintQuoteIDs
 
@@ -274,7 +276,7 @@ extension WalletManager {
         for quoteID in selection.quoteIDs {
             if !force && Task.isCancelled { break }
             guard force || !focusedMintQuoteMonitor.isActive else { break }
-            guard let result = await reconcileMintQuoteAssumingLease(quoteId: quoteID, force: force) else { continue }
+            guard let result = await reconcileMintQuote(holding: lease, quoteId: quoteID, force: force) else { continue }
             if result.newlyIssued > 0 {
                 mintedAny = true
                 // A transfer finishing late is the user's own money arriving,
@@ -298,23 +300,24 @@ extension WalletManager {
         )
 
         if decision.shouldRefreshBalance {
-            await refreshBalanceAssumingWalletOperationLease()
+            await refreshBalance(holding: lease)
         }
 
         if decision.shouldReloadTransactions {
-            await loadTransactionsAssumingWalletOperationLease(
+            await loadTransactions(
+                holding: lease,
                 includeRemoteObservations: false
             )
         }
         return decision.shouldReloadTransactions && !focusedMintQuoteMonitor.isActive
     }
 
-    /// Check → mint → verify one quote while the wallet operation lane is held.
+    /// Check → mint → verify one quote.
     /// A follow-up check also resolves the important ambiguous case where the
     /// mint issued ecash but the client lost the response. If another payment
     /// arrives during the attempt, `remainingAmount` stays positive and the
     /// next foreground tick mints that new delta.
-    func reconcileMintQuoteAssumingLease(quoteId: String, force: Bool) async -> MintQuoteReconciliationResult? {
+    func reconcileMintQuote(holding lease: borrowing WalletLease, quoteId: String, force: Bool) async -> MintQuoteReconciliationResult? {
         let reconciler = MintQuoteReconciler(
             storedQuote: lightningService.storedMintQuote,
             checkQuote: lightningService.checkMintQuote,
@@ -330,7 +333,7 @@ extension WalletManager {
         )
         let result = await reconciler.reconcile(quoteID: quoteId, force: force)
         if let result, result.hasSettledPayment {
-            noteMintTransferIssued(quoteID: quoteId)
+            noteMintTransferIssued(holding: lease, quoteID: quoteId)
         }
         return result
     }
@@ -391,8 +394,9 @@ extension WalletManager {
 
     func loadTransactions(includeRemoteObservations: Bool = true) async {
         do {
-            try await operationCoordinator.perform(kind: .history) {
-                await self.loadTransactionsAssumingWalletOperationLease(
+            try await operationCoordinator.perform(kind: .history) { lease in
+                await self.loadTransactions(
+                    holding: lease,
                     includeRemoteObservations: false
                 )
             }
@@ -412,7 +416,7 @@ extension WalletManager {
         guard walletRepository != nil, db != nil else { return }
         let candidates: [TransactionService.OnchainObservationCandidate]
         do {
-            candidates = try await operationCoordinator.perform(kind: .history) {
+            candidates = try await operationCoordinator.perform(kind: .history) { _ in
                 await self.transactionService.unissuedOnchainQuoteCandidates(
                     observingQuoteID: observingQuoteID
                 )
@@ -426,8 +430,11 @@ extension WalletManager {
         await loadTransactions(includeRemoteObservations: false)
     }
 
-    /// Internal form for workflows that already own the repository lease.
-    func loadTransactionsAssumingWalletOperationLease(
+    /// For a workflow that is already inside a wallet operation, where
+    /// `loadTransactions(includeRemoteObservations:)` would wait for its own
+    /// caller.
+    func loadTransactions(
+        holding lease: borrowing WalletLease,
         includeRemoteObservations: Bool = true,
         observingQuoteID: String? = nil
     ) async {

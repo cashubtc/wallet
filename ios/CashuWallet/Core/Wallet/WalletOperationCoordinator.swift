@@ -3,6 +3,20 @@ import Cdk
 import Foundation
 import UIKit
 
+/// Proof that the holder is running inside a `WalletOperationCoordinator`
+/// operation, so nothing else is using the wallet repository.
+///
+/// A helper that needs the repository to itself takes a
+/// `borrowing WalletLease`, and calling it anywhere else does not compile.
+/// The type is noncopyable and only ever lent out, so the compiler also refuses
+/// to return it, store it, or capture it in a `Task`, an `async let` or a task
+/// group, where it could outlive the operation. (Swift 6.3 reports some of
+/// those captures as a compiler crash instead of an error.) Only the
+/// coordinator creates leases.
+struct WalletLease: ~Copyable {
+    fileprivate init() {}
+}
+
 /// The shared execution lane for CDK calls that use the wallet repository and
 /// SQLite database. `@MainActor` is not sufficient here: an actor can accept a
 /// second operation whenever the first one suspends at an `await`.
@@ -79,13 +93,14 @@ actor WalletOperationCoordinator {
 
     /// Queue an operation until the repository is exclusively available.
     /// Higher-priority work is selected first; ordering is FIFO within a tier.
+    /// `operation` is lent the lease to pass on to helpers that require it.
     nonisolated func perform<T>(
         kind: Kind,
         priority: Priority = .userInitiated,
         resourceID: String? = nil,
         protectsBackgroundExecution: Bool = false,
         defaultFailureOutcome: FailureOutcome = .definiteFailure,
-        operation: () async throws -> T
+        operation: (borrowing WalletLease) async throws -> T
     ) async throws -> T {
         let requestedAt = DispatchTime.now().uptimeNanoseconds
         let lease = try await acquire(kind: kind, priority: priority)
@@ -114,7 +129,7 @@ actor WalletOperationCoordinator {
     nonisolated func performIfIdle(
         kind: Kind,
         resourceID: String? = nil,
-        operation: () async throws -> Void
+        operation: (borrowing WalletLease) async throws -> Void
     ) async throws -> Bool {
         let requestedAt = DispatchTime.now().uptimeNanoseconds
         guard let lease = await tryAcquire(kind: kind, priority: .maintenance) else {
@@ -152,9 +167,9 @@ actor WalletOperationCoordinator {
         waiters.contains { $0.request.priority != .maintenance }
     }
 
-    /// Called with the wallet-boundary lease held. Queued closures may retain
+    /// Called from the wallet-boundary operation. Queued closures may retain
     /// the previous repository and must not run after its files are replaced.
-    func cancelPendingOperations() {
+    func cancelPendingOperations(holding lease: borrowing WalletLease) {
         let pending = waiters
         waiters.removeAll()
         for waiter in pending {
@@ -245,7 +260,7 @@ actor WalletOperationCoordinator {
         resourceID: String?,
         protectsBackgroundExecution: Bool,
         defaultFailureOutcome: FailureOutcome,
-        operation: () async throws -> T
+        operation: (borrowing WalletLease) async throws -> T
     ) async throws -> T {
         let correlationID = Self.correlationID(for: lease.request.id)
         let resourceHash = resourceID.map(Self.privacySafeIdentifier) ?? "none"
@@ -269,7 +284,7 @@ actor WalletOperationCoordinator {
         )
 
         do {
-            let value = try await operation()
+            let value = try await operation(WalletLease())
             watchdog?.cancel()
             await backgroundLease?.end()
             let duration = Self.milliseconds(
@@ -354,6 +369,7 @@ extension WalletManager {
     /// race a second CDK writer. It logs counts and hashes only—never tokens,
     /// invoices, preimages, URLs, or saga JSON.
     func captureWalletFailureDiagnostics(
+        holding lease: borrowing WalletLease,
         kind: WalletOperationCoordinator.Kind,
         operationID: String? = nil,
         quoteID: String? = nil
@@ -404,10 +420,11 @@ extension WalletManager {
     }
 
     /// Ask CDK to reconcile any saga left by a failed interactive operation.
-    /// Call only while the shared operation lease is held. Recovery is
-    /// status-aware and may deliberately leave an externally ambiguous saga in
-    /// place; this method never releases proofs, quotes, or saga rows directly.
-    func recoverWalletStateAfterFailureAssumingWalletOperationLease(
+    /// Recovery is status-aware and may deliberately leave an externally
+    /// ambiguous saga in place; this method never releases proofs, quotes, or
+    /// saga rows directly.
+    func recoverWalletStateAfterFailure(
+        holding lease: borrowing WalletLease,
         kind: WalletOperationCoordinator.Kind,
         preferredMintURL: String?,
         unit: Cdk.CurrencyUnit = .sat

@@ -14,7 +14,7 @@ extension WalletManager {
         try await operationCoordinator.perform(
             kind: .mintQuote,
             resourceID: targetMintURL
-        ) {
+        ) { lease in
             let quote = try await self.lightningService.createMintQuote(
                 amount: amount,
                 method: method,
@@ -23,7 +23,7 @@ extension WalletManager {
                 description: description
             )
             self.rememberMintQuoteForScheduling(quote)
-            await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+            await self.loadTransactions(holding: lease, includeRemoteObservations: false)
             return quote
         }
     }
@@ -33,7 +33,7 @@ extension WalletManager {
         unit: String,
         description: String? = nil
     ) async throws -> MintQuoteInfo? {
-        try await operationCoordinator.perform(kind: .mintQuote, resourceID: mintURL) {
+        try await operationCoordinator.perform(kind: .mintQuote, resourceID: mintURL) { _ in
             let quote = try await self.lightningService.existingAmountlessOffer(
                 mintURL: mintURL,
                 unit: PaymentRequestDecoder.currencyUnit(from: unit),
@@ -45,7 +45,7 @@ extension WalletManager {
     }
 
     func existingOnchainMintQuote(mintURL: String? = nil) async throws -> MintQuoteInfo? {
-        try await operationCoordinator.perform(kind: .mintQuote) {
+        try await operationCoordinator.perform(kind: .mintQuote) { _ in
             let quote = try await self.lightningService.existingOnchainMintQuote(mintURL: mintURL)
             if let quote { self.rememberMintQuoteForScheduling(quote) }
             return quote
@@ -72,7 +72,7 @@ extension WalletManager {
         return try await operationCoordinator.perform(
             kind: .mintQuote,
             resourceID: quoteId
-        ) {
+        ) { _ in
             let quote = try await self.lightningService.checkMintQuote(quoteId: quoteId)
             self.rememberMintQuoteForScheduling(quote)
             return quote
@@ -85,19 +85,20 @@ extension WalletManager {
             resourceID: quoteId,
             protectsBackgroundExecution: true,
             defaultFailureOutcome: .ambiguousFailure
-        ) {
+        ) { lease in
             do {
                 let amount = try await self.lightningService.mintTokens(quoteId: quoteId)
-                await self.refreshBalanceAssumingWalletOperationLease()
-                await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+                await self.refreshBalance(holding: lease)
+                await self.loadTransactions(holding: lease, includeRemoteObservations: false)
                 return amount
             } catch {
-                await self.captureWalletFailureDiagnostics(kind: .mint, quoteID: quoteId)
-                await self.recoverWalletStateAfterFailureAssumingWalletOperationLease(
+                await self.captureWalletFailureDiagnostics(holding: lease, kind: .mint, quoteID: quoteId)
+                await self.recoverWalletStateAfterFailure(
+                    holding: lease,
                     kind: .mint,
                     preferredMintURL: nil
                 )
-                await self.captureWalletFailureDiagnostics(kind: .mint, quoteID: quoteId)
+                await self.captureWalletFailureDiagnostics(holding: lease, kind: .mint, quoteID: quoteId)
                 throw error
             }
         }
@@ -113,7 +114,7 @@ extension WalletManager {
         try await operationCoordinator.perform(
             kind: .meltQuote,
             resourceID: preferredMintURL
-        ) {
+        ) { _ in
             try await self.lightningService.createMeltQuote(
                 request: request,
                 amount: amount,
@@ -137,7 +138,7 @@ extension WalletManager {
         try await operationCoordinator.perform(
             kind: .meltQuote,
             resourceID: preferredMintURL
-        ) {
+        ) { _ in
             try await self.lightningService.createHumanReadableMeltQuote(
                 address: address,
                 amount: amount,
@@ -154,7 +155,7 @@ extension WalletManager {
         try await operationCoordinator.perform(
             kind: .meltQuote,
             resourceID: preferredMintURL
-        ) {
+        ) { _ in
             try await self.lightningService.createOnchainMeltQuote(
                 address: address,
                 amount: amount,
@@ -173,7 +174,7 @@ extension WalletManager {
         return try await operationCoordinator.perform(
             kind: .mintQuote,
             resourceID: quoteId
-        ) {
+        ) { _ in
             try await self.lightningService.subscribeToMintQuote(
                 quoteId: quoteId,
                 paymentMethod: paymentMethod
@@ -193,7 +194,7 @@ extension WalletManager {
                 resourceID: quoteId,
                 protectsBackgroundExecution: true,
                 defaultFailureOutcome: .ambiguousFailure
-            ) {
+            ) { lease in
                 do {
                     return try await self.lightningService.meltTokens(
                         quoteId: quoteId,
@@ -202,6 +203,7 @@ extension WalletManager {
                     )
                 } catch {
                     await self.captureWalletFailureDiagnostics(
+                        holding: lease,
                         kind: .melt,
                         operationID: (error as? MeltPaymentRecoveryError)?.operationID,
                         quoteID: quoteId
@@ -229,8 +231,8 @@ extension WalletManager {
 
             // A capped lightning wait hands back the still-running settlement
             // watcher. Observe it so balance/history refresh the moment the
-            // melt lands, instead of waiting for the next poll tick. Coordinated
-            // re-entry — never the AssumingLease variants.
+            // melt lands, instead of waiting for the next poll tick. The lease is
+            // long gone by then, so each refresh takes its own.
             if let deferred = confirmation.deferredSettlement {
                 Task { [weak self] in
                     guard (try? await deferred.value) != nil else { return }
