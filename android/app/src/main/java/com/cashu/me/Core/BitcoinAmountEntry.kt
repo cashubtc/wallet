@@ -14,35 +14,6 @@ internal data class BitcoinAmountEntryContext(
 }
 
 /**
- * The currency decides how many decimals a fiat amount has: two for dollars
- * and euros, none for yen, won or dong. The device's region decides only the
- * separators and where the symbol sits. Java's `Currency` follows ISO 4217,
- * which still lists a minor unit for some currencies that are written in whole
- * units (rupiah, forint). iOS reads the CLDR table through `NumberFormatter`,
- * so those currencies are listed here to keep both apps showing the same
- * amount.
- */
-internal object FiatDecimals {
-    const val DEFAULT = 2
-
-    // Where CLDR (and so iOS) shows whole units but ISO 4217 lists decimals.
-    private val wholeUnitCurrencies = setOf(
-        "AFN", "ALL", "COP", "HUF", "IDR", "IQD", "IRR", "KPW", "LAK",
-        "LBP", "MGA", "MMK", "PKR", "RSD", "SLL", "SOS", "SYP", "YER",
-    )
-
-    fun of(currencyCode: String?): Int {
-        if (currencyCode.isNullOrBlank()) return DEFAULT
-        val code = currencyCode.trim().uppercase(java.util.Locale.US)
-        if (code in wholeUnitCurrencies) return 0
-        val digits = runCatching {
-            java.util.Currency.getInstance(code).defaultFractionDigits
-        }.getOrNull() ?: return DEFAULT
-        return if (digits < 0) DEFAULT else digits
-    }
-}
-
-/**
  * Shared conversion boundary for sat-denominated amount-entry surfaces.
  *
  * The keypad keeps a unit-native raw string (integer sats, or fiat in the

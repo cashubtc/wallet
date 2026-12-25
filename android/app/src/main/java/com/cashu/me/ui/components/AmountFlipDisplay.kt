@@ -39,6 +39,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
@@ -48,10 +49,10 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.withMonoDigits
-import com.cashu.me.Core.FiatDecimals
-import com.cashu.me.Core.UnitAmountEntry
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.cashu.me.Core.FiatDecimals
+import com.cashu.me.Core.UnitAmountEntry
 
 /**
  * Hero amount whose whole primary/secondary pair toggles units, matching Home.
@@ -251,6 +252,176 @@ fun AmountFlipDisplay(
                 ) { (_, text) ->
                     Text(
                         text = text,
+                        style = CashuTheme.type.amountSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        // Outside the toggle, whose semantics are cleared, so TalkBack reads it
+        // as its own line. The two lines trade places without overlapping, so
+        // the amount holds still.
+        if (note != null) {
+            AmountNoteLine(note)
+        } else if (holdsNoteLine && secondary == null) {
+            AmountNoteLinePlaceholder()
+        }
+    }
+}
+
+/**
+ * Hero amount whose whole primary/secondary pair toggles units, matching Home.
+ * The swap cross-fades through [AmountText], and the pair stays visually plain
+ * rather than assigning the affordance to a separate icon or support-line button.
+ *
+ * With no conversion (no price, or a mint's own [unit]) the control is omitted
+ * and the amount renders plain. [primaryScale] uses the shared amount lockup
+ * for display-only payment heroes, including unit alignment and proportional
+ * sizing for long amounts. An amount being typed is [AmountEntryHero]'s.
+ */
+@Composable
+fun AmountFlipDisplay(
+    amount: Long,
+    display: AmountDisplayContext,
+    onFlip: (AmountDisplayPrimary) -> Unit,
+    modifier: Modifier = Modifier,
+    unit: String = "sat",
+    primaryTextStyle: TextStyle? = null,
+    primaryScale: AmountScale? = null,
+    primaryAccessibilityPrefix: String? = null,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    val formatter = remember { AmountFormatter() }
+    val text = formatter.displayText(amount, display, unit)
+    AmountPair(
+        text = text,
+        onFlip = onFlip,
+        lineGap = CashuTheme.spacing.micro,
+        modifier = modifier,
+    ) {
+        // The amount is the same either way round, so cross-fade units while
+        // each side keeps its own formatting.
+        AnimatedContent(
+            targetState = text.effectivePrimary,
+            transitionSpec = {
+                quietFade()
+            },
+            label = "amount-flip-hero",
+        ) { primary ->
+            val shown = formatter.displayText(amount, display.copy(preferredPrimary = primary), unit)
+            if (primaryScale != null) {
+                AmountHero(
+                    parts = shown.primaryParts,
+                    scale = primaryScale,
+                    color = color,
+                    accessibilityPrefix = primaryAccessibilityPrefix,
+                )
+            } else {
+                AmountText(
+                    text = shown.primary,
+                    modifier = if (primaryAccessibilityPrefix != null) {
+                        Modifier.semantics {
+                            contentDescription = "$primaryAccessibilityPrefix: ${shown.primary}"
+                        }
+                    } else {
+                        Modifier
+                    },
+                    style = (primaryTextStyle ?: MaterialTheme.typography.displayMedium).withMonoDigits(),
+                    color = color,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * An amount over its conversion, the pair being one button that swaps them. A
+ * [note] about the amount takes the conversion's line while it shows (iOS
+ * `CurrencyAmountDisplay` parity). With no conversion there is nothing to swap,
+ * so the amount is plain.
+ */
+@Composable
+internal fun AmountPair(
+    text: AmountDisplayText,
+    onFlip: (AmountDisplayPrimary) -> Unit,
+    lineGap: Dp,
+    modifier: Modifier = Modifier,
+    // Said in the secondary line's place: the line is there already, so the
+    // note costs no room.
+    note: AmountNote? = null,
+    // Holds the secondary line's height when there is no price to show, so a
+    // note appearing never moves the amount. For screens that pass [note].
+    holdsNoteLine: Boolean = false,
+    hero: @Composable () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val secondary = text.secondary
+    val flip = {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onFlip(
+            if (text.effectivePrimary == AmountDisplayPrimary.Fiat) {
+                AmountDisplayPrimary.Sats
+            } else {
+                AmountDisplayPrimary.Fiat
+            },
+        )
+    }
+    val toggleModifier = if (secondary != null) {
+        Modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = "Make $secondary primary",
+                onClick = flip,
+            )
+            .clearAndSetSemantics {
+                role = Role.Button
+                contentDescription =
+                    "Amount: ${text.primary}. Tap to make $secondary primary."
+                onClick(label = "Make $secondary primary") {
+                    flip()
+                    true
+                }
+            }
+            .sizeIn(minHeight = 48.dp)
+    } else {
+        Modifier
+    }
+    // Set after the first frame. The conversion line composed after it (back
+    // from under a note, or a price arriving) fades in rather than popping.
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { settled = true }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(lineGap),
+    ) {
+        Column(
+            modifier = Modifier.then(toggleModifier),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(lineGap),
+        ) {
+            hero()
+            if (secondary != null && note == null) {
+                // AnimatedContent never animates its first content, so a line
+                // coming back when a note clears would cut in. It fades in on
+                // the note's own spec instead (iOS `CurrencyAmountDisplay`);
+                // at first composition it is simply there.
+                val entrance = remember { Animatable(if (settled) 0f else 1f) }
+                LaunchedEffect(Unit) {
+                    entrance.animateTo(1f, quietSpec())
+                }
+                AnimatedContent(
+                    targetState = secondary,
+                    modifier = Modifier.graphicsLayer { alpha = entrance.value },
+                    transitionSpec = {
+                        quietFade()
+                    },
+                    label = "amount-flip-control",
+                ) { shown ->
+                    Text(
+                        text = bitcoinAmountText(shown),
                         style = CashuTheme.type.amountSecondary,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

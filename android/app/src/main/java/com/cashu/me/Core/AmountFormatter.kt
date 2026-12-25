@@ -132,6 +132,21 @@ class AmountFormatter(
     }
 
     /**
+     * An amount being typed, decomposed for the entry hero, exactly as typed:
+     * a trailing separator and trailing zeroes stay. An untouched pad reads "0"
+     * in every unit. Sats and fiat are marked as they are everywhere else; a
+     * mint's own unit carries its code.
+     */
+    fun entryParts(entry: AmountEntry): AmountParts {
+        val raw = entry.raw.ifEmpty { "0" }
+        return when {
+            entry.isFiat -> AmountParts(partialNumber(raw), currencyAffix(entry.display.currencyCode))
+            entry.isSat -> satsParts(raw.toLongOrNull() ?: 0L, entry.display.useBitcoinSymbol)
+            else -> AmountParts(partialNumber(raw), AmountParts.Affix.Suffix(entry.unit.uppercase()))
+        }
+    }
+
+    /**
      * The numerals of a partially typed amount, grouped but unwrapped.
      * Partial-aware: a trailing separator and trailing zeroes render exactly as
      * typed, so the hero doesn't jump while the user is still keying.
@@ -186,11 +201,40 @@ class AmountFormatter(
         return format.format(fiat)
     }
 
-    private fun isFiatDust(fiat: Double, currencyCode: String): Boolean {
-        var smallestStep = 1.0
-        repeat(FiatDecimals.of(currencyCode)) { smallestStep /= 10.0 }
-        return fiat < smallestStep
+    private fun isFiatDust(fiat: Double, currencyCode: String): Boolean =
+        fiat < smallestFiatStep(currencyCode)
+
+    /** The smallest amount a currency shows: 0.01 for dollars, 1 for yen. */
+    private fun smallestFiatStep(currencyCode: String): Double {
+        var step = 1.0
+        repeat(FiatDecimals.of(currencyCode)) { step /= 10.0 }
+        return step
     }
+
+    /**
+     * Stands in for a positive amount worth less than the currency's smallest
+     * step: "<$0.01", "<¥1".
+     */
+    internal fun fiatThresholdParts(currencyCode: String): AmountParts {
+        val step = currencyFormat(currencyCode.uppercase(Locale.US), bare = true, locale = locale)
+            .format(smallestFiatStep(currencyCode))
+        return when (val affix = currencyAffix(currencyCode)) {
+            is AmountParts.Affix.Prefix -> AmountParts(step, AmountParts.Affix.Prefix("<${affix.symbol}"))
+            else -> AmountParts("<$step", affix)
+        }
+    }
+
+    /**
+     * One amount in its mint unit, on one line: "1,234 sat", "$1.23",
+     * "4,200 PTS". The one place that knows sats are written apart from the
+     * units a mint defines itself.
+     */
+    fun mintUnitText(amount: Long, unit: String, useBitcoinSymbol: Boolean): String =
+        if (CurrencyRegistry.isSatoshiUnit(unit)) {
+            formatWalletSats(amount, useBitcoinSymbol)
+        } else {
+            CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted(locale = locale)
+        }
 
     fun compactSats(amount: Long): String = when {
         amount >= 1_000_000 -> "${amount / 1_000_000}M sat"
@@ -492,4 +536,97 @@ fun AmountFormatter.displayMintUnitAmount(
         secondary = null,
         effectivePrimary = AmountDisplayPrimary.Sats,
     )
+}
+
+/**
+ * An amount with its conversion under it, in the order the user prefers. Only
+ * sats have a price: an amount in a mint's own unit stands alone.
+ */
+fun AmountFormatter.displayText(
+    amount: Long,
+    display: AmountDisplayContext,
+    unit: String = "sat",
+): AmountDisplayText = displayAmount(amount, unit, display, belowOneStep = null)
+
+/**
+ * One payment's amount, as [displayText]. A positive one worth less than the
+ * currency's smallest step uses a "less than" label so a fiat preference never
+ * silently flips an individual transaction to sats.
+ */
+fun AmountFormatter.displayMintUnitAmount(
+    amount: Long,
+    unit: String,
+    display: AmountDisplayContext,
+): AmountDisplayText =
+    displayAmount(amount, unit, display, belowOneStep = fiatThresholdParts(display.currencyCode).takeIf { amount > 0 })
+
+private fun AmountFormatter.displayAmount(
+    amount: Long,
+    unit: String,
+    display: AmountDisplayContext,
+    belowOneStep: AmountParts?,
+): AmountDisplayText {
+    if (!CurrencyRegistry.isSatoshiUnit(unit)) {
+        return AmountDisplayText(
+            primary = mintUnitText(amount, unit, display.useBitcoinSymbol),
+            secondary = null,
+            effectivePrimary = AmountDisplayPrimary.Sats,
+        )
+    }
+    val sats = satsParts(amount, display.useBitcoinSymbol)
+    val fiat = display.btcPrice?.let { fiatParts(amount, it, display.currencyCode) ?: belowOneStep }
+    return if (fiat != null && display.preferredPrimary == AmountDisplayPrimary.Fiat) {
+        AmountDisplayText(
+            primary = fiat.joined,
+            secondary = sats.joined,
+            effectivePrimary = AmountDisplayPrimary.Fiat,
+            primaryParts = fiat,
+        )
+    } else {
+        AmountDisplayText(
+            primary = sats.joined,
+            secondary = fiat?.joined,
+            effectivePrimary = AmountDisplayPrimary.Sats,
+            primaryParts = sats,
+        )
+    }
+}
+
+/**
+ * What an amount is worth in the user's currency, for a line of its own. Null
+ * with no price, for a mint's own unit, and for less than the currency shows.
+ */
+fun AmountFormatter.fiatText(amount: Long, unit: String, display: AmountDisplayContext): String? =
+    if (CurrencyRegistry.isSatoshiUnit(unit)) formatFiat(amount, display.btcPrice, display.currencyCode) else null
+
+/**
+ * An amount being typed, with its conversion under it. The typed side reads as
+ * typed; the other side is a settled amount, so it keeps its full fraction and
+ * shows "$0.00" rather than going away while small values are typed.
+ *
+ * [amount] is the amount itself where the text can only come close to it (a
+ * Max quoted in sats while fiat is typed).
+ */
+fun AmountFormatter.displayEntry(entry: AmountEntry, amount: Long = entry.baseUnits): AmountDisplayText {
+    val typed = entryParts(entry)
+    val display = entry.display
+    val secondary = when {
+        entry.isFiat -> formatWalletSats(amount, display.useBitcoinSymbol)
+        entry.isSat && display.btcPrice != null ->
+            formatFiat(amount, display.btcPrice, display.currencyCode) ?: fiatZero(display.currencyCode)
+        else -> null
+    }
+    return AmountDisplayText(
+        primary = if (entry.isFiat) entryFiatDisplay(entry.raw.ifEmpty { "0" }, display.currencyCode) else typed.joined,
+        secondary = secondary,
+        effectivePrimary = entry.primary,
+        primaryParts = typed,
+    )
+}
+
+/** Zero in the currency's own decimals: "$0.00", but "¥0". */
+private fun AmountFormatter.fiatZero(currencyCode: String): String {
+    val decimals = FiatDecimals.of(currencyCode)
+    val raw = if (decimals > 0) "0" + UnitAmountEntry.SEPARATOR + "0".repeat(decimals) else "0"
+    return entryFiatDisplay(raw, currencyCode)
 }
