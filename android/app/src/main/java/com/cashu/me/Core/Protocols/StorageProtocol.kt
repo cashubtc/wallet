@@ -1,12 +1,5 @@
 package com.cashu.me.Core.Protocols
 
-interface KeyValueStore {
-    fun string(key: String): String?
-    fun putString(key: String, value: String?)
-    fun remove(key: String)
-    fun removePrefix(prefix: String)
-}
-
 interface SecureStorage {
     fun loadString(key: String): String?
     fun saveString(key: String, value: String)
@@ -42,9 +35,6 @@ fun SecureStorage.hasNostrPrivateKey(): Boolean = contains(StorageKeys.secureNos
 object StorageKeys {
     const val walletDataPrefix = "wallet."
     const val walletRestoreIncomplete = "wallet.restoreIncomplete"
-    const val settingsDataPrefix = "settings."
-    const val npcDataPrefix = "npc."
-    const val priceDataPrefix = "price."
 
     const val walletMints = "wallet.mints"
     const val walletRemovedMintUrls = "wallet.removedMintUrls"

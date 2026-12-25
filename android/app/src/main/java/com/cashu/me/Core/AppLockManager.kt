@@ -46,14 +46,6 @@ class AppLockManager(
         applyRuntime(AppLockPolicy.endAuthenticatedSession(isAvailable = canAuthenticate()))
     }
 
-    fun setEnabled(enabled: Boolean) {
-        if (!enabled) {
-            applyRuntime(AppLockPolicy.setEnabled(runtime, enabled = false))
-            return
-        }
-        refreshAvailability()
-    }
-
     fun appResignedActive() {
         applyRuntime(
             AppLockPolicy.appResignedActive(

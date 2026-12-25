@@ -178,7 +178,6 @@ internal fun LightningAddressReceiveContent(
     preparing: Boolean = false,
 ) {
     val copyAction = rememberCopyAction()
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
     val hasAddress = shouldShowLightningAddressQrAndActions(address)

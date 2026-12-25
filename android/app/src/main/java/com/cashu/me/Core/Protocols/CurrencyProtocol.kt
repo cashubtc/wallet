@@ -4,11 +4,6 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.pow
 
-interface CurrencyDisplay {
-    fun formatSats(amount: Long, includeUnit: Boolean = true): String
-    fun formatFiat(amountSats: Long, btcPrice: Double?, currencyCode: String): String?
-}
-
 enum class CurrencySymbolPosition {
     Before,
     After,

@@ -3,16 +3,6 @@ package com.cashu.me.Core
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.PaymentMethodKind
 
-internal fun mintsIncludingActive(
-    mints: List<MintInfo>,
-    activeMint: MintInfo?,
-): List<MintInfo> =
-    if (activeMint != null && mints.none { normalizedMintUrlForSelection(it.url) == normalizedMintUrlForSelection(activeMint.url) }) {
-        listOf(activeMint) + mints
-    } else {
-        mints
-    }
-
 internal fun recommendedSendMint(
     mints: List<MintInfo>,
     activeMintUrl: String?,
@@ -70,9 +60,6 @@ internal fun rankedMintsForDisplay(
             .then(mintBalanceNameComparator()),
     )
 }
-
-internal fun mintCanCoverAmount(mint: MintInfo?, minimumAmount: Long?): Boolean =
-    mint != null && (minimumAmount == null || mint.balance >= minimumAmount)
 
 internal fun mintBalanceNameComparator(): Comparator<MintInfo> =
     compareByDescending<MintInfo> { it.balance }

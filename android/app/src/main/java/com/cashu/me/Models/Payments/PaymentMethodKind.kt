@@ -71,13 +71,6 @@ enum class PaymentMethodKind {
             Onchain -> "\u20BF"
         }
 
-    val requestDisplayName: String
-        get() = when (this) {
-            Bolt11 -> "Invoice"
-            Bolt12 -> "Invoice"
-            Onchain -> "Address"
-        }
-
     val sortOrder: Int
         get() = when (this) {
             Bolt11 -> 0

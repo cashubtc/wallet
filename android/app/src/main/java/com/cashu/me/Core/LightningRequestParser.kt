@@ -31,8 +31,6 @@ object LightningRequestParser {
         }
     }
 
-    fun isLightningRequest(raw: String): Boolean = isBolt11(raw) || isBolt12(raw)
-
     fun isBolt11(raw: String): Boolean {
         val lower = PaymentRequestParser.normalizeLightningRequest(raw).lowercase()
         return bolt11Prefixes.any { lower.startsWith(it) }

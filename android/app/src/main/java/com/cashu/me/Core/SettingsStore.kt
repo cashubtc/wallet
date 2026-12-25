@@ -49,9 +49,8 @@ class SettingsStore(
         get() = store.string(StorageKeys.settingsBitcoinPriceCurrency) ?: "USD"
         set(value) = store.putString(StorageKeys.settingsBitcoinPriceCurrency, value)
 
-    var checkPendingOnStartup: Boolean
+    val checkPendingOnStartup: Boolean
         get() = store.boolean(StorageKeys.settingsCheckPendingOnStartup, true)
-        set(value) = store.putBoolean(StorageKeys.settingsCheckPendingOnStartup, value)
 
     var checkSentTokens: Boolean
         get() = store.boolean(StorageKeys.settingsCheckSentTokens, true)
@@ -169,9 +168,8 @@ class SettingsStore(
             store.putLong(StorageKeys.nwcBudgetSats, value)
         }
 
-    var p2pkKeys: List<P2PKKeyInfo>
+    val p2pkKeys: List<P2PKKeyInfo>
         get() = loadList(StorageKeys.settingsP2PKKeys, P2PKKeyInfo.serializer())
-        set(value) = saveP2PKKeys(value)
 
     internal fun saveP2PKKeys(
         keys: List<P2PKKeyInfo>,

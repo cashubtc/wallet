@@ -43,8 +43,6 @@ data class MintInfo(
     val nutSupport: NutSupport = NutSupport(),
     val lastUpdatedEpochMillis: Long = System.currentTimeMillis(),
 ) {
-    val id: String get() = url
-
     /**
      * Compares every persisted field except [lastUpdatedEpochMillis], so an
      * unchanged NUT-06 refresh does not rewrite storage or re-emit wallet state.

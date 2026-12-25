@@ -39,9 +39,6 @@ class WalletDatabasePathManager(context: Context) {
         }
     }
 
-    val walletDirectory: File
-        get() = files.walletDirectory
-
     val databaseFile: File
         get() = files.databaseFile
 
