@@ -39,7 +39,7 @@ internal class EcashTokenCoordinator(
 
     suspend fun sendTokens(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String?, unit: String = "sat"): SendTokenResult {
         val selectedMint = mintUrl ?: lane.current.activeMint?.url ?: throw IllegalStateException("No active mint.")
-        val normalizedP2PKPubkey = SettingsManager.normalizeP2PKPublicKeyForSend(p2pkPubkey)
+        val normalizedP2PKPubkey = normalizeP2PKPublicKeyForSend(p2pkPubkey)
         return operations.outgoingPayment {
             try {
                 val result = gateway.sendEcashToken(

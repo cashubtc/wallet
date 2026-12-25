@@ -15,8 +15,8 @@ import kotlinx.coroutines.delay
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.Core.normalizeP2PKPublicKeyForComparison
 import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.Wallet.ReceiveFeeFailure
 import com.cashu.me.Core.Wallet.WalletMessage
@@ -120,7 +120,7 @@ internal fun p2pkLockStateForTargets(
     val canonicalTargets = targets
         .map(P2PKKeyDisplay::canonical)
         .filter(String::isNotEmpty)
-        .distinctBy(SettingsManager::normalizeP2PKPublicKeyForComparison)
+        .distinctBy(::normalizeP2PKPublicKeyForComparison)
     return if (canonicalTargets.isEmpty()) {
         P2PKLockState.Unlocked
     } else {

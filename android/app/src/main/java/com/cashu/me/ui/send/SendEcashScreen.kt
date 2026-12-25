@@ -85,6 +85,8 @@ import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.Core.WalletManager
+import com.cashu.me.Core.normalizeP2PKPublicKeyForComparison
+import com.cashu.me.Core.normalizeP2PKPublicKeyForSend
 import com.cashu.me.ui.components.rememberWalletHaptics
 import com.cashu.me.ui.components.ScannerQuickAction
 import com.cashu.me.ui.components.SectionHeader
@@ -174,7 +176,7 @@ internal fun validateP2PKRecipientKey(raw: String): P2PKRecipientKeyValidation {
     if (raw.isBlank()) return P2PKRecipientKeyValidation(normalizedKey = null, errorMessage = null)
 
     return runCatching {
-        SettingsManager.normalizeP2PKPublicKeyForSend(raw)
+        normalizeP2PKPublicKeyForSend(raw)
     }.fold(
         onSuccess = { P2PKRecipientKeyValidation(normalizedKey = it, errorMessage = null) },
         onFailure = {
@@ -672,8 +674,8 @@ internal fun isPrimaryP2pkRecipient(
     primaryPublicKey: String?,
 ): Boolean {
     if (primaryPublicKey == null) return false
-    val comparableRecipient = SettingsManager.normalizeP2PKPublicKeyForComparison(recipient)
-    return SettingsManager.normalizeP2PKPublicKeyForComparison(primaryPublicKey) == comparableRecipient
+    val comparableRecipient = normalizeP2PKPublicKeyForComparison(recipient)
+    return normalizeP2PKPublicKeyForComparison(primaryPublicKey) == comparableRecipient
 }
 
 @Composable

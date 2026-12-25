@@ -338,7 +338,7 @@ class P2PKKeyStore internal constructor(
     }
 
     private fun normalizeP2PKForComparison(pubkey: String): String {
-        return SettingsManager.normalizeP2PKPublicKeyForComparison(pubkey)
+        return normalizeP2PKPublicKeyForComparison(pubkey)
     }
 
     @Synchronized
