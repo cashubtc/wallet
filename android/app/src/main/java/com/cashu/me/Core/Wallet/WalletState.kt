@@ -34,8 +34,6 @@ data class WalletState(
     /** True once the encrypted seed and local CDK repository are ready. */
     val isRuntimeReady: Boolean = false,
     val needsOnboarding: Boolean = true,
-    val isLoading: Boolean = false,
-    val errorMessage: String? = null,
     val startupFailure: WalletStartupFailure? = null,
     // Per-unit totals across mints ("sat" included). The primary balance model
     // stays sat-denominated; there is deliberately no global active unit — unit

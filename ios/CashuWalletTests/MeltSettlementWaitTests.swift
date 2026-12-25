@@ -215,10 +215,12 @@ final class MeltSettlementWaitTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("still settling"))
         }
         XCTAssertNil(manager.walletRepository)
-        XCTAssertFalse(manager.isLoading)
+        let laneIsFree = try await manager.operationCoordinator.performIfIdle(kind: .recovery) {}
+        XCTAssertTrue(laneIsFree, "A rejected boundary must not leave the wallet busy")
 
         finish.resume(returning: finalized())
         _ = try await residual.value
+        XCTAssertNoThrow(try manager.lightningService.requireNoActiveMeltSettlement())
     }
 
     private func holdSettlement(service: LightningService) async -> (

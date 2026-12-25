@@ -518,14 +518,14 @@ internal fun OnboardingScreen(
                     progressState?.let { state ->
                         // `finishing` stays set until the handoff tears this
                         // subtree down — the curtain owns the rest.
-                        state.finishing = true
-                        walletManager.clearError()
+                        state.beginFinishing()
+                        walletManager.clearStartupFailure()
                         handoff.begin {
                             try {
                                 walletManager.completeRestore()
                             } catch (t: Throwable) {
                                 if (t is CancellationException) throw t
-                                walletManager.reportRestoreCompletionFailure()
+                                state.finishingFailed()
                             }
                         }
                     }
@@ -867,7 +867,7 @@ internal fun OnboardingScreen(
                         }
 
                         is OnboardingStep.RestoreProgress -> Column(Modifier.fillMaxSize()) {
-                            walletState.errorMessage?.let {
+                            progressState?.errorMessage?.let {
                                 InlineNotice(text = it, severity = NoticeSeverity.Error)
                             }
                             Text(

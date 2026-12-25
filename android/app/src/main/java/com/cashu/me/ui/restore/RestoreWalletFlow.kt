@@ -129,6 +129,9 @@ sealed interface RestoreMintPhase {
 internal fun restoreMintFailurePhase(error: Throwable): RestoreMintPhase.Failed =
     RestoreMintPhase.Failed(error.userFacingWalletMessage)
 
+internal const val RestoreCompletionFailureMessage =
+    "Couldn't finish restore. Your recovered wallet is still available. Try again."
+
 @Composable
 private fun restoreInAppTitleStyle(): TextStyle =
     MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold)
@@ -949,13 +952,18 @@ private fun StagedMintRow(
 @Stable
 class RestoreProgressState internal constructor(
     private val scope: CoroutineScope,
-    private val walletManager: WalletManager,
+    private val restoreFromMint: suspend (String) -> RestoreMintResult,
     val mintUrls: List<String>,
 ) {
     val phases = mutableStateMapOf<String, RestoreMintPhase>().apply {
         mintUrls.forEach { put(it, RestoreMintPhase.Pending) }
     }
     var finishing by mutableStateOf(false)
+        private set
+
+    /** The last mint restore or finish that failed, until the next attempt starts. */
+    var errorMessage by mutableStateOf<String?>(null)
+        private set
 
     val allSettled: Boolean
         get() = mintUrls.isEmpty() || (
@@ -981,12 +989,14 @@ class RestoreProgressState internal constructor(
 
     internal suspend fun restoreMint(url: String) {
         phases[url] = RestoreMintPhase.Restoring
+        errorMessage = null
         try {
-            val result = walletManager.restoreFromMint(url)
+            val result = restoreFromMint(url)
             phases[url] = RestoreMintPhase.Recovered(result)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             phases[url] = restoreMintFailurePhase(t)
+            errorMessage = t.message
         }
     }
 
@@ -1000,6 +1010,18 @@ class RestoreProgressState internal constructor(
         phases[url] = RestoreMintPhase.Restoring
         scope.launch { restoreMint(url) }
     }
+
+    /** Continue was pressed. Stays set on success: the step is torn down. */
+    fun beginFinishing() {
+        errorMessage = null
+        finishing = true
+    }
+
+    /** The restore couldn't be finished: say so and offer Continue again. */
+    fun finishingFailed() {
+        errorMessage = RestoreCompletionFailureMessage
+        finishing = false
+    }
 }
 
 @Composable
@@ -1009,11 +1031,7 @@ fun rememberRestoreProgressState(
 ): RestoreProgressState {
     val scope = rememberCoroutineScope()
     val state = remember(walletManager, mintUrls) {
-        RestoreProgressState(scope, walletManager, mintUrls)
-    }
-    val walletState by walletManager.state.collectAsState()
-    LaunchedEffect(walletState.errorMessage) {
-        if (walletState.errorMessage != null) state.finishing = false
+        RestoreProgressState(scope, walletManager::restoreFromMint, mintUrls)
     }
     LaunchedEffect(state) { state.restoreAll() }
     return state
@@ -1102,17 +1120,16 @@ fun RestoreProgressStep(
     walletManager: WalletManager,
     mintUrls: List<String>,
     stagedPreviews: Map<String, MintInfo> = emptyMap(),
-    onContinue: () -> Unit,
+    onContinue: (RestoreProgressState) -> Unit,
 ) {
     val state = rememberRestoreProgressState(walletManager, mintUrls)
-    val walletState by walletManager.state.collectAsState()
 
     val titleAlign = Alignment.CenterHorizontally
     val titleTextAlign = TextAlign.Center
     val title = if (state.allSettled) "Restore complete" else "Restoring…"
 
     Column(modifier = Modifier.fillMaxSize()) {
-        walletState.errorMessage?.let {
+        state.errorMessage?.let {
             InlineNotice(text = it, severity = NoticeSeverity.Error)
         }
         Column(
@@ -1164,9 +1181,9 @@ fun RestoreProgressStep(
             PrimaryButton(
                 text = "Continue",
                 onClick = {
-                    walletManager.clearError()
-                    state.finishing = true
-                    onContinue()
+                    walletManager.clearStartupFailure()
+                    state.beginFinishing()
+                    onContinue(state)
                 },
                 enabled = state.allSettled && !state.finishing,
                 loading = state.finishing,

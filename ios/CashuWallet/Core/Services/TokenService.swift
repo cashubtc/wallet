@@ -6,12 +6,7 @@ import Cdk
 /// Service responsible for ecash token operations.
 /// Handles sending, receiving, encoding, and decoding tokens.
 @MainActor
-class TokenService: ObservableObject {
-    
-    // MARK: - Published Properties
-    
-    /// Whether an operation is in progress
-    @Published var isLoading = false
+class TokenService {
     
     // MARK: - Dependencies
     
@@ -31,13 +26,6 @@ class TokenService: ObservableObject {
         self.getActiveMint = getActiveMint
     }
 
-    // MARK: - State
-
-    /// Reset transient state when the wallet is torn down.
-    func clearState() {
-        isLoading = false
-    }
-    
     // MARK: - Send Operations
     
     /// Send tokens (create ecash token string)
@@ -58,9 +46,6 @@ class TokenService: ObservableObject {
         } else {
             throw WalletError.notInitialized
         }
-
-        isLoading = true
-        defer { isLoading = false }
 
         let mintUrl = MintUrl(url: mintUrlString)
         // For a non-sat unit, ensure the per-unit wallet exists before fetching
@@ -162,9 +147,6 @@ class TokenService: ObservableObject {
         guard let repo = walletRepository() else {
             throw WalletError.notInitialized
         }
-        
-        isLoading = true
-        defer { isLoading = false }
         
         // Parse the token string
         let token = try Token.decode(encodedToken: tokenString)

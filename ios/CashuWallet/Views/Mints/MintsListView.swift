@@ -282,10 +282,11 @@ struct MintsListView: View {
     private func removeMint(_ mint: MintInfo) {
         Task {
             removalError = nil
-            let removed = await walletManager.removeMint(mint)
-            if !removed, !Task.isCancelled {
-                removalError = walletManager.errorMessage
-                    ?? "The mint could not be removed. Keep it connected and try again."
+            do {
+                try await walletManager.removeMint(mint)
+            } catch {
+                guard !Task.isCancelled else { return }
+                removalError = error.mintRemovalMessage
             }
         }
     }

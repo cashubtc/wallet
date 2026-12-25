@@ -19,7 +19,6 @@ extension WalletManager {
     /// Reconcile one persisted quote against its mint. The returned counters
     /// distinguish "the Lightning payment arrived" from "the ecash was
     /// actually issued"; callers must never present success from the former.
-    /// Does not touch the global loading flag.
     @discardableResult
     func refreshPendingMintQuote(
         quoteId: String,

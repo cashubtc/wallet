@@ -913,13 +913,13 @@ struct MintDetailView: View {
         Task {
             isRemovingMint = true
             actionError = nil
-            let removed = await walletManager.removeMint(mint)
-            isRemovingMint = false
-            if removed {
+            defer { isRemovingMint = false }
+            do {
+                try await walletManager.removeMint(mint)
                 dismiss()
-            } else if !Task.isCancelled {
-                actionError = walletManager.errorMessage
-                    ?? "The mint could not be removed. Keep it connected and try again."
+            } catch {
+                guard !Task.isCancelled else { return }
+                actionError = error.mintRemovalMessage
             }
         }
     }
