@@ -4,6 +4,8 @@ import com.cashu.me.Core.CDK.ReceiveRecoveryCandidate
 import com.cashu.me.Core.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.OtherMintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.withArea
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,6 +53,21 @@ class EcashTokenCoordinatorTest {
         // The first one failed, and the mint the user removed was not asked.
         assertEquals(2, gateway.receiveRecoveryCalls)
         assertEquals(emptyList<ReceivedPaymentEvent>(), published)
+    }
+
+    @Test
+    fun `recovering receipts does not hold up a deletion`() = withArea {
+        gateway.receiveCandidates = listOf(ReceiveRecoveryCandidate(OtherMintUrl, "sat"))
+
+        val deletion = operations.walletOperation {
+            val waiting = scope.launch { operations.gate.whileIdle { } }
+            while (!operations.gate.isClosed) yield()
+            coordinator().reconcileReceivedAccounts()
+            waiting
+        }
+        deletion.join()
+
+        assertEquals(0, gateway.receiveRecoveryCalls)
     }
 
     @Test

@@ -6,7 +6,6 @@ import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Models.MintQuoteRetryState
 import com.cashu.me.Models.MintTransferRecord
 import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
@@ -19,7 +18,6 @@ import kotlinx.coroutines.coroutineScope
 
 internal data class WalletTransactionLoadResult(
     val transactions: List<WalletTransaction>,
-    val pendingReceiveTokens: List<PendingReceiveToken>,
     /**
      * The rows from before transfers are folded into single rows. A failed
      * read falls back to these, so a folded row is never folded twice.
@@ -183,7 +181,6 @@ internal class WalletTransactionLoader(
             .sortedByDescending { it.dateEpochMillis }
         return WalletTransactionLoadResult(
             transactions = foldingTransfers(merged, transfers, mints),
-            pendingReceiveTokens = pendingReceiveTokens,
             cachedRows = merged,
             mintQuoteTimestamps = pruneMintQuoteTimestamps(merged, mintQuoteTimestamps),
             recoveredTokens = recoveredTokens,

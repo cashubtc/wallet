@@ -404,6 +404,7 @@ internal class EcashTokenCoordinator(
         // Track every candidate before network recovery of any one account.
         candidates.forEach { mints.trackReceivedMintLocally(it.mintUrl, it.unit) }
         for (candidate in candidates) {
+            if (operations.gate.isClosed) break
             if (walletStore.isMintRemoved(candidate.mintUrl)) continue
             try { gateway.recoverReceiveAccount(candidate) } catch (error: Exception) {
                 if (error is CancellationException) throw error
