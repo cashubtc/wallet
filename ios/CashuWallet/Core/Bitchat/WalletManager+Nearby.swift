@@ -81,7 +81,7 @@ extension WalletManager {
             resourceID: settlementMintURL,
             protectsBackgroundExecution: true,
             defaultFailureOutcome: .ambiguousFailure
-        ) {
+        ) { _ in
             let token = try Token.decode(encodedToken: tokenString)
             let sourceMint = BitchatReceiveTerms.normalizeMint(try token.mintUrl().url)
             let targetMint = BitchatReceiveTerms.normalizeMint(settlementMintURL)

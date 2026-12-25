@@ -110,7 +110,7 @@ extension WalletManager {
                     priority: .maintenance,
                     resourceID: mintQuote.id,
                     defaultFailureOutcome: .ambiguousFailure
-                ) {
+                ) { lease in
                     do {
                         guard let walletRepository = self.walletRepository else {
                             throw WalletError.notInitialized
@@ -120,7 +120,7 @@ extension WalletManager {
                         await self.mintService.ensureMintTracked(url: mintUrl.url)
 
                         if let db = self.db {
-                            try await self.replaceStoredNPCMintQuote(mintQuote, in: db)
+                            try await self.replaceStoredNPCMintQuote(mintQuote, in: db, holding: lease)
                         }
 
                         let wallet = try await walletRepository.getWallet(mintUrl: mintUrl, unit: .sat)
@@ -137,8 +137,8 @@ extension WalletManager {
                             NPCService.shared.finishPaymentClaim(quoteID: receipt.quoteID, session: sessionID)
                         }
 
-                        await self.refreshBalanceAssumingWalletOperationLease()
-                        await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+                        await self.refreshBalance(holding: lease)
+                        await self.loadTransactions(holding: lease, includeRemoteObservations: false)
                         let inFlow: Bool
                         if let npcQuote, let address {
                             inFlow = NPCService.shared.publishReceivedPayment(NPCPaymentReceipt(
@@ -156,12 +156,13 @@ extension WalletManager {
                             userInfo: ["amount": totalAmount, "source": "npub.cash", "homeHaptic": !inFlow]
                         )
                     } catch {
-                        await self.captureWalletFailureDiagnostics(kind: .mint, quoteID: mintQuote.id)
-                        await self.recoverWalletStateAfterFailureAssumingWalletOperationLease(
+                        await self.captureWalletFailureDiagnostics(holding: lease, kind: .mint, quoteID: mintQuote.id)
+                        await self.recoverWalletStateAfterFailure(
+                            holding: lease,
                             kind: .mint,
                             preferredMintURL: mintQuote.mintUrl.url
                         )
-                        await self.captureWalletFailureDiagnostics(kind: .mint, quoteID: mintQuote.id)
+                        await self.captureWalletFailureDiagnostics(holding: lease, kind: .mint, quoteID: mintQuote.id)
                         throw error
                     }
                 }
@@ -186,7 +187,8 @@ extension WalletManager {
 
     private func replaceStoredNPCMintQuote(
         _ quote: MintQuote,
-        in walletDatabase: WalletSqliteDatabase
+        in walletDatabase: WalletSqliteDatabase,
+        holding lease: borrowing WalletLease
     ) async throws {
         do {
             try await walletDatabase.addMintQuote(quote: quote)

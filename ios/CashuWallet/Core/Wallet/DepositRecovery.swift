@@ -91,32 +91,32 @@ extension WalletManager {
         guard isRuntimeReady, !needsOnboarding else { throw WalletError.notInitialized }
         weak var expectedRepository = walletRepository
         return try await operationCoordinator.perform(kind: .recovery, resourceID: request.quoteID,
-                                                     protectsBackgroundExecution: true, defaultFailureOutcome: .ambiguousFailure) {
+                                                     protectsBackgroundExecution: true, defaultFailureOutcome: .ambiguousFailure) { lease in
             guard self.isRuntimeReady, let repo = self.walletRepository, repo === expectedRepository,
                   let db = self.db else { throw WalletError.notInitialized }
             do {
-                let result = try await self.recoverDepositAssumingLease(request, repo: repo, db: db)
-                await self.publishRecoveredDepositAccountsAssumingLease()
+                let result = try await self.recoverDeposit(request, holding: lease, repo: repo, db: db)
+                await self.publishRecoveredDepositAccounts(holding: lease)
                 return result
             } catch {
                 // NUT-09 or minting may already have committed proofs. Retain
                 // their account metadata even when a later network call fails.
-                await self.publishRecoveredDepositAccountsAssumingLease()
+                await self.publishRecoveredDepositAccounts(holding: lease)
                 throw error
             }
         }
     }
 
-    private func publishRecoveredDepositAccountsAssumingLease() async {
-        _ = await reconcileReceivedAccountsAssumingLease()
-        await refreshBalanceAssumingWalletOperationLease()
-        await loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+    private func publishRecoveredDepositAccounts(holding lease: borrowing WalletLease) async {
+        _ = await reconcileReceivedAccounts(holding: lease)
+        await refreshBalance(holding: lease)
+        await loadTransactions(holding: lease, includeRemoteObservations: false)
         performICloudBackup()
         Task { await NostrMintBackupService.shared.backupCurrentMintsIfEnabled() }
     }
 
-    private func recoverDepositAssumingLease(_ request: DepositRecoveryRequest, repo: WalletRepository,
-                                             db: WalletSqliteDatabase) async throws -> DepositRecoveryResult {
+    private func recoverDeposit(_ request: DepositRecoveryRequest, holding lease: borrowing WalletLease,
+                                repo: WalletRepository, db: WalletSqliteDatabase) async throws -> DepositRecoveryResult {
         let unit = PaymentRequestDecoder.currencyUnit(from: request.unit)
         let existing = try await db.getMintQuote(quoteId: request.quoteID)
         if let stored = existing {
@@ -150,7 +150,7 @@ extension WalletManager {
         self.walletStore.setMintRemoved(url: request.mintURL, removed: false)
         self.mintService.trackReceivedMintLocally(url: request.mintURL, unit: unit)
         self.rememberMintQuoteForScheduling(quote)
-        let reconciled = await self.reconcileMintQuoteAssumingLease(quoteId: request.quoteID, force: true)
+        let reconciled = await self.reconcileMintQuote(holding: lease, quoteId: request.quoteID, force: true)
         guard let reconciled else { return DepositRecoveryResult(status: .pending, unit: quote.unit) }
         return DepositRecoveryResult.from(quote: reconciled.quote, newlyIssued: reconciled.newlyIssued,
             retryPending: reconciled.retryStatus.state != .none)

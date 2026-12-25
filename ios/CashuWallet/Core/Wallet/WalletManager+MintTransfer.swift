@@ -16,8 +16,8 @@ extension WalletManager {
     ) async throws -> MintTransferPlan {
         // One lease for both quotes and the record, so a history load cannot
         // run in between and read the destination quote as a stray invoice.
-        try await operationCoordinator.perform(kind: .transferQuote, resourceID: sourceMintURL) {
-            try await self.mintTransferEngine(holdingLease: true)
+        try await operationCoordinator.perform(kind: .transferQuote, resourceID: sourceMintURL) { lease in
+            try await self.mintTransferEngine(holding: lease)
                 .prepare(from: sourceMintURL, to: destinationMintURL, amount: amount)
         }
     }
@@ -29,8 +29,8 @@ extension WalletManager {
         from sourceMintURL: String,
         to destinationMintURL: String
     ) async throws -> MintTransferPlan {
-        try await operationCoordinator.perform(kind: .transferQuote, resourceID: sourceMintURL) {
-            try await self.mintTransferEngine(holdingLease: true)
+        try await operationCoordinator.perform(kind: .transferQuote, resourceID: sourceMintURL) { lease in
+            try await self.mintTransferEngine(holding: lease)
                 .prepareMax(from: sourceMintURL, to: destinationMintURL)
         }
     }
@@ -49,7 +49,7 @@ extension WalletManager {
         do {
             // The two legs take separate leases; the assertion covers the gap.
             let outcome = try await withBackgroundWriteAssertion("mint-transfer") {
-                try await self.mintTransferEngine(holdingLease: false).execute(plan, onStage: onStage)
+                try await self.mintTransferEngine().execute(plan, onStage: onStage)
             }
             SentryService.breadcrumb("Mint transfer \(outcome.breadcrumb)", category: "wallet.transfer")
             return outcome
@@ -63,7 +63,7 @@ extension WalletManager {
     /// Forget a plan the user backed out of. Safe to call at any point: once
     /// the melt has started it removes nothing.
     func discardMintTransferPlan(_ plan: MintTransferPlan) async {
-        await mintTransferEngine(holdingLease: false).discard(plan)
+        await mintTransferEngine().discard(plan)
     }
 
     // MARK: - Maintenance hooks
@@ -75,24 +75,47 @@ extension WalletManager {
         walletStore.loadMintTransfers().ownedMintQuoteIDs.contains(quoteID)
     }
 
-    func noteMintTransferIssued(quoteID: String) {
-        mintTransferEngine(holdingLease: true).noteIssued(quoteID: quoteID)
+    func noteMintTransferIssued(holding lease: borrowing WalletLease, quoteID: String) {
+        mintTransferEngine(holding: lease).noteIssued(quoteID: quoteID)
     }
 
     /// Drafts left by a previous launch have no review screen any more.
-    func discardAbandonedMintTransferDraftsAssumingWalletOperationLease() async {
-        await mintTransferEngine(holdingLease: true).discardAbandonedDrafts(before: startedAt)
+    func discardAbandonedMintTransferDrafts(holding lease: borrowing WalletLease) async {
+        await mintTransferEngine(holding: lease).discardAbandonedDrafts(before: startedAt)
     }
 
-    func failEndedMintTransfersAssumingWalletOperationLease() async {
-        await mintTransferEngine(holdingLease: true).failEndedTransfers(excluding: mintTransfersInFlight)
+    func failEndedMintTransfers(holding lease: borrowing WalletLease) async {
+        await mintTransferEngine(holding: lease).failEndedTransfers(excluding: mintTransfersInFlight)
     }
 
-    /// The engine over this wallet. Local database reads and quote removals go
-    /// straight to the service when the caller already holds the wallet
-    /// operation lease, and take it otherwise. Melting and issuing always take
-    /// their own lease and are only reached without one held.
-    private func mintTransferEngine(holdingLease: Bool) -> MintTransferEngine {
+    /// The engine for work that is not inside a wallet operation: executing or
+    /// discarding a plan. Every step takes its own lease.
+    private func mintTransferEngine() -> MintTransferEngine {
+        mintTransferEngine { mintQuoteID, meltQuoteID in
+            (try? await self.operationCoordinator.perform(kind: .transferQuote) { _ in
+                await self.lightningService.removeUnusedQuotes(
+                    mintQuoteID: mintQuoteID,
+                    meltQuoteID: meltQuoteID
+                )
+            }) ?? false
+        }
+    }
+
+    /// The engine for one step inside a wallet operation: preparing a plan or
+    /// maintaining the records. It must not `execute`, because melting and
+    /// issuing take their own lease.
+    private func mintTransferEngine(holding lease: borrowing WalletLease) -> MintTransferEngine {
+        mintTransferEngine { mintQuoteID, meltQuoteID in
+            await self.lightningService.removeUnusedQuotes(
+                mintQuoteID: mintQuoteID,
+                meltQuoteID: meltQuoteID
+            )
+        }
+    }
+
+    private func mintTransferEngine(
+        removeUnusedQuotes: @escaping (_ mintQuoteID: String, _ meltQuoteID: String?) async -> Bool
+    ) -> MintTransferEngine {
         MintTransferEngine(
             mints: { self.mints },
             createMintQuote: { amount, mintURL in
@@ -117,20 +140,7 @@ extension WalletManager {
             issue: { mintQuoteID in
                 await self.refreshPendingMintQuote(quoteId: mintQuoteID, force: true)?.hasSettledPayment == true
             },
-            removeUnusedQuotes: { mintQuoteID, meltQuoteID in
-                if holdingLease {
-                    return await self.lightningService.removeUnusedQuotes(
-                        mintQuoteID: mintQuoteID,
-                        meltQuoteID: meltQuoteID
-                    )
-                }
-                return (try? await self.operationCoordinator.perform(kind: .transferQuote) {
-                    await self.lightningService.removeUnusedQuotes(
-                        mintQuoteID: mintQuoteID,
-                        meltQuoteID: meltQuoteID
-                    )
-                }) ?? false
-            },
+            removeUnusedQuotes: removeUnusedQuotes,
             meltEndedUnpaid: { meltQuoteID in
                 await self.lightningService.meltEndedUnpaid(quoteID: meltQuoteID)
             },

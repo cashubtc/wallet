@@ -710,17 +710,17 @@ final class WalletAuditRegressionTests: XCTestCase {
         let entered = expectation(description: "Boundary holds the lane")
         var release: CheckedContinuation<Void, Never>?
         let boundary = Task {
-            try await coordinator.perform(kind: .recovery) {
+            try await coordinator.perform(kind: .recovery) { lease in
                 await withCheckedContinuation {
                     release = $0
                     entered.fulfill()
                 }
-                await coordinator.cancelPendingOperations()
+                await coordinator.cancelPendingOperations(holding: lease)
             }
         }
         await fulfillment(of: [entered], timeout: 3)
         let pending = Task {
-            try await coordinator.perform(kind: .send) { XCTFail("Old repository work ran after replacement") }
+            try await coordinator.perform(kind: .send) { _ in XCTFail("Old repository work ran after replacement") }
         }
         let deadline = Date().addingTimeInterval(3)
         while await coordinator.snapshot().waitingCount == 0, Date() < deadline { await Task.yield() }
@@ -732,7 +732,7 @@ final class WalletAuditRegressionTests: XCTestCase {
             try await pending.value
             XCTFail("Expected cancellation at the wallet boundary")
         } catch { XCTAssertTrue(error is CancellationError) }
-        try await coordinator.perform(kind: .balance) {}
+        try await coordinator.perform(kind: .balance) { _ in }
     }
 
     func testSceneForegroundResumeGateIgnoresColdLaunchAndTransientInactiveTransitions() {
@@ -767,7 +767,7 @@ final class WalletAuditRegressionTests: XCTestCase {
         var executionOrder: [String] = []
 
         let holder = Task {
-            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) {
+            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) { _ in
                 await withCheckedContinuation {
                     releaseHolder = $0
                     holderEntered.fulfill()
@@ -780,7 +780,7 @@ final class WalletAuditRegressionTests: XCTestCase {
         await fulfillment(of: [holderEntered], timeout: 3)
 
         let queuedMaintenance = Task {
-            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) {
+            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) { _ in
                 executionOrder.append("maintenance")
             }
         }
@@ -790,7 +790,7 @@ final class WalletAuditRegressionTests: XCTestCase {
         }
 
         let queuedUser = Task {
-            try await coordinator.perform(kind: .receiveFee, priority: .userInitiated) {
+            try await coordinator.perform(kind: .receiveFee, priority: .userInitiated) { _ in
                 executionOrder.append("userInitiated")
             }
         }
