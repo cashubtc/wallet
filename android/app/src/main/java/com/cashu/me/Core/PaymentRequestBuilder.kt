@@ -238,11 +238,12 @@ object LockedReceiveRequest {
     fun build(
         nostrService: NostrService,
         settingsManager: SettingsManager,
+        p2pkKeyStore: P2PKKeyStore,
         amount: Long? = null,
     ): String? {
         val readiness = CashuRequestNostrReadiness.current(nostrService, settingsManager)
         if (readiness !is CashuRequestNostrReadiness.Ready) return null
-        val primary = settingsManager.primaryP2PKKeyInfo() ?: return null
+        val primary = p2pkKeyStore.primaryP2PKKeyInfo() ?: return null
         return runCatching {
             PaymentRequestBuilder.build(
                 id = com.cashu.me.Models.CashuRequest.newId(),

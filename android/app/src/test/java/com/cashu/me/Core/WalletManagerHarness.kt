@@ -52,7 +52,8 @@ internal class WalletManagerHarness private constructor(private val root: File) 
     val walletStore = WalletStore(context)
     val cashuRequestStore = CashuRequestStore(walletStore)
     private val settingsStore = SettingsStore(context)
-    val settingsManager = SettingsManager(settingsStore, secureStorage)
+    val settingsManager = SettingsManager(settingsStore)
+    private val p2pkKeyStore = P2PKKeyStore(settingsStore, secureStorage)
     private val npcScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val nwcManager = NwcManager(
         settingsStore = settingsStore,
@@ -77,6 +78,7 @@ internal class WalletManagerHarness private constructor(private val root: File) 
         walletStore = walletStore,
         cashuRequestStore = cashuRequestStore,
         settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         nostrService = NostrService(secureStorage, settingsStore),
         npcService = npcService,
         nwcManager = nwcManager,

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.LockedReceiveRequest
 import com.cashu.me.Core.NostrService
+import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.SectionHeader
@@ -50,15 +51,17 @@ private data class QrPayload(val title: String, val content: String, val copiedM
 @Composable
 fun P2PKScreen(
     settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     nostrService: NostrService,
     appLockManager: AppLockManager,
     onOpenAdvancedKeys: () -> Unit,
     onClose: () -> Unit,
 ) {
     val settings by settingsManager.state.collectAsState()
+    val keyState by p2pkKeyStore.state.collectAsState()
     // Recompute when the Nostr identity settles (seed key becomes available).
     val nostrState by nostrService.state.collectAsState()
-    val primaryKey = remember(nostrState) { settingsManager.primaryP2PKKeyInfo() }
+    val primaryKey = remember(nostrState) { p2pkKeyStore.primaryP2PKKeyInfo() }
 
     var showExplainer by remember { mutableStateOf(false) }
     var activeQr by remember { mutableStateOf<QrPayload?>(null) }
@@ -109,7 +112,7 @@ fun P2PKScreen(
                     status = KeyCardStatus.SeedBacked,
                     actions = listOf(
                         KeyCardAction("Show QR", Icons.Outlined.QrCode) {
-                            val locked = LockedReceiveRequest.build(nostrService, settingsManager)
+                            val locked = LockedReceiveRequest.build(nostrService, settingsManager, p2pkKeyStore)
                             activeQr = if (locked != null) {
                                 QrPayload("Receive locked ecash", locked, "Copied Cashu request")
                             } else {
@@ -147,7 +150,7 @@ fun P2PKScreen(
             Spacer(Modifier.height(CashuTheme.spacing.default))
             NavRow(
                 title = "Advanced keys",
-                subtitle = advancedKeysSubtitle(settings.p2pkKeys.size),
+                subtitle = advancedKeysSubtitle(keyState.p2pkKeys.size),
                 leadingIcon = Icons.Outlined.MoreHoriz,
                 onClick = onOpenAdvancedKeys,
             )

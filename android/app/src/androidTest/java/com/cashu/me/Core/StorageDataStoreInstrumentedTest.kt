@@ -319,7 +319,7 @@ class StorageDataStoreInstrumentedTest {
     fun enablingAutomaticCashuRequestClaimsDrainsEligibleHeldPaymentsOnce() {
         val store = SettingsStore(context, uniqueStoreName("settings_store"))
         store.receivePaymentRequestsAutomatically = false
-        val manager = SettingsManager(store, AndroidSecureStorage(context))
+        val manager = SettingsManager(store)
         var drainCount = 0
         manager.claimEligibleHeldPayments = { drainCount += 1 }
 

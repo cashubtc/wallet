@@ -50,6 +50,7 @@ import kotlin.time.TimeSource
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletManager
@@ -89,6 +90,7 @@ import com.cashu.me.ui.testing.UiTestTags
 fun ReceiveEcashDetailScreen(
     walletManager: WalletManager,
     settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     priceService: PriceService,
     payload: String,
     onDone: () -> Unit,
@@ -124,7 +126,7 @@ fun ReceiveEcashDetailScreen(
             token = ok.token,
             info = ok.info,
             walletManager = walletManager,
-            settingsManager = settingsManager,
+            p2pkKeyStore = p2pkKeyStore,
         )
         // A retry shows "Retrying…" for at least this long, so one that fails at
         // once (offline) reads as a check rather than a flicker, as on iOS. The

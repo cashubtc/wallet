@@ -31,12 +31,16 @@ class SettingsStore(
             "wss://relay.primal.net",
         )
 
+        /** What a screen shows of the device keys. The keys themselves are secrets. */
+        internal val p2pkDataKeys = setOf(
+            StorageKeys.settingsP2PKKeys,
+            StorageKeys.settingsP2PKPendingDeletionIds,
+        )
+
         /** Reset with the wallet. Every other key here is device-scoped. */
         internal val walletScopedKeys = setOf(
             StorageKeys.settingsEnablePaymentRequests,
             StorageKeys.settingsReceivePaymentRequestsAutomatically,
-            StorageKeys.settingsP2PKKeys,
-            StorageKeys.settingsP2PKPendingDeletionIds,
             StorageKeys.settingsNostrSignerType,
             StorageKeys.settingsNostrMintBackupEnabled,
             StorageKeys.cashuRequestsProcessedNip17Ids,
@@ -46,7 +50,7 @@ class SettingsStore(
             StorageKeys.nwcBudgetSats,
             StorageKeys.onboardingCompleted,
             StorageKeys.walletRestoreIncomplete,
-        )
+        ) + p2pkDataKeys
     }
 
     private val store = DataStorePreferenceStore(context.applicationContext, storeName)
@@ -216,6 +220,8 @@ class SettingsStore(
             }
         }
 
+    internal fun clearP2PKData() = store.removeKeys(p2pkDataKeys)
+
     internal fun loadP2PKKeysWithLegacySecrets(): List<LegacyP2PKKeyRecord> =
         LegacySettingsSecretParser.p2pkKeys(store.string(StorageKeys.settingsP2PKKeys))
 
@@ -309,7 +315,10 @@ private data class P2PKSettingsRecord(
     val used: Boolean,
     val usedCount: Int,
     val privateKey: String? = null,
-)
+) {
+    /** Leaves the private key out of logs and crash reports. */
+    override fun toString(): String = "P2PKSettingsRecord(id=$id, publicKey=$publicKey)"
+}
 
 internal data class LegacyP2PKKeyRecord(
     val metadata: P2PKKeyInfo,
@@ -317,6 +326,9 @@ internal data class LegacyP2PKKeyRecord(
     val shouldRewriteMetadata: Boolean,
 ) {
     val hasLegacySecret: Boolean get() = privateKey.isNotBlank()
+
+    /** Leaves the private key out of logs and crash reports. */
+    override fun toString(): String = "LegacyP2PKKeyRecord(metadata=$metadata)"
 }
 
 internal object LegacySettingsSecretParser {

@@ -462,6 +462,7 @@ fun CashuNavHost(
         page(Routes.SETTINGS_P2PK) {
             P2PKScreen(
                 settingsManager = container.settingsManager,
+                p2pkKeyStore = container.p2pkKeyStore,
                 nostrService = container.nostrService,
                 appLockManager = container.appLockManager,
                 onOpenAdvancedKeys = { navController.navigate(Routes.SETTINGS_P2PK_ADVANCED) },
@@ -470,7 +471,7 @@ fun CashuNavHost(
         }
         page(Routes.SETTINGS_P2PK_ADVANCED) {
             AdvancedKeysScreen(
-                settingsManager = container.settingsManager,
+                p2pkKeyStore = container.p2pkKeyStore,
                 onOpenKey = { keyId ->
                     navController.navigate(
                         Routes.SETTINGS_P2PK_KEY.replace(
@@ -489,7 +490,7 @@ fun CashuNavHost(
             val encoded = entry.arguments?.getString("keyId").orEmpty()
             val keyId = URLDecoder.decode(encoded, StandardCharsets.UTF_8.name())
             DeviceKeyDetailScreen(
-                settingsManager = container.settingsManager,
+                p2pkKeyStore = container.p2pkKeyStore,
                 appLockManager = container.appLockManager,
                 keyId = keyId,
                 onClose = { navController.popBackStack() },

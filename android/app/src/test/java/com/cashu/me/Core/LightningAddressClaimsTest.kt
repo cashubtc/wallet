@@ -54,7 +54,7 @@ class LightningAddressClaimsTest {
         ledger = ledger,
         operations = operations,
         walletStore = walletStore,
-        settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         npcService = npcService,
         receivedPayments = receivedPayments,
         gateway = gateway,

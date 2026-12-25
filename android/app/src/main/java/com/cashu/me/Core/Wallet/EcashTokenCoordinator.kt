@@ -26,7 +26,7 @@ internal class EcashTokenCoordinator(
     private val operations: WalletOperations,
     private val walletStore: WalletStore,
     private val cashuRequestStore: CashuRequestStore,
-    private val settingsManager: SettingsManager,
+    private val p2pkKeyStore: P2PKKeyStore,
     private val receivedPayments: ReceivedPayments,
     private val gateway: EcashGateway,
     private val mints: MintRegistry,
@@ -50,14 +50,14 @@ internal class EcashTokenCoordinator(
                     unit,
                     // Full signing set so proofs already locked to our keys can be
                     // swapped into the outgoing token (iOS TokenService parity).
-                    settingsManager.allP2PKSigningKeyHexes(),
+                    p2pkKeyStore.allP2PKSigningKeyHexes(),
                 )
                 // Keep the token string under its (stable, saga-derived) CDK
                 // transaction id so History can re-display it and claim checks can
                 // resolve the send operation. Lifecycle state lives in CDK itself.
                 try {
                     result.transactionId?.let { transactionId -> saveSentToken(transactionId, result.token) }
-                    normalizedP2PKPubkey?.let(settingsManager::markP2PKKeyUsed)
+                    normalizedP2PKPubkey?.let { p2pkKeyStore.markP2PKKeysUsed(listOf(it)) }
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     AppLogger.wallet.error("Unable to cache confirmed send", error)
@@ -82,7 +82,7 @@ internal class EcashTokenCoordinator(
         callbacks: ContactlessSendCallbacks): SendTokenResult = operations.loggingFailures {
         operations.gate.enter()
         try {
-            gateway.sendContactlessToken(amount, mintUrl, settingsManager.allP2PKSigningKeyHexes(), callbacks)
+            gateway.sendContactlessToken(amount, mintUrl, p2pkKeyStore.allP2PKSigningKeyHexes(), callbacks)
                 .also { result ->
                     try {
                         result.transactionId?.let { id -> saveSentToken(id, result.token) }
@@ -218,7 +218,7 @@ internal class EcashTokenCoordinator(
             val tokenInfo = TokenInfo.parse(tokenString)
             val unit = tokenInfo?.unit ?: "sat"
             val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
-            val signingKeys = settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
+            val signingKeys = p2pkKeyStore.p2pkSigningKeysFor(p2pkPubkeys)
             // This receive has passed approval. Its receipt may reconnect a
             // removed mint, including when the swap response is lost.
             tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
@@ -232,7 +232,7 @@ internal class EcashTokenCoordinator(
                 throw error
             }
             received.also {
-                p2pkPubkeys.forEach(settingsManager::markP2PKKeyUsed)
+                p2pkKeyStore.markP2PKKeysUsed(p2pkPubkeys)
                 // iOS parity (WalletManager+Tokens.receiveTokens): track the
                 // token's mint only after a successful receive, so an
                 // unredeemed token never adds the mint. Without this,
@@ -313,10 +313,10 @@ internal class EcashTokenCoordinator(
         val unit = tokenInfo?.unit ?: "sat"
         require(processedId !in walletStore.loadProcessedCashuRequests()) { "This payment was already received." }
         val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
-        val signingKeys = settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
+        val signingKeys = p2pkKeyStore.p2pkSigningKeysFor(p2pkPubkeys)
         tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
         val receipt = gateway.receiveNfcEcashToken(tokenString, signingKeys)
-        p2pkPubkeys.forEach(settingsManager::markP2PKKeyUsed)
+        p2pkKeyStore.markP2PKKeysUsed(p2pkPubkeys)
         trackMintForReceivedToken(
             tokenString = tokenString,
             onTrackingFailed = { AppLogger.wallet.error("Failed to track mint for received NFC token", it) },

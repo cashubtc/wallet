@@ -122,13 +122,13 @@ class StoredSettingsTest {
 
     @Test
     fun thePublishedSettingsStartFromWhatIsStored() {
-        val defaults = SettingsManager(store, MemorySecureStorage()).state.value
+        val defaults = SettingsManager(store).state.value
         assertEquals(relays, defaults.nostrRelays)
         assertEquals("USD", defaults.bitcoinPriceCurrency)
 
         pins.forEach { pin -> put(pin.key, pin.stored) }
         put("settings.checkPendingOnStartup", false)
-        val settings = SettingsManager(store, MemorySecureStorage()).state.value
+        val settings = SettingsManager(store).state.value
 
         assertEquals(false, settings.useBitcoinSymbol)
         assertEquals(true, settings.showFiatBalance)
@@ -156,7 +156,7 @@ class StoredSettingsTest {
     fun anAmountOrderThatIsNotKnownShowsFiat() {
         put("settings.amountDisplayPrimary", "other")
         put("settings.homeBalancePrimary", " SATS ")
-        val settings = SettingsManager(store, MemorySecureStorage()).state.value
+        val settings = SettingsManager(store).state.value
         assertEquals("fiat", settings.amountDisplayPrimary)
         assertEquals("sats", settings.homeBalancePrimary)
     }
@@ -227,7 +227,7 @@ class StoredSettingsTest {
         val prefs = context.getSharedPreferences("npc_store", Context.MODE_PRIVATE)
         fun state() = NPCService(
             prefs = prefs,
-            settingsState = SettingsManager(store, MemorySecureStorage()).state,
+            settingsState = SettingsManager(store).state,
             scope = CoroutineScope(Dispatchers.Unconfined),
         ).state.value
         state().run {

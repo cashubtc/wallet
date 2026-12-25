@@ -86,7 +86,7 @@ class EcashTokenCoordinatorTest {
         operations = operations,
         walletStore = walletStore,
         cashuRequestStore = cashuRequestStore,
-        settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         receivedPayments = receivedPayments,
         gateway = gateway,
         mints = mints,

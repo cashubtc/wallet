@@ -30,7 +30,8 @@ internal class WalletAreaFixture private constructor(root: File, val scope: Coro
     val walletStore = WalletStore(context)
     val cashuRequestStore = CashuRequestStore(walletStore)
     private val settingsStore = SettingsStore(context)
-    val settingsManager = SettingsManager(settingsStore, secureStorage)
+    val settingsManager = SettingsManager(settingsStore)
+    val p2pkKeyStore = P2PKKeyStore(settingsStore, secureStorage)
     val nostrService = NostrService(secureStorage, settingsStore)
     val npcService = NPCService(
         prefs = context.getSharedPreferences("npc_store", Context.MODE_PRIVATE),

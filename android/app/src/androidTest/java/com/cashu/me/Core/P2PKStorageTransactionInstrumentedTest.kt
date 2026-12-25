@@ -125,7 +125,7 @@ class P2PKStorageTransactionInstrumentedTest {
     private fun manager(
         metadata: FakeP2PKMetadataStore,
         secureStorage: FakeP2PKSecureStorage,
-    ): SettingsManager = SettingsManager(
+    ): P2PKKeyStore = P2PKKeyStore(
         settingsStore = SettingsStore(context, "p2pk-test.${UUID.randomUUID()}"),
         secureStorage = secureStorage,
         p2pkStore = metadata,

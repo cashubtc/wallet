@@ -91,6 +91,7 @@ class WalletLifecycleTest {
             cashuRequestStore = cashuRequestStore,
             walletStore = walletStore,
             settingsManager = settingsManager,
+            p2pkKeyStore = p2pkKeyStore,
             nostrService = nostrService,
             npcService = npcService,
             nostrMintBackupService = mintBackup,
