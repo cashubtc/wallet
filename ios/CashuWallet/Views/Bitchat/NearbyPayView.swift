@@ -119,7 +119,7 @@ struct NearbyPayView: View {
                     selectedMint = mint
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
             .presentationDetents([.medium])
         }
     }

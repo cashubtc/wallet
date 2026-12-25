@@ -845,7 +845,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                     navigationManager.activeWalletSheet = .receiveLightning
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         case .send(let prefill):
             unifiedSendSheet(initialDestination: prefill)
         case .sendEdit(let prefill):
@@ -878,7 +878,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                     navigationManager.present(.sheet(.sendAmount(payment)))
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         case .scanner:
             // The scanner self-dismisses on a successful read and hands the
             // payload back in one route pass; the routed surface presents only
@@ -888,32 +888,32 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                     navigationManager.handleScannedPayload(payload, walletManager: walletManager)
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
             .presentationDetents([.large])
             .canvasSheetBackground()
         case .sendEcash:
             // Swapped into the sheet from Send's method row, so there is no
             // stack to pop: X and swipe-down both abandon to the wallet.
             SendView()
-                .environmentObject(walletManager)
+                .wallet(walletManager)
                 .presentationDetents([.large])
         case .nearbyPay:
             NearbyPaySheet(
                 onClose: { navigationManager.activeWalletSheet = nil }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         case .receiveLightning:
             // The request owns its compact detent; amount entry remains large.
             ReceiveLightningView()
-                .environmentObject(walletManager)
+                .wallet(walletManager)
         case .connectMint:
             // Same surface the Send sheet shows when there are no mints — the
             // detents and canvas background live inside it.
             ConnectMintSheet()
-                .environmentObject(walletManager)
+                .wallet(walletManager)
         case .discoverMints:
             MintDiscoverySheet()
-            .environmentObject(walletManager)
+            .wallet(walletManager)
             .walletSheetSurface(fillsScreen: true)
         }
     }
@@ -959,7 +959,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             onViewHistory: viewHistoryFromSheet,
             initialRouteExplanation: initialRouteExplanation
         )
-        .environmentObject(walletManager)
+        .wallet(walletManager)
     }
 
     /// Close the payment sheet on the History tab, where a payment the mint
@@ -1016,6 +1016,6 @@ private struct TopInsetHeightKey: PreferenceKey {
 
 #Preview {
     MainWalletView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
         .environmentObject(NavigationManager())
 }

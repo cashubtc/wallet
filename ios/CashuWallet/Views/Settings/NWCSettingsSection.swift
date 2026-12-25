@@ -376,6 +376,6 @@ private struct NWCBudgetSheet: View {
 #Preview {
     NavigationStack {
         NWCSettingsView()
-            .environmentObject(WalletManager())
+            .wallet(WalletManager())
     }
 }

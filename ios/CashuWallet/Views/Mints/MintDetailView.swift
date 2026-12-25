@@ -933,6 +933,6 @@ struct MintDetailView: View {
             isActive: true,
             balance: 1000
         ))
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
     }
 }

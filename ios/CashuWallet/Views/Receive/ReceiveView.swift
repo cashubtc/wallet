@@ -88,7 +88,7 @@ struct UnifiedReceiveView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .sheet(isPresented: $showingScanner) {
                     ScannerWrapperView(onScanned: handleScanned)
-                        .environmentObject(walletManager)
+                        .wallet(walletManager)
                         .canvasSheetBackground()
                 }
                 .fullScreenCover(item: $route) { routeView($0).canvasSheetBackground() }
@@ -236,7 +236,7 @@ struct UnifiedReceiveView: View {
                     request: request,
                     onClose: { self.route = nil; onClose() }
                 )
-                .environmentObject(walletManager)
+                .wallet(walletManager)
             }
         case .requestFailure(let message):
             NavigationStack {
@@ -358,5 +358,5 @@ struct UnifiedReceiveView: View {
         onOpenReceiveToken: { _ in },
         onReceiveLightning: {}
     )
-    .environmentObject(WalletManager())
+    .wallet(WalletManager())
 }

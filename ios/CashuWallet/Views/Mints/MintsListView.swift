@@ -57,16 +57,16 @@ struct MintsListView: View {
             .backdropSheet(isPresented: $showAddMintSheet) {
                 // Detents live inside AddMintSheet so it hugs the form.
                 AddMintSheet()
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
             }
             .backdropSheet(isPresented: $showDiscoverySheet) {
                 MintDiscoverySheet()
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
                     .walletSheetSurface(fillsScreen: true)
             }
             .backdropSheet(item: $transfer) { presentation in
                 MintTransferView(openedFromMintURL: presentation.mintURL)
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
             }
             .refreshable {
                 await walletManager.refreshMintInfo(force: true)
@@ -346,5 +346,5 @@ private struct BalanceBesideOrBelow: Layout {
 
 #Preview {
     MintsListView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

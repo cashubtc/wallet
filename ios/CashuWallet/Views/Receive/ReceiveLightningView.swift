@@ -338,7 +338,7 @@ struct ReceiveLightningView: View {
                     ),
                     onSelect: { pickedMintURL = $0.url }
                 )
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
             }
             .fullScreenCover(isPresented: $showLightningAddress) {
                 LightningAddressReceiveView(address: npcService.lightningAddress)
@@ -1731,5 +1731,5 @@ struct ReusableMintPaymentObservation {
 
 #Preview {
     ReceiveLightningView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

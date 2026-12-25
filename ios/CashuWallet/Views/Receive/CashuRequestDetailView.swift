@@ -211,7 +211,7 @@ struct CashuRequestDetailView: View {
                     regenerate(mints: mints)
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
             .presentationDetents([.medium])
             .presentationDragIndicator(.visible)
         }

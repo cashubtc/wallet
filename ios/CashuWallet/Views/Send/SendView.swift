@@ -161,7 +161,7 @@ struct SendView: View {
                     minimumAmount: amountSats > 0 ? amountSats : nil,
                     onSelect: selectSendMint
                 )
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
             }
             .sheet(isPresented: $showUnitPicker) {
                 UnitSelectorSheet(
@@ -181,7 +181,7 @@ struct SendView: View {
                     promptText: "Scan a public key to lock to",
                     quickFills: lockQuickFills
                 )
-                .environmentObject(walletManager)
+                .wallet(walletManager)
                 .canvasSheetBackground()
             }
             .onDisappear {
@@ -1506,7 +1506,7 @@ struct UnifiedSendView: View {
             }
             .sheet(isPresented: $showingScanner) {
                 ScannerWrapperView(onScanned: handleScannedDestination)
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
                     .canvasSheetBackground()
             }
             .sheet(isPresented: $showingMintPicker) { mintPickerSheet }
@@ -1514,7 +1514,7 @@ struct UnifiedSendView: View {
                 CashuTopUpInvoiceSheet(context: context, onComplete: {
                     paidByTopUp(context)
                 })
-                .environmentObject(walletManager)
+                .wallet(walletManager)
                 .flatBottomSheetSurface()
             }
             .task(id: awaitedMeltQuoteID) {
@@ -1616,7 +1616,7 @@ struct UnifiedSendView: View {
     private var inputContent: some View {
         if walletManager.mints.isEmpty {
             noMintsState
-        } else if !walletManager.hasAnyBalance {
+        } else if !walletManager.balances.hasAny {
             noBalanceState
         } else {
             inputForm
@@ -2762,7 +2762,7 @@ struct UnifiedSendView: View {
                     if step == .confirm { fetchMeltQuote() }
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         case .cashuRequest:
             MintSelectorSheet(
                 selectedMint: $selectedMint,
@@ -2773,7 +2773,7 @@ struct UnifiedSendView: View {
                     errorMessage = nil
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         case nil:
             EmptyView()
         }
@@ -2855,7 +2855,7 @@ struct UnifiedSendView: View {
                         runCreqAcquireAndPay(targetMintURL: mintURL, amount: amount)
                     }
                 }
-                .environmentObject(walletManager)
+                .wallet(walletManager)
             }
         }
     }
@@ -3996,5 +3996,5 @@ struct CashuTokenShareSheet: UIViewControllerRepresentable {
 
 #Preview {
     SendView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

@@ -457,7 +457,7 @@ struct MintTransferView: View {
                 changeRoute(to: route.choosing(chosen.url, as: direction))
             }
         )
-        .environmentObject(walletManager)
+        .wallet(walletManager)
     }
 
     private func useMax() {

@@ -350,7 +350,7 @@ struct SettingsView: View {
         // visible behind the sheet, so it owns the presentation and the blur.
         .backdropSheet(isPresented: $showBackup) {
             BackupView()
-                .environmentObject(walletManager)
+                .wallet(walletManager)
         }
         .bottomSheetBackdropHost()
     }
@@ -1629,6 +1629,6 @@ struct ImportNsecSheet: View {
 #Preview {
     NavigationStack {
         SettingsView()
-            .environmentObject(WalletManager())
+            .wallet(WalletManager())
     }
 }

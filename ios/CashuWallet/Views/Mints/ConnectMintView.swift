@@ -395,10 +395,10 @@ struct ConnectMintSheet: View {
 
 #Preview("Connect a mint — from Send") {
     ConnectMintPicker(context: .send, route: .constant(nil), onAdd: { _ in }, discoveryAvailable: true)
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }
 
 #Preview("Connect a mint — from Add mint") {
     ConnectMintPicker(context: .addMint, route: .constant(nil), onAdd: { _ in }, discoveryAvailable: true)
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

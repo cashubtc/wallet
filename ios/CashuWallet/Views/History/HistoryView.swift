@@ -763,5 +763,5 @@ private struct HistorySearchMount: ViewModifier {
 
 #Preview {
     HistoryView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

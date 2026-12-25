@@ -684,7 +684,6 @@ extension WalletManager {
         mnemonic = nil
         balance = 0
         balancesByUnit = [:]
-        pendingBalance = 0
         activeUnit = "sat"
         startupFailureMessage = nil
         npcQuotesInFlight.removeAll()

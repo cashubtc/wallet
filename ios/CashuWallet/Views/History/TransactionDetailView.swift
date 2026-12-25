@@ -162,7 +162,7 @@ struct TransactionDetailView: View {
                 },
                 claim: { try await walletManager.claimPendingReceiveToken(pending) }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         }
     }
 

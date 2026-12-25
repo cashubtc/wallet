@@ -259,5 +259,5 @@ struct MintDiscoverySheet: View {
 
 #Preview {
     MintDiscoverySheet()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

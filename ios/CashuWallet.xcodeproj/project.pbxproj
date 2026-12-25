@@ -323,6 +323,8 @@
 		WMF0000000000401 /* WalletReplacementCheckpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000402 /* WalletReplacementCheckpoint.swift */; };
 		WMF0000000000501 /* WalletDatabaseLocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000502 /* WalletDatabaseLocationTests.swift */; };
 		WMF0000000000601 /* WalletDatabaseLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000602 /* WalletDatabaseLocation.swift */; };
+		WMF0000000000701 /* WalletEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000702 /* WalletEnvironment.swift */; };
+		WMF0000000000801 /* WalletObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000802 /* WalletObservationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -659,6 +661,8 @@
 		WMF0000000000402 /* WalletReplacementCheckpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletReplacementCheckpoint.swift; sourceTree = "<group>"; };
 		WMF0000000000502 /* WalletDatabaseLocationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletDatabaseLocationTests.swift; path = CashuWalletTests/WalletDatabaseLocationTests.swift; sourceTree = "<group>"; };
 		WMF0000000000602 /* WalletDatabaseLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletDatabaseLocation.swift; sourceTree = "<group>"; };
+		WMF0000000000702 /* WalletEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletEnvironment.swift; sourceTree = "<group>"; };
+		WMF0000000000802 /* WalletObservationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletObservationTests.swift; path = CashuWalletTests/WalletObservationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -756,6 +760,7 @@
 				AE00000000000012 /* AmountEntryPolicyTests.swift */,
 				WE00000000000012 /* WalletErrorMessageTests.swift */,
 				WK00000000000012 /* WalletFailureKindTests.swift */,
+				WMF0000000000802 /* WalletObservationTests.swift */,
 				AA9600000000000000000002 /* NPCServiceTests.swift */,
 				CD9100000000000000000004 /* MintDetailInfoLoaderTests.swift */,
 				SE00000000000013 /* SeedPhraseEntryTests.swift */,
@@ -817,6 +822,7 @@
 			isa = PBXGroup;
 			children = (
 				2100000000000001 /* CashuWalletApp.swift */,
+				WMF0000000000702 /* WalletEnvironment.swift */,
 				2100000000000002 /* ContentView.swift */,
 			);
 			path = App;
@@ -1592,6 +1598,7 @@
 				895DF0E82C16A824D02D7FCB /* QRContextAccessibilityTests.swift in Sources */,
 				5E89E07D4BC5B35B415760B0 /* QRCodeStyleTests.swift in Sources */,
 				WMF0000000000501 /* WalletDatabaseLocationTests.swift in Sources */,
+				WMF0000000000801 /* WalletObservationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1819,6 +1826,7 @@
 				WMF0000000000301 /* WalletMnemonicRollback.swift in Sources */,
 				WMF0000000000401 /* WalletReplacementCheckpoint.swift in Sources */,
 				WMF0000000000601 /* WalletDatabaseLocation.swift in Sources */,
+				WMF0000000000701 /* WalletEnvironment.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

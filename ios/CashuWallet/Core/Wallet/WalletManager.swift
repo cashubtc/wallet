@@ -5,30 +5,56 @@ import Cdk
 
 // MARK: - Wallet Manager
 
-/// Central wallet coordinator that orchestrates all wallet operations.
-/// Delegates to specialized services for specific functionality.
-/// Views should observe this facade instead of individual services.
+/// The wallet's balances as the screens show them. Only `WalletManager` changes
+/// them.
 @MainActor
-class WalletManager: ObservableObject {
-    
-    // MARK: - Published Properties
-    
+@Observable
+final class WalletBalances {
     /// Total wallet balance in satoshis
-    @Published var balance: UInt64 = 0
+    fileprivate(set) var sat: UInt64 = 0
 
     /// Per-unit balance totals summed across all mints, in each unit's base
     /// units (sat, or eur/usd cents, …). Drives the multi-unit home hero;
-    /// `balance` mirrors `balancesByUnit["sat"]`.
-    @Published var balancesByUnit: [String: UInt64] = [:]
+    /// `sat` mirrors `byUnit["sat"]`.
+    fileprivate(set) var byUnit: [String: UInt64] = [:]
 
     /// True when the wallet holds spendable ecash in *any* unit (sat or
-    /// otherwise). Send gates on this rather than `balance` (sats only) so a
-    /// USD-only wallet isn't told it has "nothing to send".
-    var hasAnyBalance: Bool { balancesByUnit.values.contains { $0 > 0 } }
+    /// otherwise). Send gates on this rather than `sat` so a USD-only wallet
+    /// isn't told it has "nothing to send".
+    var hasAny: Bool { byUnit.values.contains { $0 > 0 } }
+}
 
-    /// Pending balance (invoices not yet claimed)
-    @Published var pendingBalance: UInt64 = 0
-    
+/// Central wallet coordinator that orchestrates all wallet operations.
+/// Delegates to specialized services for specific functionality.
+/// Views act on the wallet through this facade and read what they show from
+/// `balances`, `mintList` and `history`, which `View.wallet(_:)` hands them.
+@MainActor
+class WalletManager: ObservableObject {
+
+    // MARK: - What the Screens Show
+
+    let balances = WalletBalances()
+    var mintList: WalletMints { mintService.observable }
+    var history: WalletHistory { transactionService.observable }
+
+    var balance: UInt64 {
+        get { balances.sat }
+        set {
+            objectWillChange.send()
+            balances.sat = newValue
+        }
+    }
+
+    var balancesByUnit: [String: UInt64] {
+        get { balances.byUnit }
+        set {
+            objectWillChange.send()
+            balances.byUnit = newValue
+        }
+    }
+
+    // MARK: - Published Properties
+
     /// Whether the wallet is initialized
     @Published var isInitialized = false
 

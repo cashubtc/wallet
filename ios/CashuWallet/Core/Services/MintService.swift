@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Cdk
 
 @MainActor
@@ -65,6 +66,14 @@ enum MintRemovalPolicy {
 
 // MARK: - Mint Service
 
+/// The wallet's mints as the screens show them. Only `MintService` changes them.
+@MainActor
+@Observable
+final class WalletMints {
+    fileprivate(set) var all: [MintInfo] = []
+    fileprivate(set) var active: MintInfo?
+}
+
 /// Service responsible for mint management operations.
 /// Handles adding, removing, and updating mint configurations.
 @MainActor
@@ -72,12 +81,23 @@ class MintService: ObservableObject {
     
     // MARK: - Published Properties
     
+    let observable = WalletMints()
+
     /// List of configured mints
-    @Published var mints: [MintInfo] = []
+    var mints: [MintInfo] {
+        get { observable.all }
+        set {
+            objectWillChange.send()
+            observable.all = newValue
+        }
+    }
     
     /// Currently active mint
-    @Published var activeMint: MintInfo? {
-        didSet {
+    var activeMint: MintInfo? {
+        get { observable.active }
+        set {
+            objectWillChange.send()
+            observable.active = newValue
             persistActiveMint()
         }
     }
