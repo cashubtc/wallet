@@ -165,12 +165,15 @@ extension WalletManager {
                 let stored = try? await self.operationCoordinator.perform(kind: .history, resourceID: quoteID) { _ in
                     await self.lightningService.storedMintQuote(quoteId: quoteID)
                 }
-                guard let quote = stored, quote.paymentMethod == .onchain, quote.amountPaid == 0 else { return }
-                if let sighting = await self.observeOnchainDeposit(quote: quote), !Task.isCancelled,
-                   sighting != lastSighting {
-                    lastSighting = sighting
-                    self.focusedMintQuoteMonitor.publishDeposit(sighting, for: quote)
-                    signal()
+                // A quote that cannot be read right now is looked at again.
+                if let quote = stored {
+                    guard quote.paymentMethod == .onchain, quote.amountPaid == 0 else { return }
+                    if let sighting = await self.observeOnchainDeposit(quote: quote), !Task.isCancelled,
+                       sighting != lastSighting {
+                        lastSighting = sighting
+                        self.focusedMintQuoteMonitor.publishDeposit(sighting, for: quote)
+                        signal()
+                    }
                 }
                 try? await Task.sleep(for: self.onchainSightingInterval)
             }

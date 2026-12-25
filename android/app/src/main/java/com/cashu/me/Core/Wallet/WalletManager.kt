@@ -895,17 +895,20 @@ class WalletManager(
     private fun onchainDepositSightings(quoteId: String): Flow<Unit> = flow {
         var lastSighting: OnchainPaymentObservation? = null
         while (true) {
-            val quote = gateway.storedMintQuote(quoteId) ?: return@flow
-            if (quote.paymentMethod != PaymentMethodKind.Onchain || quote.amountPaid > 0) return@flow
-            val sighting = try {
-                refreshOnchainDepositObservations(observingQuoteId = quoteId)[quoteId]
+            val found = try {
+                // A quote that cannot be read right now is looked at again.
+                gateway.storedMintQuote(quoteId)?.let { quote ->
+                    if (quote.paymentMethod != PaymentMethodKind.Onchain || quote.amountPaid > 0) return@flow
+                    refreshOnchainDepositObservations(observingQuoteId = quoteId)[quoteId]?.let { quote to it }
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
                 AppLogger.wallet.error("Looking up a deposit failed", error)
                 null
             }
-            if (sighting != null && sighting != lastSighting) {
+            if (found != null && found.second != lastSighting) {
+                val (quote, sighting) = found
                 lastSighting = sighting
                 focusedMintQuoteMonitor.publishDeposit(quote, sighting)
                 emit(Unit)
