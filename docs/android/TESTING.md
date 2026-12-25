@@ -47,7 +47,7 @@ and physical camera preview.
 and the wallet and settings state. It starts when the application publishes a
 container, so with `UiTestApplication` it starts when `AppTestFixture` installs
 one, and it follows the policy above. `AppRuntimeTest` covers its conditions on
-the JVM.
+the JVM, and `ShellPresenterTest` covers which surface the shell opens when.
 
 Available fixture modes are:
 

@@ -89,7 +89,7 @@ sealed interface WalletFlow {
 /**
  * A transition from the open flow sheet to a *different* surface.
  *
- * Two-tier rule: swapping content between flows assigns `activeFlow` directly
+ * Two-tier rule: swapping content between flows is `ShellPresenter.swapFlow`
  * (the sheet stays up and AnimatedContent cross-fades); moving to any other
  * surface — camera overlay, full-screen claim page, a pushed route or tab —
  * parks the destination here so the sheet's hide animation completes before
