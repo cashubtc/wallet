@@ -784,6 +784,7 @@ enum ActivityReceipt: Hashable {
 /// The page for a row, pushed on Home's or History's stack.
 struct ActivityReceiptPage: View {
     let receipt: ActivityReceipt
+    @EnvironmentObject private var walletManager: WalletManager
 
     var body: some View {
         switch receipt {
@@ -792,7 +793,7 @@ struct ActivityReceiptPage: View {
         case .request(let request):
             CashuRequestReceiptView(request: request)
         case .liveRequest(_, let quote):
-            ReceiveLightningView(quote: quote, pushed: true)
+            ReceiveLightningView(walletManager: walletManager, quote: quote, pushed: true)
         }
     }
 }

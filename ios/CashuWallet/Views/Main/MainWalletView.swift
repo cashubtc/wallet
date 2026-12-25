@@ -908,7 +908,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             .wallet(walletManager)
         case .receiveLightning:
             // The request owns its compact detent; amount entry remains large.
-            ReceiveLightningView()
+            ReceiveLightningView(walletManager: walletManager)
                 .wallet(walletManager)
         case .connectMint:
             // Same surface the Send sheet shows when there are no mints — the

@@ -60,6 +60,7 @@
 		1100000000000C55 /* OnboardingHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000C55 /* OnboardingHandoff.swift */; };
 		1100000000000009 /* ReceiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000009 /* ReceiveView.swift */; };
 		110000000000000A /* ReceiveLightningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210000000000000A /* ReceiveLightningView.swift */; };
+		C1F100000000000000000082 /* ReceiveRequestFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F100000000000000000081 /* ReceiveRequestFlow.swift */; };
 		110000000000000B /* SendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210000000000000B /* SendView.swift */; };
 		C1F100000000000000000032 /* SendEcashFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F100000000000000000031 /* SendEcashFlow.swift */; };
 		C1F100000000000000000062 /* SendFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F100000000000000000061 /* SendFlow.swift */; };
@@ -132,6 +133,7 @@
 		SE00000000000003 /* SeedPhraseEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SE00000000000013 /* SeedPhraseEntryTests.swift */; };
 		C1F100000000000000000042 /* SendEcashFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F100000000000000000041 /* SendEcashFlowTests.swift */; };
 		C1F100000000000000000072 /* SendFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F100000000000000000071 /* SendFlowTests.swift */; };
+		C1F100000000000000000092 /* ReceiveRequestFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F100000000000000000091 /* ReceiveRequestFlowTests.swift */; };
 		C12000000000000000000004 /* RestoreFlowModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000003 /* RestoreFlowModelTests.swift */; };
 		B1790D26812303E8F31BC782 /* AmountLockup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F131731BE27EACCD69C8AFA /* AmountLockup.swift */; };
 		BB00000000000001 /* MintService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000011 /* MintService.swift */; };
@@ -408,6 +410,7 @@
 		2100000000000C55 /* OnboardingHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingHandoff.swift; sourceTree = "<group>"; };
 		2100000000000009 /* ReceiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveView.swift; sourceTree = "<group>"; };
 		210000000000000A /* ReceiveLightningView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveLightningView.swift; sourceTree = "<group>"; };
+		C1F100000000000000000081 /* ReceiveRequestFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveRequestFlow.swift; sourceTree = "<group>"; };
 		210000000000000B /* SendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendView.swift; sourceTree = "<group>"; };
 		C1F100000000000000000031 /* SendEcashFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendEcashFlow.swift; sourceTree = "<group>"; };
 		C1F100000000000000000061 /* SendFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendFlow.swift; sourceTree = "<group>"; };
@@ -478,6 +481,7 @@
 		SE00000000000013 /* SeedPhraseEntryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SeedPhraseEntryTests.swift; path = CashuWalletTests/SeedPhraseEntryTests.swift; sourceTree = "<group>"; };
 		C1F100000000000000000041 /* SendEcashFlowTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SendEcashFlowTests.swift; path = CashuWalletTests/SendEcashFlowTests.swift; sourceTree = "<group>"; };
 		C1F100000000000000000071 /* SendFlowTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SendFlowTests.swift; path = CashuWalletTests/SendFlowTests.swift; sourceTree = "<group>"; };
+		C1F100000000000000000091 /* ReceiveRequestFlowTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ReceiveRequestFlowTests.swift; path = CashuWalletTests/ReceiveRequestFlowTests.swift; sourceTree = "<group>"; };
 		C12000000000000000000003 /* RestoreFlowModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RestoreFlowModelTests.swift; path = CashuWalletTests/RestoreFlowModelTests.swift; sourceTree = "<group>"; };
 		BB00000000000011 /* MintService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintService.swift; sourceTree = "<group>"; };
 		BB00000000000012 /* TransactionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionService.swift; sourceTree = "<group>"; };
@@ -784,6 +788,7 @@
 				SE00000000000013 /* SeedPhraseEntryTests.swift */,
 				C1F100000000000000000041 /* SendEcashFlowTests.swift */,
 				C1F100000000000000000071 /* SendFlowTests.swift */,
+				C1F100000000000000000091 /* ReceiveRequestFlowTests.swift */,
 				C12000000000000000000003 /* RestoreFlowModelTests.swift */,
 				428000000000000000000002 /* NDEFTextRecordTests.swift */,
 				T1B0000000000010 /* WalletSurfaceCoordinatorTests.swift */,
@@ -958,6 +963,7 @@
 				6A8EC9402F2576800058C21B /* ReceiveTokenDetailView.swift */,
 				2100000000000009 /* ReceiveView.swift */,
 				210000000000000A /* ReceiveLightningView.swift */,
+				C1F100000000000000000081 /* ReceiveRequestFlow.swift */,
 				AC00000000000008 /* CashuRequestDetailView.swift */,
 				AD5E00000000000000000001 /* CashuRequestInspector.swift */,
 				AC0000000000000A /* CashuRequestMintPickerSheet.swift */,
@@ -1617,6 +1623,7 @@
 				SE00000000000003 /* SeedPhraseEntryTests.swift in Sources */,
 				C1F100000000000000000042 /* SendEcashFlowTests.swift in Sources */,
 				C1F100000000000000000072 /* SendFlowTests.swift in Sources */,
+				C1F100000000000000000092 /* ReceiveRequestFlowTests.swift in Sources */,
 				C12000000000000000000004 /* RestoreFlowModelTests.swift in Sources */,
 				428000000000000000000001 /* NDEFTextRecordTests.swift in Sources */,
 				T2B0000000000010 /* WalletSurfaceCoordinatorTests.swift in Sources */,
@@ -1751,6 +1758,7 @@
 				C12000000000000000000002 /* RestoreFlowModel.swift in Sources */,
 				A50100000000000000000001 /* TransactionRowView.swift in Sources */,
 				110000000000000A /* ReceiveLightningView.swift in Sources */,
+				C1F100000000000000000082 /* ReceiveRequestFlow.swift in Sources */,
 				110000000000000B /* SendView.swift in Sources */,
 				C1F100000000000000000032 /* SendEcashFlow.swift in Sources */,
 				C1F100000000000000000062 /* SendFlow.swift in Sources */,
