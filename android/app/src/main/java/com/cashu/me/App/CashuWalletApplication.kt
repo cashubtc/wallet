@@ -53,8 +53,7 @@ open class CashuWalletApplication : Application() {
     protected fun publishContainer(container: AppContainer) {
         pendingDeepLink?.let(container.navigationManager::handleDeepLink)
         pendingDeepLink = null
-        // Before anything can compose the container, so its services never
-        // wait for, or depend on, the screens.
+        // Started here, not by a screen, so its services run without one.
         container.runtime.start(ProcessLifecycleOwner.get().lifecycle)
         mutableContainer.value = container
     }

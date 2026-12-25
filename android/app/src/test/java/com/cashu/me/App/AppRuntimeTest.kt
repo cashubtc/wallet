@@ -237,6 +237,30 @@ class AppRuntimeTest {
     }
 
     @Test
+    fun thePollingPolicyCoversOnlyQuotePolling() {
+        startReady(UiRuntimePolicy.DeterministicTest.copy(pollQuotesInForeground = true))
+
+        assertEquals(listOf("app lock", "price", "quotes"), services.running)
+        assertEquals(0, services.sentTokenChecks)
+    }
+
+    @Test
+    fun theListenerPolicyCoversTheRequestListenerAndNpubCash() {
+        startReady(UiRuntimePolicy.DeterministicTest.copy(startExternalListeners = true))
+
+        assertEquals(Everything - "quotes", services.running)
+        assertEquals(0, services.sentTokenChecks)
+    }
+
+    @Test
+    fun theMaintenancePolicyCoversOnlyTheSentTokenCheck() {
+        startReady(UiRuntimePolicy.DeterministicTest.copy(runStartupMaintenance = true))
+
+        assertEquals(listOf("app lock", "price"), services.running)
+        assertEquals(1, services.sentTokenChecks)
+    }
+
+    @Test
     fun theAppLockSessionStartsBeforeTheWalletIsShown() {
         start()
         enterForeground()
