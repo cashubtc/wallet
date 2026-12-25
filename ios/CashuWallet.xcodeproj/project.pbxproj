@@ -14,7 +14,6 @@
 		0CDDC2436692F1886D7CD29A /* MintPickerRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14B9795059FDE9BAEE232693 /* MintPickerRow.swift */; };
 		60E000177DBCB05DF08580F0 /* RestoreStagedMintRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */; };
 		92F95725A5BC282D8A4EAE08 /* RestoreMintProgressRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E760221E594D899683572C /* RestoreMintProgressRow.swift */; };
-		B31C4D1CFAF7CACE05FD6444 /* RestoreFlowState.swift in Sources */ = {isa = PBXBuildFile; fileRef = D970446550B7B4DA6830462C /* RestoreFlowState.swift */; };
 		C12000000000000000000002 /* RestoreFlowModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000001 /* RestoreFlowModel.swift */; };
 		A50100000000000000000001 /* TransactionRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50100000000000000000002 /* TransactionRowView.swift */; };
 		C41000000000000000000001 /* CDKCashuRequestInboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41000000000000000000002; };
@@ -322,7 +321,6 @@
 		14B9795059FDE9BAEE232693 /* MintPickerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintPickerRow.swift; sourceTree = "<group>"; };
 		6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreStagedMintRow.swift; sourceTree = "<group>"; };
 		B7E760221E594D899683572C /* RestoreMintProgressRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreMintProgressRow.swift; sourceTree = "<group>"; };
-		D970446550B7B4DA6830462C /* RestoreFlowState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreFlowState.swift; sourceTree = "<group>"; };
 		C12000000000000000000001 /* RestoreFlowModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreFlowModel.swift; sourceTree = "<group>"; };
 		A50100000000000000000002 /* TransactionRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionRowView.swift; sourceTree = "<group>"; };
 		C41000000000000000000002 /* CDKCashuRequestInboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/CDKCashuRequestInboxTests.swift; sourceTree = "<group>"; };
@@ -936,7 +934,6 @@
 				14B9795059FDE9BAEE232693 /* MintPickerRow.swift */,
 				6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */,
 				B7E760221E594D899683572C /* RestoreMintProgressRow.swift */,
-				D970446550B7B4DA6830462C /* RestoreFlowState.swift */,
 				C12000000000000000000001 /* RestoreFlowModel.swift */,
 				A50100000000000000000002 /* TransactionRowView.swift */,
 				6A8EC9492F2580000058C21B /* TransactionIcon.swift */,
@@ -1599,7 +1596,6 @@
 				0CDDC2436692F1886D7CD29A /* MintPickerRow.swift in Sources */,
 				60E000177DBCB05DF08580F0 /* RestoreStagedMintRow.swift in Sources */,
 				92F95725A5BC282D8A4EAE08 /* RestoreMintProgressRow.swift in Sources */,
-				B31C4D1CFAF7CACE05FD6444 /* RestoreFlowState.swift in Sources */,
 				C12000000000000000000002 /* RestoreFlowModel.swift in Sources */,
 				A50100000000000000000001 /* TransactionRowView.swift in Sources */,
 				110000000000000A /* ReceiveLightningView.swift in Sources */,

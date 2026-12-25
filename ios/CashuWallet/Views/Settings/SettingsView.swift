@@ -542,26 +542,12 @@ struct RestoreWalletView: View {
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var nostrBackupService = NostrMintBackupService.shared
 
-    @State private var restore = RestoreFlowState()
+    /// The restore itself, shared with onboarding. This view adds the steps'
+    /// layout and the navigation between them.
+    @State private var restore = RestoreFlowModel(wording: .settings)
     @State private var step: RestoreStep = .seed
     /// Back's job changes with the step in the same spot; see StepTapGate.
     @State private var backGate = StepTapGate()
-    @State private var seedFieldFocused = false
-    @State private var isRestoringSeed = false
-    @State private var seedError: String?
-    @State private var completionError: String?
-    /// Set on the Continue tap until the restore is finished or has failed.
-    @State private var isFinishing = false
-
-    @State private var mintError: String?
-    @State private var mintNoticeSeverity: ErrorSeverity = .info
-
-    /// The restore mint-list channel carries successes ("Added 3 mint URLs…") and
-    /// gentle advisories as well as real errors, so it sets a severity, not just text.
-    private func setMintNotice(_ message: String?, severity: ErrorSeverity = .info) {
-        mintError = message
-        mintNoticeSeverity = severity
-    }
     @FocusState private var mintFieldFocused: Bool
 
     private enum RestoreStep {
@@ -597,7 +583,7 @@ struct RestoreWalletView: View {
         // On the seed step Back simply leaves Restore, so the edge swipe that
         // leaves a page works there too. The later steps go back a step, not
         // out, so they take no swipe.
-        .edgeSwipeBack(enabled: step == .seed && !isRestoringSeed)
+        .edgeSwipeBack(enabled: step == .seed && !restore.isInstalling)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
@@ -608,7 +594,7 @@ struct RestoreWalletView: View {
                         Image(systemName: "chevron.left")
                             .toolbarIconTapTarget()
                     }
-                    .disabled(isRestoringSeed)
+                    .disabled(restore.isInstalling)
                     .accessibilityLabel(step == .seed ? "Back" : "Back to seed phrase")
                     // Back from the mints becomes the leave on the seed step,
                     // in the same spot; a double tap goes back one step only.
@@ -623,7 +609,7 @@ struct RestoreWalletView: View {
     }
 
     private var seedStep: some View {
-        let canContinue = restore.seedEntry.isComplete && !restore.seedEntry.isReviewing && !isRestoringSeed
+        let canContinue = restore.seedEntry.isComplete && !restore.seedEntry.isReviewing && !restore.isInstalling
 
         // The same word-by-word field the onboarding step uses. This screen and
         // that one ask for the identical thing, so they ask for it the same way.
@@ -642,10 +628,10 @@ struct RestoreWalletView: View {
             ScrollView {
                 SeedWordEntryField(
                     entry: $restore.seedEntry,
-                    isFocused: $seedFieldFocused,
+                    isFocused: $restore.isSeedFieldFocused,
                     notice: restore.seedNotice,
-                    onOutcome: handleSeedOutcome,
-                    onPaste: pasteMnemonicFromClipboard
+                    onOutcome: { restore.handleSeedOutcome($0, using: walletManager) },
+                    onPaste: { restore.pasteSeed(UIPasteboard.general.string, using: walletManager) }
                 )
                 .padding(.top, 24)
                 .padding(.bottom, ScrollFadeMetrics.band)
@@ -655,26 +641,26 @@ struct RestoreWalletView: View {
             .scrollEdgeFade(bottom: 0)
             .frame(maxHeight: .infinity)
 
-            if let seedError {
-                ErrorBannerView(message: seedError, severity: .error)
+            if let error = restore.errorMessage {
+                ErrorBannerView(message: error, severity: .error)
                     .padding(.horizontal)
             }
 
             Button(action: initializeAndProceed) {
-                LoadingButtonLabel(title: "Next", isLoading: isRestoringSeed)
+                LoadingButtonLabel(title: "Next", isLoading: restore.isInstalling)
             }
             .glassButton()
             .disabled(!canContinue)
             .accessibilityLabel("Next")
-            .accessibilityValue(isRestoringSeed ? "In progress" : "")
+            .accessibilityValue(restore.isInstalling ? "In progress" : "")
             .padding(.horizontal)
             .padding(.bottom, 32)
         }
         .padding(.top)
-        .onAppear { seedFieldFocused = true }
-        .onDisappear { seedFieldFocused = false }
+        .onAppear { restore.isSeedFieldFocused = true }
+        .onDisappear { restore.isSeedFieldFocused = false }
         .onChange(of: restore.seedEntry.isReviewing) { _, reviewing in
-            if !reviewing { restore.seedNotice = nil }
+            if !reviewing { restore.seedReviewEnded() }
         }
     }
 
@@ -719,13 +705,13 @@ struct RestoreWalletView: View {
                             .disabled(restore.mintUrlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .opacity(restore.mintUrlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
 
-                            Button(action: pasteMintUrlsFromClipboard) {
+                            Button(action: { restore.pasteMints(UIPasteboard.general.string, using: walletManager) }) {
                                 capsuleChipLabel("Paste", systemImage: "doc.on.clipboard")
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Paste mint URLs from clipboard")
 
-                            Button(action: searchNostrMintBackups) {
+                            Button(action: { restore.searchMintBackup(using: walletManager) }) {
                                 capsuleChipLabel(
                                     nostrBackupService.isSearching ? "Searching…" : "Nostr",
                                     systemImage: "antenna.radiowaves.left.and.right"
@@ -741,8 +727,8 @@ struct RestoreWalletView: View {
 
                     restoreMintList
 
-                    if let mintError {
-                        InlineNotice(message: mintError, severity: mintNoticeSeverity)
+                    if let notice = restore.mintNotice {
+                        InlineNotice(message: notice.message, severity: notice.severity)
                             .padding(.horizontal)
                     }
                 }
@@ -778,7 +764,7 @@ struct RestoreWalletView: View {
             .padding(.bottom, 16)
             .background(.background)
         }
-        .animation(CashuMotion.settle, value: mintError)
+        .animation(CashuMotion.settle, value: restore.mintNotice?.message)
         .onAppear { mintFieldFocused = false }
     }
 
@@ -809,50 +795,26 @@ struct RestoreWalletView: View {
     }
 
     private func stagedMintRow(url: String) -> some View {
-        RestoreStagedMintRow(url: url, iconUrl: restore.stagedMintIconUrls[url], name: restore.stagedMintNames[url] ?? shortenedURL(url)) { restore.mintsToRestore.removeAll { $0 == url } }
+        RestoreStagedMintRow(url: url, iconUrl: restore.stagedMintIconUrls[url], name: restore.stagedMintName(for: url)) { restore.removeStagedMint(url) }
     }
 
     // MARK: - Restore Progress / Results (forward-only)
 
-    private var restoreTotalRecovered: UInt64 {
-        restore.restorePhases.values.reduce(UInt64(0)) { acc, phase in
-            if case .recovered(let result) = phase { return acc + result.unspent }
-            return acc
-        }
-    }
-
-    private var restoreAllSettled: Bool {
-        restore.restorePhases.values.allSatisfy { phase in
-            switch phase {
-            case .recovered, .failed: return true
-            case .pending, .restoring: return false
-            }
-        }
-    }
-
-    /// First mint currently restoring — used to keep it scrolled into view.
-    private var currentRestoringUrl: String? {
-        restore.restoringMints.first { url in
-            if case .restoring = restore.restorePhases[url] { return true }
-            return false
-        }
-    }
-
     private var restoreSubhead: String {
-        if !restoreAllSettled { return "Recovering funds from your mints…" }
-        return restoreTotalRecovered > 0
+        if !restore.allSettled { return "Recovering funds from your mints…" }
+        return restore.totalRecovered > 0
             ? "Here's what we recovered."
             : "No funds found on these mints."
     }
 
     private var progressStep: some View {
         VStack(spacing: 0) {
-            if let completionError {
-                InlineNotice(message: completionError, severity: .error)
+            if let error = restore.errorMessage {
+                InlineNotice(message: error, severity: .error)
                     .padding(.horizontal)
             }
             VStack(spacing: 6) {
-                Text(restoreAllSettled ? "Restore Complete" : "Restoring…")
+                Text(restore.allSettled ? "Restore Complete" : "Restoring…")
                     .font(.title2.weight(.semibold))
                     .contentTransition(.opacity)
 
@@ -862,20 +824,20 @@ struct RestoreWalletView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
 
-                if restoreTotalRecovered > 0 {
-                    Label("Recovered: \(AmountFormatter.grouped(restoreTotalRecovered)) sats", systemImage: "checkmark.circle.fill")
+                if restore.totalRecovered > 0 {
+                    Label("Recovered: \(AmountFormatter.grouped(restore.totalRecovered)) sats", systemImage: "checkmark.circle.fill")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.green)
-                        .contentTransition(.numericText(value: Double(restoreTotalRecovered)))
+                        .contentTransition(.numericText(value: Double(restore.totalRecovered)))
                         .padding(.top, 2)
                 }
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 12)
             .padding(.bottom, 16)
-            .animation(CashuMotion.settle, value: restoreTotalRecovered)
-            .animation(CashuMotion.settle, value: restoreAllSettled)
+            .animation(CashuMotion.settle, value: restore.totalRecovered)
+            .animation(CashuMotion.settle, value: restore.allSettled)
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -888,7 +850,7 @@ struct RestoreWalletView: View {
                     .padding(.horizontal)
                     .padding(.bottom, 8)
                 }
-                .onChange(of: currentRestoringUrl) { _, active in
+                .onChange(of: restore.currentlyRestoring) { _, active in
                     guard let active else { return }
                     withAnimation(CashuMotion.settle) { proxy.scrollTo(active, anchor: .center) }
                 }
@@ -905,7 +867,7 @@ struct RestoreWalletView: View {
                     Text("Continue")
                 }
                 .glassButton()
-                .disabled(!restoreAllSettled)
+                .disabled(!restore.allSettled)
                 .settlesBeforeTaps()
                 .padding(.horizontal)
             }
@@ -917,214 +879,31 @@ struct RestoreWalletView: View {
     }
 
     private func restoreProgressRow(url: String, phase: MintRestorePhase) -> some View {
-        RestoreMintProgressRow(url: url, phase: phase, iconUrl: restore.stagedMintIconUrls[url], name: restore.stagedMintNames[url] ?? shortenedURL(url)) { retry(url) }
-    }
-
-    /// Twin of `OnboardingView.handleSeedOutcome`.
-    private func handleSeedOutcome(_ outcome: SeedCommitOutcome) {
-        if outcome != .ignored { restore.seedNotice = nil }
-        guard outcome == .completed else { return }
-        runSeedChecksum()
-    }
-
-    /// A checksum failure names no single word, so it hands back all twelve.
-    private func runSeedChecksum() {
-        if restore.reviewChecksum(validate: walletManager.validateMnemonic) { seedFieldFocused = false }
-    }
-
-    private func pasteMnemonicFromClipboard() {
-        guard let content = UIPasteboard.general.string else {
-            restore.seedNotice = SeedEntryNotice(message: SeedEntryCopy.pasteUnusable, severity: .caution)
-            return
-        }
-        seedError = nil
-        seedFieldFocused = restore.pasteSeed(content, validate: walletManager.validateMnemonic)
+        RestoreMintProgressRow(url: url, phase: phase, iconUrl: restore.stagedMintIconUrls[url], name: restore.stagedMintName(for: url)) { restore.retry(url, using: walletManager) }
     }
 
     private func initializeAndProceed() {
-        // Already normalised: every word was committed from the wordlist.
-        let cleanedMnemonic = restore.seedEntry.phrase
-
-        guard walletManager.validateMnemonic(cleanedMnemonic) else {
-            runSeedChecksum()
-            return
-        }
-
-        isRestoringSeed = true
-        seedError = nil
-
-        Task { @MainActor in
-            defer { isRestoringSeed = false }
-
-            do {
-                try await walletManager.initializeRestoredWallet(mnemonic: cleanedMnemonic)
-                backGate.stepChanged()
-                step = .mints
-            } catch {
-                seedError = "Couldn't open the wallet. \(error.userFacingWalletMessage)"
-            }
+        restore.install(using: walletManager) {
+            backGate.stepChanged()
+            step = .mints
         }
     }
 
     private func addMintUrl() {
-        if addMintUrlToRestoreList(restore.mintUrlInput, showDuplicateError: true, showValidationError: true) {
-            restore.mintUrlInput = ""
-            mintFieldFocused = false
-            HapticFeedback.selection()
-        }
+        if restore.addTypedMint(using: walletManager) { mintFieldFocused = false }
     }
 
-    private func pasteMintUrlsFromClipboard() {
-        guard let clipboardContent = UIPasteboard.general.string else {
-            setMintNotice("Clipboard is empty.")
-            return
-        }
-
-        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",;"))
-        let candidates = clipboardContent
-            .components(separatedBy: separators)
-            .filter { !$0.isEmpty }
-
-        var addedCount = 0
-        var invalidCount = 0
-
-        for candidate in candidates {
-            guard let normalized = normalizedMintURL(from: candidate) else {
-                invalidCount += 1
-                continue
-            }
-
-            if addMintUrlToRestoreList(normalized, showDuplicateError: false, showValidationError: false) {
-                addedCount += 1
-            }
-        }
-
-        if addedCount == 0 {
-            setMintNotice(invalidCount > 0 ? "Nothing in the clipboard looked like a mint URL." : "No new mint URLs to add.")
-        } else if invalidCount > 0 {
-            setMintNotice("Added \(addedCount) mint URL\(addedCount == 1 ? "" : "s"). Skipped \(invalidCount) invalid.")
-        } else {
-            mintError = nil
-        }
-    }
-
-    /// Look up the encrypted mint-list backup for this seed on the user's
-    /// relays (NUT-27, fetched by cdk) and stage every mint it contains.
-    private func searchNostrMintBackups() {
-        HapticFeedback.selection()
-
-        Task { @MainActor in
-            do {
-                let urls = try await nostrBackupService.fetchBackedUpMintURLs()
-                var addedCount = 0
-                for url in urls where addMintUrlToRestoreList(url, showDuplicateError: false, showValidationError: false) {
-                    addedCount += 1
-                }
-                if urls.isEmpty {
-                    setMintNotice("No Nostr mint backup found on your relays.", severity: .caution)
-                } else if addedCount == 0 {
-                    setMintNotice("Backup found — its mints are already in the list.")
-                } else {
-                    setMintNotice("Added \(addedCount) mint\(addedCount == 1 ? "" : "s") from your Nostr backup.")
-                }
-            } catch {
-                // Through the shared mapper, never `localizedDescription` —
-                // a relay failure here surfaced as a raw CDK FFI dump.
-                setMintNotice(error.userFacingWalletMessage, severity: .error)
-            }
-        }
-    }
-
-    @discardableResult
-    private func addMintUrlToRestoreList(_ rawUrl: String, showDuplicateError: Bool, showValidationError: Bool) -> Bool {
-        guard let url = normalizedMintURL(from: rawUrl) else {
-            if showValidationError {
-                setMintNotice("That doesn't look like a mint URL.", severity: .caution)
-            }
-            return false
-        }
-
-        guard !restore.mintsToRestore.contains(url) else {
-            if showDuplicateError {
-                setMintNotice("This mint is already in the list.", severity: .caution)
-            }
-            return false
-        }
-
-        restore.mintsToRestore.append(url)
-        mintError = nil
-        fetchStagedMintInfo(url)
-        return true
-    }
-
-    /// Pull the mint's name + logo through CDK so the staged row shows the
-    /// mint's own profile pic. Best-effort failures leave the monogram fallback
-    /// in place.
-    private func fetchStagedMintInfo(_ url: String) {
-        guard restore.stagedMintIconUrls[url] == nil, restore.stagedMintNames[url] == nil else { return }
-        Task { @MainActor in
-            guard let info = await walletManager.fetchMintPreviewInfo(url: url) else { return }
-            if let icon = info.iconUrl, !icon.isEmpty { restore.stagedMintIconUrls[url] = icon }
-            if let name = info.name, !name.isEmpty { restore.stagedMintNames[url] = name }
-        }
-    }
-
-    /// Snapshot the staged mints and move to the dedicated restore screen, which
-    /// runs the recovery and shows per-mint progress + results.
+    /// Move to the dedicated restore screen, which shows per-mint progress +
+    /// results.
     private func startRestoreFlow() {
         mintFieldFocused = false
-        restore.restoringMints = restore.mintsToRestore
-        restore.restorePhases = Dictionary(uniqueKeysWithValues: restore.mintsToRestore.map { ($0, .pending) })
+        restore.startRestore(using: walletManager)
         step = .progress
-        runRestore()
-    }
-
-    private func runRestore() {
-        Task { @MainActor in
-            for url in restore.restoringMints {
-                if case .recovered = restore.restorePhases[url] { continue }   // keep successes on retry-all
-                withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
-                do {
-                    let result = try await walletManager.restoreFromMint(url: url)
-                    withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .recovered(result) }
-                } catch {
-                    withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .failed(error.userFacingWalletMessage) }
-                    AppLogger.wallet.error("Restore error for \(url): \(error)")
-                }
-            }
-        }
-    }
-
-    private func retry(_ url: String) {
-        // One restore per tap: a second tap on the leaving Retry finds the
-        // mint already restoring.
-        guard case .failed = restore.restorePhases[url] else { return }
-        withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .restoring }
-        Task { @MainActor in
-            do {
-                let result = try await walletManager.restoreFromMint(url: url)
-                withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .recovered(result) }
-            } catch {
-                withAnimation(CashuMotion.settle) { restore.restorePhases[url] = .failed(error.userFacingWalletMessage) }
-                AppLogger.wallet.error("Retry restore error for \(url): \(error)")
-            }
-        }
     }
 
     private func finishRestore() {
-        // One finish per tap: a second Continue while the first is still
-        // finishing would run the wallet switch again and close the page twice.
-        guard !isFinishing else { return }
-        isFinishing = true
-        completionError = nil
         Task { @MainActor in
-            do {
-                try await walletManager.completeRestore()
-                dismiss()
-            } catch {
-                completionError = error.userFacingWalletMessage
-                isFinishing = false
-            }
+            if await restore.finish(using: walletManager) { dismiss() }
         }
     }
 
@@ -1139,34 +918,9 @@ struct RestoreWalletView: View {
     }
 
     private func goBackToSeed() {
-        restore.mintsToRestore.removeAll()
-        mintError = nil
+        restore.leaveMints()
         backGate.stepChanged()
         step = .seed
-    }
-
-    private func normalizedWords(from phrase: String) -> [String] {
-        phrase
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .split(whereSeparator: { $0.isWhitespace })
-            .map(String.init)
-    }
-
-    private func normalizedMintURL(from rawUrl: String) -> String? {
-        RestoreFlowState.normalizedMintURL(from: rawUrl)
-    }
-
-    private func shortenedURL(_ url: String) -> String {
-        var shortened = url
-            .replacingOccurrences(of: "https://", with: "")
-            .replacingOccurrences(of: "http://", with: "")
-
-        if shortened.hasSuffix("/") {
-            shortened = String(shortened.dropLast())
-        }
-
-        return shortened
     }
 }
 
