@@ -1,10 +1,5 @@
 package com.cashu.me.Core
 
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
-
 /**
  * Removal keeps an unfinished transfer on this device, where adding the mint
  * again finishes it. A seed restore cannot recover it, because no ecash has
@@ -16,21 +11,16 @@ internal fun mintRemovalConfirmationMessage(mintName: String, hasUnfinishedTrans
     return message + "\n\nA transfer with this mint hasn't finished. Add the mint again on this device to finish it."
 }
 
-/** Commit local mint metadata only after the native removal succeeds. */
+/**
+ * Commit local mint metadata only after the native removal succeeds. Runs
+ * inside a wallet operation, so nothing can come between the two.
+ */
 internal suspend fun removeMintWalletBeforeCommit(
     mintUrl: String,
     removeWallets: suspend (mintUrl: String) -> Boolean,
     commitMetadata: () -> Unit,
 ): Boolean {
-    currentCoroutineContext().ensureActive()
-    // Shield the native side effect and its local metadata commit from the
-    // cancellation hand-off performed by cdkCall's withContext(IO). Once CDK
-    // removes the wallet, metadata must follow before cancellation propagates.
-    val nativeWalletExisted = withContext(NonCancellable) {
-        val existed = removeWallets(mintUrl)
-        commitMetadata()
-        existed
-    }
-    currentCoroutineContext().ensureActive()
+    val nativeWalletExisted = removeWallets(mintUrl)
+    commitMetadata()
     return nativeWalletExisted
 }

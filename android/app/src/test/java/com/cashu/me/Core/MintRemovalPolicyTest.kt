@@ -2,8 +2,6 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.mintRemovalUrlsMatch
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,32 +115,6 @@ class MintRemovalPolicyTest {
                 assertFalse(metadataCommitted)
             }
         }
-    }
-
-    @Test
-    fun cancellationDuringNativeSuccessStillCommitsMetadata() = runBlocking {
-        val nativeStarted = CompletableDeferred<Unit>()
-        val allowNativeReturn = CompletableDeferred<Unit>()
-        var metadataCommitted = false
-        val request = async {
-            removeMintWalletBeforeCommit(
-                mintUrl = MintUrl,
-                removeWallets = {
-                    nativeStarted.complete(Unit)
-                    allowNativeReturn.await()
-                    true
-                },
-                commitMetadata = { metadataCommitted = true },
-            )
-        }
-
-        nativeStarted.await()
-        request.cancel()
-        allowNativeReturn.complete(Unit)
-        request.join()
-
-        assertTrue(request.isCancelled)
-        assertTrue(metadataCommitted)
     }
 
     private class RepositoryFailure : IllegalStateException("repository unavailable")

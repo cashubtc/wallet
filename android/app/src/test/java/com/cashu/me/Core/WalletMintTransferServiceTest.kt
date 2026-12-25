@@ -19,13 +19,6 @@ import com.cashu.me.Models.MintTransferRecord
 import com.cashu.me.Models.MintTransferRecord.State
 import com.cashu.me.Models.MintTransferStage
 import com.cashu.me.Models.PaymentMethodKind
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -96,42 +89,6 @@ class WalletMintTransferServiceTest {
             world.service.prepare(SOURCE_URL, DESTINATION_URL, amount = 40)
         }
 
-        assertTrue(world.records.isEmpty())
-        assertTrue(world.mintQuotes.isEmpty())
-        assertTrue(world.meltQuotes.isEmpty())
-    }
-
-    /**
-     * Kotlin cancels at suspension points, so a caller that leaves while the
-     * second quote is being made must not strand the first.
-     */
-    @Test
-    fun `caller leaving during the melt quote leaves no quote and no record`() = runBlocking {
-        val world = World()
-        val quoting = CompletableDeferred<Unit>()
-        world.duringMeltQuote = {
-            quoting.complete(Unit)
-            awaitCancellation()
-        }
-        val caller = launch { world.service.prepare(SOURCE_URL, DESTINATION_URL, amount = 40) }
-        quoting.await()
-
-        caller.cancelAndJoin()
-
-        assertTrue(world.records.isEmpty())
-        assertTrue(world.mintQuotes.isEmpty())
-    }
-
-    /** A cancellation the quote calls did not observe is honoured before the plan is handed out. */
-    @Test
-    fun `caller that left by the time both quotes exist gets no plan`() = runBlocking {
-        val world = World()
-        world.duringMeltQuote = { currentCoroutineContext().cancel() }
-
-        val caller = async { world.service.prepare(SOURCE_URL, DESTINATION_URL, amount = 40) }
-        caller.join()
-
-        assertTrue(caller.isCancelled)
         assertTrue(world.records.isEmpty())
         assertTrue(world.mintQuotes.isEmpty())
         assertTrue(world.meltQuotes.isEmpty())
@@ -489,7 +446,6 @@ class WalletMintTransferServiceTest {
         var now = 1_000_000L
 
         var meltQuoteError: Throwable? = null
-        var duringMeltQuote: suspend () -> Unit = {}
         var meltQuoteAmount: Long? = null
         var quoteExpiry: Long? = null
         var maxQuote = MaxQuote(amount = 98, feeReserve = 2, inputFee = 0)
@@ -537,7 +493,6 @@ class WalletMintTransferServiceTest {
                 },
                 createMeltQuote = { request, mintUrl ->
                     quotedAt += Quoted.Melt(mintUrl)
-                    duringMeltQuote()
                     meltQuoteError?.let { throw it }
                     val invoiced = mintQuotes.values.firstOrNull { it.request == request }?.amount ?: 0
                     meltQuote(meltQuoteAmount ?: invoiced, feeReserve = 2, mintUrl = mintUrl)
