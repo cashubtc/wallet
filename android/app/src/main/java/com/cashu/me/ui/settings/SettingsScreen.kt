@@ -145,7 +145,7 @@ fun SettingsScreen(
                     title = "Use ₿ symbol",
                     leadingIcon = Icons.Outlined.CurrencyBitcoin,
                     checked = settings.useBitcoinSymbol,
-                    onCheckedChange = settingsManager::setUseBitcoinSymbol,
+                    onCheckedChange = { value -> settingsManager.update { copy(useBitcoinSymbol = value) } },
                     modifier = Modifier.testTag(UiTestTags.BitcoinSymbolToggle),
                 )
             }

@@ -26,7 +26,7 @@ internal class EcashTokenCoordinator(
     private val operations: WalletOperations,
     private val walletStore: WalletStore,
     private val cashuRequestStore: CashuRequestStore,
-    private val settingsManager: SettingsManager,
+    private val p2pkKeyStore: P2PKKeyStore,
     private val receivedPayments: ReceivedPayments,
     private val gateway: EcashGateway,
     private val mints: MintRegistry,
@@ -50,14 +50,15 @@ internal class EcashTokenCoordinator(
                     unit,
                     // Full signing set so proofs already locked to our keys can be
                     // swapped into the outgoing token (iOS TokenService parity).
-                    settingsManager.allP2PKSigningKeyHexes(),
+                    p2pkKeyStore.allP2PKSigningKeyHexes(),
                 )
                 // Keep the token string under its (stable, saga-derived) CDK
                 // transaction id so History can re-display it and claim checks can
                 // resolve the send operation. Lifecycle state lives in CDK itself.
                 try {
                     result.transactionId?.let { transactionId -> saveSentToken(transactionId, result.token) }
-                    normalizedP2PKPubkey?.let(settingsManager::markP2PKKeyUsed)
+                    walletStore.awaitSaved()
+                    normalizedP2PKPubkey?.let { p2pkKeyStore.markP2PKKeysUsed(listOf(it)) }
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     AppLogger.wallet.error("Unable to cache confirmed send", error)
@@ -82,10 +83,11 @@ internal class EcashTokenCoordinator(
         callbacks: ContactlessSendCallbacks): SendTokenResult = operations.loggingFailures {
         operations.gate.enter()
         try {
-            gateway.sendContactlessToken(amount, mintUrl, settingsManager.allP2PKSigningKeyHexes(), callbacks)
+            gateway.sendContactlessToken(amount, mintUrl, p2pkKeyStore.allP2PKSigningKeyHexes(), callbacks)
                 .also { result ->
                     try {
                         result.transactionId?.let { id -> saveSentToken(id, result.token) }
+                        walletStore.awaitSaved()
                     } catch (error: Exception) {
                         if (error is CancellationException) throw error
                         AppLogger.wallet.error("Unable to cache confirmed send", error)
@@ -95,6 +97,7 @@ internal class EcashTokenCoordinator(
             try {
                 withContext(NonCancellable) {
                     refreshAfterConfirmedSend({ ledger.refreshBalance() }, { ledger.loadTransactions(includeRemoteObservations = false) })
+                    operations.settleStorage()
                 }
             } finally {
                 operations.gate.leave()
@@ -218,10 +221,11 @@ internal class EcashTokenCoordinator(
             val tokenInfo = TokenInfo.parse(tokenString)
             val unit = tokenInfo?.unit ?: "sat"
             val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
-            val signingKeys = settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
+            val signingKeys = p2pkKeyStore.p2pkSigningKeysFor(p2pkPubkeys)
             // This receive has passed approval. Its receipt may reconnect a
             // removed mint, including when the swap response is lost.
             tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
+            walletStore.awaitSaved()
             val received = try {
                 gateway.receiveEcashToken(tokenString, signingKeys)
             } catch (error: Exception) {
@@ -232,7 +236,7 @@ internal class EcashTokenCoordinator(
                 throw error
             }
             received.also {
-                p2pkPubkeys.forEach(settingsManager::markP2PKKeyUsed)
+                p2pkKeyStore.markP2PKKeysUsed(p2pkPubkeys)
                 // iOS parity (WalletManager+Tokens.receiveTokens): track the
                 // token's mint only after a successful receive, so an
                 // unredeemed token never adds the mint. Without this,
@@ -245,6 +249,7 @@ internal class EcashTokenCoordinator(
                     },
                     ensureMintTracked = {
                         mints.trackReceivedMintLocally(it, unit)
+                        walletStore.awaitSaved()
                         mints.ensureMintTracked(it)
                     },
                 )
@@ -313,10 +318,11 @@ internal class EcashTokenCoordinator(
         val unit = tokenInfo?.unit ?: "sat"
         require(processedId !in walletStore.loadProcessedCashuRequests()) { "This payment was already received." }
         val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
-        val signingKeys = settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
+        val signingKeys = p2pkKeyStore.p2pkSigningKeysFor(p2pkPubkeys)
         tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
+        walletStore.awaitSaved()
         val receipt = gateway.receiveNfcEcashToken(tokenString, signingKeys)
-        p2pkPubkeys.forEach(settingsManager::markP2PKKeyUsed)
+        p2pkKeyStore.markP2PKKeysUsed(p2pkPubkeys)
         trackMintForReceivedToken(
             tokenString = tokenString,
             onTrackingFailed = { AppLogger.wallet.error("Failed to track mint for received NFC token", it) },
@@ -366,15 +372,26 @@ internal class EcashTokenCoordinator(
         walletStore.saveProcessedCashuRequests((walletStore.loadProcessedCashuRequests() + id).distinct().sorted())
     }
 
-    fun savePendingReceiveToken(token: PendingReceiveToken) = lane.change {
-        val current = walletStore.loadPendingReceiveTokens()
-        val updated = PendingReceiveToken.upsert(current, token)
-        walletStore.savePendingReceiveTokens(updated)
-        lane.update { copy(pendingReceiveTokens = updated) }
+    /** Returns once the token is on disk. If that fails, the list is as it was before. */
+    suspend fun savePendingReceiveToken(token: PendingReceiveToken) {
+        var replaced = emptyList<PendingReceiveToken>()
+        changePendingReceiveTokens { current ->
+            replaced = current.filter { it.token == token.token }
+            PendingReceiveToken.upsert(current, token)
+        }
+        try {
+            walletStore.awaitSaved()
+        } catch (error: Exception) {
+            changePendingReceiveTokens { current -> current.filterNot { it.token == token.token } + replaced }
+            throw error
+        }
     }
 
-    fun removePendingReceiveToken(tokenId: String) = lane.change {
-        val updated = walletStore.loadPendingReceiveTokens().filterNot { it.tokenId == tokenId }
+    fun removePendingReceiveToken(tokenId: String) =
+        changePendingReceiveTokens { current -> current.filterNot { it.tokenId == tokenId } }
+
+    private fun changePendingReceiveTokens(change: (List<PendingReceiveToken>) -> List<PendingReceiveToken>) = lane.change {
+        val updated = change(walletStore.loadPendingReceiveTokens())
         walletStore.savePendingReceiveTokens(updated)
         lane.update { copy(pendingReceiveTokens = updated) }
     }
@@ -403,6 +420,7 @@ internal class EcashTokenCoordinator(
         }
         // Track every candidate before network recovery of any one account.
         candidates.forEach { mints.trackReceivedMintLocally(it.mintUrl, it.unit) }
+        walletStore.awaitSaved()
         for (candidate in candidates) {
             if (operations.gate.isClosed) break
             if (walletStore.isMintRemoved(candidate.mintUrl)) continue

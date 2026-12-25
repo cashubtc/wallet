@@ -461,7 +461,7 @@ struct ReceiveTokenDetailView: View {
 
             let tokenP2PKPubkeys = token.p2pkPubkeys()
             self.p2pkPubkeys = tokenP2PKPubkeys
-            let hasMatch = tokenP2PKPubkeys.contains { settings.isKnownP2PKPublicKey($0) }
+            let hasMatch = tokenP2PKPubkeys.contains { P2PKKeyStore.shared.isKnownP2PKPublicKey($0) }
             self.tokenLockedToKnownKey = tokenP2PKPubkeys.isEmpty || hasMatch
             if !self.tokenLockedToKnownKey {
                 errorMessage = "This ecash is locked to a key you don't hold. Ask the sender to lock it to your key instead."

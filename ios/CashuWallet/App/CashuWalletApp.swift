@@ -79,9 +79,11 @@ struct CashuWalletApp: App {
         if AppRuntime.current.test.shouldResetWallet {
             SettingsStore.shared.appLockEnabled = false
             SettingsStore.shared.hideBalances = false
-            SettingsStore.shared.amountDisplayPrimary = AmountDisplayPrimary.sats.rawValue
+            SettingsStore.shared.amountDisplayPrimary = .sats
         }
         #endif
+        // Finishes a key removal that the last run did not get to complete.
+        _ = P2PKKeyStore.shared
         _walletManager = StateObject(wrappedValue: WalletManager())
         _navigationManager = StateObject(wrappedValue: NavigationManager())
         _appLockManager = StateObject(wrappedValue: AppLockManager.shared)

@@ -67,10 +67,11 @@ final class WalletScopedRegistryTests: XCTestCase {
         SettingsStore.shared.nwcConnectionUri = "before"
         manager.walletStore.saveMints([Stores.mint])
         manager.walletStore.activeMintURL = Stores.mint.url
+        P2PKKeyStore.shared.reloadWalletScopedData()
         SettingsManager.shared.reloadWalletScopedData()
         NPCService.shared.reloadWalletScopedData()
         NWCManager.shared.reloadWalletScopedData()
-        XCTAssertEqual(SettingsManager.shared.p2pkKeys, [Stores.key])
+        XCTAssertEqual(P2PKKeyStore.shared.p2pkKeys, [Stores.key])
         XCTAssertEqual(Set(stores.values(walletScoped).keys), Set(walletScoped))
         XCTAssertEqual(Set(stores.values(deviceScoped).keys), Set(deviceScoped.filter(Stores.isReadable)))
     }
@@ -123,7 +124,7 @@ final class WalletScopedRegistryTests: XCTestCase {
         let after = stores.values(recorded)
         XCTAssertEqual(recorded.filter { $0 != database && after[$0] != before[$0] }, [])
         XCTAssertNotNil(after[database])
-        XCTAssertEqual(SettingsManager.shared.p2pkKeys, [Stores.key])
+        XCTAssertEqual(P2PKKeyStore.shared.p2pkKeys, [Stores.key])
         XCTAssertEqual(NPCService.shared.selectedMintUrl, Stores.mint.url)
         XCTAssertEqual(NWCManager.shared.selectedMintUrl, Stores.mint.url)
         XCTAssertEqual(NWCManager.shared.connectionUri, "before")

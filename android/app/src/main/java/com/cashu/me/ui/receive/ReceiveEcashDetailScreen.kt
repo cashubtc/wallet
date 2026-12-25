@@ -50,8 +50,10 @@ import kotlin.time.TimeSource
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.Wallet.WalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.ui.components.inertWhileLeaving
@@ -89,6 +91,7 @@ import com.cashu.me.ui.testing.UiTestTags
 fun ReceiveEcashDetailScreen(
     walletManager: WalletManager,
     settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     priceService: PriceService,
     payload: String,
     onDone: () -> Unit,
@@ -112,6 +115,7 @@ fun ReceiveEcashDetailScreen(
     var isLoadingFee by remember(payload) { mutableStateOf(true) }
     var feeAttempt by remember(payload) { mutableStateOf(0) }
     var status by remember(payload) { mutableStateOf<TokenClaimStatus?>(null) }
+    var isSavingForLater by remember(payload) { mutableStateOf(false) }
     val mintTrust = remember(parsed, walletState.mints) { receiveMintTrust(parsed, walletState.mints) }
 
     // Fee preview + P2PK lock check land async; the fee row shows the
@@ -124,7 +128,7 @@ fun ReceiveEcashDetailScreen(
             token = ok.token,
             info = ok.info,
             walletManager = walletManager,
-            settingsManager = settingsManager,
+            p2pkKeyStore = p2pkKeyStore,
         )
         // A retry shows "Retrying…" for at least this long, so one that fails at
         // once (offline) reads as a check rather than a flicker, as on iOS. The
@@ -142,10 +146,27 @@ fun ReceiveEcashDetailScreen(
     BackHandler(enabled = status == TokenClaimStatus.Claiming) {}
 
     fun claim(target: TokenReview) {
-        if (status != null || isLoadingFee || !target.canClaim) return
+        if (status != null || isSavingForLater || isLoadingFee || !target.canClaim) return
         status = TokenClaimStatus.Claiming
         scope.launch {
             status = claimToken(target, walletManager, claimPendingReceiveToken)
+        }
+    }
+
+    /** Closes once the token is on disk: this page may hold the only copy. */
+    fun saveForLater(token: PendingReceiveToken) {
+        if (status != null || isSavingForLater) return
+        isSavingForLater = true
+        scope.launch {
+            val saved = runCatching { walletManager.savePendingReceiveToken(token) }
+            isSavingForLater = false
+            if (saved.isSuccess) onDone() else status = TokenClaimStatus.Failed(
+                message = WalletMessage("Couldn't save this ecash for later. Try again, or receive it now."),
+                amount = token.amount,
+                fee = 0,
+                unit = token.unit,
+                mint = token.mintUrl,
+            )
         }
     }
 
@@ -215,10 +236,8 @@ fun ReceiveEcashDetailScreen(
                             } else {
                                 val alreadyPending = walletManager.state.value.pendingReceiveTokens
                                     .any { pending -> pending.token == parsed.token }
-                                if (!alreadyPending) {
-                                    walletManager.savePendingReceiveToken(pendingReceiveTokenFrom(parsed.token, parsed.info))
-                                }
-                                onDone()
+                                if (alreadyPending && !isSavingForLater) onDone()
+                                else saveForLater(pendingReceiveTokenFrom(parsed.token, parsed.info))
                             }
                         },
                     )

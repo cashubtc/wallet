@@ -252,12 +252,15 @@ final class PersistentStoreScanner {
         return found
     }
 
-    /// The nearest function above that takes `name`.
+    /// The nearest function or initializer above that takes `name`. A property
+    /// wrapper is initialized without its `wrappedValue`, by its attribute.
     private func parameter(_ name: String, in file: Source, before offset: Int) -> Parameter? {
-        Self.matches(#"\bfunc\s+(\w+)\s*(?:<[^>]*>)?\("#, in: file)
+        Self.matches(#"\b(?:func\s+(\w+)|init)\s*(?:<[^>]*>)?\("#, in: file)
             .filter { $0.range.lowerBound < offset }
             .compactMap { match -> Parameter? in
+                guard let function = match.groups[0] ?? initializedType(at: match.range.lowerBound, in: file) else { return nil }
                 let parameters = Self.arguments(in: file.units, from: match.range.upperBound)
+                    .filter { match.groups[0] != nil || Self.label(of: $0) != "wrappedValue" }
                 for (index, parameter) in parameters.enumerated() {
                     guard let names = Self.firstGroups(#"^(?:(\w+)\s+)?(\w+)\s*:"#, parameter), names[1] == name else { continue }
                     let label = names[0] ?? name
@@ -267,7 +270,7 @@ final class PersistentStoreScanner {
                         label: label == "_" ? nil : label,
                         index: index,
                         defaultValue: Self.firstGroups(#"\s=\s*([\s\S]+)$"#, parameter)?[0],
-                        function: match.groups[0]!,
+                        function: function,
                         file: file,
                         isPrivate: String(decoding: line.reversed(), as: UTF16.self).contains("private")
                     )
@@ -275,6 +278,13 @@ final class PersistentStoreScanner {
                 return nil
             }
             .last
+    }
+
+    /// The type whose initializer is declared at `offset`.
+    private func initializedType(at offset: Int, in file: Source) -> String? {
+        Self.matches(#"\b(?:struct|class|actor|enum)\s+(\w+)[^{};]*\{"#, in: file)
+            .last { $0.range.upperBound <= offset && Self.closing(file.units, from: $0.range.upperBound) >= offset }?
+            .groups[0]
     }
 
     // MARK: - Declarations

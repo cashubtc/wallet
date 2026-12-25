@@ -215,7 +215,7 @@ final class TokenServiceTests: XCTestCase {
 }
 
 @MainActor
-final class SettingsManagerP2PKStorageTests: XCTestCase {
+final class P2PKKeyStoreStorageTests: XCTestCase {
     private let privateKeyHex = String(repeating: "0", count: 63) + "1"
     private let publicKeyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 
@@ -224,7 +224,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
         secureStorage.failSaves = true
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -241,7 +241,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storage = InMemoryStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -258,11 +258,41 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         XCTAssertTrue(manager.isKnownP2PKPublicKey(publicKeyHex))
     }
 
+    /// A public key that a screen can show must be able to claim what is locked to it.
+    func testAKeyIsPublishedOnlyOnceItsSecretAndItsMetadataAreSaved() throws {
+        let settingsStore = SettingsStore(storage: InMemoryStorage())
+        let secureStorage = P2PKTestSecureStorage()
+        let manager = P2PKKeyStore(settingsStore: settingsStore, secureStorage: secureStorage)
+        var published: [[P2PKKey]] = []
+        let observation = manager.$p2pkKeys.dropFirst().sink { keys in
+            published.append(keys)
+            for key in keys {
+                XCTAssertEqual(secureStorage.secrets[self.secureStorageKey(for: key.id)], key.privateKey)
+                XCTAssertTrue(settingsStore.p2pkKeys.contains { $0.id == key.id })
+            }
+        }
+
+        try manager.importP2PKNsec(nsecForPrivateKeyOne())
+        try manager.generateP2PKKey()
+
+        XCTAssertEqual(published.map(\.count), [1, 2])
+        observation.cancel()
+    }
+
+    func testAPrintedKeyDoesNotShowItsSecret() throws {
+        let key = P2PKKey(publicKey: publicKeyHex, privateKey: privateKeyHex, used: false, usedCount: 0)
+        var dumped = ""
+        dump([key], to: &dumped)
+        for text in ["\(key)", String(reflecting: key), "\([key])", dumped] {
+            XCTAssertFalse(text.contains(privateKeyHex), text)
+        }
+    }
+
     func testMetadataWriteFailureRollsBackNewSecureSecretAndPublishedState() throws {
         let storage = P2PKFailingStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -293,7 +323,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storageKey = secureStorageKey(for: id)
         try secureStorage.saveSecret(privateKeyHex, forKey: storageKey)
         secureStorage.failLoads = true
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -317,7 +347,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let secureStorage = P2PKTestSecureStorage()
         secureStorage.failSaves = true
 
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -343,7 +373,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
 
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -364,7 +394,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
                 usedCount: 0
             )
         ])
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: P2PKTestSecureStorage()
         )
@@ -388,7 +418,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
             )
         ])
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -409,7 +439,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storage = P2PKFailingStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -436,7 +466,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storage = P2PKFailingStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -466,7 +496,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storage = P2PKFailingStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -487,7 +517,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         XCTAssertNil(secureStorage.secrets[secureRemovalFallbackKey(for: key.id)])
         XCTAssertTrue(settingsStore.p2pkPendingDeletionIDs.isEmpty)
 
-        let reloaded = SettingsManager(
+        let reloaded = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -513,7 +543,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let secureStorage = P2PKTestSecureStorage()
         try secureStorage.saveSecret(privateKeyHex, forKey: secureRemovalFallbackKey(for: id))
 
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -533,7 +563,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let secureStorage = P2PKTestSecureStorage()
         try secureStorage.saveSecret(privateKeyHex, forKey: secureRemovalFallbackKey(for: id))
 
-        _ = SettingsManager(
+        _ = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )

@@ -14,6 +14,7 @@ import com.cashu.me.Core.Navigation.NavigationManager
 import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.NwcManager
+import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
 import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
 import com.cashu.me.Core.Platform.WalletDatabasePathManager
@@ -34,7 +35,8 @@ class AppContainer(
     val walletStore = dependencies.walletStore(appContext)
     val cashuRequestStore = CashuRequestStore(walletStore)
     val settingsStore = dependencies.settingsStore(appContext)
-    val settingsManager = SettingsManager(settingsStore, secureStorage)
+    val settingsManager = SettingsManager(settingsStore)
+    val p2pkKeyStore = P2PKKeyStore(settingsStore, secureStorage)
     val appLockManager = dependencies.appLockManager(appContext, settingsManager)
     val sentryService = SentryService(appContext, settingsStore)
     val nostrService = NostrService(secureStorage, settingsStore)
@@ -60,6 +62,7 @@ class AppContainer(
         walletStore = walletStore,
         cashuRequestStore = cashuRequestStore,
         settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         nostrService = nostrService,
         npcService = npcService,
         nwcManager = nwcManager,
@@ -117,7 +120,7 @@ class AppContainer(
         // Seed-derived primary P2PK key (iOS primaryP2PKPublicKey/PrivateKeyHex):
         // included in the signing set so ecash locked to the wallet's own key
         // (e.g. NPC locked quotes, locked receive requests) is redeemable.
-        settingsManager.primaryP2PKKeyProvider = provider@{
+        p2pkKeyStore.primaryP2PKKeyProvider = provider@{
             val privateKeyHex = nostrService.seedDerivedPrivateKeyHex() ?: return@provider null
             val publicKeyHex = nostrService.seedDerivedPublicKeyHex()
                 .takeIf { it.length == 64 } ?: return@provider null

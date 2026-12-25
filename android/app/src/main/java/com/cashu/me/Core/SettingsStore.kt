@@ -1,10 +1,16 @@
 package com.cashu.me.Core
 
 import android.content.Context
+import kotlin.reflect.KProperty
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.booleanOrNull
@@ -16,8 +22,97 @@ import kotlinx.serialization.json.longOrNull
 import com.cashu.me.Core.Protocols.StorageKeys
 import com.cashu.me.Models.P2PKKeyInfo
 
+/**
+ * The settings that are published, each declared here once: the key it is stored
+ * under, its type, and its value when nothing is stored.
+ */
+@Serializable
+data class SettingsState(
+    @SerialName(StorageKeys.settingsUseBitcoinSymbol)
+    val useBitcoinSymbol: Boolean = true,
+    @SerialName(StorageKeys.settingsShowFiatBalance)
+    val showFiatBalance: Boolean = false,
+    @SerialName(StorageKeys.settingsBitcoinPriceCurrency)
+    val bitcoinPriceCurrency: String = "USD",
+    @SerialName(StorageKeys.settingsCheckPendingOnStartup)
+    val checkPendingOnStartup: Boolean = true,
+    @SerialName(StorageKeys.settingsCheckSentTokens)
+    val checkSentTokens: Boolean = true,
+    @SerialName(StorageKeys.settingsUseWebsockets)
+    val useWebsockets: Boolean = true,
+    @SerialName(StorageKeys.settingsEnablePaymentRequests)
+    val enablePaymentRequests: Boolean = true,
+    @SerialName(StorageKeys.settingsReceivePaymentRequestsAutomatically)
+    val receivePaymentRequestsAutomatically: Boolean = true,
+    @SerialName(StorageKeys.settingsShowP2PKButtonInDrawer)
+    val showP2PKButtonInDrawer: Boolean = false,
+    @SerialName(StorageKeys.settingsAmountDisplayPrimary)
+    @Serializable(with = StoredAmountDisplayPrimary::class)
+    val amountDisplayPrimary: String = "fiat",
+    @SerialName(StorageKeys.settingsHomeBalancePrimary)
+    @Serializable(with = StoredAmountDisplayPrimary::class)
+    val homeBalancePrimary: String = "sats",
+    @SerialName(StorageKeys.settingsHomeBalanceUnit)
+    val homeBalanceUnit: String = "sat",
+    /**
+     * Private mode for the home balance and the History list. A device
+     * preference like [homeBalancePrimary], so it is not wallet-scoped.
+     */
+    @SerialName(StorageKeys.settingsHideBalances)
+    val hideBalances: Boolean = false,
+    @SerialName(StorageKeys.settingsSentryEnabled)
+    val sentryEnabled: Boolean = false,
+    @SerialName(StorageKeys.settingsAppLockEnabled)
+    val appLockEnabled: Boolean = false,
+    @SerialName(StorageKeys.settingsCheckIncomingInvoices)
+    val checkIncomingInvoices: Boolean = true,
+    @SerialName(StorageKeys.settingsPeriodicallyCheckIncomingInvoices)
+    val periodicallyCheckIncomingInvoices: Boolean = true,
+    @SerialName(StorageKeys.settingsNostrSignerType)
+    val nostrSignerType: String = "SEED",
+    /**
+     * The configured relay list. Defaults are seeded only when the key has never
+     * been written — an explicitly emptied list persists as `[]` and stays empty,
+     * so removing your last relay actually sticks. Every consumer already reports
+     * "no relays configured" rather than failing silently.
+     */
+    @SerialName(StorageKeys.settingsNostrRelays)
+    @Serializable(with = StoredNostrRelays::class)
+    val nostrRelays: List<String> = SettingsStore.defaultNostrRelays,
+    @SerialName(StorageKeys.settingsNostrMintBackupEnabled)
+    val nostrMintBackupEnabled: Boolean = true,
+)
+
+/** An order that is not known reads as fiat first. */
+private object StoredAmountDisplayPrimary : KSerializer<String> {
+    override val descriptor = PrimitiveSerialDescriptor("AmountDisplayPrimary", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
+    override fun deserialize(decoder: Decoder) = AmountDisplayPrimary.fromRaw(decoder.decodeString()).rawValue
+}
+
+/** The list as JSON text. A text that cannot be read counts as nothing stored. */
+private object StoredNostrRelays : KSerializer<List<String>> {
+    private val list = ListSerializer(String.serializer())
+    override val descriptor = PrimitiveSerialDescriptor("NostrRelays", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: List<String>) =
+        encoder.encodeString(Json.encodeToString(list, value))
+    override fun deserialize(decoder: Decoder): List<String> {
+        val stored = decoder.decodeString()
+        return runCatching { Json.decodeFromString(list, stored) }.getOrDefault(SettingsStore.defaultNostrRelays)
+    }
+}
+
+/** A value that is stored but not in [SettingsState]. */
+private class Pref<T>(private val read: () -> T, private val write: (T) -> Unit) {
+    operator fun getValue(store: Any?, property: KProperty<*>): T = read()
+    operator fun setValue(store: Any?, property: KProperty<*>, value: T) = write(value)
+}
+
 interface NostrSignerSettings {
     var nostrSignerType: String
+
+    /** Returns once the signer is on disk, and throws when that fails. Not for the main thread. */
+    fun commitNostrSignerType(value: String) { nostrSignerType = value }
 }
 
 class SettingsStore(
@@ -31,12 +126,16 @@ class SettingsStore(
             "wss://relay.primal.net",
         )
 
+        /** What a screen shows of the device keys. The keys themselves are secrets. */
+        internal val p2pkDataKeys = setOf(
+            StorageKeys.settingsP2PKKeys,
+            StorageKeys.settingsP2PKPendingDeletionIds,
+        )
+
         /** Reset with the wallet. Every other key here is device-scoped. */
         internal val walletScopedKeys = setOf(
             StorageKeys.settingsEnablePaymentRequests,
             StorageKeys.settingsReceivePaymentRequestsAutomatically,
-            StorageKeys.settingsP2PKKeys,
-            StorageKeys.settingsP2PKPendingDeletionIds,
             StorageKeys.settingsNostrSignerType,
             StorageKeys.settingsNostrMintBackupEnabled,
             StorageKeys.cashuRequestsProcessedNip17Ids,
@@ -46,7 +145,7 @@ class SettingsStore(
             StorageKeys.nwcBudgetSats,
             StorageKeys.onboardingCompleted,
             StorageKeys.walletRestoreIncomplete,
-        )
+        ) + p2pkDataKeys
     }
 
     private val store = DataStorePreferenceStore(context.applicationContext, storeName)
@@ -54,139 +153,45 @@ class SettingsStore(
 
     internal fun <T> withReadSnapshot(block: () -> T): T = store.withReadSnapshot(block)
 
-    var useBitcoinSymbol: Boolean
-        get() = store.boolean(StorageKeys.settingsUseBitcoinSymbol, true)
-        set(value) = store.putBoolean(StorageKeys.settingsUseBitcoinSymbol, value)
+    internal suspend fun awaitSaved() = store.awaitSaved()
 
-    override var showFiatBalance: Boolean
-        get() = store.boolean(StorageKeys.settingsShowFiatBalance, false)
-        set(value) = store.putBoolean(StorageKeys.settingsShowFiatBalance, value)
+    /** The published settings as they are stored now. */
+    internal val settings: SettingsState get() = store.decode(SettingsState.serializer())
 
-    override var bitcoinPriceCurrency: String
-        get() = store.string(StorageKeys.settingsBitcoinPriceCurrency) ?: "USD"
-        set(value) = store.putString(StorageKeys.settingsBitcoinPriceCurrency, value)
+    /** Changes the settings as they are stored now, and writes the ones that [change] makes different. */
+    @Synchronized
+    internal fun update(change: SettingsState.() -> SettingsState): SettingsState {
+        val stored = settings
+        store.putChanges(SettingsState.serializer(), stored, stored.change())
+        return settings
+    }
 
-    val checkPendingOnStartup: Boolean
-        get() = store.boolean(StorageKeys.settingsCheckPendingOnStartup, true)
-
-    var checkSentTokens: Boolean
-        get() = store.boolean(StorageKeys.settingsCheckSentTokens, true)
-        set(value) = store.putBoolean(StorageKeys.settingsCheckSentTokens, value)
-
-    var useWebsockets: Boolean
-        get() = store.boolean(StorageKeys.settingsUseWebsockets, true)
-        set(value) = store.putBoolean(StorageKeys.settingsUseWebsockets, value)
-
-    var enablePaymentRequests: Boolean
-        get() = store.boolean(StorageKeys.settingsEnablePaymentRequests, true)
-        set(value) = store.putBoolean(StorageKeys.settingsEnablePaymentRequests, value)
-
-    var receivePaymentRequestsAutomatically: Boolean
-        get() = store.boolean(StorageKeys.settingsReceivePaymentRequestsAutomatically, true)
-        set(value) = store.putBoolean(StorageKeys.settingsReceivePaymentRequestsAutomatically, value)
-
-    var showP2PKButtonInDrawer: Boolean
-        get() = store.boolean(StorageKeys.settingsShowP2PKButtonInDrawer, false)
-        set(value) = store.putBoolean(StorageKeys.settingsShowP2PKButtonInDrawer, value)
-
-    var amountDisplayPrimary: String
-        get() = store.string(StorageKeys.settingsAmountDisplayPrimary) ?: "fiat"
-        set(value) = store.putString(StorageKeys.settingsAmountDisplayPrimary, value)
-
-    var homeBalancePrimary: String
-        get() = store.string(StorageKeys.settingsHomeBalancePrimary) ?: "sats"
-        set(value) = store.putString(StorageKeys.settingsHomeBalancePrimary, value)
-
-    var homeBalanceUnit: String
-        get() = store.string(StorageKeys.settingsHomeBalanceUnit) ?: "sat"
-        set(value) = store.putString(StorageKeys.settingsHomeBalanceUnit, value)
-
-    /**
-     * Private mode for the home balance and the History list. A device
-     * preference like [homeBalancePrimary], so it is not wallet-scoped.
-     */
-    var hideBalances: Boolean
-        get() = store.boolean(StorageKeys.settingsHideBalances, false)
-        set(value) = store.putBoolean(StorageKeys.settingsHideBalances, value)
-
-    var sentryEnabled: Boolean
-        get() = store.boolean(StorageKeys.settingsSentryEnabled, false)
-        set(value) = store.putBoolean(StorageKeys.settingsSentryEnabled, value)
-
-    var appLockEnabled: Boolean
-        get() = store.boolean(StorageKeys.settingsAppLockEnabled, false)
-        set(value) = store.putBoolean(StorageKeys.settingsAppLockEnabled, value)
-
-    var onboardingCompleted: Boolean
-        get() = store.boolean(StorageKeys.onboardingCompleted, false)
-        set(value) = store.putBoolean(StorageKeys.onboardingCompleted, value)
-
-    var walletRestoreIncomplete: Boolean
-        get() = store.boolean(StorageKeys.walletRestoreIncomplete, false)
-        set(value) = store.putBoolean(StorageKeys.walletRestoreIncomplete, value)
-
-    val hasOnboardingCompletionMarker: Boolean
-        get() = StorageKeys.onboardingCompleted in store.keys()
-
-    var checkIncomingInvoices: Boolean
-        get() = store.boolean(StorageKeys.settingsCheckIncomingInvoices, true)
-        set(value) = store.putBoolean(StorageKeys.settingsCheckIncomingInvoices, value)
-
-    var periodicallyCheckIncomingInvoices: Boolean
-        get() = store.boolean(StorageKeys.settingsPeriodicallyCheckIncomingInvoices, true)
-        set(value) = store.putBoolean(StorageKeys.settingsPeriodicallyCheckIncomingInvoices, value)
-
+    /** Written also when it is the default: a replaced wallet starts with the signer from its seed. */
     override var nostrSignerType: String
-        get() = store.string(StorageKeys.settingsNostrSignerType) ?: "SEED"
+        get() = settings.nostrSignerType
         set(value) = store.putString(StorageKeys.settingsNostrSignerType, value)
 
-    /**
-     * The configured relay list. Defaults are seeded only when the key has never
-     * been written — an explicitly emptied list persists as `[]` and stays empty,
-     * so removing your last relay actually sticks. Every consumer already reports
-     * "no relays configured" rather than failing silently.
-     */
-    var nostrRelays: List<String>
-        get() {
-            val raw = store.string(StorageKeys.settingsNostrRelays) ?: return defaultNostrRelays
-            return runCatching {
-                json.decodeFromString(ListSerializer(String.serializer()), raw)
-            }.getOrDefault(defaultNostrRelays)
-        }
-        set(value) = saveList(StorageKeys.settingsNostrRelays, String.serializer(), value)
+    override fun commitNostrSignerType(value: String) =
+        store.commit { putString(StorageKeys.settingsNostrSignerType, value) }
 
-    var nostrMintBackupEnabled: Boolean
-        get() = store.boolean(StorageKeys.settingsNostrMintBackupEnabled, true)
-        set(value) = store.putBoolean(StorageKeys.settingsNostrMintBackupEnabled, value)
+    override val showFiatBalance: Boolean get() = settings.showFiatBalance
+    override val bitcoinPriceCurrency: String get() = settings.bitcoinPriceCurrency
 
-    var nostrMintBackupLastBackupDate: Long?
-        get() = store.long(StorageKeys.walletNostrMintBackupLastBackupDate, Long.MIN_VALUE)
-            .takeIf { it != Long.MIN_VALUE }
-        set(value) = if (value == null) {
-            store.remove(StorageKeys.walletNostrMintBackupLastBackupDate)
-        } else {
-            store.putLong(StorageKeys.walletNostrMintBackupLastBackupDate, value)
-        }
+    var onboardingCompleted by booleanPref(StorageKeys.onboardingCompleted) { false }
+    val hasOnboardingCompletionMarker: Boolean get() = StorageKeys.onboardingCompleted in store.keys()
+    var walletRestoreIncomplete by booleanPref(StorageKeys.walletRestoreIncomplete) { false }
 
-    var nwcEnabled: Boolean
-        get() = store.boolean(StorageKeys.nwcEnabled, false)
-        set(value) = store.putBoolean(StorageKeys.nwcEnabled, value)
+    var nostrMintBackupLastBackupDate by optionalLongPref(StorageKeys.walletNostrMintBackupLastBackupDate)
 
-    var nwcSelectedMint: String?
-        get() = store.string(StorageKeys.nwcSelectedMint)
-        set(value) = store.putString(StorageKeys.nwcSelectedMint, value)
-
-    var nwcBudgetSats: Long?
-        get() = store.long(StorageKeys.nwcBudgetSats, Long.MIN_VALUE)
-            .takeIf { it != Long.MIN_VALUE }
-        set(value) = if (value == null) {
-            store.putLong(StorageKeys.nwcBudgetSats, Long.MIN_VALUE)
-        } else {
-            store.putLong(StorageKeys.nwcBudgetSats, value)
-        }
+    var nwcEnabled by booleanPref(StorageKeys.nwcEnabled) { false }
+    var nwcSelectedMint by stringPref(StorageKeys.nwcSelectedMint) { null }
+    var nwcBudgetSats by optionalLongPref(StorageKeys.nwcBudgetSats, storesNull = true)
 
     val p2pkKeys: List<P2PKKeyInfo>
         get() = loadList(StorageKeys.settingsP2PKKeys, P2PKKeyInfo.serializer())
+
+    // What is stored of the device keys has to be on disk before anything else
+    // happens to a key, so these writes wait for that.
 
     internal fun saveP2PKKeys(
         keys: List<P2PKKeyInfo>,
@@ -210,11 +215,13 @@ class SettingsStore(
         get() = loadList(StorageKeys.settingsP2PKPendingDeletionIds, String.serializer()).toSet()
         set(value) {
             if (value.isEmpty()) {
-                store.remove(StorageKeys.settingsP2PKPendingDeletionIds)
+                store.commit { remove(StorageKeys.settingsP2PKPendingDeletionIds) }
             } else {
                 saveList(StorageKeys.settingsP2PKPendingDeletionIds, String.serializer(), value.sorted())
             }
         }
+
+    internal fun clearP2PKData() = store.commit { p2pkDataKeys.forEach(::remove) }
 
     internal fun loadP2PKKeysWithLegacySecrets(): List<LegacyP2PKKeyRecord> =
         LegacySettingsSecretParser.p2pkKeys(store.string(StorageKeys.settingsP2PKKeys))
@@ -239,17 +246,12 @@ class SettingsStore(
         store.removePrefix(listOf(StorageKeys.nwcDataPrefix))
     }
 
-    fun resetNostrRelaysToDefault() {
-        nostrRelays = defaultNostrRelays
-    }
-
-    override var priceEnabled: Boolean
-        get() = store.boolean(StorageKeys.priceEnabled, showFiatBalance)
-        set(value) = store.putBoolean(StorageKeys.priceEnabled, value)
-
+    // Until they are written, the price follows the fiat settings.
+    override var priceEnabled by booleanPref(StorageKeys.priceEnabled) { showFiatBalance }
     override var priceCurrencyCode: String
-        get() = store.string(StorageKeys.priceCurrencyCode) ?: bitcoinPriceCurrency
-        set(value) = store.putString(StorageKeys.priceCurrencyCode, value.uppercase())
+        get() = storedPriceCurrency ?: bitcoinPriceCurrency
+        set(value) { storedPriceCurrency = value.uppercase() }
+    private var storedPriceCurrency by stringPref(StorageKeys.priceCurrencyCode) { null }
 
     override fun cachedPrice(currency: String): Double? {
         val normalized = currency.uppercase()
@@ -290,14 +292,25 @@ class SettingsStore(
         store.putLong(StorageKeys.priceCachedBTCDate(normalized), epochMillis)
     }
 
+    private fun booleanPref(key: String, default: () -> Boolean) =
+        Pref({ store.boolean(key, default()) }, { store.putBoolean(key, it) })
+
+    private fun stringPref(key: String, default: () -> String?) =
+        Pref({ store.string(key) ?: default() }, { store.putString(key, it) })
+
+    /** With [storesNull], null is stored as [Long.MIN_VALUE] and does not remove the key. */
+    private fun optionalLongPref(key: String, storesNull: Boolean = false) = Pref<Long?>(
+        { store.long(key, Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE } },
+        { if (it == null && !storesNull) store.remove(key) else store.putLong(key, it ?: Long.MIN_VALUE) },
+    )
+
     private fun <T> loadList(key: String, serializer: KSerializer<T>): List<T> {
         val raw = store.string(key) ?: return emptyList()
         return runCatching { json.decodeFromString(ListSerializer(serializer), raw) }.getOrDefault(emptyList())
     }
 
-    private fun <T> saveList(key: String, serializer: KSerializer<T>, values: List<T>) {
-        store.putString(key, json.encodeToString(ListSerializer(serializer), values))
-    }
+    private fun <T> saveList(key: String, serializer: KSerializer<T>, values: List<T>) =
+        store.commit { putString(key, json.encodeToString(ListSerializer(serializer), values)) }
 }
 
 @Serializable
@@ -309,7 +322,10 @@ private data class P2PKSettingsRecord(
     val used: Boolean,
     val usedCount: Int,
     val privateKey: String? = null,
-)
+) {
+    /** Leaves the private key out of logs and crash reports. */
+    override fun toString(): String = "P2PKSettingsRecord(id=$id, publicKey=$publicKey)"
+}
 
 internal data class LegacyP2PKKeyRecord(
     val metadata: P2PKKeyInfo,
@@ -317,6 +333,9 @@ internal data class LegacyP2PKKeyRecord(
     val shouldRewriteMetadata: Boolean,
 ) {
     val hasLegacySecret: Boolean get() = privateKey.isNotBlank()
+
+    /** Leaves the private key out of logs and crash reports. */
+    override fun toString(): String = "LegacyP2PKKeyRecord(metadata=$metadata)"
 }
 
 internal object LegacySettingsSecretParser {

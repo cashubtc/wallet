@@ -81,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayPrimary
+import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.WalletManager
@@ -189,6 +190,7 @@ internal fun validateP2PKRecipientKey(raw: String): P2PKRecipientKeyValidation {
 fun SendEcashScreen(
     walletManager: WalletManager,
     settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     priceService: com.cashu.me.Core.PriceService,
     onClose: () -> Unit,
     onScanP2pk: (SendEcashDraft) -> Unit = {},
@@ -227,7 +229,7 @@ fun SendEcashScreen(
     LaunchedEffect(flow.mintUrl, effectiveUnit) { flow.loadUnitBalance() }
 
     val lockKey = flow.lockKey
-    val primaryP2pkPublicKey = settingsManager.primaryP2PKKeyInfo()?.publicKey
+    val primaryP2pkPublicKey = p2pkKeyStore.primaryP2PKKeyInfo()?.publicKey
     val p2pkRecipientIsPrimaryKey = lockKey?.let { recipient ->
         isPrimaryP2pkRecipient(
             recipient = recipient,
@@ -602,6 +604,7 @@ internal fun p2pkScannerQuickActionSpecs(
 @Composable
 internal fun rememberP2pkScannerQuickActions(
     settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     onSelectKey: (String) -> Unit,
 ): List<ScannerQuickAction> {
     val settings by settingsManager.state.collectAsState()
@@ -612,7 +615,7 @@ internal fun rememberP2pkScannerQuickActions(
         context.getSystemService(ClipboardManager::class.java)
     }
     val haptics = rememberWalletHaptics()
-    val primaryPublicKey = settingsManager.primaryP2PKKeyInfo()?.publicKey
+    val primaryPublicKey = p2pkKeyStore.primaryP2PKKeyInfo()?.publicKey
     var clipboardHasText by remember(systemClipboard) {
         mutableStateOf(hasClipboardTextWithoutReading(systemClipboard))
     }
