@@ -35,6 +35,7 @@ import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.settings.P2PKKeyDisplay
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.fadeThrough
+import com.cashu.me.ui.components.statusSlotShowsAmount
 
 /**
  * Shared review/claim core for ecash tokens — one implementation behind both
@@ -424,7 +425,7 @@ internal fun TokenClaimTerminal(
         successAmount = rowData?.let { formattedClaimAmount(it.amount, it.unit) },
         title = when (status) {
             TokenClaimStatus.Claiming -> "Claiming…"
-            is TokenClaimStatus.Claimed -> "Payment Received!"
+            is TokenClaimStatus.Claimed -> "Payment received"
             is TokenClaimStatus.Failed -> "Couldn't Receive"
         },
         detail = (status as? TokenClaimStatus.Failed)?.message?.text,
@@ -445,7 +446,9 @@ internal fun TokenClaimTerminal(
         rows = rowData?.let { data ->
             {
                 fun formatted(value: Long) = formattedClaimAmount(value, data.unit)
-                if (phase != PaymentStatusPhase.Success) {
+                // While claiming and once claimed the amount sits under the
+                // title; a failure lists it here.
+                if (!statusSlotShowsAmount(phase)) {
                     InspectorRow(label = "Amount", value = formatted(data.amount))
                 }
                 if (data.fee > 0L) {

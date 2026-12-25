@@ -7,6 +7,20 @@ extension EnvironmentValues {
     @Entry var inDetailRowGroup = false
 }
 
+/// The type of a detail row.
+enum PaymentDetailLayout {
+    case flow
+    // The status screen's rows, in the body style of its message. A review
+    // whose rows the status screen takes over in place (Transfer) uses it too.
+    case status
+
+    fileprivate var font: Font { self == .status ? .body : .footnote }
+    // A body line and 11 pt of padding make a 44 pt row.
+    fileprivate var groupedVerticalPadding: CGFloat {
+        self == .status ? 11 : PaymentDetailMetrics.verticalPadding
+    }
+}
+
 enum PaymentDetailMetrics {
     /// The widest the box of rows, and the notes under it, run: iPad and
     /// landscape. On a phone the box spans the screen's content width.
@@ -36,8 +50,8 @@ extension View {
     /// Shared receipt typography and spacing. In the box every row has the
     /// same padding and a native touch height; outside it only a row that
     /// can be tapped keeps the touch height.
-    func paymentDetailRow(isInteractive: Bool = false) -> some View {
-        modifier(PaymentDetailRowModifier(isInteractive: isInteractive))
+    func paymentDetailRow(layout: PaymentDetailLayout = .flow, isInteractive: Bool = false) -> some View {
+        modifier(PaymentDetailRowModifier(layout: layout, isInteractive: isInteractive))
     }
 
     /// The detail rows' column: the box's width and centring, with the text
@@ -52,13 +66,14 @@ extension View {
 }
 
 private struct PaymentDetailRowModifier: ViewModifier {
+    let layout: PaymentDetailLayout
     let isInteractive: Bool
     @Environment(\.inDetailRowGroup) private var inGroup
 
     func body(content: Content) -> some View {
         content
-            .font(.footnote)
-            .padding(.vertical, inGroup ? PaymentDetailMetrics.verticalPadding : PaymentDetailMetrics.looseVerticalPadding)
+            .font(layout.font)
+            .padding(.vertical, inGroup ? layout.groupedVerticalPadding : PaymentDetailMetrics.looseVerticalPadding)
             .frame(minHeight: inGroup || isInteractive ? PaymentDetailMetrics.minimumTouchHeight : nil)
             .padding(.horizontal, PaymentDetailMetrics.horizontalPadding)
             .frame(maxWidth: inGroup ? .infinity : PaymentDetailMetrics.looseMaxWidth)
@@ -228,6 +243,7 @@ struct PaymentDetailTextRow: View {
     /// unseen, under the status screen's mini spinner, so the row holds still
     /// and the new value replaces it in place.
     var isPending = false
+    var layout: PaymentDetailLayout = .flow
 
     var body: some View {
         PaymentDetailPair(label: label) {
@@ -242,7 +258,7 @@ struct PaymentDetailTextRow: View {
                     }
                 }
         }
-        .paymentDetailRow()
+        .paymentDetailRow(layout: layout)
         .accessibilityElement(children: .combine)
     }
 }

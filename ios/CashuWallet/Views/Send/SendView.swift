@@ -2560,7 +2560,7 @@ struct UnifiedSendView: View {
             phase: phase,
             // An async-accepted (NUT-05) melt — typical for on-chain — isn't settled
             // yet: the mint took the payment and pays out in the background.
-            successTitle: meltSettlementPending ? "Payment Processing" : "Payment Sent!",
+            successTitle: meltSettlementPending ? "Payment Processing" : "Payment Sent",
             settlementPending: meltSettlementPending,
             awaitingMint: errorAwaitsMint,
             fundsReturned: errorFundsReturned,

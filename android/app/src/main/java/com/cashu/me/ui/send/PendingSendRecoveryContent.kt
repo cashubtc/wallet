@@ -90,6 +90,9 @@ import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.rememberAccessibilityAnnouncer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.cashu.me.ui.components.PayFlowTopSpacer
+import com.cashu.me.ui.components.LocalStatusDetailRows
+import androidx.compose.runtime.CompositionLocalProvider
 
 internal enum class SendRecoveryActivity { Idle, Checking, Reclaiming }
 
@@ -146,8 +149,7 @@ internal data class ReclaimedEcash(val amount: Long, val fee: Long)
 private enum class SendRecoveryFace { Tokens, Status, Unconfirmed }
 
 // Exact geometry shared with PaymentStatusScreen, so the caution sits where
-// the spinner and check do.
-private const val StatusTopFraction = 0.16f
+// the spinner and check do (with PayFlowTopSpacer above it).
 private val StatusHeroMinHeight = 220.dp
 
 private val TokensTopPadding = 8.dp
@@ -713,7 +715,7 @@ private fun UnconfirmedFace(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(scaffoldHeight * StatusTopFraction))
+                PayFlowTopSpacer(scaffoldHeight)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -728,7 +730,10 @@ private fun UnconfirmedFace(
                         .padding(horizontal = CashuTheme.spacing.comfortable)
                         .padding(top = CashuTheme.spacing.snug),
                 ) {
-                    InspectorRow(label = "Mint", value = mintName)
+                    // The status screen's rows.
+                    CompositionLocalProvider(LocalStatusDetailRows provides true) {
+                        InspectorRow(label = "Mint", value = mintName)
+                    }
                 }
             }
             Column(

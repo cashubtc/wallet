@@ -698,7 +698,7 @@ internal fun CashuRequestSuccessTerminal(
     PaymentStatusScreen(
         modifier = modifier,
         phase = PaymentStatusPhase.Success,
-        title = "Payment Received!",
+        title = "Payment received",
         successAmount = amountLabel,
         onDone = onDone,
         // Lands where the request's own buttons were, or the last receipt's

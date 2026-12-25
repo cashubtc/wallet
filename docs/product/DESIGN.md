@@ -310,10 +310,35 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   both platforms. Try Again on the failure face is quiet like the flow's other
   actions, not the white primary that Send's retry uses on iOS; Android's
   status button is the neutral fill on every flow.)*
+- *The status screen is one frame (2026-12-19).* Every face of the shared
+  status screen (`PaymentStatusView` / `PaymentStatusScreen`), and the
+  faces built in its anatomy (Couldn't Confirm Send), is the same stack at
+  the same place on the screen: the 72pt/dp icon slot, 16 below it the
+  title, 8 below that one slot at least 80pt/dp tall for the amount or the
+  message, then the rows, 228pt/dp below the icon's top. The icon's top is a
+  fixed share of the window's height (iOS 0.268, Android 0.26:
+  `PayFlowAnchor` / `PayFlowTopSpacer`), worked out in layout units, so a
+  sheet with a title bar and a full screen put the icon and the amount on
+  the same line. It used to be 16% of the space under the header, which put
+  a full screen's icon higher than a sheet's (15pt on iPhone, 57dp on
+  Android). Sheets keep their old place; full screens moved down to them. A
+  view that starts low in the window (an iPad form sheet, a part-height
+  sheet) keeps the 16%. The reviews share the scaffold, so they moved with
+  it. While a payment runs, the amount is already in the slot and the rows
+  are up; landing changes only the icon and the title. A failure, a
+  settlement still running or a processing step puts its words in the slot
+  and lists the amount among the rows. Two text styles: the title2 /
+  titleLarge semibold title, and body / bodyLarge for the message and every
+  row (44pt/dp rows: `PaymentDetailLayout.status`, Android
+  `LocalStatusDetailRows`). Transfer's review uses the status rows too,
+  because the status screen takes them over in place. Titles carry no
+  exclamation mark: "Payment Sent", "Payment Received" on iOS, "Payment
+  sent", "Payment received" on Android.
 - Payment facts use regular footnote/bodyMedium type, secondary labels and
   primary values, in the grouped box (The Grouped-Rows Rule, §5): 12pt/dp
   vertical padding, a 44pt/48dp minimum row height, text 16pt/dp in from the
-  box's edges, and the box at the screen's content width up to 560pt/dp. At accessibility sizes,
+  box's edges, and the box at the screen's content width up to 560pt/dp. The
+  status screen's rows are in the same box, in the larger type above. At accessibility sizes,
   labels stack above full values; both platforms also adapt when an ordinary-size
   value cannot fit horizontally. Monetary values must remain readable.
 - History receipts, live incoming requests and the pay flows all use the same
@@ -2177,6 +2202,10 @@ code must be).
    instances never re-stage; Reduce Motion collapses the stage to today's
    single flat fade. The ≤8pt settle-rise is a *settle*, not a directional
    slide — it does not extend the chooser cascade's direction monopoly (#3).
+   *Amended 2026-12-19:* on the morph (mounted while processing) the amount
+   and the receipt rows are already up, so the payment landing changes only
+   the glyph and the title; nothing fades in under them. The staged entrance
+   above is unchanged.
 7. **Active progress** — a native progress indicator represents work actually
    in flight, such as adding a detected payment to the wallet. Idle QR screens
    have no repeating waiting animation. A background poll or status check is

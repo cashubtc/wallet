@@ -39,6 +39,7 @@ import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.FiatDecimals
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.ui.components.PayFlowTopSpacer
 import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
@@ -64,7 +65,6 @@ import com.cashu.me.ui.theme.CashuTheme
 // band (amount / quote spinner / caution face) lands at the same Y as the
 // status terminal's glyph — the pay transition then keeps the spinner still
 // instead of jumping.
-internal const val ConfirmTopFraction = 0.16f
 internal val ConfirmHeroMinHeight = 220.dp
 private val ConfirmGlyphSlotSize = 72.dp
 internal val ConfirmGlyphSize = 64.dp
@@ -151,7 +151,7 @@ internal fun PayReviewScaffold(
                     .padding(bottom = CashuTheme.spacing.section),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(scaffoldHeight * ConfirmTopFraction))
+                PayFlowTopSpacer(scaffoldHeight)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

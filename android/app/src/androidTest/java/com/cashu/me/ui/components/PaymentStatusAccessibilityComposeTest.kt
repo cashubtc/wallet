@@ -96,7 +96,7 @@ class PaymentStatusAccessibilityComposeTest {
     }
 
     @Test
-    fun successAmountFadesInDuringTheProcessingMorph() {
+    fun amountStaysSteadyWhenThePaymentLands() {
         val phase = mutableStateOf(PaymentStatusPhase.Processing)
         compose.mainClock.autoAdvance = false
         compose.setCashuContent(darkTheme = true) {
@@ -107,9 +107,6 @@ class PaymentStatusAccessibilityComposeTest {
             }
         }
         compose.mainClock.advanceTimeBy(1_000)
-        compose.runOnIdle { phase.value = PaymentStatusPhase.Success }
-        compose.mainClock.advanceTimeByFrame()
-        compose.mainClock.advanceTimeBy(32)
         fun amountBrightness(): Float {
             val pixels = compose.onNodeWithContentDescription("Amount: 27,237 sat", useUnmergedTree = true)
                 .captureToImage().toPixelMap()
@@ -117,10 +114,16 @@ class PaymentStatusAccessibilityComposeTest {
             for (y in 0 until pixels.height) for (x in 0 until pixels.width) sum += pixels[x, y].red
             return sum / (pixels.width * pixels.height)
         }
-        val entering = amountBrightness()
+        // The amount is up while the payment runs; landing changes only the
+        // icon and the title.
+        val processing = amountBrightness()
+        assertTrue("Amount must be visible while the payment runs", processing > 0.02f)
+        compose.runOnIdle { phase.value = PaymentStatusPhase.Success }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(32)
+        assertEquals("Amount must not fade as the payment lands", processing, amountBrightness(), 0.01f)
         compose.mainClock.advanceTimeBy(700)
-        val settled = amountBrightness()
-        assertTrue("Amount must fade with the status, not appear at full opacity", settled > entering + 0.02f)
+        assertEquals("Amount must not move once the payment has landed", processing, amountBrightness(), 0.01f)
     }
 
 }
