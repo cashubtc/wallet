@@ -463,20 +463,4 @@ extension WalletManager {
             store.attachPayment(quoteId: quoteId, transactionId: tx.id, amount: tx.amount, mintUrl: tx.mintUrl)
         }
     }
-
-    func isAlreadyIssuedMintError(_ error: Error) -> Bool {
-        let errorString = "\(error.localizedDescription) \(String(describing: error))".lowercased()
-
-        if errorString.contains("already being minted")
-            || errorString.contains("not issued")
-            || errorString.contains("not yet")
-            || errorString.contains("unissued") {
-            return false
-        }
-
-        return errorString.contains("already issued")
-            || errorString.contains("already minted")
-            || errorString.contains("quote is issued")
-            || errorString.contains("state=issued")
-    }
 }

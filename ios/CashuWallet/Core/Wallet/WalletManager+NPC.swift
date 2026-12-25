@@ -168,7 +168,7 @@ extension WalletManager {
                 }
             }
         } catch {
-            if isAlreadyIssuedMintError(error) {
+            if error.walletFailureKind == .quoteAlreadyIssued {
                 markNPCQuoteProcessed(mintQuote.id)
                 if let receipt, let sessionID {
                     NPCService.shared.finishPaymentClaim(quoteID: receipt.quoteID, session: sessionID)

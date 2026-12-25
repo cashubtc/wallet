@@ -1695,25 +1695,19 @@ enum LightningAddressResolver {
     ) async throws -> T {
         do { return try await lnurl() }
         catch {
-            guard case let FfiError.Cdk(_, message) = error,
-                  isMissingEndpoint(message) else { throw error }
+            guard case FfiError.Cdk = error,
+                  error.walletFailureKind == .lightningAddressNotFound else { throw error }
             return try await bip353()
         }
     }
 
-    // CDK 0.18.2 flattens resolver errors into FFI detail strings. Require the
-    // discovery-stage prefix; callback/mint errors must never trigger fallback.
-    static func isMissingEndpoint(_ message: String) -> Bool {
-        [404, 410].contains { message.hasPrefix("\(discoveryPrefix)\($0)):") }
-    }
-
     static func isRecipientError(_ error: Error) -> Bool {
-        guard case let FfiError.Cdk(_, message) = error else { return false }
-        return message.hasPrefix("Failed to request invoice from Lightning address service:")
-            || message.hasPrefix("Failed to parse Lightning address:")
+        guard case FfiError.Cdk = error else { return false }
+        switch error.walletFailureKind {
+        case .lightningAddressNotFound, .lightningAddressServiceFailed, .invalidLightningAddress: return true
+        default: return false
+        }
     }
-
-    private static let discoveryPrefix = "Failed to request invoice from Lightning address service: Failed to fetch pay request data: Http transport error Some("
 }
 
 private extension PaymentMethodKind {

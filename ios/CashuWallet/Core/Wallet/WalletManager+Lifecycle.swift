@@ -239,28 +239,6 @@ enum WalletStartupPolicy {
     }
 }
 
-enum WalletDatabaseRecoveryPolicy {
-    // Moving the live database aside is safe only for definitive corruption signals.
-    // Busy, I/O, permission, and generic open failures must preserve it for retry.
-    private static let corruptionIndicators = [
-        "sqlite_corrupt",
-        "sqlite_notadb",
-        "database disk image is malformed",
-        "malformed database schema",
-        "database disk image is corrupt",
-        "file is not a database",
-        "database corruption",
-        "database is corrupt",
-        "database is corrupted",
-        "corrupt database",
-    ]
-
-    static func shouldRecover(errorDescription: String) -> Bool {
-        let normalized = errorDescription.lowercased()
-        return corruptionIndicators.contains(where: normalized.contains)
-    }
-}
-
 extension WalletManager {
     // MARK: - Public Initialization
 
@@ -1166,9 +1144,7 @@ extension WalletManager {
         fileManager: FileManager
     ) -> Bool {
         guard fileManager.fileExists(atPath: databaseURL.path) else { return false }
-        return WalletDatabaseRecoveryPolicy.shouldRecover(
-            errorDescription: String(describing: error)
-        )
+        return WalletFailureClassifier.databaseOpenKind(of: error) == .databaseCorrupt
     }
 
     nonisolated private static func backupLaunchDatabase(

@@ -5,9 +5,12 @@ import com.cashu.me.Core.Platform.WalletDatabaseFiles
 import com.cashu.me.Core.Platform.WalletFileMove
 import com.cashu.me.Core.Platform.WalletFileMoves
 import com.cashu.me.Core.Platform.WalletReplacementFileOperations
+import com.cashu.me.Core.Wallet.WalletFailureClassifier
+import com.cashu.me.Core.Wallet.WalletFailureKind
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,7 +29,7 @@ class WalletDatabaseRecoveryTest {
             "malformed database schema (wallets)",
             "database disk image is corrupt",
         ).forEach { message ->
-            assertTrue(message, shouldAttemptWalletDatabaseRecovery(IllegalStateException(message)))
+            assertEquals(message, WalletFailureKind.DatabaseCorrupt, WalletFailureClassifier.databaseOpenKind(IllegalStateException(message)))
         }
     }
 
@@ -43,7 +46,7 @@ class WalletDatabaseRecoveryTest {
             "Invalid seed phrase.",
             "Couldn't reach the mint.",
         ).forEach { message ->
-            assertFalse(message, shouldAttemptWalletDatabaseRecovery(IllegalStateException(message)))
+            assertNull(message, WalletFailureClassifier.databaseOpenKind(IllegalStateException(message)))
         }
     }
 
