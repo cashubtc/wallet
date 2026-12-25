@@ -1,6 +1,5 @@
 package com.cashu.me.Core
 
-import java.net.URL
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -37,7 +36,6 @@ import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
 import com.cashu.me.Core.Wallet.WalletFailureClassifier
 import com.cashu.me.Core.Wallet.WalletFailureKind
-import com.cashu.me.Core.Wallet.walletFailureKind
 import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltProofSelection
 import com.cashu.me.Models.MeltQuoteInfo
@@ -141,6 +139,17 @@ class WalletManager(
         failEndedTransfers = { mintTransferService.failEndedTransfers(excluding = mintTransfersInFlight) },
         backUpMints = ::backUpMints,
     )
+    private val lightningAddressClaims = LightningAddressClaims(
+        lane = lane,
+        ledger = ledger,
+        operations = operations,
+        walletStore = walletStore,
+        settingsManager = settingsManager,
+        npcService = npcService,
+        receivedPayments = receivedPaymentEvents,
+        gateway = gateway,
+        mints = mintRegistry,
+    )
     private val cashuRequestTopUps = CashuRequestTopUpEngine(
         shortfall = ::cashuRequestShortfall,
         createTopUpQuote = mintQuotes::createTopUpQuote,
@@ -166,7 +175,6 @@ class WalletManager(
             )
         },
     )
-    private val npcQuotesInFlight = mutableSetOf<String>()
 
     // In-process waiters for melts a mint accepted asynchronously (NUT-05),
     // keyed by quote ID. These die with the process; CDK's durable melt sagas
@@ -530,45 +538,10 @@ class WalletManager(
 
     suspend fun syncPendingMintQuotes(force: Boolean = false): Int = mintQuotes.syncPendingMintQuotes(force)
 
-    override fun isNPCQuoteProcessed(quoteId: String): Boolean =
-        quoteId in walletStore.loadProcessedNPCQuotes()
+    override fun isNPCQuoteProcessed(quoteId: String): Boolean = lightningAddressClaims.isNPCQuoteProcessed(quoteId)
 
-    override suspend fun claimNPCQuote(quote: NPCQuote, p2pkPubkey: String?): Boolean = operations.walletOperation {
-        if (isNPCQuoteProcessed(quote.id) || quote.id in npcQuotesInFlight) return@walletOperation true
-        npcQuotesInFlight += quote.id
-        val address = npcService.state.value.lightningAddress
-        try {
-            val mintUrl = quote.mintUrl ?: lane.current.activeMint?.url
-                ?: throw IllegalStateException("npub.cash quote ${quote.id} has no mint URL.")
-            val normalizedMintUrl = mintRegistry.ensureMintTracked(mintUrl)
-            val amount = gateway.mintNPCQuote(quote.copy(mintUrl = normalizedMintUrl), p2pkPubkey)
-            markNPCQuoteProcessed(quote.id)
-            p2pkPubkey?.let(settingsManager::markP2PKKeyUsed)
-            ledger.ledgerChanged()
-            val confirmationOwner = npcService.publishReceivedPayment(com.cashu.me.Core.NPCPaymentReceipt(
-                quoteId = quote.id,
-                address = address,
-                amount = amount,
-                paidAtEpochSeconds = quote.paidAtEpochSeconds,
-            ))
-            receivedPaymentEvents.publishReceivedPayment(
-                amount = amount,
-                unit = "sat",
-                confirmationOwner = confirmationOwner,
-            )
-            amount > 0 || isNPCQuoteProcessed(quote.id)
-        } catch (error: Throwable) {
-            if (error.walletFailureKind == WalletFailureKind.QuoteAlreadyIssued) {
-                markNPCQuoteProcessed(quote.id)
-                true
-            } else {
-                AppLogger.wallet.error("Failed to mint NPC quote ${quote.id}", error)
-                false
-            }
-        } finally {
-            npcQuotesInFlight -= quote.id
-        }
-    }
+    override suspend fun claimNPCQuote(quote: NPCQuote, p2pkPubkey: String?): Boolean =
+        lightningAddressClaims.claimNPCQuote(quote, p2pkPubkey)
 
     suspend fun createMeltQuote(request: String, amountSats: Long? = null, preferredMintURL: String? = null): MeltQuoteInfo =
         operations.loggingFailures { gateway.createMeltQuote(request, amountSats, preferredMintURL) }
@@ -1453,10 +1426,6 @@ class WalletManager(
         }
         lane.update { copy(isRuntimeReady = true) }
         walletScoped.resume(startNwc = false, startListener = externalServicesEnabled && !needsOnboarding)
-    }
-
-    private fun markNPCQuoteProcessed(quoteId: String) = lane.change {
-        walletStore.saveProcessedNPCQuotes((walletStore.loadProcessedNPCQuotes() + quoteId).distinct().sorted())
     }
 
     internal suspend fun reconcileReceivedAccounts() {
