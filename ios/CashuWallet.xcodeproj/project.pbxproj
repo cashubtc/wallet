@@ -321,6 +321,7 @@
 		WMF0000000000201 /* WalletFileMoves.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000202 /* WalletFileMoves.swift */; };
 		WMF0000000000301 /* WalletMnemonicRollback.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000302 /* WalletMnemonicRollback.swift */; };
 		WMF0000000000401 /* WalletReplacementCheckpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000402 /* WalletReplacementCheckpoint.swift */; };
+		WMF0000000000501 /* WalletDatabaseLocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000502 /* WalletDatabaseLocationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -655,6 +656,7 @@
 		WMF0000000000202 /* WalletFileMoves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletFileMoves.swift; sourceTree = "<group>"; };
 		WMF0000000000302 /* WalletMnemonicRollback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletMnemonicRollback.swift; sourceTree = "<group>"; };
 		WMF0000000000402 /* WalletReplacementCheckpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletReplacementCheckpoint.swift; sourceTree = "<group>"; };
+		WMF0000000000502 /* WalletDatabaseLocationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletDatabaseLocationTests.swift; path = CashuWalletTests/WalletDatabaseLocationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -747,6 +749,7 @@
 				WS00000000000013 /* PersistentStoreScanner.swift */,
 				WS00000000000014 /* WalletScopedStoresTests.swift */,
 				WS00000000000015 /* WalletScopedRegistryTests.swift */,
+				WMF0000000000502 /* WalletDatabaseLocationTests.swift */,
 				AG00000000000012 /* AmountGlyphTests.swift */,
 				AE00000000000012 /* AmountEntryPolicyTests.swift */,
 				WE00000000000012 /* WalletErrorMessageTests.swift */,
@@ -1585,6 +1588,7 @@
 				T2B0000000000013 /* AsciiFieldErosionTests.swift in Sources */,
 				895DF0E82C16A824D02D7FCB /* QRContextAccessibilityTests.swift in Sources */,
 				5E89E07D4BC5B35B415760B0 /* QRCodeStyleTests.swift in Sources */,
+				WMF0000000000501 /* WalletDatabaseLocationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -716,7 +716,7 @@ extension WalletManager {
         try Cdk.generateMnemonic()
     }
 
-    private func walletDatabaseURL() throws -> URL {
+    func walletDatabaseURL() throws -> URL {
         let walletDirectoryURL = try walletDirectoryURL(create: true)
         let currentDatabaseURL = walletDirectoryURL.appendingPathComponent(walletDatabaseFilename)
         try migrateLegacyWalletDatabaseIfNeeded(to: currentDatabaseURL)
@@ -748,7 +748,7 @@ extension WalletManager {
         return walletDirectoryURL
     }
 
-    private func temporaryWalletDirectoryURL() throws -> URL {
+    func temporaryWalletDirectoryURL() throws -> URL {
         let applicationSupportURL = try applicationSupportURL()
         return applicationSupportURL.appendingPathComponent(
             "\(walletDatabaseDirectoryName).restore.\(UUID().uuidString)",
@@ -792,7 +792,7 @@ extension WalletManager {
         }
     }
 
-    private func walletDatabaseBoundaryURLs() throws -> [URL] {
+    func walletDatabaseBoundaryURLs() throws -> [URL] {
         let walletDirectoryURL = try walletDirectoryURL(create: false)
         let legacyDatabaseURL = legacyWalletDatabaseURL()
         let legacySidecars = ["-wal", "-shm", "-journal"].map {
