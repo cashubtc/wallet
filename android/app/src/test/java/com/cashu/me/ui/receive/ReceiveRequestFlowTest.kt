@@ -188,6 +188,17 @@ class ReceiveRequestFlowTest {
     }
 
     @Test
+    fun anAddressIsNeverAskedForWithAnAmount() = screenTest {
+        wallet.create = { error("offline") }
+        act { selectMethod(Onchain) }
+        wallet.create = null
+        wallet.calls.clear()
+        act { type("21") }
+        act { createRequest() }
+        assertEquals(listOf("reuse address alpha", "create onchain null sat alpha null"), wallet.calls)
+    }
+
+    @Test
     fun aMintWithoutTheKeypadsMethodLandsOnOneItHas() = screenTest {
         state = WalletState(mints = listOf(alpha.copy(supportedMintMethods = listOf(Onchain))))
         act()

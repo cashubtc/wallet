@@ -377,7 +377,8 @@ internal class ReceiveRequestFlow(
             return
         }
         inputError = null
-        val requested = if (amountless) null else explicit
+        // Whoever pays an address decides how much, whatever the keypad says.
+        val requested = if (amountless || method == PaymentMethodKind.Onchain) null else explicit
         val requestUnit = when {
             method == PaymentMethodKind.Onchain -> "sat"
             requested == null || given != null -> unit
