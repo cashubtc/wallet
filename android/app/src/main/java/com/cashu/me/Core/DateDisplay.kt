@@ -1,6 +1,5 @@
 package com.cashu.me.Core
 
-import androidx.compose.runtime.mutableStateOf
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -72,20 +71,23 @@ class DateDisplay(
     }
 
     companion object {
-        private val phoneClock = mutableStateOf<Boolean?>(null)
+        /** Where [systemUses24HourClock] is kept. The app keeps it in Compose state. */
+        @Volatile
+        internal var phoneClock: PhoneClock = PlainPhoneClock()
 
         /**
          * Whether the phone is set to a 24-hour clock (Settings, Date and time),
          * read on launch and on every return to the foreground. A language's
          * default clock isn't the phone's: an English phone can be set to 24
          * hours. Null follows the locale, as in tests and previews. iOS's
-         * formatters follow the setting by themselves. It's Compose state, so a
-         * screen that shows a time redraws when it changes.
+         * formatters follow the setting by themselves. The app keeps it in Compose
+         * state ([phoneClock]), so a screen that shows a time redraws when it
+         * changes.
          */
         var systemUses24HourClock: Boolean?
-            get() = phoneClock.value
+            get() = phoneClock.uses24Hours
             set(value) {
-                phoneClock.value = value
+                phoneClock.uses24Hours = value
             }
 
         /**
@@ -118,4 +120,14 @@ class DateDisplay(
                 android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
             }
     }
+}
+
+/** Holds whether the phone is set to a 24-hour clock. Null follows the locale. */
+internal interface PhoneClock {
+    var uses24Hours: Boolean?
+}
+
+private class PlainPhoneClock : PhoneClock {
+    @Volatile
+    override var uses24Hours: Boolean? = null
 }

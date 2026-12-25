@@ -23,6 +23,7 @@ import com.cashu.me.Core.PrimaryP2PKKey
 import com.cashu.me.Core.SentryService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletManager
+import com.cashu.me.ui.components.ComposePhoneClock
 import com.cashu.me.Core.Protocols.StorageKeys
 
 class AppContainer(
@@ -126,6 +127,7 @@ class AppContainer(
                 .takeIf { it.length == 64 } ?: return@provider null
             PrimaryP2PKKey(publicKey = "02$publicKeyHex", privateKeyHex = privateKeyHex)
         }
+        DateDisplay.phoneClock = ComposePhoneClock
         readPhoneClockFormat()
     }
 
