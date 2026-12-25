@@ -154,14 +154,10 @@ final class WalletLifecycleUITests: UITestBase {
                 .waitForExistence(timeout: 10),
             "The transaction detail keeps the real amount"
         )
-        // The receipt has no close button; drag its system grabber away.
-        let grabber = app.buttons["Sheet Grabber"]
-        XCTAssertTrue(grabber.waitForExistence(timeout: 5))
-        grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.1,
-                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
-                   withVelocity: .fast, thenHoldForDuration: 0)
-        XCTAssertTrue(grabber.waitForNonExistence(timeout: 5), "The receipt should dismiss")
+        // The receipt is a pushed page that hides the tab bar; Back leaves it.
+        let back = app.navigationBars.buttons["BackButton"]
+        tapWhenReady(back)
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5), "The receipt should pop")
 
         tapTab("Wallet")
         tapWhenReady(balance)

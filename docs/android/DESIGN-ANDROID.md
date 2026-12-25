@@ -131,7 +131,7 @@ like a port, make the Android-native choice instead.
   corners, Material's full-screen preview. Let go, it settles back; committed,
   it leaves from that pose. A redeem in flight takes back and shows no
   preview. `CashuApp.kt`.)*
-- **Sheet dismissal**: payment flows, activity receipts, and mint/unit/currency
+- **Sheet dismissal**: payment flows and mint/unit/currency
   pickers use `CashuModalBottomSheet`. It retains the native Material sheet and
   gestures, but uses a spatial spring for dismissal while Material3 applies an
   effects spring to that translation. Sheet content keeps the normal motion
@@ -139,16 +139,20 @@ like a port, make the Android-native choice instead.
   navigation callback; a picker's plain value choice applies on the tap
   (`SheetDismissAction.choose`) so the screen behind shows it as the sheet
   slides away. Repeated taps cannot dispatch twice and interruption cancels
-  the pending action. Receipt backdrop blur clears when
-  dismissal starts and returns if the sheet settles open again.
+  the pending action. Activity receipts are pages, not sheets
+  *(since 2026-12-21)*: they push on the navigation stack and leave with Back.
 - **Sheets that open the keyboard** (2026-12-22): a compact sheet that is there
   to be typed in (Nearby name, Description, Payment limit) uses
   `KeyboardBottomSheet`, so the sheet and the keyboard rise and leave as one
   move, as on iOS. A plain sheet that focuses its own field stays under the
   keyboard until the keyboard has stopped.
 - **No hard cuts**: full-screen overlays (scanner, contactless) slide over the
-  shell (`CashuApp.kt`); the bottom bar animates away on push
-  (`WalletScaffold.kt`). The payment terminal's entrance splits by mount:
+  shell (`CashuApp.kt`). The tab bar stays where it is when a page pushes,
+  as on iPhone, still showing the tab the page came from, and the page ends
+  above it; only Restore hides it, with a fade so it never moves
+  (`WalletScaffold.kt`, 2026-12-21). Tapping that tab pops back to its main
+  screen, as the iPhone tab bar does.
+  The payment terminal's entrance splits by mount:
   processing/failure mounts fade + settle in as one unit
   (`PaymentStatusScreen.kt`'s root layer), while a terminal **mounted directly
   at success** (payment landed while a waiting face was up) plays the staged

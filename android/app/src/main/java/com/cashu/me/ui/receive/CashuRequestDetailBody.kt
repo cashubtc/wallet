@@ -48,6 +48,7 @@ import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentDetailContent
+import com.cashu.me.ui.components.LocalActivityDetailPage
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.components.SecondaryButton
@@ -149,6 +150,9 @@ internal fun CashuRequestDetailBody(
     Column(modifier = modifier.fillMaxSize()) {
         PaymentDetailContent(
             modifier = Modifier.weight(1f),
+            // Reopened from History the code keeps its full size and the rows
+            // scroll; a request just made in Receive still fits its window.
+            fitsContent = LocalActivityDetailPage.current,
             endsAboveButtons = true,
             hero = { qrSize ->
                 // A new request (New Request, or an edit) cross-fades in where

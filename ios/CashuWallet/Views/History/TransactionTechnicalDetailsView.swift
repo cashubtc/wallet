@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The identifiers behind a receipt, for support and debugging. Opened from the
-/// receipt's last row as a nested `.large` sheet — the Description "Read more"
-/// precedent — so the content-fit receipt never pushes a page it would clip.
+/// receipt's last row: pushed after a receipt page, or a nested `.large` sheet
+/// over Receive's own request sheet.
 struct TransactionTechnicalDetailsView: View {
     let transaction: WalletTransaction
     @EnvironmentObject private var walletManager: WalletManager
@@ -66,72 +66,88 @@ private struct TechnicalDetailsContent: View {
     }
     var payments: [Payment] = []
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isActivityPage) private var isActivityPage
     @State private var selectedPayment: WalletTransaction?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    // One box per section, its header above it, as Settings
-                    // groups its rows.
-                    ForEach(details.sections) { section in
-                        VStack(alignment: .leading, spacing: 0) {
-                            sectionHeader(section.title)
-                            DetailRowGroup {
-                                ForEach(section.rows) { row in
-                                    TechnicalDetailRow(row: row)
-                                }
-                                if section.id == details.sections.last?.id, let explorerURL = details.explorerURL {
-                                    explorerLinkRow(url: explorerURL)
-                                }
+        if isActivityPage {
+            // Pushed from a receipt page: Back is the way out, and a request's
+            // payments push on after it.
+            sections
+                .activityPageChrome(title: "Details")
+                .navigationDestination(item: $selectedPayment.pushed()) { payment in
+                    TransactionTechnicalDetailsView(transaction: payment.value)
+                        .environment(\.isActivityPage, true)
+                }
+        } else {
+            NavigationStack {
+                sections
+                    .navigationTitle("Details")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { dismiss() }
+                        }
+                    }
+            }
+            .sheet(item: $selectedPayment) { payment in
+                TransactionTechnicalDetailsView(transaction: payment)
+                    .presentationDetents([.large])
+            }
+        }
+    }
+
+    private var sections: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                // One box per section, its header above it, as Settings
+                // groups its rows.
+                ForEach(details.sections) { section in
+                    VStack(alignment: .leading, spacing: 0) {
+                        sectionHeader(section.title)
+                        DetailRowGroup {
+                            ForEach(section.rows) { row in
+                                TechnicalDetailRow(row: row)
+                            }
+                            if section.id == details.sections.last?.id, let explorerURL = details.explorerURL {
+                                explorerLinkRow(url: explorerURL)
                             }
                         }
                     }
+                }
 
-                    if !payments.isEmpty {
-                        VStack(alignment: .leading, spacing: 0) {
-                            sectionHeader("Payment details")
-                            DetailRowGroup {
-                                ForEach(payments) { payment in
-                                    Button { selectedPayment = payment.transaction } label: {
-                                        HStack {
-                                            Text("Payment \(payment.number)").foregroundStyle(.secondary)
-                                            Spacer()
-                                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                                        }
-                                        .paymentDetailRow(isInteractive: true)
-                                        .contentShape(Rectangle())
+                if !payments.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        sectionHeader("Payment details")
+                        DetailRowGroup {
+                            ForEach(payments) { payment in
+                                Button { selectedPayment = payment.transaction } label: {
+                                    HStack {
+                                        Text("Payment \(payment.number)").foregroundStyle(.secondary)
+                                        Spacer()
+                                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                                     }
-                                    .buttonStyle(.detailRow)
-                                    .accessibilityIdentifier("cashu.history.details.payment.\(payment.id)")
+                                    .paymentDetailRow(isInteractive: true)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.detailRow)
+                                .accessibilityIdentifier("cashu.history.details.payment.\(payment.id)")
                             }
                         }
                     }
+                }
 
-                    Button("Copy all") {
-                        Clipboard.copy(details.copyAllText, confirmation: "Copied details")
-                    }
-                    .flatSheetSecondaryButton()
-                    .accessibilityHint("Copies every detail as text, for a support request")
-                    .accessibilityIdentifier("cashu.history.details.copy-all")
+                Button("Copy all") {
+                    Clipboard.copy(details.copyAllText, confirmation: "Copied details")
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 16)
+                .flatSheetSecondaryButton()
+                .accessibilityHint("Copies every detail as text, for a support request")
+                .accessibilityIdentifier("cashu.history.details.copy-all")
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .navigationTitle("Details")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .padding(.horizontal)
+            .padding(.vertical, 16)
         }
-        .sheet(item: $selectedPayment) { payment in
-            TransactionTechnicalDetailsView(transaction: payment)
-                .presentationDetents([.large])
-        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     /// A section's title over its box, lined up with the row text inside it.

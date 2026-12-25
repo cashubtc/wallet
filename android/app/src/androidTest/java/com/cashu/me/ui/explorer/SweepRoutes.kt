@@ -45,7 +45,8 @@ object SweepRoutes {
         "settings-lightning" to settings + "text:Lightning",
         "settings-p2pk" to settings + "text:Locked Ecash",
         "settings-nostr" to settings + "text:Nostr",
-        "settings-privacy" to settings + "text:Privacy",
+        // Below the fold now that the tab bar stays over Settings.
+        "settings-privacy" to settings + "scroll:down" + "text:Privacy",
         "scanner" to listOf("tag:cashu.wallet.scan"),
     )
 

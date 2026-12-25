@@ -66,6 +66,14 @@ struct PaymentCodeCard: View {
     var isLoading = false
     let onCopy: () -> Void
     let onShare: () -> Void
+    @Environment(\.isActivityPage) private var isActivityPage
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+
+    /// On a receipt page in light mode the white card sits on a white page,
+    /// so a hairline keeps its edge. A sheet's grey and the dark canvas
+    /// already set it apart.
+    private var outlinesCard: Bool { isActivityPage && colorScheme == .light }
 
     var body: some View {
         // A new code fades in over the old one on the same white card, when
@@ -81,6 +89,12 @@ struct PaymentCodeCard: View {
             .frame(width: size, height: size)
             .padding(16)
             .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
+            .overlay {
+                if outlinesCard {
+                    RoundedRectangle(cornerRadius: 20)
+                        .strokeBorder(Color(uiColor: .separator), lineWidth: 1 / displayScale)
+                }
+            }
             .overlay {
                 if isLoading {
                     ProgressView()

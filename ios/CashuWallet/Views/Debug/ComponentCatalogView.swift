@@ -508,57 +508,61 @@ private struct ActivityDetailCatalog: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("Activity details").font(.title)
-            if ProcessInfo.processInfo.environment["UITEST_DETAILS_UPDATES"] == "1" {
-                Button("Updating payment") { showUpdatingDetails = true }
-                    .accessibilityIdentifier("updating-payment")
-            }
-            ForEach(transactions.filter { !historyRows || ["sent-lightning", "failed-lightning"].contains($0.id) }) { transaction in
-                if historyRows {
-                    HistoryTransactionRow(transaction: transaction, timestamp: "Today", amountAccessibilityText: "2,100 sat") {
-                        selectedTransaction = transaction
-                    }
-                    .accessibilityIdentifier(transaction.id)
-                } else {
-                    // Titled as History titles it, so a transfer names its mint.
-                    Button(transaction.displayTitle(mints: walletManager.mints)) { selectedTransaction = transaction }
+        // Receipts push as pages, as they do from Home and History.
+        NavigationStack {
+            VStack(spacing: 16) {
+                Text("Activity details").font(.title)
+                if ProcessInfo.processInfo.environment["UITEST_DETAILS_UPDATES"] == "1" {
+                    Button("Updating payment") { showUpdatingDetails = true }
+                        .accessibilityIdentifier("updating-payment")
+                }
+                ForEach(transactions.filter { !historyRows || ["sent-lightning", "failed-lightning"].contains($0.id) }) { transaction in
+                    if historyRows {
+                        HistoryTransactionRow(transaction: transaction, timestamp: "Today", amountAccessibilityText: "2,100 sat") {
+                            selectedTransaction = transaction
+                        }
                         .accessibilityIdentifier(transaction.id)
+                    } else {
+                        // Titled as History titles it, so a transfer names its mint.
+                        Button(transaction.displayTitle(mints: walletManager.mints)) { selectedTransaction = transaction }
+                            .accessibilityIdentifier(transaction.id)
+                    }
+                }
+                Button("Reusable Invoice") { openRequest(rail: .bolt12) }
+                    .accessibilityIdentifier("reusable-invoice")
+                Button("Cashu Request") { openRequest(rail: .ecash) }
+                    .accessibilityIdentifier("cashu-request")
+                Button("Cashu Request, received") { openRequest(rail: .ecash, paid: true) }
+                    .accessibilityIdentifier("cashu-request-received")
+                Button("Cashu Request, USD") { openRequest(rail: .ecash, paid: true, unit: "usd") }
+                    .accessibilityIdentifier("cashu-request-usd")
+            }
+            .sheet(isPresented: $showUpdatingDetails) { TechnicalDetailsUpdateCatalog() }
+            .navigationDestination(item: $selectedTransaction.pushed()) { pushed in
+                let transaction = pushed.value
+                if ProcessInfo.processInfo.environment["UITEST_RECEIVE_QUOTE"] == "1", transaction.isUnfundedAddress {
+                    ReceiveLightningView(quote: MintQuoteInfo(
+                        id: transaction.id, request: transaction.invoice ?? "", amount: nil, isAmountless: true,
+                        paymentMethod: .onchain, state: .pending, expiry: nil, createdAt: date,
+                        unit: "sat", mintURL: "https://mint.example", updatedAt: date
+                    ), pushed: true)
+                } else {
+                    TransactionDetailView(transaction: transaction)
                 }
             }
-            Button("Reusable Invoice") { openRequest(rail: .bolt12) }
-                .accessibilityIdentifier("reusable-invoice")
-            Button("Cashu Request") { openRequest(rail: .ecash) }
-                .accessibilityIdentifier("cashu-request")
-            Button("Cashu Request, received") { openRequest(rail: .ecash, paid: true) }
-                .accessibilityIdentifier("cashu-request-received")
-            Button("Cashu Request, USD") { openRequest(rail: .ecash, paid: true, unit: "usd") }
-                .accessibilityIdentifier("cashu-request-usd")
-        }
-        .sheet(isPresented: $showUpdatingDetails) { TechnicalDetailsUpdateCatalog() }
-        .sheet(item: $selectedTransaction) { transaction in
-            if ProcessInfo.processInfo.environment["UITEST_RECEIVE_QUOTE"] == "1", transaction.isUnfundedAddress {
-                ReceiveLightningView(quote: MintQuoteInfo(
-                    id: transaction.id, request: transaction.invoice ?? "", amount: nil, isAmountless: true,
-                    paymentMethod: .onchain, state: .pending, expiry: nil, createdAt: date,
-                    unit: "sat", mintURL: "https://mint.example", updatedAt: date
-                ))
-            } else {
-                TransactionDetailView(transaction: transaction)
-            }
-        }
-        .sheet(item: $selectedRequest) { CashuRequestReceiptView(request: $0) }
-        .onAppear {
-            if IntegrationTestConfig.isEnabled {
-                SettingsManager.shared.useBitcoinSymbol = true
-                if ProcessInfo.processInfo.environment["UITEST_REQUEST_CURRENCY_EDITS"] == "1" {
-                    SettingsManager.shared.enablePaymentRequests = true
-                    walletManager.initializeNostrKeypairLocally(mnemonic: IntegrationTestConfig.seedMnemonic)
-                    walletManager.mints = [
-                        MintInfo(url: "https://mint.example", name: "Multi-unit mint", isActive: true,
-                                 balance: 0, units: ["sat", "usd"], mintUnits: ["sat", "usd"]),
-                        MintInfo(url: "https://sat.example", name: "Sat mint", isActive: false, balance: 0),
-                    ]
+            .navigationDestination(item: $selectedRequest) { CashuRequestReceiptView(request: $0) }
+            .onAppear {
+                if IntegrationTestConfig.isEnabled {
+                    SettingsManager.shared.useBitcoinSymbol = true
+                    if ProcessInfo.processInfo.environment["UITEST_REQUEST_CURRENCY_EDITS"] == "1" {
+                        SettingsManager.shared.enablePaymentRequests = true
+                        walletManager.initializeNostrKeypairLocally(mnemonic: IntegrationTestConfig.seedMnemonic)
+                        walletManager.mints = [
+                            MintInfo(url: "https://mint.example", name: "Multi-unit mint", isActive: true,
+                                     balance: 0, units: ["sat", "usd"], mintUnits: ["sat", "usd"]),
+                            MintInfo(url: "https://sat.example", name: "Sat mint", isActive: false, balance: 0),
+                        ]
+                    }
                 }
             }
         }

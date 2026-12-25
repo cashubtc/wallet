@@ -34,12 +34,13 @@ struct MainWalletView: View {
 
     @State private var receivedFeedback = ReceivedBalanceFeedback()
     @State private var arrival = HomeArrivalCoordinator()
-    /// False while a pushed page (Settings) or another tab hides the wallet.
+    /// False while a pushed page (Settings, a receipt) or another tab hides
+    /// the wallet.
     @State private var isRootOnScreen = false
-    /// True from opening a transaction's sheet until it has finished leaving.
-    @State private var isDetailSheetUp = false
-    @State private var selectedTransaction: WalletTransaction?
-    @State private var isSheetDismissing = false
+    /// The receipt pushed on Home's stack from a Recent row.
+    @State private var openReceipt: ActivityReceipt?
+    /// Counts row taps, so only the latest one pushes its page.
+    @State private var openGeneration = 0
     @State private var topInsetHeight: CGFloat = 0
     /// Last-viewed home balance unit, persisted so the wallet reopens on it.
     /// Clamped back to "sat" whenever that unit no longer carries a balance.
@@ -71,10 +72,6 @@ struct MainWalletView: View {
     private let pageDotSize: CGFloat = 6
     /// Gap between hero and dots — always reserved with the dots slot.
     private let pageDotGap: CGFloat = 0
-
-    private var isBottomSheetPresented: Bool {
-        selectedTransaction != nil
-    }
 
     /// Balances as home shows them: held while something covers home, then
     /// moved in the same beat as the rows.
@@ -161,23 +158,15 @@ struct MainWalletView: View {
                     .accessibilityHint("Opens the QR scanner")
                 }
             }
-            // A row tapped while the last detail sheet slides away has already
-            // picked the next one when this runs; home stays covered by it.
-            .sheet(item: $selectedTransaction, onDismiss: { isDetailSheetUp = selectedTransaction != nil }) { transaction in
-                TransactionDetailView(transaction: transaction)
-                    .environmentObject(walletManager)
-                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
+            // A receipt pushes as a page, with Back and the edge swipe, as
+            // Settings does.
+            .navigationDestination(item: $openReceipt) { receipt in
+                ActivityReceiptPage(receipt: receipt)
             }
             .task(id: walletManager.isRuntimeReady) {
                 guard walletManager.isRuntimeReady, !walletManager.hasLoadedTransactions else { return }
                 await walletManager.loadTransactions(includeRemoteObservations: false)
             }
-        }
-        .bottomSheetBackdrop(
-            isPresented: isBottomSheetPresented && !isSheetDismissing
-        )
-        .onChange(of: isBottomSheetPresented) { _, presented in
-            if presented { isSheetDismissing = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: .cashuTokenReceived)) { note in
             guard let amount = note.userInfo?["amount"] as? UInt64 else { return }
@@ -672,6 +661,19 @@ struct MainWalletView: View {
         }
     }
 
+    /// Pushes a row's page once its stored quote is read. A read that lands
+    /// after a later tap, or once Home is covered (Settings, another tab, a
+    /// flow sheet), opens nothing.
+    private func open(_ item: WalletTransaction) {
+        openGeneration &+= 1
+        let generation = openGeneration
+        ActivityReceipt.open(item, in: walletManager) { receipt in
+            guard generation == openGeneration, isRootOnScreen,
+                  !navigationManager.isFlowSurfaceOpen else { return }
+            openReceipt = receipt
+        }
+    }
+
     private func recentList(_ items: [WalletTransaction]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader("Recent")
@@ -682,8 +684,7 @@ struct MainWalletView: View {
                     // A row tapped while a sheet hands off wins: the page it
                     // was handing off to never opens over this one.
                     navigationManager.cancelPendingSurface()
-                    isDetailSheetUp = true
-                    selectedTransaction = item
+                    open(item)
                 }
             }
 
@@ -744,9 +745,11 @@ struct MainWalletView: View {
 
     private var presence: HomePresence {
         if isHistoryTabSelected { return .seenElsewhere }
+        // A pushed receipt covers Home from the moment the push starts,
+        // before the root's onDisappear lands at its end, until it is popped.
         let covered = !isRootOnScreen
             || navigationManager.isFlowSurfaceOpen
-            || isDetailSheetUp
+            || openReceipt != nil
             || scenePhase != .active
             || appLock.isLocked
         return covered ? .covered : .onScreen

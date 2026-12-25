@@ -19,13 +19,9 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.SheetState
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -58,13 +54,11 @@ import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.UnitAmountEntry
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
+import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.CashuRequestPayment
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.WalletTransaction
-import com.cashu.me.ui.components.ActivityDetailSheet
 import com.cashu.me.ui.components.rememberEntranceSettled
-import com.cashu.me.ui.components.rememberSheetDismissAction
-import com.cashu.me.ui.components.KeepSheetUpWhileLocked
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.history.RequestTechnicalDetailsSheet
@@ -98,6 +92,9 @@ import com.cashu.me.ui.bitchat.BitchatReceiveVerifyOverlay
 import com.cashu.me.ui.bitchat.isBitchatTransferActive
 import com.cashu.me.ui.bitchat.shouldKeepBitchatSessionMounted
 import com.cashu.me.ui.components.rememberCopyAction
+import com.cashu.me.ui.components.ActivityDetailTopBar
+import com.cashu.me.ui.components.LocalActivityDetailPage
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -113,8 +110,11 @@ fun CashuRequestDetailScreen(
     requestId: String,
     onClose: () -> Unit,
     onNfcSuccessDone: () -> Unit,
-    asActivitySheet: Boolean = false,
-    onBackdropVisibilityChanged: (Boolean) -> Unit = {},
+    // Reopened from History or Home the request is a page with Back, and its
+    // Details push a page through [onOpenDetails]. A new request from Receive
+    // keeps Close, and its Details stay a sheet.
+    fromHistory: Boolean = false,
+    onOpenDetails: ((CashuRequest) -> Unit)? = null,
 ) {
     val storeState by cashuRequestStore.state.collectAsState()
     val walletState by walletManager.state.collectAsState()
@@ -138,7 +138,7 @@ fun CashuRequestDetailScreen(
         CashuRequestNostrReadiness.current(nostrService, settingsManager)
     }
     var technicalDetailsOpen by remember(displayedRequestId) { mutableStateOf(false) }
-    if (technicalDetailsOpen && request != null) {
+    if (technicalDetailsOpen && request != null && onOpenDetails == null) {
         RequestTechnicalDetailsSheet(
             request,
             walletManager,
@@ -261,15 +261,8 @@ fun CashuRequestDetailScreen(
         observedPaymentIds = currentPayments.map { it.transactionId }
     }
 
-    // As a sheet, the buttons inside it close it on its way down, as every
-    // other sheet's own buttons do: dropping it from composition took the
-    // window away in one frame. As a page, the pop animates by itself.
-    val detailSheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    val sheetDismiss = rememberSheetDismissAction(detailSheetState)
-    val close: () -> Unit = if (asActivitySheet) ({ sheetDismiss(onClose) }) else onClose
+    // A page: the pop animates by itself.
+    val close: () -> Unit = onClose
 
     fun finishPayment() {
         if (request?.isReusable == true) {
@@ -309,10 +302,6 @@ fun CashuRequestDetailScreen(
     }
 
     val dismissLocked = !showSuccessTerminal && transferActive
-    // A payer's phone can connect while the sheet slides away; the close is
-    // then refused at its end, which left the sheet hidden over History,
-    // taking every tap. It comes back up to show the payment arriving instead.
-    if (asActivitySheet) KeepSheetUpWhileLocked(detailSheetState, dismissLocked)
 
     // One sheet (or page) holds both faces, so a payment landing fades the
     // body inside it. Each face used to bring its own container: from History
@@ -324,11 +313,8 @@ fun CashuRequestDetailScreen(
         onShare = request?.let { current ->
             { context.shareText(current.encoded, subject = current.displayTitle) }
         },
-        asActivitySheet = asActivitySheet,
-        sheetState = detailSheetState,
-        sheetDismissing = sheetDismiss.isDismissing,
+        fromHistory = fromHistory,
         dismissLocked = dismissLocked,
-        onBackdropVisibilityChanged = onBackdropVisibilityChanged,
     ) { padding ->
         // One gate keeps the detail and the receipt in the same composition so
         // the swap fades through instead of hard-cutting (iOS:
@@ -448,7 +434,9 @@ fun CashuRequestDetailScreen(
                                 onEditUnit = { unitPickerOpen = true },
                                 onOpenNfcSettings = { context.openNfcSettings() },
                                 nearby = nearbyActions,
-                                onOpenDetails = { technicalDetailsOpen = true },
+                                onOpenDetails = {
+                                    if (onOpenDetails != null) request?.let(onOpenDetails) else technicalDetailsOpen = true
+                                },
                                 onCopy = {
                                     copyAction.copy(request.encoded, "Copied Cashu request", label = "Cashu request")
                                 },
@@ -579,46 +567,47 @@ fun CashuRequestDetailScreen(
     }
 }
 
-/** History uses the sheet header while creation flows retain their full-screen toolbar. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Both ways in are pages. From History or Home the request wears Back, as its
+ * receipt neighbours do; a request just made in Receive keeps Close, since it
+ * ends that flow rather than sitting over a list.
+ */
 @Composable
 private fun CashuRequestDetailContainer(
     title: String,
     onClose: () -> Unit,
     onShare: (() -> Unit)?,
-    asActivitySheet: Boolean,
-    sheetState: SheetState,
-    sheetDismissing: Boolean,
+    fromHistory: Boolean,
     dismissLocked: Boolean = false,
-    onBackdropVisibilityChanged: (Boolean) -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    if (asActivitySheet) {
-        ActivityDetailSheet(
-            title = title,
-            onDismissRequest = { if (!dismissLocked) onClose() },
-            onShare = onShare,
-            sheetState = sheetState,
-            sheetGesturesEnabled = !dismissLocked && !sheetDismissing,
-            properties = ModalBottomSheetProperties(
-                shouldDismissOnBackPress = !dismissLocked,
-                // A tap above the sheet would slide it away only to be refused.
-                shouldDismissOnClickOutside = !dismissLocked,
-            ),
-            onBackdropVisibilityChanged = onBackdropVisibilityChanged,
-        ) {
-            content(PaddingValues())
-        }
-    } else {
-        Scaffold(topBar = {
-            CashuRequestDetailTopBar(
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            if (fromHistory) {
+                ActivityDetailTopBar(
+                    title = title,
+                    onBack = { if (!dismissLocked) onClose() },
+                    backEnabled = !dismissLocked,
+                    actions = {
+                        if (onShare != null) {
+                            IconButton(onClick = onShare) {
+                                ToolbarIcon(Icons.Outlined.IosShare, contentDescription = "Share")
+                            }
+                        }
+                    },
+                )
+            } else CashuRequestDetailTopBar(
                 title = title,
                 onClose = { if (!dismissLocked) onClose() },
                 closeEnabled = !dismissLocked,
                 onShare = onShare,
             )
-        }, content = content)
-    }
+        },
+        content = { padding ->
+            CompositionLocalProvider(LocalActivityDetailPage provides fromHistory) { content(padding) }
+        },
+    )
 }
 
 internal fun shouldKeepNfcSessionMounted(

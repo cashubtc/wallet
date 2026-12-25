@@ -182,6 +182,9 @@ final class ExplorerUITests: UITestBase {
             for label in ["Close", "Done", "Cancel"] where app.buttons[label].firstMatch.exists && app.buttons[label].firstMatch.isHittable {
                 app.buttons[label].firstMatch.tap(); settle(0.6); return
             }
+            // A pushed page (a receipt hides the tab bar) leaves by Back.
+            let back = app.navigationBars.buttons["BackButton"]
+            if back.exists && back.isHittable { back.tap(); settle(0.6); return }
             app.swipeDown(velocity: .fast); settle(0.6)
         }
 

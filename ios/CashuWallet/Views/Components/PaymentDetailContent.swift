@@ -320,9 +320,23 @@ struct PaymentDetailsButton: View {
     let action: () -> Void
 
     var body: some View {
+        PaymentDisclosureRow(label: "Details", hint: "Shows quote, request and proof identifiers",
+                             action: action)
+            .accessibilityIdentifier("cashu.history.details")
+    }
+}
+
+/// A quiet row that opens another page: secondary label, trailing chevron,
+/// no value. Details and Manage pending ecash share it.
+struct PaymentDisclosureRow: View {
+    let label: String
+    let hint: String
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             HStack {
-                Text("Details").foregroundStyle(.secondary)
+                Text(label).foregroundStyle(.secondary)
                 Spacer(minLength: 16)
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }
@@ -330,8 +344,8 @@ struct PaymentDetailsButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.detailRow)
-        .accessibilityHint("Shows quote, request and proof identifiers")
-        .accessibilityIdentifier("cashu.history.details")
+        .accessibilityLabel(label)
+        .accessibilityHint(hint)
     }
 }
 
@@ -404,43 +418,112 @@ struct PaymentDetailContent<Hero: View, Details: View>: View {
 }
 
 
-/// Native activity presentation shared by transactions and stored requests.
-/// Each body retains its adaptive QR, status cues and pinned actions.
-struct ActivityDetailSheet<Content: View>: View {
+/// A receipt or stored request pushed on Home's or History's stack. Each body
+/// keeps its adaptive QR, status cues and pinned actions; the page adds the
+/// title, the one trailing Share control and the canvas.
+struct ActivityDetailPage<Content: View>: View {
     let title: String
-    var contentHeight: CGFloat = 0
-    var openingEstimate: CGFloat? = nil
-    var fitsContent = false
     var onShare: (() -> Void)?
     @ViewBuilder var content: () -> Content
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            content()
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(.hidden, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        Text(title).font(.headline)
-                    }
-                    if let onShare {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(action: onShare) {
-                                Image(systemName: "square.and.arrow.up")
-                                    .toolbarIconTapTarget()
-                            }
-                            .accessibilityLabel("Share")
+        content()
+            .activityPageChrome(title: title)
+            .toolbar {
+                if let onShare {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: onShare) {
+                            Image(systemName: "square.and.arrow.up")
+                                .toolbarIconTapTarget()
                         }
+                        .accessibilityLabel("Share")
                     }
                 }
+            }
+    }
+}
+
+extension EnvironmentValues {
+    /// True inside a receipt pushed on Home's or History's stack. Its nested
+    /// surfaces (Details, Read more, a request's payments) then push onto the
+    /// same stack; from Receive's flow they still rise as sheets.
+    @Entry var isActivityPage = false
+}
+
+extension View {
+    /// Chrome for a page pushed from a receipt row: an inline centred title,
+    /// the native back chevron and edge swipe, and the same flat canvas as
+    /// Home and History.
+    func activityPageChrome(title: String) -> some View {
+        self
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            // The buttons keep the fills they had on the sheet.
+            .environment(\.bottomSheetSurfaceStyle, .compact)
+            .environment(\.isActivityPage, true)
+    }
+
+    /// A receipt's nested surface: pushed onto the receipt's stack when the
+    /// receipt is a page, a full-height sheet otherwise (Receive's own flow).
+    @ViewBuilder
+    func activityNestedSurface<Destination: View>(
+        isPresented: Binding<Bool>,
+        pushes: Bool,
+        @ViewBuilder destination: @escaping () -> Destination
+    ) -> some View {
+        if pushes {
+            navigationDestination(isPresented: isPresented) {
+                destination().environment(\.isActivityPage, true)
+            }
+        } else {
+            sheet(isPresented: isPresented) {
+                destination().presentationDetents([.large])
+            }
         }
-        .walletSheetSurface(fillsScreen: !fitsContent)
-        .contentFitDetent(
-            contentHeight, enabled: fitsContent, estimate: openingEstimate ?? 500,
-            navigationBar: true, stabilizeOpening: openingEstimate != nil
+    }
+}
+
+extension View {
+    /// Pins a receipt page's actions under its scrolling rows, on a canvas
+    /// footer: the quiet buttons are see-through, so rows passing under them
+    /// would show. Earlier systems fade the rows out above the actions.
+    @ViewBuilder
+    func activityPageFooter<Footer: View>(isPresent: Bool, @ViewBuilder footer: () -> Footer) -> some View {
+        if !isPresent {
+            self
+        } else if #available(iOS 26, *) {
+            self
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    footer().background(Color(uiColor: .systemBackground))
+                }
+        } else {
+            VStack(spacing: 0) {
+                self.modifier(PayFlowBottomScrollFade())
+                footer()
+            }
+        }
+    }
+}
+
+/// `navigationDestination(item:)` needs a Hashable item, and the wallet's rows
+/// are not. Two of these are the same page when their ids match: the page
+/// follows the live row, so a status change never reads as a new page.
+struct PushedItem<Value: Identifiable>: Hashable where Value.ID: Hashable {
+    let value: Value
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.value.id == rhs.value.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(value.id) }
+}
+
+extension Binding {
+    /// Drives a push from a plain optional selection.
+    func pushed<Item: Identifiable>() -> Binding<PushedItem<Item>?> where Value == Item?, Item.ID: Hashable {
+        Binding<PushedItem<Item>?>(
+            get: { wrappedValue.map(PushedItem.init) },
+            set: { wrappedValue = $0?.value }
         )
-        .presentationDragIndicator(.visible)
-        .accessibilityAction(.escape) { dismiss() }
     }
 }
