@@ -1421,6 +1421,12 @@ struct ReceiveLightningView: View {
                     )
                 }
                 guard !Task.isCancelled else { return }
+                // A request that is already on screen looks its payment up in
+                // the history, which `createMintQuote` reloads right before it
+                // returns. That redraws unanimated and would cut this swap in
+                // the same run-loop pass, so the landing takes one of its own.
+                try? await Task.sleep(for: .milliseconds(1))
+                guard !Task.isCancelled else { return }
                 withAnimation(CashuMotion.reflow) {
                     mintQuote = quote
                     isCreatingRequest = false
