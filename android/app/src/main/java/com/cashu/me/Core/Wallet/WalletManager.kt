@@ -151,8 +151,7 @@ class WalletManager(
     // this belongs to a review screen that no longer exists.
     private val startedAtEpochMillis = System.currentTimeMillis()
 
-    // Foreground quote poll (started/stopped on ProcessLifecycle ON_START/ON_STOP
-    // so M3 ModalBottomSheet dialog windows don't kill it). Re-checks pending
+    // Foreground quote poll (started and stopped by `AppRuntime`). Re-checks pending
     // mint + melt quotes while the app is active so a payment lands without
     // pull-to-refresh (iOS parity).
     private var pendingQuotePollJob: Job? = null
@@ -315,11 +314,6 @@ class WalletManager(
                 runCatching { nwcManager.startIfEnabled() }
                     .onFailure { AppLogger.wallet.error("Deferred NWC startup failed", it) }
             }
-
-            // Arm quote detection from the runtime-ready path as well: Process
-            // lifecycle ON_START may have already fired before isRuntimeReady
-            // flipped true. Guard-protected — no-op if the poll is running.
-            onAppEnteredForeground()
         }
     }
 
@@ -1156,8 +1150,8 @@ class WalletManager(
      * poll interval equals [MINT_QUOTE_SYNC_COOLDOWN_MS], so this never
      * exceeds one pass per interval); the melt sync is a cheap no-op unless a
      * NUT-05 async melt is tracked and its in-process waiter died.
-     * Started/stopped from `CashuApp` via [ProcessLifecycleOwner] ON_START /
-     * ON_STOP (not the Activity — ModalBottomSheet dialogs must not stop it).
+     * Started and stopped by `AppRuntime`: foreground is the process's, not the
+     * Activity's, since ModalBottomSheet dialogs must not stop it.
      */
     fun startPendingQuoteForegroundPolling() {
         if (!pollQuotesInForeground) return

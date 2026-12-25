@@ -43,6 +43,12 @@ policy drives the production scanner UI through a deterministic
 denied/allow/ready permission contract while replacing only the OS grant dialog
 and physical camera preview.
 
+`AppRuntime` starts and stops the background services, from the process lifecycle
+and the wallet and settings state. It starts when the application publishes a
+container, so with `UiTestApplication` it starts when `AppTestFixture` installs
+one, and it follows the policy above. `AppRuntimeTest` covers its conditions on
+the JVM, and `ShellPresenterTest` covers which surface the shell opens when.
+
 Available fixture modes are:
 
 - `EmptyWallet`

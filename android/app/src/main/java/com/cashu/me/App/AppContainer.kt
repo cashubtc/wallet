@@ -95,6 +95,21 @@ class AppContainer(
         secureStorage = secureStorage,
     )
 
+    /** Idle until the application publishes this container and starts it. */
+    val runtime = AppRuntime(
+        policy = runtimePolicy,
+        walletState = walletManager.state,
+        settingsState = settingsManager.state,
+        services = ContainerRuntimeServices(
+            walletManager = walletManager,
+            cashuRequestListener = cashuRequestListener,
+            priceService = priceService,
+            npcService = npcService,
+            appLockManager = appLockManager,
+            readPhoneClockFormat = ::readPhoneClockFormat,
+        ),
+    )
+
     init {
         walletManager.cashuRequestListener = cashuRequestListener
         npcService.quoteClaimHandler = walletManager
