@@ -91,6 +91,8 @@ final class RestoreFlowModel {
     private(set) var stagedMintNames: [String: String] = [:]
     /// A backup lookup has come back since the user arrived at the mints.
     private(set) var mintBackupSearchCompleted = false
+    /// Set on the tap; the service reports a lookup only once it has started.
+    @ObservationIgnored private var isSearchingMintBackup = false
 
     // MARK: Progress
 
@@ -263,10 +265,12 @@ final class RestoreFlowModel {
         // The button stops taking taps while a lookup is in flight, but that is
         // a view-layer courtesy; refuse re-entry here so a second call can never
         // double-stage the same backup.
-        guard !mintBackup.isSearching else { return nil }
+        guard !isSearchingMintBackup, !mintBackup.isSearching else { return nil }
+        isSearchingMintBackup = true
         HapticFeedback.selection()
 
         return Task { @MainActor in
+            defer { isSearchingMintBackup = false }
             do {
                 let urls = try await mintBackup.fetchBackedUpMintURLs()
                 var addedCount = 0

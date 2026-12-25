@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import CashuWallet
 
@@ -24,6 +25,48 @@ final class RestoreFlowModelTests: XCTestCase {
         let model = makeModel()
         model.pasteMints(urls.joined(separator: "\n"), using: wallet)
         return model
+    }
+
+    // MARK: - Seed field
+
+    /// No view body reads the focus flag, only the text field's own update
+    /// does. The keyboard must still follow the model in both directions.
+    func testTheKeyboardFollowsTheModel() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let model = makeModel()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: OnboardingRestoreInputStage(restore: model, onBack: {}).environmentObject(WalletManager())
+        )
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        func waitForFocus(_ expected: Bool) async throws -> Bool {
+            for _ in 0..<60 {
+                if let field = Self.textField(in: window), field.isFirstResponder == expected { return true }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return false
+        }
+
+        let raised = try await waitForFocus(true)
+        XCTAssertTrue(raised, "The step opens with the keyboard up")
+
+        model.isSeedFieldFocused = false
+        let dropped = try await waitForFocus(false)
+        XCTAssertTrue(dropped, "Back drops the keyboard while the field is still on screen")
+
+        model.isSeedFieldFocused = true
+        let raisedAgain = try await waitForFocus(true)
+        XCTAssertTrue(raisedAgain)
+    }
+
+    private static func textField(in view: UIView) -> UITextField? {
+        (view as? UITextField) ?? view.subviews.lazy.compactMap { textField(in: $0) }.first
     }
 
     // MARK: - Installing the seed
@@ -250,11 +293,23 @@ final class RestoreFlowModelTests: XCTestCase {
         XCTAssertTrue(model.mintBackupSearchCompleted)
     }
 
-    func testLookupIsRefusedWhileOneIsRunning() {
+    func testLookupIsRefusedWhileOneIsRunning() async {
         let model = makeModel()
+        backup.result = .success([mint])
+
+        let first = model.searchMintBackup(using: wallet)
+        XCTAssertNil(model.searchMintBackup(using: wallet), "Refused from the tap on, not once the service reports it")
+        await first?.value
+        XCTAssertEqual(backup.fetchCount, 1)
+        XCTAssertEqual(model.mintNotice, RestoreMintNotice(message: "Added 1 mint from your backup."))
+
+        await model.searchMintBackup(using: wallet)?.value
+        XCTAssertEqual(backup.fetchCount, 2, "The next lookup may run once the first is done")
+
+        // Another screen's lookup, which only the service knows about.
         backup.isSearching = true
         XCTAssertNil(model.searchMintBackup(using: wallet))
-        XCTAssertEqual(backup.fetchCount, 0)
+        XCTAssertEqual(backup.fetchCount, 2)
     }
 
     func testLeavingTheMintsForgetsThemButKeepsTheSeed() async {
@@ -337,9 +392,11 @@ final class RestoreFlowModelTests: XCTestCase {
 
     func testFailedFinishSaysWhyAndCanBeTriedAgain() async {
         let model = makeModel()
+        model.pasteSeed(phrase, using: wallet)
         wallet.completeError = WalletError.restoreNotFinished
         let failed = await model.finish(using: wallet)
         XCTAssertFalse(failed)
+        XCTAssertEqual(model.seedEntry.phrase, phrase, "The words go only once the restore is finished")
         XCTAssertEqual(model.errorMessage, WalletError.restoreNotFinished.userFacingWalletMessage)
 
         wallet.completeError = nil
