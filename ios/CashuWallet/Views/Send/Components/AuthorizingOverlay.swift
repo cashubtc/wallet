@@ -771,5 +771,5 @@ struct ConfirmCautionFace: View {
 }
 
 // The materialize transition this overlay's confirmation glyph rides
-// (`AnyTransition.materializeBlur`) lives in LiquidGlassModifiers.swift —
+// (`AnyTransition.materializeBlur`) lives in MaterializeTransition.swift —
 // promoted there so the onboarding stage swaps can share it.

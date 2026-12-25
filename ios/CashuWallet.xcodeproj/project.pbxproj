@@ -80,7 +80,6 @@
 		11000000000000CF /* MintMethodIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21000000000000CF /* MintMethodIcons.swift */; };
 		1100000000000100 /* ConnectMintView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000100 /* ConnectMintView.swift */; };
 		13919761D160B56C1BD7FDB4 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 460F5508C2B82DAECD0FEDDB /* Foundation.framework */; };
-		264054F18D12335595328FBC /* LiquidGlassModifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC08FE85DFC643906176894 /* LiquidGlassModifiers.swift */; };
 		349E3802577110813AC1A9E3 /* NutshellIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72DD529F60A8D9D1A81E3FBB /* NutshellIntegrationTests.swift */; };
 		67BDAA1154A191D7ACD57E34 /* WalletIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99846FC03810AE4BE904466F /* WalletIntegrationTests.swift */; };
 		6A8EC9302F2442F00058C21B /* SettingsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC92F2F2442EF0058C21B /* SettingsManager.swift */; };
@@ -351,6 +350,24 @@
 		5892E68D7D254CD03DFCB5F0 /* OnchainDepositStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32E7A03D7C7B02655EA023BE /* OnchainDepositStatus.swift */; };
 		8FE40726E4E76ED803634BD9 /* P2PKPublicKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C63131DB008C4232EF461E4 /* P2PKPublicKey.swift */; };
 		CAC0FDB3CE7FDC9F120AE56E /* WalletManager+FailureRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928EF80EFBF611F00C5A30F5 /* WalletManager+FailureRecovery.swift */; };
+		2516BDABA368EC08200E58CD /* SheetSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95F733486A17E8328A560D2 /* SheetSurface.swift */; };
+		0E7F05B0F0DD4BC5B54BACF3 /* LiquidGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C335681970F167CF0FED216 /* LiquidGlass.swift */; };
+		3DE5CCEE7480CA615C7B6D12 /* ButtonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 778C2E6B283185E6267EFB21 /* ButtonStyles.swift */; };
+		299059896EBBD88342CE4C1B /* ContentFitSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD906606F323B0AAFE5F785 /* ContentFitSheet.swift */; };
+		DC090130FF35C66C62EAD301 /* ScrollEdgeFade.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E2D27DA01BC11F22BC6503 /* ScrollEdgeFade.swift */; };
+		258ED91080438B63D1EE07AE /* SharedAxis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 858668048D58A62C9B0BAF94 /* SharedAxis.swift */; };
+		5EAD26CCA0F89EF159CA1637 /* FaceSwapTouches.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE2E0B244B631AAD9BA5F427 /* FaceSwapTouches.swift */; };
+		8AF841E6D94FCC6F1D56E134 /* MaterializeTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27152C08307478C16B8D4B0F /* MaterializeTransition.swift */; };
+		DFB5C2A0B7E0994152FF8A5D /* ScreenEntryFade.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F21A1D130A215DA9B95867 /* ScreenEntryFade.swift */; };
+		AC0F5886CF3FAA28E5086EEE /* SheetCloseButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6EFB9988E4A08A9EBF2B1A9 /* SheetCloseButton.swift */; };
+		AF64E4E28F363C92C60F6831 /* ReturnClosesKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 161050ACC0F9981323A1BD73 /* ReturnClosesKeyboard.swift */; };
+		05517F5941762A5A36931804 /* EdgeSwipeBack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FDA064C98F9015B45EA9553 /* EdgeSwipeBack.swift */; };
+		C894352FBB68C327A0F36DAA /* SettingsRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5B1E2BC1B43FDF24FE5F2BE /* SettingsRows.swift */; };
+		B39C6458BEBE5BB7BA10E744 /* ErrorSeverity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0276744977A779E2887F8C7 /* ErrorSeverity.swift */; };
+		C801D07C973D4AC01AE0A235 /* InlineNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B987738C71A4F541D9D85D4 /* InlineNotice.swift */; };
+		A859D3D4AD9F734F0210D87E /* SheetBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F81D6E7BBE7384DD5C5CC4B /* SheetBackdrop.swift */; };
+		77B578949BF6AAE59596BE1A /* SheetDismissal.swift in Sources */ = {isa = PBXBuildFile; fileRef = D42BBEDE9FC93BE9173DEE71 /* SheetDismissal.swift */; };
+		717EFBC7F156D9E6AFC85721 /* ConfirmationToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC31108C28C3EE2F0FA76735 /* ConfirmationToast.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -446,7 +463,6 @@
 		21000000000000CF /* MintMethodIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintMethodIcons.swift; sourceTree = "<group>"; };
 		2100000000000100 /* ConnectMintView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectMintView.swift; sourceTree = "<group>"; };
 		24A09ED243324E11C828B365 /* CashuWalletTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CashuWalletTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		3DC08FE85DFC643906176894 /* LiquidGlassModifiers.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiquidGlassModifiers.swift; sourceTree = "<group>"; };
 		460F5508C2B82DAECD0FEDDB /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		4F131731BE27EACCD69C8AFA /* AmountLockup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AmountLockup.swift; sourceTree = "<group>"; };
 		661C4ED74C24D2347947422A /* CashuWalletUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CashuWalletUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -715,6 +731,24 @@
 		32E7A03D7C7B02655EA023BE /* OnchainDepositStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainDepositStatus.swift; sourceTree = "<group>"; };
 		4C63131DB008C4232EF461E4 /* P2PKPublicKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P2PKPublicKey.swift; sourceTree = "<group>"; };
 		928EF80EFBF611F00C5A30F5 /* WalletManager+FailureRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+FailureRecovery.swift"; sourceTree = "<group>"; };
+		C95F733486A17E8328A560D2 /* SheetSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetSurface.swift; sourceTree = "<group>"; };
+		5C335681970F167CF0FED216 /* LiquidGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlass.swift; sourceTree = "<group>"; };
+		778C2E6B283185E6267EFB21 /* ButtonStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonStyles.swift; sourceTree = "<group>"; };
+		0DD906606F323B0AAFE5F785 /* ContentFitSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentFitSheet.swift; sourceTree = "<group>"; };
+		F9E2D27DA01BC11F22BC6503 /* ScrollEdgeFade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollEdgeFade.swift; sourceTree = "<group>"; };
+		858668048D58A62C9B0BAF94 /* SharedAxis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedAxis.swift; sourceTree = "<group>"; };
+		BE2E0B244B631AAD9BA5F427 /* FaceSwapTouches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceSwapTouches.swift; sourceTree = "<group>"; };
+		27152C08307478C16B8D4B0F /* MaterializeTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterializeTransition.swift; sourceTree = "<group>"; };
+		B9F21A1D130A215DA9B95867 /* ScreenEntryFade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenEntryFade.swift; sourceTree = "<group>"; };
+		B6EFB9988E4A08A9EBF2B1A9 /* SheetCloseButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetCloseButton.swift; sourceTree = "<group>"; };
+		161050ACC0F9981323A1BD73 /* ReturnClosesKeyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReturnClosesKeyboard.swift; sourceTree = "<group>"; };
+		2FDA064C98F9015B45EA9553 /* EdgeSwipeBack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeSwipeBack.swift; sourceTree = "<group>"; };
+		C5B1E2BC1B43FDF24FE5F2BE /* SettingsRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsRows.swift; sourceTree = "<group>"; };
+		B0276744977A779E2887F8C7 /* ErrorSeverity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorSeverity.swift; sourceTree = "<group>"; };
+		9B987738C71A4F541D9D85D4 /* InlineNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineNotice.swift; sourceTree = "<group>"; };
+		5F81D6E7BBE7384DD5C5CC4B /* SheetBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetBackdrop.swift; sourceTree = "<group>"; };
+		D42BBEDE9FC93BE9173DEE71 /* SheetDismissal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetDismissal.swift; sourceTree = "<group>"; };
+		FC31108C28C3EE2F0FA76735 /* ConfirmationToast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmationToast.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1037,6 +1071,7 @@
 				CC00000000000016 /* PrivacySettingsSection.swift */,
 				F42500000000000000000004 /* ContactlessSettingsView.swift */,
 				CC00000000000011 /* ThemeSettingsSection.swift */,
+				C5B1E2BC1B43FDF24FE5F2BE /* SettingsRows.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -1070,7 +1105,6 @@
 				DD00000000000014 /* ErrorBannerView.swift */,
 				PK00000000000013 /* PrivateKeyEntry.swift */,
 				AC5100000000000000000002 /* ActionConfirmationSheet.swift */,
-				3DC08FE85DFC643906176894 /* LiquidGlassModifiers.swift */,
 				21000000000000CF /* MintMethodIcons.swift */,
 				CC00000000000021 /* PressableButtonStyle.swift */,
 				MA00000000000011 /* MethodActionRow.swift */,
@@ -1079,6 +1113,12 @@
 				FD9210000000000000000002 /* HistoryTransactionRow.swift */,
 				AB00000000000053 /* CashuRequestAmountColumn.swift */,
 				CAB9386B5A0E92C884112587 /* PasteTextLink.swift */,
+				B6EFB9988E4A08A9EBF2B1A9 /* SheetCloseButton.swift */,
+				161050ACC0F9981323A1BD73 /* ReturnClosesKeyboard.swift */,
+				2FDA064C98F9015B45EA9553 /* EdgeSwipeBack.swift */,
+				B0276744977A779E2887F8C7 /* ErrorSeverity.swift */,
+				9B987738C71A4F541D9D85D4 /* InlineNotice.swift */,
+				FC31108C28C3EE2F0FA76735 /* ConfirmationToast.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -1269,6 +1309,17 @@
 				CM00000000000011 /* CashuMotion.swift */,
 				4F131731BE27EACCD69C8AFA /* AmountLockup.swift */,
 				DD00000000000013 /* HapticFeedback.swift */,
+				C95F733486A17E8328A560D2 /* SheetSurface.swift */,
+				5C335681970F167CF0FED216 /* LiquidGlass.swift */,
+				778C2E6B283185E6267EFB21 /* ButtonStyles.swift */,
+				0DD906606F323B0AAFE5F785 /* ContentFitSheet.swift */,
+				F9E2D27DA01BC11F22BC6503 /* ScrollEdgeFade.swift */,
+				858668048D58A62C9B0BAF94 /* SharedAxis.swift */,
+				BE2E0B244B631AAD9BA5F427 /* FaceSwapTouches.swift */,
+				27152C08307478C16B8D4B0F /* MaterializeTransition.swift */,
+				B9F21A1D130A215DA9B95867 /* ScreenEntryFade.swift */,
+				5F81D6E7BBE7384DD5C5CC4B /* SheetBackdrop.swift */,
+				D42BBEDE9FC93BE9173DEE71 /* SheetDismissal.swift */,
 			);
 			name = DesignSystem;
 			path = DesignSystem;
@@ -1956,6 +2007,11 @@
 				CB00000000000003 /* Clipboard.swift in Sources */,
 				56B3791A5BDB79E62C149777 /* PasteTextLink.swift in Sources */,
 				DD00000000000004 /* ErrorBannerView.swift in Sources */,
+				717EFBC7F156D9E6AFC85721 /* ConfirmationToast.swift in Sources */,
+				77B578949BF6AAE59596BE1A /* SheetDismissal.swift in Sources */,
+				A859D3D4AD9F734F0210D87E /* SheetBackdrop.swift in Sources */,
+				C801D07C973D4AC01AE0A235 /* InlineNotice.swift in Sources */,
+				B39C6458BEBE5BB7BA10E744 /* ErrorSeverity.swift in Sources */,
 				PK00000000000003 /* PrivateKeyEntry.swift in Sources */,
 				AC5100000000000000000001 /* ActionConfirmationSheet.swift in Sources */,
 				DD00000000000021 /* ComponentCatalogView.swift in Sources */,
@@ -1969,7 +2025,19 @@
 				WS00000000000007 /* P2PKKeyStore.swift in Sources */,
 				EE00000000000003 /* SettingsStore.swift in Sources */,
 				EE00000000000002 /* WalletStore.swift in Sources */,
-				264054F18D12335595328FBC /* LiquidGlassModifiers.swift in Sources */,
+				C894352FBB68C327A0F36DAA /* SettingsRows.swift in Sources */,
+				05517F5941762A5A36931804 /* EdgeSwipeBack.swift in Sources */,
+				AF64E4E28F363C92C60F6831 /* ReturnClosesKeyboard.swift in Sources */,
+				AC0F5886CF3FAA28E5086EEE /* SheetCloseButton.swift in Sources */,
+				DFB5C2A0B7E0994152FF8A5D /* ScreenEntryFade.swift in Sources */,
+				8AF841E6D94FCC6F1D56E134 /* MaterializeTransition.swift in Sources */,
+				5EAD26CCA0F89EF159CA1637 /* FaceSwapTouches.swift in Sources */,
+				258ED91080438B63D1EE07AE /* SharedAxis.swift in Sources */,
+				DC090130FF35C66C62EAD301 /* ScrollEdgeFade.swift in Sources */,
+				299059896EBBD88342CE4C1B /* ContentFitSheet.swift in Sources */,
+				3DE5CCEE7480CA615C7B6D12 /* ButtonStyles.swift in Sources */,
+				0E7F05B0F0DD4BC5B54BACF3 /* LiquidGlass.swift in Sources */,
+				2516BDABA368EC08200E58CD /* SheetSurface.swift in Sources */,
 				F100000000000001 /* NDEFTextRecordCoder.swift in Sources */,
 				F100000000000002 /* NFCReaderDelegate.swift in Sources */,
 				F100000000000003 /* NFCPaymentService.swift in Sources */,
