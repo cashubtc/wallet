@@ -22,6 +22,14 @@ import org.cashudevkit.*
 import org.junit.Assert.*
 import org.junit.Test
 
+/** A read that is kept, as the wallet keeps the latest one. */
+private suspend fun WalletTransactionLoader.load(
+    mints: List<MintInfo>,
+    includeRemoteObservations: Boolean = true,
+    observingQuoteId: String? = null,
+    precomputedObservations: Map<String, OnchainPaymentObservation> = emptyMap(),
+) = read(mints, includeRemoteObservations, observingQuoteId, precomputedObservations).also(::save)
+
 class StoredAccountProjectionInstrumentedTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 

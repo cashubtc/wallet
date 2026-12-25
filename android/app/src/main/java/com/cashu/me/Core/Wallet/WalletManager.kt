@@ -26,13 +26,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -113,8 +110,8 @@ class WalletManager(
         AppLogger.wallet.error("Unhandled wallet coroutine error", error)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + exceptionHandler)
-    private val mutableState = MutableStateFlow(WalletState())
-    val state: StateFlow<WalletState> = mutableState.asStateFlow()
+    private val lane = WalletStateLane(walletStore)
+    val state: StateFlow<WalletState> = lane.state
     private val mutableReceivedPayments = MutableSharedFlow<ReceivedPaymentEvent>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -135,7 +132,7 @@ class WalletManager(
         mintQuotes = gateway,
         melts = gateway,
         walletStore = walletStore,
-        mints = { mutableState.value.mints },
+        mints = { lane.current.mints },
         melt = { quoteId, mintUrl, selection -> meltForMintTransfer(quoteId, mintUrl, selection) },
         issue = { quoteId -> issueOwnMintQuote(quoteId, force = true)?.hasSettledPayment == true },
     )
@@ -151,7 +148,7 @@ class WalletManager(
         },
         fundingSource = { amountSats, targetMintUrl ->
             selectCashuRequestFundingSource(
-                mints = mutableState.value.mints,
+                mints = lane.current.mints,
                 targetMintUrl = targetMintUrl,
                 requiredAmountSats = amountSats,
             )
@@ -173,6 +170,8 @@ class WalletManager(
     )
     private val mintInfoRefresher = MintInfoRefresher()
     private val transactionLoader = WalletTransactionLoader(walletStore, gateway)
+    private val balanceReads = LatestRead()
+    private val historyReads = LatestRead()
     private val npcQuotesInFlight = mutableSetOf<String>()
     private var processedNPCQuotes = walletStore.loadProcessedNPCQuotes().toMutableSet()
 
@@ -209,14 +208,14 @@ class WalletManager(
 
     suspend fun initialize() {
         initializationMutex.withLock {
-            if (mutableState.value.isRuntimeReady) return@withLock
+            if (lane.current.isRuntimeReady) return@withLock
 
             withContext(Dispatchers.IO) {
                 try {
                     recoverWalletReplacement()
                 } catch (error: Exception) {
                     AppLogger.wallet.error("Wallet replacement recovery failed", error)
-                    update { copy(isInitialized = true, isRuntimeReady = false,
+                    lane.update { copy(isInitialized = true, isRuntimeReady = false,
                         startupFailure = walletStartupFailure(true)) }
                     return@withContext
                 }
@@ -235,7 +234,7 @@ class WalletManager(
                     }
                     loadCachedState(needsOnboarding = !settingsManager.onboardingCompleted || settingsManager.walletRestoreIncomplete)
                 } else {
-                    update {
+                    lane.update {
                         copy(
                             isInitialized = true,
                             needsOnboarding = true,
@@ -261,7 +260,7 @@ class WalletManager(
                         runCatching { loadTransactions(includeRemoteObservations = false) }
                             .onFailure { AppLogger.wallet.error("Initial local transaction load failed", it) }
                     }
-                    update {
+                    lane.update {
                         copy(
                             isRuntimeReady = true,
                             startupFailure = null,
@@ -272,7 +271,7 @@ class WalletManager(
                     }
                 }.onFailure { error ->
                     AppLogger.wallet.error("Wallet runtime initialization failed", error)
-                    update {
+                    lane.update {
                         copy(
                             isInitialized = true,
                             isRuntimeReady = false,
@@ -293,8 +292,8 @@ class WalletManager(
      * wallet seed.
      */
     suspend fun retryLightningAddressSetup() {
-        if (!mutableState.value.isRuntimeReady) initialize()
-        check(mutableState.value.isRuntimeReady) { "Wallet runtime is not ready." }
+        if (!lane.current.isRuntimeReady) initialize()
+        check(lane.current.isRuntimeReady) { "Wallet runtime is not ready." }
         if (npcService.state.value.isInitialized) return
 
         val mnemonic = withContext(Dispatchers.IO) {
@@ -316,7 +315,7 @@ class WalletManager(
             if (hasStoredWallet) {
                 // Ensure wallets that entered without initialize()'s local pass
                 // publish local balance and history before network recovery starts.
-                if (mutableState.value.transactionUpdateVersion == 0L) {
+                if (lane.current.transactionUpdateVersion == 0L) {
                     runCatching { refreshBalance() }
                         .onFailure { AppLogger.wallet.error("Deferred balance refresh failed", it) }
                     runCatching { loadTransactions(includeRemoteObservations = false) }
@@ -328,7 +327,7 @@ class WalletManager(
                 // sagas interrupted by a process death (e.g. mid-melt), then
                 // settle any melt/mint quotes that moved while the app was gone.
                 var recoveredAnySaga = false
-                mutableState.value.mints.forEach { mint ->
+                lane.current.mints.forEach { mint ->
                     runCatching { gateway.recoverIncompleteSagas(mint.url) }
                         .onSuccess { report ->
                             if (report.recovered > 0L || report.compensated > 0L) {
@@ -399,7 +398,7 @@ class WalletManager(
         require(gateway.validateMnemonic(normalized)) { "Invalid seed phrase." }
         // Onboarding resumed after process death: the same seed is already
         // installed — reinstalling would wipe its partially added mints.
-        if (mutableState.value.isRuntimeReady &&
+        if (lane.current.isRuntimeReady &&
             secureStorage.loadString(StorageKeys.secureWalletMnemonic) == normalized
         ) {
             return
@@ -436,7 +435,7 @@ class WalletManager(
             "Seed phrase must be ${MnemonicInput.supportedWordCountLabel} words."
         }
         require(gateway.validateMnemonic(normalized)) { "Invalid seed phrase." }
-        val keepOnboarding = mutableState.value.needsOnboarding
+        val keepOnboarding = lane.current.needsOnboarding
         loggingFailures { installCleanWallet(normalized, needsOnboarding = keepOnboarding, restoring = true) }
     }
 
@@ -444,15 +443,17 @@ class WalletManager(
         loggingFailures {
             walletBoundary {
                 operationGate.retireWallet()
+                dropLedgerReads()
                 val walletScoped = walletScopedRegistry()
                 walletScoped.pause(WalletBoundary.Delete)
                 recoverWalletReplacement()
                 withContext(Dispatchers.IO) { replacement.finishRestore() }
                 recoverWalletReplacement()
                 walletScoped.delete()
+                dropLedgerReads()
                 mintInfoRefresher.clear()
                 operationGate.admitNextWallet()
-                update {
+                lane.update {
                     WalletState(
                         isInitialized = true,
                         isRuntimeReady = true,
@@ -471,7 +472,7 @@ class WalletManager(
     suspend fun addMint(url: String) = walletOperation {
         val normalized = MintUrlIdentity.withDefaultScheme(url)
         MintUrlIdentity.validationError(normalized, allowCleartextLocalTestMints)?.let { throw IllegalArgumentException(it) }
-        if (mutableState.value.mints.any { it.url == normalized }) {
+        if (lane.current.mints.any { it.url == normalized }) {
             throw IllegalArgumentException("Mint already exists.")
         }
         // Connect and commit first so the Mints view responds promptly.
@@ -484,33 +485,33 @@ class WalletManager(
         // can start while this one is still connecting, and both pass
         // the check above. Whichever commits second finds the mint
         // already there and has nothing left to do: the mint the user
-        // asked for is in the list. Mints are added from the main
-        // thread and nothing suspends between this check and the
-        // save, so the two cannot interleave here.
-        if (mutableState.value.mints.any { it.url == normalized || it.url == fetched.url }) {
-            return@walletOperation
+        // asked for is in the list.
+        val added = lane.change {
+            if (lane.current.mints.any { it.url == normalized || it.url == fetched.url }) return@change false
+            val updated = lane.current.mints + fetched
+            walletStore.setMintRemoved(normalized, removed = false)
+            mintInfoRefresher.recordChecked(fetched.url)
+            walletStore.saveMints(updated)
+            if (lane.current.activeMint == null) walletStore.activeMintURL = fetched.url
+            // Adding a mint never ends onboarding by itself: the first-mint
+            // step hands off through the ASCII curtain, which calls
+            // completeOnboarding() once it has full cover. Flipping the gate
+            // here let the wallet show through for the curtain's first frames.
+            loadCachedState(needsOnboarding = lane.current.needsOnboarding)
+            true
         }
-        val updated = mutableState.value.mints + fetched
-        walletStore.setMintRemoved(normalized, removed = false)
-        mintInfoRefresher.recordChecked(fetched.url)
-        walletStore.saveMints(updated)
-        if (mutableState.value.activeMint == null) walletStore.activeMintURL = fetched.url
-        // Adding a mint never ends onboarding by itself: the first-mint
-        // step hands off through the ASCII curtain, which calls
-        // completeOnboarding() once it has full cover. Flipping the gate
-        // here let the wallet show through for the curtain's first frames.
-        loadCachedState(needsOnboarding = mutableState.value.needsOnboarding)
+        if (!added) return@walletOperation
 
         val mintUrl = fetched.url
         scope.launch {
             runCatching {
                 walletOperation {
-                    if (mutableState.value.mints.none { it.url == mintUrl }) return@walletOperation
+                    if (lane.current.mints.none { it.url == mintUrl }) return@walletOperation
                     restoreProofsForAddedMint(
                         mintUrl = mintUrl,
                         restoreMint = { withContext(Dispatchers.IO) { gateway.restoreMint(it) } },
                     )
-                    if (mutableState.value.mints.none { it.url == mintUrl }) return@walletOperation
+                    if (lane.current.mints.none { it.url == mintUrl }) return@walletOperation
                     ledgerChanged()
                 }
             }.onSuccess {
@@ -526,7 +527,7 @@ class WalletManager(
 
     suspend fun removeMint(mint: MintInfo) {
         walletOperation {
-            val trackedMint = mutableState.value.mints.firstOrNull { it.url == mint.url }
+            val trackedMint = lane.current.mints.firstOrNull { it.url == mint.url }
                 ?: throw IllegalArgumentException("Mint is no longer tracked.")
             // An unfinished transfer stays recorded and resumes when the mint
             // is added again; the remove sheet says so.
@@ -534,16 +535,18 @@ class WalletManager(
                 mintUrl = trackedMint.url,
                 removeWallets = gateway::removeWallets,
             ) {
-                // Persist the exclusion before deleting metadata so retained
-                // CDK proofs cannot reconnect this mint after a relaunch.
-                walletStore.setMintRemoved(trackedMint.url, removed = true)
-                mintInfoRefresher.forget(trackedMint.url)
-                val updated = mutableState.value.mints.filterNot { it.url == trackedMint.url }
-                walletStore.saveMints(updated)
-                if (walletStore.activeMintURL == trackedMint.url) {
-                    walletStore.activeMintURL = updated.firstOrNull()?.url
+                lane.change {
+                    // Persist the exclusion before deleting metadata so retained
+                    // CDK proofs cannot reconnect this mint after a relaunch.
+                    walletStore.setMintRemoved(trackedMint.url, removed = true)
+                    mintInfoRefresher.forget(trackedMint.url)
+                    val updated = lane.current.mints.filterNot { it.url == trackedMint.url }
+                    walletStore.saveMints(updated)
+                    if (walletStore.activeMintURL == trackedMint.url) {
+                        walletStore.activeMintURL = updated.firstOrNull()?.url
+                    }
+                    loadCachedState(needsOnboarding = false)
                 }
-                loadCachedState(needsOnboarding = false)
             }
             refreshBalance()
         }
@@ -565,7 +568,7 @@ class WalletManager(
     fun hasUnfinishedMintTransfer(mintUrl: String): Boolean =
         walletStore.loadMintTransfers().hasUnfinishedTransfer(referencing = mintUrl)
 
-    suspend fun setActiveMint(mint: MintInfo) {
+    suspend fun setActiveMint(mint: MintInfo) = lane.change {
         walletStore.activeMintURL = mint.url
         loadCachedState(needsOnboarding = false)
     }
@@ -581,7 +584,8 @@ class WalletManager(
         }
 
     suspend fun refreshBalance() {
-        val mints = mutableState.value.mints
+        val read = lane.change(balanceReads::begin)
+        val mints = lane.current.mints
         val accounts = try { gateway.storedAccounts() } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             AppLogger.wallet.error("Unable to discover stored currency accounts", error)
@@ -589,26 +593,29 @@ class WalletManager(
         }
         val projection = projectStoredBalances(
             accounts = accounts.filter { account -> mints.any { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it.url, account.mintUrl) } },
-            previousTotals = mutableState.value.balancesByUnit,
+            previousTotals = lane.current.balancesByUnit,
             read = gateway::storedAccountBalance,
         )
         val unitTotals = projection.totals
         val total = unitTotals["sat"] ?: 0L
-        // Native balance reads suspend. Preserve mints added or removed while
-        // they were in flight instead of writing the old membership back.
-        val updated = mutableState.value.mints.map { mint ->
-            val account = accounts.firstOrNull { it.unit == "sat" && com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it.mintUrl, mint.url) }
-            mint.copy(balance = if (account == null) 0L else projection.balances[account] ?: mint.balance)
-        }
-        walletStore.saveMints(updated)
-        walletStore.saveBalancesByUnit(unitTotals)
-        update {
-            copy(
-                balance = total,
-                balancesByUnit = unitTotals.toMap(),
-                mints = updated,
-                activeMint = activeMintFrom(updated),
-            )
+        lane.change {
+            if (!balanceReads.keep(read)) return@change
+            // Native balance reads suspend. Preserve mints added or removed while
+            // they were in flight instead of writing the old membership back.
+            val updated = lane.current.mints.map { mint ->
+                val account = accounts.firstOrNull { it.unit == "sat" && com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it.mintUrl, mint.url) }
+                mint.copy(balance = if (account == null) 0L else projection.balances[account] ?: mint.balance)
+            }
+            walletStore.saveMints(updated)
+            walletStore.saveBalancesByUnit(unitTotals)
+            lane.update {
+                copy(
+                    balance = total,
+                    balancesByUnit = unitTotals.toMap(),
+                    mints = updated,
+                    activeMint = lane.activeMintFrom(updated),
+                )
+            }
         }
     }
 
@@ -621,7 +628,7 @@ class WalletManager(
      * `force = true`.
      */
     suspend fun refreshMintInfo(force: Boolean = false) {
-        val current = mutableState.value.mints
+        val current = lane.current.mints
         if (current.isEmpty()) return
 
         val updatesByUrl = mintInfoRefresher.refresh(
@@ -637,18 +644,20 @@ class WalletManager(
         )
         if (updatesByUrl.isEmpty()) return
 
-        val updated = mutableState.value.mints.map { liveMint ->
-            updatesByUrl[liveMint.url]?.copy(
-                balance = liveMint.balance,
-                isActive = liveMint.isActive,
-            ) ?: liveMint
-        }
-        walletStore.saveMints(updated)
-        update {
-            copy(
-                mints = updated,
-                activeMint = activeMintFrom(updated),
-            )
+        lane.change {
+            val updated = lane.current.mints.map { liveMint ->
+                updatesByUrl[liveMint.url]?.copy(
+                    balance = liveMint.balance,
+                    isActive = liveMint.isActive,
+                ) ?: liveMint
+            }
+            walletStore.saveMints(updated)
+            lane.update {
+                copy(
+                    mints = updated,
+                    activeMint = lane.activeMintFrom(updated),
+                )
+            }
         }
     }
 
@@ -664,17 +673,19 @@ class WalletManager(
     fun refreshOnchainConfirmations(mintUrl: String) {
         val key = MintUrlIdentity.normalized(mintUrl)
         if (key in onchainConfirmationsChecked) return
-        val mint = mutableState.value.mints.firstOrNull { MintUrlIdentity.normalized(it.url) == key } ?: return
+        val mint = lane.current.mints.firstOrNull { MintUrlIdentity.normalized(it.url) == key } ?: return
         scope.launch {
             val required = OnchainMintConfirmations.fetch(mint.url) ?: return@launch
             onchainConfirmationsChecked.add(key)
-            val current = mutableState.value.mints.firstOrNull { MintUrlIdentity.normalized(it.url) == key }
-            if (current?.onchainMintConfirmations == required) return@launch
-            val updated = mutableState.value.mints.map {
-                if (MintUrlIdentity.normalized(it.url) == key) it.copy(onchainMintConfirmations = required) else it
+            lane.change {
+                val current = lane.current.mints.firstOrNull { MintUrlIdentity.normalized(it.url) == key }
+                if (current?.onchainMintConfirmations == required) return@change
+                val updated = lane.current.mints.map {
+                    if (MintUrlIdentity.normalized(it.url) == key) it.copy(onchainMintConfirmations = required) else it
+                }
+                walletStore.saveMints(updated)
+                lane.update { copy(mints = updated, activeMint = lane.activeMintFrom(updated)) }
             }
-            walletStore.saveMints(updated)
-            update { copy(mints = updated, activeMint = activeMintFrom(updated)) }
         }
     }
 
@@ -686,7 +697,7 @@ class WalletManager(
     /** Balance of one durable account. Null when storage is unavailable. */
     suspend fun unitBalance(mintUrl: String, unit: String): Long? {
         if (unit.equals("sat", ignoreCase = true)) {
-            return mutableState.value.mints.firstOrNull { it.url == mintUrl }?.balance
+            return lane.current.mints.firstOrNull { it.url == mintUrl }?.balance
         }
         return runCatching {
             withContext(Dispatchers.IO) { gateway.unitBalance(mintUrl, unit) }
@@ -705,7 +716,7 @@ class WalletManager(
     }
 
     suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, unit: String = "sat", description: String? = null, targetMintUrl: String? = null): MintQuoteInfo {
-        val mintUrl = targetMintUrl ?: mutableState.value.activeMint?.url ?: throw IllegalStateException("No active mint.")
+        val mintUrl = targetMintUrl ?: lane.current.activeMint?.url ?: throw IllegalStateException("No active mint.")
         val offerDescription = normalizedOfferDescription(description)
         return loggingFailures {
             gateway.createMintQuote(
@@ -730,7 +741,7 @@ class WalletManager(
      * locally stored quote-intent memos keyed by quote id.
      */
     suspend fun existingAmountlessBolt12Offer(unit: String, description: String? = null, targetMintUrl: String? = null): MintQuoteInfo? {
-        val mintUrl = targetMintUrl ?: mutableState.value.activeMint?.url ?: return null
+        val mintUrl = targetMintUrl ?: lane.current.activeMint?.url ?: return null
         val memosByQuoteId = LinkedHashMap<String, String?>()
         cashuRequestStore.state.value.requests.forEach { request ->
             // First-wins matches offer immutability (iOS `uniquingKeysWith`
@@ -754,7 +765,7 @@ class WalletManager(
 
     /** The active mint's deposit address to hand out again, if any (iOS parity). */
     suspend fun existingOnchainMintQuote(targetMintUrl: String? = null): MintQuoteInfo? {
-        val mintUrl = targetMintUrl ?: mutableState.value.activeMint?.url ?: return null
+        val mintUrl = targetMintUrl ?: lane.current.activeMint?.url ?: return null
         return findReusableOnchainAddress(
             quotes = gateway.listUnissuedMintQuotes(),
             mintUrl = mintUrl,
@@ -828,7 +839,7 @@ class WalletManager(
         // Another path may already have recovered the issue saga. Re-read
         // balances for an already-settled receive too.
         if (result.minted || result.hasSettledPayment) refreshBalance()
-        val hasExistingHistoryRow = mutableState.value.transactions.any { it.quoteId == quoteId || it.id == quoteId }
+        val hasExistingHistoryRow = lane.current.transactions.any { it.quoteId == quoteId || it.id == quoteId }
         if (shouldReloadHistoryAfterMintQuoteRefresh(result, hasExistingHistoryRow)) {
             loadTransactions(includeRemoteObservations = false)
         }
@@ -968,7 +979,7 @@ class WalletManager(
         var shouldObserveOnchain = false
         try {
             if (force) {
-                for (mint in mutableState.value.mints) {
+                for (mint in lane.current.mints) {
                     if (operationGate.isClosed) break
                     val report = runCatching { gateway.recoverIncompleteSagas(mint.url) }
                         .onFailure { AppLogger.wallet.error("Mint quote refresh saga recovery failed for ${mint.url}", it) }
@@ -1058,7 +1069,7 @@ class WalletManager(
         npcQuotesInFlight += quote.id
         val address = npcService.state.value.lightningAddress
         try {
-            val mintUrl = quote.mintUrl ?: mutableState.value.activeMint?.url
+            val mintUrl = quote.mintUrl ?: lane.current.activeMint?.url
                 ?: throw IllegalStateException("npub.cash quote ${quote.id} has no mint URL.")
             val normalizedMintUrl = ensureMintTracked(mintUrl)
             val amount = gateway.mintNPCQuote(quote.copy(mintUrl = normalizedMintUrl), p2pkPubkey)
@@ -1151,10 +1162,10 @@ class WalletManager(
      * settlement resolves. Cheap no-op when no saga is incomplete.
      */
     suspend fun syncPendingMeltQuotes() = walletOperation {
-        if (!mutableState.value.isRuntimeReady) return@walletOperation
+        if (!lane.current.isRuntimeReady) return@walletOperation
 
         var settledAny = false
-        for (mint in mutableState.value.mints) {
+        for (mint in lane.current.mints) {
             if (operationGate.isClosed) break
             runCatching { gateway.recoverIncompleteSagas(mint.url) }
                 .onSuccess { report ->
@@ -1178,7 +1189,7 @@ class WalletManager(
     fun onAppEnteredForeground() {
         if (!pollQuotesInForeground) return
         startPendingQuoteForegroundPolling()
-        if (!mutableState.value.isRuntimeReady) return
+        if (!lane.current.isRuntimeReady) return
         npcService.initializeIfEnabled()
         scope.launch {
             try {
@@ -1218,7 +1229,7 @@ class WalletManager(
                 // pass (iOS poll-loop + scenePhase one-shot shape).
                 delay(PENDING_QUOTE_POLL_INTERVAL_MS)
                 if (!isActive) break
-                if (!mutableState.value.isRuntimeReady) continue
+                if (!lane.current.isRuntimeReady) continue
                 try {
                     syncPendingMintQuotesIfStale()
                 } catch (error: CancellationException) {
@@ -1243,7 +1254,7 @@ class WalletManager(
     }
 
     suspend fun sendTokens(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String?, unit: String = "sat"): SendTokenResult {
-        val selectedMint = mintUrl ?: mutableState.value.activeMint?.url ?: throw IllegalStateException("No active mint.")
+        val selectedMint = mintUrl ?: lane.current.activeMint?.url ?: throw IllegalStateException("No active mint.")
         val normalizedP2PKPubkey = SettingsManager.normalizeP2PKPublicKeyForSend(p2pkPubkey)
         return outgoingPayment {
             try {
@@ -1261,9 +1272,7 @@ class WalletManager(
                 // transaction id so History can re-display it and claim checks can
                 // resolve the send operation. Lifecycle state lives in CDK itself.
                 try {
-                    result.transactionId?.let { transactionId ->
-                        walletStore.saveSavedTokens(walletStore.loadSavedTokens() + (transactionId to result.token))
-                    }
+                    result.transactionId?.let { transactionId -> saveSentToken(transactionId, result.token) }
                     normalizedP2PKPubkey?.let(settingsManager::markP2PKKeyUsed)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
@@ -1292,9 +1301,7 @@ class WalletManager(
             gateway.sendContactlessToken(amount, mintUrl, settingsManager.allP2PKSigningKeyHexes(), callbacks)
                 .also { result ->
                     try {
-                        result.transactionId?.let { id ->
-                            walletStore.saveSavedTokens(walletStore.loadSavedTokens() + (id to result.token))
-                        }
+                        result.transactionId?.let { id -> saveSentToken(id, result.token) }
                     } catch (error: Exception) {
                         if (error is CancellationException) throw error
                         AppLogger.wallet.error("Unable to cache confirmed send", error)
@@ -1395,9 +1402,7 @@ class WalletManager(
             return@walletOperation 0
         }
         val redemption = redeem(tokenString, confirmationOwner)
-        normalizedProcessedId?.let { id ->
-            walletStore.saveProcessedCashuRequests((walletStore.loadProcessedCashuRequests() + id).distinct().sorted())
-        }
+        normalizedProcessedId?.let(::markCashuRequestProcessed)
         // Part of the receive: once the payment counts as processed, nothing
         // would come back to attach it.
         if (redemption.amount > 0 && !requestId.isNullOrBlank() && redemption.recordOn(requestId)) {
@@ -1435,9 +1440,7 @@ class WalletManager(
             onTrackingFailed = { AppLogger.wallet.error("Failed to track mint for received NFC token", it) },
             ensureMintTracked = { ensureMintTracked(it) },
         )
-        walletStore.saveProcessedCashuRequests(
-            (walletStore.loadProcessedCashuRequests() + processedId).distinct().sorted(),
-        )
+        markCashuRequestProcessed(processedId)
         ledgerChanged()
         publishReceivedPayment(
             receipt.amountReceived,
@@ -1465,11 +1468,7 @@ class WalletManager(
         ensureMintTracked(source.mint)
         ensureMintTracked(settlementMintUrl)
         val settlement = try {
-            gateway.settleForeignNfcToken(tokenString, settlementMintUrl).also {
-                walletStore.saveProcessedCashuRequests(
-                    (walletStore.loadProcessedCashuRequests() + processedId).distinct().sorted(),
-                )
-            }
+            gateway.settleForeignNfcToken(tokenString, settlementMintUrl).also { markCashuRequestProcessed(processedId) }
         } finally {
             ledgerChanged()
         }
@@ -1481,17 +1480,25 @@ class WalletManager(
         settlement
     }
 
-    fun savePendingReceiveToken(token: PendingReceiveToken) {
+    private fun saveSentToken(transactionId: String, token: String) = lane.change {
+        walletStore.saveSavedTokens(walletStore.loadSavedTokens() + (transactionId to token))
+    }
+
+    private fun markCashuRequestProcessed(id: String) = lane.change {
+        walletStore.saveProcessedCashuRequests((walletStore.loadProcessedCashuRequests() + id).distinct().sorted())
+    }
+
+    fun savePendingReceiveToken(token: PendingReceiveToken) = lane.change {
         val current = walletStore.loadPendingReceiveTokens()
         val updated = PendingReceiveToken.upsert(current, token)
         walletStore.savePendingReceiveTokens(updated)
-        update { copy(pendingReceiveTokens = updated) }
+        lane.update { copy(pendingReceiveTokens = updated) }
     }
 
-    fun removePendingReceiveToken(tokenId: String) {
+    fun removePendingReceiveToken(tokenId: String) = lane.change {
         val updated = walletStore.loadPendingReceiveTokens().filterNot { it.tokenId == tokenId }
         walletStore.savePendingReceiveTokens(updated)
-        update { copy(pendingReceiveTokens = updated) }
+        lane.update { copy(pendingReceiveTokens = updated) }
     }
 
     suspend fun claimPendingReceiveToken(token: PendingReceiveToken): Long = walletOperation {
@@ -1603,11 +1610,11 @@ class WalletManager(
      * Checks pending sent tokens across tracked mints.
      */
     suspend fun checkAllPendingTokens(): Int = walletOperation {
-        if (!mutableState.value.isRuntimeReady) return@walletOperation 0
+        if (!lane.current.isRuntimeReady) return@walletOperation 0
 
         var claimedCount = 0
         var foundPending = false
-        transactionUnitsByMint(mutableState.value.mints).forEach { (mintUrl, units) ->
+        transactionUnitsByMint(lane.current.mints).forEach { (mintUrl, units) ->
             units.forEach { unit ->
                 if (operationGate.isClosed) return@forEach
                 val operationIds = try {
@@ -1710,7 +1717,7 @@ class WalletManager(
         }
         // Only the shortfall: a held target's balance counts toward the request.
         val normalizedTarget = normalizedMintUrlForSelection(targetMintUrl)
-        val heldBalance = mutableState.value.mints
+        val heldBalance = lane.current.mints
             .firstOrNull { normalizedMintUrlForSelection(it.url) == normalizedTarget }
             ?.balance ?: 0L
         return cashuRequestTopUpShortfall(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
@@ -1865,21 +1872,36 @@ class WalletManager(
     }
 
     suspend fun loadTransactions(includeRemoteObservations: Boolean = true) {
-        val result = transactionLoader.load(
-            mints = mutableState.value.mints,
-            includeRemoteObservations = false,
-        )
-        // Quote-backed requests (notably the long-lived BOLT12 offer) own their
-        // received payments in history. Reconcile before publishing so the UI
-        // shows the one reusable-invoice row rather than duplicate payments.
-        cashuRequestStore.reconcileIncomingQuotePayments(result.transactions)
-        update {
-            withLoadedTransactions(
-                loadedTransactions = result.transactions,
-                loadedPendingReceiveTokens = result.pendingReceiveTokens,
-            )
-        }
+        projectHistory()
         if (includeRemoteObservations) refreshOnchainDepositObservations()
+    }
+
+    /** False when a read that began later has already been published. */
+    private suspend fun projectHistory(
+        observations: Map<String, OnchainPaymentObservation> = emptyMap(),
+    ): Boolean {
+        val read = lane.change(historyReads::begin)
+        val result = transactionLoader.read(
+            mints = lane.current.mints,
+            includeRemoteObservations = false,
+            precomputedObservations = observations,
+        )
+        return lane.change {
+            if (!historyReads.keep(read)) return@change false
+            transactionLoader.save(result)
+            // Quote-backed requests (notably the long-lived BOLT12 offer) own their
+            // received payments in history. Reconcile before publishing so the UI
+            // shows the one reusable-invoice row rather than duplicate payments.
+            cashuRequestStore.reconcileIncomingQuotePayments(result.transactions)
+            lane.update {
+                withLoadedTransactions(
+                    loadedTransactions = result.transactions,
+                    // One may have been held or claimed during the read.
+                    loadedPendingReceiveTokens = walletStore.loadPendingReceiveTokens(),
+                )
+            }
+            true
+        }
     }
 
     /**
@@ -1891,28 +1913,18 @@ class WalletManager(
     suspend fun refreshOnchainDepositObservations(
         observingQuoteId: String? = null,
     ): Map<String, OnchainPaymentObservation> {
-        if (!mutableState.value.isRuntimeReady) return emptyMap()
+        if (!lane.current.isRuntimeReady) return emptyMap()
         val observations = transactionLoader.observeUnissuedOnchainDeposits(
-            mints = mutableState.value.mints,
+            mints = lane.current.mints,
             observingQuoteId = observingQuoteId,
         )
-        if (observations.isEmpty() || !mutableState.value.isRuntimeReady) return observations
-        val result = transactionLoader.load(
-            mints = mutableState.value.mints,
-            includeRemoteObservations = false,
-            precomputedObservations = observations,
-        )
-        cashuRequestStore.reconcileIncomingQuotePayments(result.transactions)
-        update {
-            withLoadedTransactions(
-                loadedTransactions = result.transactions,
-                loadedPendingReceiveTokens = result.pendingReceiveTokens,
-            )
-        }
+        if (observations.isEmpty() || !lane.current.isRuntimeReady) return observations
+        // A read that overtook this one does not have the sightings.
+        if (!projectHistory(observations)) projectHistory(observations)
         return observations
     }
 
-    fun clearStartupFailure() = update { copy(startupFailure = null) }
+    fun clearStartupFailure() = lane.update { copy(startupFailure = null) }
 
     fun backupMnemonic(): String? = secureStorage.loadString(StorageKeys.secureWalletMnemonic)
 
@@ -1986,20 +1998,21 @@ class WalletManager(
             )) {
             // Same identity: restore missing proofs into the durable ledger.
             // Do not reset services/preferences or erase quote keys and sagas.
-            if (!mutableState.value.isRuntimeReady) {
+            if (!lane.current.isRuntimeReady) {
                 openWalletRepositoryWithRecovery(mnemonic)
                 deriveNostrKey(mnemonic)
                 loadCachedState(needsOnboarding = needsOnboarding)
-                update { copy(isRuntimeReady = true) }
+                lane.update { copy(isRuntimeReady = true) }
             }
             return@walletBoundary
         }
         replacement.requireNoStagedRestore()
         operationGate.retireWallet()
+        dropLedgerReads()
         val walletScoped = walletScopedRegistry()
         walletScoped.pause(WalletBoundary.Replace)
         mintInfoRefresher.clear()
-        update { copy(isRuntimeReady = false) }
+        lane.update { copy(isRuntimeReady = false) }
 
         runWalletReplacementCommit(
             installAndCommit = {
@@ -2021,14 +2034,15 @@ class WalletManager(
                 recoverWalletReplacement()
                 val recoveredMnemonic = secureStorage.loadString(StorageKeys.secureWalletMnemonic)
                 operationGate.admitNextWallet()
+                dropLedgerReads()
                 if (recoveredMnemonic != null) {
                     walletScoped.unpause()
                     openWalletRepositoryWithRecovery(recoveredMnemonic)
                     deriveNostrKey(recoveredMnemonic)
                     loadCachedState(needsOnboarding = !settingsManager.onboardingCompleted || settingsManager.walletRestoreIncomplete)
-                    update { copy(isRuntimeReady = true) }
+                    lane.update { copy(isRuntimeReady = true) }
                 } else {
-                    update { WalletState(isInitialized = true, isRuntimeReady = true, needsOnboarding = true) }
+                    lane.update { WalletState(isInitialized = true, isRuntimeReady = true, needsOnboarding = true) }
                 }
                 walletScoped.resume(
                     startNwc = startNwc && recoveredMnemonic != null,
@@ -2039,26 +2053,36 @@ class WalletManager(
             onCleanupFailure = { description, error -> AppLogger.wallet.error("Post-commit $description cleanup failed", error) },
         )
         operationGate.admitNextWallet()
+        dropLedgerReads()
         loadCachedState(needsOnboarding = needsOnboarding)
         if (!needsOnboarding) {
             runCatching { loadTransactions(includeRemoteObservations = false) }
                 .onFailure { AppLogger.wallet.error("Initial clean wallet transaction load failed", it) }
         }
-        update { copy(isRuntimeReady = true) }
+        lane.update { copy(isRuntimeReady = true) }
         walletScoped.resume(startNwc = false, startListener = externalServicesEnabled && !needsOnboarding)
     }
 
-    private fun loadCachedState(needsOnboarding: Boolean) {
+    /**
+     * Reads of the wallet that is going away, which nobody waits for, must
+     * not be saved for the next one.
+     */
+    private fun dropLedgerReads() = lane.change {
+        balanceReads.dropBegun()
+        historyReads.dropBegun()
+    }
+
+    private fun loadCachedState(needsOnboarding: Boolean) = lane.change {
         val mints = walletStore.loadMints()
         val cachedBalance = mints.sumOf { it.balance }
         val cachedBalancesByUnit = walletStore.loadBalancesByUnit().toMutableMap().apply {
             this["sat"] = cachedBalance
         }
-        val active = activeMintFrom(mints)
+        val active = lane.activeMintFrom(mints)
         val transactions = transactionLoader.cached(mints)
         val pendingReceiveTokens = walletStore.loadPendingReceiveTokens()
         processedNPCQuotes = walletStore.loadProcessedNPCQuotes().toMutableSet()
-        update {
+        lane.update {
             copy(
                 balance = cachedBalance,
                 balancesByUnit = cachedBalancesByUnit,
@@ -2072,23 +2096,18 @@ class WalletManager(
         }
     }
 
-    private fun markNPCQuoteProcessed(quoteId: String) {
+    private fun markNPCQuoteProcessed(quoteId: String) = lane.change {
         processedNPCQuotes += quoteId
         walletStore.saveProcessedNPCQuotes(processedNPCQuotes.sorted())
     }
 
-    private fun activeMintFrom(mints: List<MintInfo>): MintInfo? {
-        val saved = walletStore.activeMintURL
-        return mints.firstOrNull { it.url == saved } ?: mints.firstOrNull()
-    }
-
     /** Publish the durable mint before any online reconciliation can fail. */
-    private fun trackReceivedMintLocally(url: String, unit: String) {
+    private fun trackReceivedMintLocally(url: String, unit: String) = lane.change {
         val normalized = MintUrlIdentity.withDefaultScheme(url)
-        if (walletStore.isMintRemoved(normalized)) return
+        if (walletStore.isMintRemoved(normalized)) return@change
         val current = walletStore.loadMints()
         val existing = current.firstOrNull { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it.url, normalized) }
-        if (existing != null && unit in existing.units) return
+        if (existing != null && unit in existing.units) return@change
         val updated = if (existing == null) {
             current + MintInfo(url = normalized, name = "Unknown Mint", units = listOf(unit))
         } else {
@@ -2096,7 +2115,7 @@ class WalletManager(
         }
         walletStore.saveMints(updated)
         if (walletStore.activeMintURL == null) walletStore.activeMintURL = normalized
-        update { copy(mints = updated, activeMint = activeMintFrom(updated)) }
+        lane.update { copy(mints = updated, activeMint = lane.activeMintFrom(updated)) }
     }
 
     internal suspend fun reconcileReceivedAccounts() {
@@ -2135,35 +2154,37 @@ class WalletManager(
         val fetched = runCatching { gateway.fetchMintInfo(normalized) }.onFailure {
             AppLogger.wallet.error("Failed to fetch CDK mint info for $normalized", it)
         }.getOrNull()
-        // Re-read after the network suspension so enrichment preserves balances
-        // and every currency recovered into the locally persisted placeholder.
-        val current = walletStore.loadMints()
-        val placeholder = current.firstOrNull {
-            com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it.url, normalized)
-        }
-        if (walletStore.isMintRemoved(normalized)) return normalized
-        val enriched = fetched?.copy(
-            url = placeholder?.url ?: normalized,
-            units = (placeholder?.units.orEmpty() + fetched.units).distinct(),
-            balance = placeholder?.balance ?: 0,
-            isActive = placeholder?.isActive ?: fetched.isActive,
-        ) ?: placeholder ?: MintInfo(
-            url = normalized,
-            name = runCatching { URL(normalized).host }.getOrNull() ?: "Unknown Mint",
-        )
-        val updated = if (placeholder == null) current + enriched else
-            current.map { if (it == placeholder) enriched else it }
-        if (fetched != null) mintInfoRefresher.recordChecked(enriched.url)
-        walletStore.saveMints(updated)
-        if (walletStore.activeMintURL == null) walletStore.activeMintURL = enriched.url
-        update {
-            copy(
-                mints = updated,
-                activeMint = activeMintFrom(updated),
-                balance = updated.sumOf { it.balance },
+        return lane.change {
+            // Re-read after the network suspension so enrichment preserves balances
+            // and every currency recovered into the locally persisted placeholder.
+            val current = walletStore.loadMints()
+            val placeholder = current.firstOrNull {
+                com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it.url, normalized)
+            }
+            if (walletStore.isMintRemoved(normalized)) return@change normalized
+            val enriched = fetched?.copy(
+                url = placeholder?.url ?: normalized,
+                units = (placeholder?.units.orEmpty() + fetched.units).distinct(),
+                balance = placeholder?.balance ?: 0,
+                isActive = placeholder?.isActive ?: fetched.isActive,
+            ) ?: placeholder ?: MintInfo(
+                url = normalized,
+                name = runCatching { URL(normalized).host }.getOrNull() ?: "Unknown Mint",
             )
+            val updated = if (placeholder == null) current + enriched else
+                current.map { if (it == placeholder) enriched else it }
+            if (fetched != null) mintInfoRefresher.recordChecked(enriched.url)
+            walletStore.saveMints(updated)
+            if (walletStore.activeMintURL == null) walletStore.activeMintURL = enriched.url
+            lane.update {
+                copy(
+                    mints = updated,
+                    activeMint = lane.activeMintFrom(updated),
+                    balance = updated.sumOf { it.balance },
+                )
+            }
+            enriched.url
         }
-        return enriched.url
     }
 
     private suspend fun deriveNostrKey(mnemonic: String) {
@@ -2246,10 +2267,6 @@ class WalletManager(
             AppLogger.wallet.error("Wallet operation failed", error)
             throw error
         }
-
-    private fun update(transform: WalletState.() -> WalletState) {
-        mutableState.update { it.transform() }
-    }
 
     private fun publishReceivedPayment(
         amount: Long,
