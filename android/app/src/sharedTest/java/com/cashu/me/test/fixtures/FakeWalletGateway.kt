@@ -8,6 +8,8 @@ import com.cashu.me.Core.CDK.NwcServiceHandle
 import com.cashu.me.Core.CDK.SagaRecoveryReport
 import com.cashu.me.Core.CDK.WalletGateway
 import com.cashu.me.Core.NPCQuote
+import com.cashu.me.Core.Services.ContactlessSendCallbacks
+import com.cashu.me.Core.Services.completeContactlessSend
 import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MeltQuoteState
@@ -65,6 +67,10 @@ class FakeWalletGateway(
     var onRepositoryClosed: () -> Unit = {}
     /** Override the settled fee to exercise refunds of the quote reserve. */
     var meltFeePaidOverride: Long? = null
+    var beforeSend: suspend () -> Unit = {}
+    /** CDK's transaction id for the next sends; without one the wallet cannot keep the token. */
+    var sentTransactionId: String? = null
+    var beforeReclaim: suspend () -> Unit = {}
     var pendingSendClaimed = false
     private val transactions = initialTransactions.toMutableList()
     private val mintQuotes = linkedMapOf<String, MutableStateFlow<MintQuoteInfo>>()
@@ -424,6 +430,7 @@ class FakeWalletGateway(
         unit: String,
         p2pkSigningKeys: List<String>,
     ): SendTokenResult {
+        beforeSend()
         failIfRequested()
         val normalized = normalize(mintUrl)
         val fee = 1L
@@ -435,8 +442,22 @@ class FakeWalletGateway(
         return SendTokenResult(
             token = DeterministicToken,
             fee = fee,
+            transactionId = sentTransactionId,
         )
     }
+
+    override suspend fun sendContactlessToken(
+        amount: Long,
+        mintUrl: String,
+        p2pkSigningKeys: List<String>,
+        callbacks: ContactlessSendCallbacks,
+    ): SendTokenResult = completeContactlessSend(
+        approve = { callbacks.approve(amount) },
+        confirm = { sendEcashToken(amount, null, null, mintUrl, "sat", p2pkSigningKeys) },
+        cancel = {},
+        reclaim = { setBalance(mintUrl, totalBalance(mintUrl) + amount) },
+        deliver = { callbacks.deliver(it.token) },
+    )
 
     override suspend fun receiveEcashToken(
         tokenString: String,
@@ -511,7 +532,13 @@ class FakeWalletGateway(
         return pendingSendClaimed
     }
 
-    override suspend fun revokePendingSend(mintUrl: String, operationId: String, unit: String): Long = 0
+    override suspend fun revokePendingSend(mintUrl: String, operationId: String, unit: String): Long {
+        beforeReclaim()
+        val amount = lastSentAmount ?: return 0
+        lastSentAmount = null
+        setUnitBalance(mintUrl, unit, unitBalance(mintUrl, unit) + amount)
+        return amount
+    }
 
     override suspend fun mintUnissuedQuotes(mintUrl: String, unit: String): Long = 0
 

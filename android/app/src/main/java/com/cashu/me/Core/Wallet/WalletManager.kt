@@ -1207,36 +1207,49 @@ class WalletManager(
     suspend fun sendTokens(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String?, unit: String = "sat"): SendTokenResult {
         val selectedMint = mintUrl ?: mutableState.value.activeMint?.url ?: throw IllegalStateException("No active mint.")
         val normalizedP2PKPubkey = SettingsManager.normalizeP2PKPublicKeyForSend(p2pkPubkey)
-        return loggingFailures {
-            val result = gateway.sendEcashToken(
-                amount,
-                memo,
-                normalizedP2PKPubkey,
-                selectedMint,
-                unit,
-                // Full signing set so proofs already locked to our keys can be
-                // swapped into the outgoing token (iOS TokenService parity).
-                settingsManager.allP2PKSigningKeyHexes(),
-            )
-            // Keep the token string under its (stable, saga-derived) CDK
-            // transaction id so History can re-display it and claim checks can
-            // resolve the send operation. Lifecycle state lives in CDK itself.
+        return outgoingPayment {
             try {
-                result.transactionId?.let { transactionId ->
-                    walletStore.saveSavedTokens(walletStore.loadSavedTokens() + (transactionId to result.token))
+                val result = gateway.sendEcashToken(
+                    amount,
+                    memo,
+                    normalizedP2PKPubkey,
+                    selectedMint,
+                    unit,
+                    // Full signing set so proofs already locked to our keys can be
+                    // swapped into the outgoing token (iOS TokenService parity).
+                    settingsManager.allP2PKSigningKeyHexes(),
+                )
+                // Keep the token string under its (stable, saga-derived) CDK
+                // transaction id so History can re-display it and claim checks can
+                // resolve the send operation. Lifecycle state lives in CDK itself.
+                try {
+                    result.transactionId?.let { transactionId ->
+                        walletStore.saveSavedTokens(walletStore.loadSavedTokens() + (transactionId to result.token))
+                    }
+                    normalizedP2PKPubkey?.let(settingsManager::markP2PKKeyUsed)
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    AppLogger.wallet.error("Unable to cache confirmed send", error)
                 }
-                normalizedP2PKPubkey?.let(settingsManager::markP2PKKeyUsed)
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                AppLogger.wallet.error("Unable to cache confirmed send", error)
+                result
+            } finally {
+                // A failed send can leave ecash reserved, and the screen that
+                // would have checked on it may be gone.
+                refreshAfterConfirmedSend({ refreshBalance() }, { loadTransactions(includeRemoteObservations = false) })
             }
-            refreshAfterConfirmedSend({ refreshBalance() }, { loadTransactions(includeRemoteObservations = false) })
-            result
         }
     }
 
+    /**
+     * The one payment that stays with its caller. Leaving the screen or locking
+     * the phone is how the user stops a tap, and the gateway then takes the
+     * token back; the callbacks also need the caller's reader or connection.
+     * So the refresh is shielded here instead, and the gate keeps the wallet
+     * from being replaced underneath it as it does for an owned operation.
+     */
     suspend fun sendContactlessToken(amount: Long, mintUrl: String,
         callbacks: com.cashu.me.Core.Services.ContactlessSendCallbacks): SendTokenResult = loggingFailures {
+        operationGate.enter()
         try {
             gateway.sendContactlessToken(amount, mintUrl, settingsManager.allP2PKSigningKeyHexes(), callbacks)
                 .also { result ->
@@ -1250,8 +1263,12 @@ class WalletManager(
                     }
                 }
         } finally {
-            withContext(kotlinx.coroutines.NonCancellable) {
-                refreshAfterConfirmedSend({ refreshBalance() }, { loadTransactions(includeRemoteObservations = false) })
+            try {
+                withContext(NonCancellable) {
+                    refreshAfterConfirmedSend({ refreshBalance() }, { loadTransactions(includeRemoteObservations = false) })
+                }
+            } finally {
+                operationGate.leave()
             }
         }
     }
@@ -1440,7 +1457,7 @@ class WalletManager(
     }
 
     suspend fun checkPendingTokenStatus(transaction: WalletTransaction): Boolean =
-        loggingFailures {
+        walletOperation {
             val claimed = checkPendingSendClaimInternal(transaction)
             if (claimed) {
                 refreshBalance()
@@ -1518,11 +1535,11 @@ class WalletManager(
     /** Manual claim check for a just-created send, where the caller only holds
      * the token string (Send flow success screen). iOS parity. */
     suspend fun checkSentTokenClaim(token: String, mintUrl: String, unit: String = "sat"): Boolean =
-        loggingFailures {
+        walletOperation {
             val txId = walletStore.loadSavedTokens().entries.firstOrNull { it.value == token }?.key
             val operationId = txId?.let(SagaTransactionId::operationId)
             if (operationId != null) {
-                return@loggingFailures runCatching {
+                return@walletOperation runCatching {
                     gateway.checkPendingSendClaimed(mintUrl, operationId, unit)
                 }.getOrDefault(false)
             }
@@ -1534,13 +1551,14 @@ class WalletManager(
     /**
      * Checks pending sent tokens across tracked mints.
      */
-    suspend fun checkAllPendingTokens(): Int {
-        if (!mutableState.value.isRuntimeReady) return 0
+    suspend fun checkAllPendingTokens(): Int = walletOperation {
+        if (!mutableState.value.isRuntimeReady) return@walletOperation 0
 
         var claimedCount = 0
         var foundPending = false
         transactionUnitsByMint(mutableState.value.mints).forEach { (mintUrl, units) ->
             units.forEach { unit ->
+                if (operationGate.isClosed) return@forEach
                 val operationIds = try {
                     gateway.listPendingSendOperationIds(mintUrl, unit)
                 } catch (cancellation: CancellationException) {
@@ -1549,7 +1567,8 @@ class WalletManager(
                     AppLogger.wallet.error("Pending send maintenance failed for $mintUrl ($unit)", error)
                     emptyList()
                 }
-                operationIds.forEach { operationId ->
+                for (operationId in operationIds) {
+                    if (operationGate.isClosed) break
                     foundPending = true
                     val claimed = try {
                         gateway.checkPendingSendClaimed(mintUrl, operationId, unit)
@@ -1570,21 +1589,21 @@ class WalletManager(
         } else if (foundPending) {
             loadTransactions(includeRemoteObservations = false)
         }
-        return claimedCount
+        claimedCount
     }
 
     /**
      * Reclaim an unclaimed sent token: CDK swaps the proofs back and marks the
      * transaction failed/revoked, so no local bookkeeping remains.
      */
-    suspend fun checkSendRecovery(context: PendingSendRecovery): PendingSendRecovery = loggingFailures {
+    suspend fun checkSendRecovery(context: PendingSendRecovery): PendingSendRecovery = walletOperation {
         val result = gateway.checkSendRecovery(context)
         refreshBalance()
         loadTransactions(includeRemoteObservations = false)
         result
     }
 
-    suspend fun reclaimPendingSend(operationId: String, mintUrl: String, unit: String): Long = loggingFailures {
+    suspend fun reclaimPendingSend(operationId: String, mintUrl: String, unit: String): Long = walletOperation {
         val amount = gateway.revokePendingSend(mintUrl, operationId, unit)
         refreshBalance()
         loadTransactions(includeRemoteObservations = false)
