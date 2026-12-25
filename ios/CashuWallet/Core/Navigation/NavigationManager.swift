@@ -14,7 +14,6 @@ enum WalletSheet: Identifiable {
     /// The payment steps (amount, confirm, status) for a locked destination.
     /// Scans, NFC and Send's own input all land here, so there is one payment UI.
     case sendAmount(SendAmountDestination, explanation: CashuRequestRouteExplanation? = nil)
-    case cashuRequestPay(CashuPaymentRequestSummary)
     /// Transfer opened from Send's can't-pay face: route preset toward the
     /// mint that can pay, carrying the payment to return to once it is funded.
     case mintTransfer(openedFromMintURL: String, pendingPayment: SendAmountDestination)
@@ -36,7 +35,6 @@ enum WalletSheet: Identifiable {
         // A new destination is a new sheet, never a stale one re-shown.
         case .sendAmount(let destination, _):
             return "sendAmount-\(Data(destination.rawInput.utf8).sha256().base64EncodedString())"
-        case .cashuRequestPay(let summary): return "creq-\(Data(summary.encoded.utf8).sha256().base64EncodedString())"
         case .mintTransfer: return "mintTransfer"
         case .scanner: return "scanner"
         case .sendEcash: return "sendEcash"
@@ -267,9 +265,6 @@ final class NavigationManager: ObservableObject {
         case .receiveToken(let token):
             present(.cover(.receiveToken(token)))
             return .accept
-        case .cashuRequestPay(let summary):
-            present(.sheet(.cashuRequestPay(summary)))
-            return .accept
         case .send(let destination, let explanation):
             present(.sheet(.sendAmount(destination, explanation: explanation)))
             return .accept
@@ -298,7 +293,6 @@ enum ScanIntake: Equatable {
 /// decode table so the two scanners route identically.
 enum ScannedPayloadRoute {
     case receiveToken(String)
-    case cashuRequestPay(CashuPaymentRequestSummary)
     /// Straight into Send's amount or confirm step (Android `onSend` parity).
     case send(SendAmountDestination, explanation: CashuRequestRouteExplanation?)
     case mintURL(String)
@@ -323,7 +317,7 @@ enum ScanRouter {
             // bundled bolt11 (BIP-321) rather than dead-ending on an unheld mint.
             switch routeForCashuPaymentRequest(summary, trimmed) {
             case .payWithEcash, .acquireThenPay:
-                return .cashuRequestPay(summary)
+                return .send(.cashuRequest(summary, fromScan: true), explanation: nil)
             case .payBolt11Fallback(let bolt11):
                 return .send(
                     .melt(request: bolt11, mode: .lightning, decoded: PaymentRequestDecoder.decode(bolt11)),

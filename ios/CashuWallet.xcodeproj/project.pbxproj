@@ -247,6 +247,7 @@
 		0AEC8ED59550495580115680 /* PendingSendRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46E5416B3B6D4106B7EF2C85 /* PendingSendRecovery.swift */; };
 		E8BB72035E264FAC92F29D6D /* WalletManager+SendRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85948366C3C542BC933C6CB2 /* WalletManager+SendRecovery.swift */; };
 		7BE613C981CB48E585C01B16 /* PendingSendRecoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */; };
+		21A1D8B466A96AEFBD907F34 /* CashuTopUpInvoiceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EF74010D5C24BEA8B705A41 /* CashuTopUpInvoiceSheet.swift */; };
 		B68EE599C9A64E3A9BDCB756 /* PendingSendRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C68F59F7A7AB4D16BAC0CFDB /* PendingSendRecoveryTests.swift */; };
 		322D57EA00332D8E2D5B05C2 /* BitchatHex.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7FCA44E501A846950D4A42 /* BitchatHex.swift */; };
 		F0AA741A72CD8BE8E840B425 /* BitchatPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9439F91C1A3D1FB4683FC7B9 /* BitchatPacket.swift */; };
@@ -553,6 +554,7 @@
 		46E5416B3B6D4106B7EF2C85 /* PendingSendRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PendingSendRecovery.swift; path = "CashuWallet/Core/Wallet/PendingSendRecovery.swift"; sourceTree = "<group>"; };
 		85948366C3C542BC933C6CB2 /* WalletManager+SendRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WalletManager+SendRecovery.swift"; path = "CashuWallet/Core/Wallet/WalletManager+SendRecovery.swift"; sourceTree = "<group>"; };
 		47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PendingSendRecoveryView.swift; path = "CashuWallet/Views/Send/PendingSendRecoveryView.swift"; sourceTree = "<group>"; };
+		3EF74010D5C24BEA8B705A41 /* CashuTopUpInvoiceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuTopUpInvoiceSheet.swift; sourceTree = "<group>"; };
 		C68F59F7A7AB4D16BAC0CFDB /* PendingSendRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PendingSendRecoveryTests.swift; path = "CashuWalletTests/PendingSendRecoveryTests.swift"; sourceTree = "<group>"; };
 		BC7FCA44E501A846950D4A42 /* BitchatHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatHex.swift; sourceTree = "<group>"; };
 		9439F91C1A3D1FB4683FC7B9 /* BitchatPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatPacket.swift; sourceTree = "<group>"; };
@@ -865,6 +867,7 @@
 			children = (
 				F500000000000001 /* Components */,
 				210000000000000B /* SendView.swift */,
+				3EF74010D5C24BEA8B705A41 /* CashuTopUpInvoiceSheet.swift */,
 			);
 			path = Send;
 			sourceTree = "<group>";
@@ -1531,6 +1534,7 @@
 				61749CEB0CAD2AD7B318C8E1 /* NearbyReceiveViews.swift in Sources */,
 				5D18B734E28B7581F92F09C4 /* NearbyPaymentsView.swift in Sources */,
 				7BE613C981CB48E585C01B16 /* PendingSendRecoveryView.swift in Sources */,
+				21A1D8B466A96AEFBD907F34 /* CashuTopUpInvoiceSheet.swift in Sources */,
 				E8BB72035E264FAC92F29D6D /* WalletManager+SendRecovery.swift in Sources */,
 				0AEC8ED59550495580115680 /* PendingSendRecovery.swift in Sources */,
 				1100000000000001 /* CashuWalletApp.swift in Sources */,

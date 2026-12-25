@@ -884,16 +884,6 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                 }
             )
             .environmentObject(walletManager)
-        case .cashuRequestPay(let summary):
-            CashuPaymentRequestPayView(
-                request: summary,
-                onComplete: { navigationManager.activeWalletSheet = nil },
-                onViewHistory: viewHistoryFromSheet
-            )
-            .environmentObject(walletManager)
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
-            .walletSheetSurface(fillsScreen: true)
         case .scanner:
             // The scanner self-dismisses on a successful read and hands the
             // payload back in one route pass; the routed surface presents only
