@@ -117,6 +117,9 @@
 		MW00000000000001 /* MeltSettlementWaitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MW00000000000011 /* MeltSettlementWaitTests.swift */; };
 		TG00000000000002 /* TypographyGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TG00000000000012 /* TypographyGuardTests.swift */; };
 		MG00000000000002 /* MotionGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MG00000000000012 /* MotionGuardTests.swift */; };
+		WS00000000000003 /* PersistentStoreScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000013 /* PersistentStoreScanner.swift */; };
+		WS00000000000004 /* WalletScopedStoresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000014 /* WalletScopedStoresTests.swift */; };
+		WS00000000000005 /* WalletScopedRegistryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000015 /* WalletScopedRegistryTests.swift */; };
 		AG00000000000002 /* AmountGlyphTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AG00000000000012 /* AmountGlyphTests.swift */; };
 		WE00000000000002 /* WalletErrorMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WE00000000000012 /* WalletErrorMessageTests.swift */; };
 		WK00000000000002 /* WalletFailureKindTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WK00000000000012 /* WalletFailureKindTests.swift */; };
@@ -157,6 +160,8 @@
 		D20000000000010A /* WalletManager+PendingMelts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000010A /* WalletManager+PendingMelts.swift */; };
 		D20000000000010C /* PendingTokenClaim.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000010C /* PendingTokenClaim.swift */; };
 		D20000000000010D /* WalletOperationCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000010D /* WalletOperationCoordinator.swift */; };
+		WS00000000000001 /* WalletScopedRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000011 /* WalletScopedRegistry.swift */; };
+		WS00000000000002 /* WalletScopedComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000012 /* WalletScopedComponents.swift */; };
 		D200000000000201 /* PaymentMethodKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000201 /* PaymentMethodKind.swift */; };
 		D200000000000202 /* PaymentRequestParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000202 /* PaymentRequestParser.swift */; };
 		D200000000000203 /* OnchainExplorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000203 /* OnchainExplorer.swift */; };
@@ -436,6 +441,9 @@
 		MW00000000000011 /* MeltSettlementWaitTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MeltSettlementWaitTests.swift; path = CashuWalletTests/MeltSettlementWaitTests.swift; sourceTree = "<group>"; };
 		TG00000000000012 /* TypographyGuardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TypographyGuardTests.swift; path = CashuWalletTests/TypographyGuardTests.swift; sourceTree = "<group>"; };
 		MG00000000000012 /* MotionGuardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MotionGuardTests.swift; path = CashuWalletTests/MotionGuardTests.swift; sourceTree = "<group>"; };
+		WS00000000000013 /* PersistentStoreScanner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PersistentStoreScanner.swift; path = CashuWalletTests/PersistentStoreScanner.swift; sourceTree = "<group>"; };
+		WS00000000000014 /* WalletScopedStoresTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletScopedStoresTests.swift; path = CashuWalletTests/WalletScopedStoresTests.swift; sourceTree = "<group>"; };
+		WS00000000000015 /* WalletScopedRegistryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletScopedRegistryTests.swift; path = CashuWalletTests/WalletScopedRegistryTests.swift; sourceTree = "<group>"; };
 		AG00000000000012 /* AmountGlyphTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AmountGlyphTests.swift; path = CashuWalletTests/AmountGlyphTests.swift; sourceTree = "<group>"; };
 		WE00000000000012 /* WalletErrorMessageTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletErrorMessageTests.swift; path = CashuWalletTests/WalletErrorMessageTests.swift; sourceTree = "<group>"; };
 		WK00000000000012 /* WalletFailureKindTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletFailureKindTests.swift; path = CashuWalletTests/WalletFailureKindTests.swift; sourceTree = "<group>"; };
@@ -473,6 +481,8 @@
 		D10000000000010A /* WalletManager+PendingMelts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+PendingMelts.swift"; sourceTree = "<group>"; };
 		D10000000000010C /* PendingTokenClaim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingTokenClaim.swift; sourceTree = "<group>"; };
 		D10000000000010D /* WalletOperationCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletOperationCoordinator.swift; sourceTree = "<group>"; };
+		WS00000000000011 /* WalletScopedRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletScopedRegistry.swift; sourceTree = "<group>"; };
+		WS00000000000012 /* WalletScopedComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletScopedComponents.swift; sourceTree = "<group>"; };
 		D100000000000201 /* PaymentMethodKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentMethodKind.swift; sourceTree = "<group>"; };
 		D100000000000202 /* PaymentRequestParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentRequestParser.swift; sourceTree = "<group>"; };
 		D100000000000203 /* OnchainExplorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainExplorer.swift; sourceTree = "<group>"; };
@@ -712,6 +722,9 @@
 				562DD3E83FDF0A975042E7BF /* ReceiveRecoveryTests.swift */,
 				TG00000000000012 /* TypographyGuardTests.swift */,
 				MG00000000000012 /* MotionGuardTests.swift */,
+				WS00000000000013 /* PersistentStoreScanner.swift */,
+				WS00000000000014 /* WalletScopedStoresTests.swift */,
+				WS00000000000015 /* WalletScopedRegistryTests.swift */,
 				AG00000000000012 /* AmountGlyphTests.swift */,
 				WE00000000000012 /* WalletErrorMessageTests.swift */,
 				WK00000000000012 /* WalletFailureKindTests.swift */,
@@ -1087,6 +1100,8 @@
 				AC5100000000000000000004 /* ActionErrorMessages.swift */,
 				D10000000000010C /* PendingTokenClaim.swift */,
 				D10000000000010D /* WalletOperationCoordinator.swift */,
+				WS00000000000011 /* WalletScopedRegistry.swift */,
+				WS00000000000012 /* WalletScopedComponents.swift */,
 				8ED477B70CA24BF98A9B4D6A /* DepositRecovery.swift */,
 			);
 			path = Wallet;
@@ -1512,6 +1527,9 @@
 				996597CC795B00455F4CB48B /* ReceiveRecoveryTests.swift in Sources */,
 				TG00000000000002 /* TypographyGuardTests.swift in Sources */,
 				MG00000000000002 /* MotionGuardTests.swift in Sources */,
+				WS00000000000003 /* PersistentStoreScanner.swift in Sources */,
+				WS00000000000004 /* WalletScopedStoresTests.swift in Sources */,
+				WS00000000000005 /* WalletScopedRegistryTests.swift in Sources */,
 				AG00000000000002 /* AmountGlyphTests.swift in Sources */,
 				WE00000000000002 /* WalletErrorMessageTests.swift in Sources */,
 				WK00000000000002 /* WalletFailureKindTests.swift in Sources */,
@@ -1599,6 +1617,8 @@
 				AC5100000000000000000003 /* ActionErrorMessages.swift in Sources */,
 				D20000000000010C /* PendingTokenClaim.swift in Sources */,
 				D20000000000010D /* WalletOperationCoordinator.swift in Sources */,
+				WS00000000000001 /* WalletScopedRegistry.swift in Sources */,
+				WS00000000000002 /* WalletScopedComponents.swift in Sources */,
 				308A34C268A34350989D0C6A /* DepositRecovery.swift in Sources */,
 				D200000000000201 /* PaymentMethodKind.swift in Sources */,
 				D200000000000202 /* PaymentRequestParser.swift in Sources */,

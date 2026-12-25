@@ -30,6 +30,23 @@ class SettingsStore(
             "wss://nos.lol",
             "wss://relay.primal.net",
         )
+
+        /** Reset with the wallet. Every other key here is device-scoped. */
+        internal val walletScopedKeys = setOf(
+            StorageKeys.settingsEnablePaymentRequests,
+            StorageKeys.settingsReceivePaymentRequestsAutomatically,
+            StorageKeys.settingsP2PKKeys,
+            StorageKeys.settingsP2PKPendingDeletionIds,
+            StorageKeys.settingsNostrSignerType,
+            StorageKeys.settingsNostrMintBackupEnabled,
+            StorageKeys.cashuRequestsProcessedNip17Ids,
+            StorageKeys.walletNostrMintBackupLastBackupDate,
+            StorageKeys.nwcEnabled,
+            StorageKeys.nwcSelectedMint,
+            StorageKeys.nwcBudgetSats,
+            StorageKeys.onboardingCompleted,
+            StorageKeys.walletRestoreIncomplete,
+        )
     }
 
     private val store = DataStorePreferenceStore(context.applicationContext, storeName)
@@ -281,22 +298,6 @@ class SettingsStore(
     private fun <T> saveList(key: String, serializer: KSerializer<T>, values: List<T>) {
         store.putString(key, json.encodeToString(ListSerializer(serializer), values))
     }
-
-    private val walletScopedKeys = setOf(
-        StorageKeys.settingsEnablePaymentRequests,
-        StorageKeys.settingsReceivePaymentRequestsAutomatically,
-        StorageKeys.settingsP2PKKeys,
-        StorageKeys.settingsP2PKPendingDeletionIds,
-        StorageKeys.settingsNostrSignerType,
-        StorageKeys.settingsNostrMintBackupEnabled,
-        StorageKeys.cashuRequestsProcessedNip17Ids,
-        StorageKeys.walletNostrMintBackupLastBackupDate,
-        StorageKeys.nwcEnabled,
-        StorageKeys.nwcSelectedMint,
-        StorageKeys.nwcBudgetSats,
-        StorageKeys.onboardingCompleted,
-        StorageKeys.walletRestoreIncomplete,
-    )
 }
 
 @Serializable

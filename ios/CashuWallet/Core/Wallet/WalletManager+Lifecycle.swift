@@ -596,8 +596,7 @@ extension WalletManager {
 
         // Stop accepting listener work and let an already-started token receive
         // finish all attribution/cache side effects before removing its wallet.
-        await CashuRequestListener.shared.resetForWalletBoundary()
-        await NWCManager.shared.stop()
+        await walletScopedRegistry.pause()
         do {
             try await operationCoordinator.perform(kind: .recovery, priority: .recovery) { lease in
                 try lightningService.requireNoActiveMeltSettlement()
@@ -606,15 +605,7 @@ extension WalletManager {
                 try await recoverWalletReplacement()
                 try DurableWalletReplacement(storage: keychainService, urls: walletDatabaseBoundaryURLs()).finishRestore()
                 try await recoverWalletReplacement()
-                try keychainService.deleteMnemonic()
-                try? keychainService.deleteNostrPrivateKey()
-                OnboardingCompletionState.clear()
-                try removeWalletDatabaseFiles()
-                walletStore.removeAllWalletData()
-                SettingsManager.shared.resetWalletScopedData()
-                NWCManager.shared.resetForWalletBoundary()
-                CashuRequestStore.shared.resetForWalletBoundary()
-                MintLogoCache.shared.clear()
+                try walletScopedRegistry.delete(holding: lease)
                 processedQuotes.removeAll()
                 // iCloud backup survives a local deletion — the user can restore it from
                 // Restore Wallet → Restore from iCloud.
@@ -627,6 +618,17 @@ extension WalletManager {
             await resumeServicesAfterWalletBoundaryFailure()
             throw error
         }
+    }
+
+    var walletScopedRegistry: WalletScopedRegistry {
+        CashuWallet.walletScopedRegistry(
+            keychainService: keychainService,
+            databaseFileNames: ((try? walletDatabaseBoundaryURLs()) ?? []).map(\.lastPathComponent),
+            removeDatabaseFiles: removeWalletDatabaseFiles,
+            walletStore: walletStore,
+            setRestoreIncomplete: setICloudRestoreIncomplete,
+            resumeCashuRequestListener: resumeCashuRequestListener
+        )
     }
 
     private struct UserDefaultsSnapshot {
@@ -666,18 +668,12 @@ extension WalletManager {
             }
             return restored
         }.value
-        if restored {
-            SettingsManager.shared.reloadWalletScopedData()
-            NWCManager.shared.reloadWalletScopedData()
-            NPCService.shared.reloadWalletScopedData()
-            CashuRequestStore.shared.reloadFromDefaults()
-        }
+        if restored { walletScopedRegistry.reload() }
     }
 
     private func installCleanWallet(mnemonic newMnemonic: String, restoring: Bool = false) async throws {
         try lightningService.requireNoActiveMeltSettlement()
-        await CashuRequestListener.shared.resetForWalletBoundary()
-        await NWCManager.shared.stop()
+        await walletScopedRegistry.pause()
         do {
             try await operationCoordinator.perform(kind: .recovery, priority: .recovery) { lease in
                 // Recheck with the lease held: a payment could have started while
@@ -696,8 +692,7 @@ extension WalletManager {
 
     private func resumeServicesAfterWalletBoundaryFailure() async {
         guard isRuntimeReady, walletRepository != nil else { return }
-        resumeCashuRequestListener()
-        await NWCManager.shared.startIfEnabled()
+        await walletScopedRegistry.resume()
     }
 
     private func installCleanWallet(
@@ -723,7 +718,7 @@ extension WalletManager {
         await operationCoordinator.cancelPendingOperations(holding: lease)
         let defaultsSnapshot = walletBoundaryDefaultsSnapshot()
         var secrets: [String: String] = [:]
-        for key in SettingsManager.shared.walletReplacementSecretKeys {
+        for key in walletScopedRegistry.secretsToJournal {
             if let value = try keychainService.loadSecret(forKey: key) { secrets[key] = value }
         }
         let snapshot = ReplacementState(
@@ -744,20 +739,12 @@ extension WalletManager {
                 try DurableWalletReplacement(storage: KeychainService(), urls: replacementURLs).begin(state: snapshotData)
             }.value
             removeWalletBoundaryDefaults(defaultsSnapshot)
-            walletStore.removeAllWalletData()
-            SettingsStore.shared.clearWalletScopedData()
-            // Applies to manual seed restores as well as iCloud restores, before
-            // any operation can publish an empty/partial replacement backup.
-            setICloudRestoreIncomplete(restoring)
-            NostrService.shared.resetForWalletBoundary(deleteStoredKey: false)
-            NPCService.shared.resetForWalletBoundary()
-            NWCManager.shared.resetForWalletBoundary()
-            CashuRequestStore.shared.resetForWalletBoundary()
+            walletScopedRegistry.clearBeforeInstall(restoring: restoring, holding: lease)
             try initializeWalletForCreation(mnemonic: newMnemonic)
             try keychainService.saveMnemonic(newMnemonic)
             mnemonic = newMnemonic
             OnboardingCompletionState.setCompleted(false)
-            SettingsManager.shared.resetWalletScopedData(resetRuntimeServices: false)
+            walletScopedRegistry.clearAfterInstall(holding: lease)
             guard UserDefaults.standard.synchronize() else { throw CocoaError(.fileWriteUnknown) }
             try await Task.detached(priority: .userInitiated) {
                 let replacement = DurableWalletReplacement(storage: KeychainService(), urls: replacementURLs)
