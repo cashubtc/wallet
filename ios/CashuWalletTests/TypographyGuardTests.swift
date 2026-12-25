@@ -117,7 +117,7 @@ final class TypographyGuardTests: XCTestCase {
     /// Shrink this list. Never add to it.
     func testRawTrackingDoesNotSpread() throws {
         let known: Set<String> = [
-            "Views/Main/OnboardingView.swift",
+            "Views/Main/OnboardingInfoSheets.swift",
             "Views/Send/Components/ClipboardPaymentChip.swift",
             "Views/Send/SendView.swift",
             "Views/Settings/P2PKSettingsSection.swift",

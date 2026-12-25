@@ -46,6 +46,15 @@
 		1100000000000007 /* MainWalletView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000007 /* MainWalletView.swift */; };
 		1100000000000008 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000008 /* OnboardingView.swift */; };
 		1100000000000C41 /* OnboardingChassis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000C41 /* OnboardingChassis.swift */; };
+		C12000000000000000000006 /* OnboardingWelcomeStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000005 /* OnboardingWelcomeStage.swift */; };
+		C12000000000000000000008 /* OnboardingInfoSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000007 /* OnboardingInfoSheets.swift */; };
+		C1200000000000000000000A /* OnboardingSeedPhraseStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000009 /* OnboardingSeedPhraseStage.swift */; };
+		C1200000000000000000000C /* OnboardingFirstMintStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1200000000000000000000B /* OnboardingFirstMintStage.swift */; };
+		C1200000000000000000000E /* OnboardingRestoreMethodStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1200000000000000000000D /* OnboardingRestoreMethodStage.swift */; };
+		C12000000000000000000010 /* OnboardingRestoreInputStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1200000000000000000000F /* OnboardingRestoreInputStage.swift */; };
+		C12000000000000000000012 /* OnboardingRestoreMintsStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000011 /* OnboardingRestoreMintsStage.swift */; };
+		C12000000000000000000014 /* OnboardingRestoreProgressStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000013 /* OnboardingRestoreProgressStage.swift */; };
+		C12000000000000000000016 /* OnboardingICloudRestoreStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000015 /* OnboardingICloudRestoreStage.swift */; };
 		1100000000000C55 /* OnboardingHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000C55 /* OnboardingHandoff.swift */; };
 		1100000000000009 /* ReceiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000009 /* ReceiveView.swift */; };
 		110000000000000A /* ReceiveLightningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210000000000000A /* ReceiveLightningView.swift */; };
@@ -354,6 +363,15 @@
 		2100000000000007 /* MainWalletView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWalletView.swift; sourceTree = "<group>"; };
 		2100000000000008 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		2100000000000C41 /* OnboardingChassis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingChassis.swift; sourceTree = "<group>"; };
+		C12000000000000000000005 /* OnboardingWelcomeStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingWelcomeStage.swift; sourceTree = "<group>"; };
+		C12000000000000000000007 /* OnboardingInfoSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingInfoSheets.swift; sourceTree = "<group>"; };
+		C12000000000000000000009 /* OnboardingSeedPhraseStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSeedPhraseStage.swift; sourceTree = "<group>"; };
+		C1200000000000000000000B /* OnboardingFirstMintStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingFirstMintStage.swift; sourceTree = "<group>"; };
+		C1200000000000000000000D /* OnboardingRestoreMethodStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingRestoreMethodStage.swift; sourceTree = "<group>"; };
+		C1200000000000000000000F /* OnboardingRestoreInputStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingRestoreInputStage.swift; sourceTree = "<group>"; };
+		C12000000000000000000011 /* OnboardingRestoreMintsStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingRestoreMintsStage.swift; sourceTree = "<group>"; };
+		C12000000000000000000013 /* OnboardingRestoreProgressStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingRestoreProgressStage.swift; sourceTree = "<group>"; };
+		C12000000000000000000015 /* OnboardingICloudRestoreStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingICloudRestoreStage.swift; sourceTree = "<group>"; };
 		SE00000000000014 /* SeedWordEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeedWordEntry.swift; sourceTree = "<group>"; };
 		2100000000000C55 /* OnboardingHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingHandoff.swift; sourceTree = "<group>"; };
 		2100000000000009 /* ReceiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveView.swift; sourceTree = "<group>"; };
@@ -842,6 +860,15 @@
 				AA0100000000000000000001 /* HomeArrival.swift */,
 				2100000000000008 /* OnboardingView.swift */,
 				2100000000000C41 /* OnboardingChassis.swift */,
+				C12000000000000000000005 /* OnboardingWelcomeStage.swift */,
+				C12000000000000000000007 /* OnboardingInfoSheets.swift */,
+				C12000000000000000000009 /* OnboardingSeedPhraseStage.swift */,
+				C1200000000000000000000B /* OnboardingFirstMintStage.swift */,
+				C1200000000000000000000D /* OnboardingRestoreMethodStage.swift */,
+				C1200000000000000000000F /* OnboardingRestoreInputStage.swift */,
+				C12000000000000000000011 /* OnboardingRestoreMintsStage.swift */,
+				C12000000000000000000013 /* OnboardingRestoreProgressStage.swift */,
+				C12000000000000000000015 /* OnboardingICloudRestoreStage.swift */,
 				SE00000000000014 /* SeedWordEntry.swift */,
 				2100000000000C55 /* OnboardingHandoff.swift */,
 			);
@@ -1585,6 +1612,15 @@
 				AA0100000000000000000002 /* HomeArrival.swift in Sources */,
 				1100000000000008 /* OnboardingView.swift in Sources */,
 				1100000000000C41 /* OnboardingChassis.swift in Sources */,
+				C12000000000000000000006 /* OnboardingWelcomeStage.swift in Sources */,
+				C12000000000000000000008 /* OnboardingInfoSheets.swift in Sources */,
+				C1200000000000000000000A /* OnboardingSeedPhraseStage.swift in Sources */,
+				C1200000000000000000000C /* OnboardingFirstMintStage.swift in Sources */,
+				C1200000000000000000000E /* OnboardingRestoreMethodStage.swift in Sources */,
+				C12000000000000000000010 /* OnboardingRestoreInputStage.swift in Sources */,
+				C12000000000000000000012 /* OnboardingRestoreMintsStage.swift in Sources */,
+				C12000000000000000000014 /* OnboardingRestoreProgressStage.swift in Sources */,
+				C12000000000000000000016 /* OnboardingICloudRestoreStage.swift in Sources */,
 				1100000000000C55 /* OnboardingHandoff.swift in Sources */,
 				6A8EC9412F2576800058C21B /* ReceiveTokenDetailView.swift in Sources */,
 				6A8EC9302F2442F00058C21B /* SettingsManager.swift in Sources */,
