@@ -741,8 +741,7 @@ class SettingsManager: ObservableObject {
     func formatAmountShort(_ sats: UInt64) -> String {
         // Delegate to the canonical formatter so grouping ("2,500") is
         // consistent app-wide. includeUnit:false preserves the original
-        // contract (symbol-or-nothing, never a " sat" suffix) — callers that
-        // append `unitSuffix` themselves must not get a second unit here.
+        // contract (symbol-or-nothing, never a " sat" suffix).
         AmountFormatter.sats(sats, useBitcoinSymbol: useBitcoinSymbol, includeUnit: false)
     }
     

@@ -1476,9 +1476,8 @@ private fun InputFace(
                 keyboardType = KeyboardType.Ascii,
                 imeAction = ImeAction.Done,
             ),
-            // Deliberate divergence from the iOS ClipboardPaymentChip: Android
-            // surfaces paste as an M3 trailing affordance. The Paste ↔ Clear
-            // swap cross-fades (no hard cut) as input state changes.
+            // Paste is an M3 trailing affordance. The Paste ↔ Clear swap
+            // cross-fades (no hard cut) as input state changes.
             trailingIcon = if (destination.isNotBlank() || clipboardHasText) {
                 {
                     AnimatedContent(

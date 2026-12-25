@@ -139,7 +139,7 @@ encrypted?).
 
 **FLAG{dependency_vuln}** — Known-vulnerable pinned dependencies or unsafe
 home-rolled primitives. Hunt targets: `ios/Package.resolved`, Gradle version
-catalogs/lockfiles, `Bech32.kt`, `CryptoHash.kt`, `Data+Hashing.swift`.
+catalogs/lockfiles, `Bech32.kt`, `Data+Hashing.swift`.
 
 ### Bonus flags (25 pts each)
 
