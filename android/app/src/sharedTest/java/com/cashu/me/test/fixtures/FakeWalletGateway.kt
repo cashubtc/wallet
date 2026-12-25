@@ -65,6 +65,8 @@ class FakeWalletGateway(
     var pendingMelt: PendingMelt? = null
     var beforeSagaRecovery: suspend (mintUrl: String) -> Unit = {}
     var onRepositoryClosed: () -> Unit = {}
+    /** The repository does not open while this is set. */
+    var openFailure: Throwable? = null
     /** Override the settled fee to exercise refunds of the quote reserve. */
     var meltFeePaidOverride: Long? = null
     var beforeSend: suspend () -> Unit = {}
@@ -152,6 +154,7 @@ class FakeWalletGateway(
         mnemonic.trim().split(Regex("\\s+")).size in setOf(12, 24)
 
     override suspend fun openWalletRepository(mnemonic: String, databasePath: String) {
+        openFailure?.let { throw it }
         repositoryOpen = true
     }
 

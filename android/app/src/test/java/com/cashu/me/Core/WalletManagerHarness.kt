@@ -178,7 +178,7 @@ internal class HeldCall {
     fun release() { released.complete(Unit) }
 }
 
-private class MemorySecureStorage : SecureStorage {
+internal class MemorySecureStorage : SecureStorage {
     private val values = ConcurrentHashMap<String, String>()
     override fun loadString(key: String): String? = values[key]
     override fun saveString(key: String, value: String) { values[key] = value }
@@ -186,7 +186,7 @@ private class MemorySecureStorage : SecureStorage {
     override fun contains(key: String) = values.containsKey(key)
 }
 
-private class TestContext(private val root: File) : ContextWrapper(null) {
+internal class TestContext(private val root: File) : ContextWrapper(null) {
     private val preferences = ConcurrentHashMap<String, SharedPreferences>()
     override fun getApplicationContext(): Context = this
     override fun getFilesDir(): File = root
