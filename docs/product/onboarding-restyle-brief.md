@@ -97,7 +97,7 @@ as part of the restyle.
 
 ### Test contracts — these are load-bearing
 
-iOS accessibility identifiers, all in `OnboardingView.swift`, driven by
+iOS accessibility identifiers, in the `Onboarding*.swift` files, driven by
 `ios/CashuWalletUITests/UITestBase.swift`:
 
 `onboarding-create-wallet`, `onboarding-ack-seed`, `onboarding-saved-seed`,

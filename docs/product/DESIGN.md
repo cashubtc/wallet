@@ -977,7 +977,7 @@ double demotion that pushes it under the legibility line. `caption` and
   treatment for every step's title, welcome included — all of them the top
   `OnboardingStepHeader` in `OnboardingChassis.swift`.
 - **Title** (`.title.weight(.heavy)` / `.weight(.semibold)`): the "What is
-  ecash?" concept-sheet heading. `OnboardingView.swift` (`conceptSheet`).
+  ecash?" concept-sheet heading. `OnboardingInfoSheets.swift` (`OnboardingConceptSheet`).
 - **Title3** (`.title3.weight(.medium)`): in-flow section heads such as the
   send/receive transaction-type label, and in-body modal headings.
   `MainWalletView.swift:165`. Note: navigation-bar titles — including the
@@ -2120,7 +2120,7 @@ Reference: Family's recovery flow. Do not generalise this to any other screen �
 if a second surface wants a stack, that is a new argument, not this one.
 
 Reference: Family's Manual Backup screen. Implemented in
-`OnboardingView.showMnemonicStage` and `OnboardingScreen.SeedPhraseReveal` — on
+`OnboardingSeedPhraseStage` and `OnboardingScreen.SeedPhraseReveal` — on
 Android the surface is drawn *inside* `SeedPhraseReveal` (clip + background
 before the clickable, inner padding after) so the whole card is the tap target
 and the screenshot previews cannot drift from production.
@@ -2341,7 +2341,8 @@ curve or a delight beat):*
 
 **Onboarding exemption** *(added 2026-08-05 — onboarding restyle,
 docs/product/onboarding-restyle-brief.md, user-directed):* pre-wallet
-onboarding surfaces — `OnboardingView`, `OnboardingChassis`, i.e. everything
+onboarding surfaces — `OnboardingView` and its `Onboarding*Stage` files,
+`OnboardingChassis`, i.e. everything
 before `completeOnboarding()` /
 `completeRestore()` hands off to the wallet — are **exempt from the
 seven-named-animation budget**. Nothing defined under this exemption may be

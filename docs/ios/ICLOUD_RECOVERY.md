@@ -110,5 +110,5 @@ directly would be redundant, larger, and a bigger exposure surface.
 | Synchronizable Keychain seed | `ios/CashuWallet/Core/KeychainService.swift` |
 | Wallet init + NUT-09 per-mint restore | `ios/CashuWallet/Core/Wallet/WalletManager+Lifecycle.swift` |
 | `MintRestorePhase` model | `ios/CashuWallet/Models/WalletSupport/RestoreMintResult.swift` |
-| Onboarding iCloud restore UI | `ios/CashuWallet/Views/Main/OnboardingView.swift` |
+| Onboarding iCloud restore UI | `ios/CashuWallet/Views/Main/OnboardingICloudRestoreStage.swift` |
 | Settings restore UI + "Back Up Now" | `ios/CashuWallet/Views/.../SettingsView.swift` |

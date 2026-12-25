@@ -53,7 +53,7 @@ Useful repository starting points:
 | Area | Android | iOS |
 |---|---|---|
 | App gate and shell | `App/MainActivity.kt`, `ui/shell/` | `CashuWalletApp.swift`, `ContentView.swift` |
-| Onboarding | `ui/onboarding/` | `Views/Main/OnboardingView.swift` |
+| Onboarding | `ui/onboarding/` | `Views/Main/Onboarding*.swift` |
 | Wallet/home | `ui/home/` | `Views/Main/MainWalletView.swift` |
 | History | `ui/history/` | `Views/History/` |
 | Mints | `ui/mints/` | `Views/Mints/` |
