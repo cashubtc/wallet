@@ -10,11 +10,17 @@ import UIKit
 /// `borrowing WalletLease`, and calling it anywhere else does not compile.
 /// The type is noncopyable and only ever lent out, so the compiler also refuses
 /// to return it, store it, or capture it in a `Task`, an `async let` or a task
-/// group, where it could outlive the operation. (Swift 6.3 reports some of
-/// those captures as a compiler crash instead of an error.) Only the
-/// coordinator creates leases.
+/// group, where it could outlive the operation. Only the coordinator creates
+/// leases.
 struct WalletLease: ~Copyable {
-    fileprivate init() {}
+    /// Keep a `UUID` here. Swift 6.4 and older crash on some of those captures,
+    /// instead of reporting them, when the struct's layout is known at compile
+    /// time.
+    fileprivate let operationID: UUID
+
+    fileprivate init(operationID: UUID) {
+        self.operationID = operationID
+    }
 }
 
 /// The shared execution lane for CDK calls that use the wallet repository and
@@ -181,6 +187,8 @@ actor WalletOperationCoordinator {
     /// Called from the wallet-boundary operation. Queued closures may retain
     /// the previous repository and must not run after its files are replaced.
     func cancelPendingOperations(holding lease: borrowing WalletLease) {
+        let operationID = lease.operationID
+        assert(operationID == activeLease?.request.id, "The lease belongs to another coordinator")
         let pending = waiters
         waiters.removeAll()
         for waiter in pending {
@@ -340,10 +348,10 @@ actor WalletOperationCoordinator {
         #if DEBUG
         let running = RunningOperation(requestID: lease.request.id, taskID: Self.currentTaskID())
         return try await Self.$runningOperation.withValue(running) {
-            try await operation(WalletLease())
+            try await operation(WalletLease(operationID: lease.request.id))
         }
         #else
-        return try await operation(WalletLease())
+        return try await operation(WalletLease(operationID: lease.request.id))
         #endif
     }
 

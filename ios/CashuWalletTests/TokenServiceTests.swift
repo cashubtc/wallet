@@ -984,6 +984,17 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         XCTAssertEqual(Set(recordedOrder), ["operation", "unstructured", "detached"])
     }
 
+    func testPassiveWorkInsideAnOperationIsSkippedWithoutAReport() async throws {
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
+
+        let performed = try await coordinator.perform(kind: .send) { _ in
+            try await coordinator.performIfIdle(kind: .quotePoll) { _ in
+                XCTFail("Passive work must not run while an operation holds the lane")
+            }
+        }
+        XCTAssertFalse(performed)
+    }
+
     func testOneTaskMayRunOperationsInSequenceAndOnAnotherCoordinator() async throws {
         let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
         let other = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
