@@ -32,7 +32,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,6 +90,12 @@ class BitchatSendSession(
         val sasCommit: ByteArray,
     )
 
+    /** The receiver turned down a SELECT, so no OFFER will come. */
+    private class SelectRejectedException : Exception()
+
+    /** What [checkReceiverReachable] found out before any ecash is sent. */
+    private enum class ReceiverCheck { Reachable, Rejected, Unreachable }
+
     private val mutableState = MutableStateFlow(
         BitchatSendState(
             phase = BitchatSendPhase.Idle,
@@ -109,9 +117,12 @@ class BitchatSendSession(
     @Volatile private var activeExpectedNoiseKeyHex: String? = null
     @Volatile private var activeRequestId: String? = null
     @Volatile private var pendingOfferGate: CompletableDeferred<AuthenticatedOffer>? = null
+    /** Kept until the receiver is left: a repeated SELECT must carry the same commitment. */
     private var pendingSelectContext: PendingSelectContext? = null
     @Volatile private var pendingReceiptGate: CompletableDeferred<CashuPaymentReceiptPayload>? = null
     @Volatile private var pendingRejectionReason: PaymentReceiptReason? = null
+    /** When the selected receiver last sent anything over its Noise session. */
+    @Volatile private var lastHeardFromReceiverMs: Long = 0L
     private val verifyLock = Any()
     /** The receiver whose emojis are on screen, while [BitchatSendPhase.Verifying]. */
     @Volatile private var verifyingOffer: NearbyPaymentRequest? = null
@@ -299,41 +310,22 @@ class BitchatSendSession(
                 // Announce first, so the receiver can name who is connecting
                 // without waiting for the next periodic announcement.
                 router.broadcastAnnounce()
-                var initialMsg1: ByteArray? = null
                 val canReuseNoise = selected.trustState is PeerTrustState.Remembered &&
                     router.hasEstablishedNoise(selected.peerId)
-                if (canReuseNoise) {
+                val initialMsg1 = if (canReuseNoise) {
                     sendSelectRequest(selected.peerId, selected.requestId)
+                    null
                 } else {
                     if (router.hasEstablishedNoise(selected.peerId)) {
                         router.resetNoiseSession(selected.peerId)
                     }
-                    initialMsg1 = router.initiateNoiseHandshake(selected.peerId)
+                    router.initiateNoiseHandshake(selected.peerId)
                 }
 
                 val offer = withTimeoutOrNull(handshakeTimeoutMs) {
                     coroutineScope {
                         val retryJob = launch {
-                            var selectRetries = 0
-                            while (isActive && !offerGate.isCompleted) {
-                                delay(handshakeRetryIntervalMs)
-                                if (offerGate.isCompleted) break
-                                if (router.hasEstablishedNoise(selected.peerId)) {
-                                    if (selectRetries == 0) {
-                                        selectRetries++
-                                        sendSelectRequest(selected.peerId, selected.requestId)
-                                    } else {
-                                        // If SELECT still received no OFFER, either msg3 dropped
-                                        // or the receiver restarted its session; re-initiate cleanly.
-                                        selectRetries = 0
-                                        initialMsg1 = router.initiateNoiseHandshake(selected.peerId)
-                                    }
-                                } else {
-                                    initialMsg1 = initialMsg1?.also { msg1 ->
-                                        router.resendNoiseHandshake(selected.peerId, msg1)
-                                    } ?: router.initiateNoiseHandshake(selected.peerId)
-                                }
-                            }
+                            retryUntilOffer(selected.peerId, selected.requestId, offerGate, initialMsg1)
                         }
                         try {
                             offerGate.await()
@@ -344,7 +336,6 @@ class BitchatSendSession(
                 }
 
                 if (offer != null && offer.request.trustState is PeerTrustState.Remembered) {
-                    synchronized(verifyLock) { pendingSelectContext = null }
                     // A remembered key was compared once already: straight to paying.
                     mutableState.update { current ->
                         current.copy(
@@ -363,7 +354,6 @@ class BitchatSendSession(
                     offer.receiverNonce != null &&
                     offer.receiverNonce.size == NearbyEmojiCode.NONCE_SIZE_BYTES
                 ) {
-                    synchronized(verifyLock) { pendingSelectContext = null }
                     val emojiCode = NearbyEmojiCode.indexesFor(
                         handshakeHash = offer.handshakeHash,
                         requestId = offer.request.requestId,
@@ -409,6 +399,85 @@ class BitchatSendSession(
             } finally {
                 if (pendingOfferGate === offerGate) pendingOfferGate = null
             }
+        }
+    }
+
+    /**
+     * Until [offerGate] completes: resends [initialMsg1] while the handshake is open, and once a
+     * session is up alternates between one more SELECT and a new handshake. A session that gets
+     * no OFFER either lost msg3 or was dropped by the receiver.
+     */
+    private suspend fun retryUntilOffer(
+        peerId: String,
+        requestId: String,
+        offerGate: CompletableDeferred<AuthenticatedOffer>,
+        initialMsg1: ByteArray?,
+        selectAlreadyRetried: Boolean = false,
+    ) {
+        var msg1 = initialMsg1
+        var retrySelect = !selectAlreadyRetried
+        while (!offerGate.isCompleted) {
+            delay(handshakeRetryIntervalMs)
+            if (offerGate.isCompleted) break
+            if (router.hasEstablishedNoise(peerId)) {
+                if (retrySelect) {
+                    retrySelect = false
+                    sendSelectRequest(peerId, requestId)
+                } else {
+                    retrySelect = true
+                    msg1 = router.initiateNoiseHandshake(peerId)
+                }
+            } else {
+                msg1 = msg1?.also { router.resendNoiseHandshake(peerId, it) }
+                    ?: router.initiateNoiseHandshake(peerId)
+            }
+        }
+    }
+
+    /**
+     * Makes sure the receiver still holds a session before ecash goes out. A receiver drops
+     * quiet sessions without a word and ignores packets it cannot decrypt, so a TOKEN sent on
+     * a dropped session would be lost while this side reports it as sent.
+     *
+     * Skipped when the receiver was heard from recently. Otherwise SELECT is repeated, then a
+     * new handshake with the same static key is tried, until an OFFER confirms the request.
+     */
+    private suspend fun checkReceiverReachable(offer: NearbyPaymentRequest): ReceiverCheck {
+        if (clockMs() - lastHeardFromReceiverMs in 0..RECEIVER_SILENCE_LIMIT_MS) return ReceiverCheck.Reachable
+        val offerGate = CompletableDeferred<AuthenticatedOffer>()
+        pendingOfferGate?.cancel()
+        pendingOfferGate = offerGate
+        return try {
+            val confirmed = withTimeoutOrNull(handshakeTimeoutMs) {
+                coroutineScope {
+                    val retryJob = launch {
+                        sendSelectRequest(offer.peerId, offer.requestId)
+                        retryUntilOffer(
+                            offer.peerId,
+                            offer.requestId,
+                            offerGate,
+                            initialMsg1 = null,
+                            selectAlreadyRetried = true,
+                        )
+                    }
+                    try {
+                        offerGate.await()
+                    } finally {
+                        retryJob.cancel()
+                    }
+                }
+            }
+            if (confirmed != null) ReceiverCheck.Reachable else ReceiverCheck.Unreachable
+        } catch (_: SelectRejectedException) {
+            ReceiverCheck.Rejected
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Only the gate was cancelled (the payer left the screen): nothing has been sent.
+            currentCoroutineContext().ensureActive()
+            ReceiverCheck.Unreachable
+        } catch (_: Exception) {
+            ReceiverCheck.Unreachable
+        } finally {
+            if (pendingOfferGate === offerGate) pendingOfferGate = null
         }
     }
 
@@ -626,11 +695,13 @@ class BitchatSendSession(
                 )
             }
 
-            val sent = router.sendNoisePayload(
+            val check = checkReceiverReachable(offer)
+            // After a rejected SELECT the receipt is already in: handle it without sending ecash.
+            val sent = check == ReceiverCheck.Reachable && router.sendNoisePayload(
                 peerId = peerId,
                 payload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_TOKEN, tokenBody),
             )
-            if (!sent) {
+            if (!sent && check != ReceiverCheck.Rejected) {
                 if (!deferRejection) {
                     mutableState.update { current ->
                         current.copy(
@@ -643,13 +714,15 @@ class BitchatSendSession(
                 }
                 return false
             }
-            tokenTransmitted = true
+            tokenTransmitted = sent
 
-            mutableState.update { current ->
-                current.copy(
-                    phase = BitchatSendPhase.WaitingReceipt,
-                    message = "Waiting for receiver confirmation…",
-                )
+            if (sent) {
+                mutableState.update { current ->
+                    current.copy(
+                        phase = BitchatSendPhase.WaitingReceipt,
+                        message = "Waiting for receiver confirmation…",
+                    )
+                }
             }
 
             val receipt = try {
@@ -1012,6 +1085,7 @@ class BitchatSendSession(
         ) {
             return
         }
+        lastHeardFromReceiverMs = clockMs()
         when (payload.type) {
             NoisePayloadType.CASHU_PAYMENT_OFFER -> {
                 val offer = CashuPaymentOfferPayload.decode(payload.body) ?: return
@@ -1110,7 +1184,12 @@ class BitchatSendSession(
             NoisePayloadType.CASHU_PAYMENT_RECEIPT -> {
                 val receipt = CashuPaymentReceiptPayload.decode(payload.body) ?: return
                 if (receipt.requestId == activeRequestId) {
-                    pendingReceiptGate?.complete(receipt)
+                    val receiptGate = pendingReceiptGate ?: return
+                    receiptGate.complete(receipt)
+                    // Ends a reachability check: this answered its SELECT, not a TOKEN.
+                    if (receipt.status == PaymentReceiptStatus.REJECTED) {
+                        pendingOfferGate?.completeExceptionally(SelectRejectedException())
+                    }
                 }
             }
             else -> Unit
@@ -1402,5 +1481,7 @@ class BitchatSendSession(
         private const val MAX_DISCOVERED_REQUESTS = 64
         private const val MAX_REQUESTS_PER_PEER = 4
         private const val STOP_RETRIES = 2
+        /** Shorter than the receiver's idle limit for sessions, so a dropped one is always noticed. */
+        private const val RECEIVER_SILENCE_LIMIT_MS = 10_000L
     }
 }

@@ -34,6 +34,8 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         let selectedAtMs: Int64
         let sasCommit: Data?
         let receiverNonce: Data?
+        /// Last SELECT on this session. A payer repeats it to check that this phone still listens.
+        var lastSelectAtMs: Int64
 
         init(
             handshakeHash: Data,
@@ -47,6 +49,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
             self.selectedAtMs = selectedAtMs
             self.sasCommit = sasCommit
             self.receiverNonce = receiverNonce
+            self.lastSelectAtMs = selectedAtMs
         }
     }
 
@@ -146,6 +149,28 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         }
     }
 
+    /// A payer that selected the active request may stay quiet while it enters an amount or
+    /// reviews the payment, so its session outlives the idle limit for unselected peers.
+    /// This covers idle pruning only: when every slot is taken, `isProtectedPaymentPeer` still
+    /// decides which session makes room, so quiet payers cannot hold all the slots.
+    private func isWaitingPayer(_ peerId: String) -> Bool {
+        if isProtectedPaymentPeer(peerId) { return true }
+        let now = clockMs()
+        return lock.withLock {
+            guard let activeReqId = activeRequest?.requestId,
+                  let selected = selectedSessions[peerId.lowercased()]
+            else { return false }
+            return selected.requestId == activeReqId && now - selected.lastSelectAtMs <= Self.selectedSessionTtlMs
+        }
+    }
+
+    private func pruneIdleSessions() {
+        router.pruneIdleNoiseSessions(
+            maxIdleMs: idleUnselectedSessionMs,
+            isProtectedPeer: { [weak self] peerId in self?.isWaitingPayer(peerId) ?? false }
+        )
+    }
+
     @discardableResult
     func start(
         requestId: String,
@@ -196,7 +221,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: intervalNs)
                     if Task.isCancelled { break }
-                    self.router.pruneIdleNoiseSessions(maxIdleMs: self.idleUnselectedSessionMs)
+                    self.pruneIdleSessions()
                     self.pruneStaleSelectedSessions()
                     let shouldBroadcast = self.lock.withLock { self.armed && !self.processing }
                     if shouldBroadcast {
@@ -384,7 +409,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
             let canAccept = lock.withLock { armed && !processing }
             if select.requestId == req.requestId && canAccept {
                 guard let handshakeHash = router.handshakeHash(peerId) else { return }
-                router.pruneIdleNoiseSessions(maxIdleMs: idleUnselectedSessionMs)
+                pruneIdleSessions()
                 let peerKey = peerId.lowercased()
                 let now = clockMs()
                 let selectResult: (accepted: Bool, receiverNonce: Data?) = lock.withLock {
@@ -394,6 +419,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
                         guard existing.sasCommit == select.sasCommit else {
                             return (false, nil)
                         }
+                        existing.lastSelectAtMs = now
                         return (true, existing.receiverNonce)
                     }
                     let receiverNonce = select.sasCommit != nil ? NearbyEmojiCode.generateNonce() : nil
@@ -857,8 +883,8 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
 
     private func pruneStaleSelectedSessions() {
         let now = clockMs()
-        let snapshot = lock.withLock { () -> (activeReqId: String?, entries: [(peerKey: String, requestId: String, handshakeHash: Data, selectedAtMs: Int64)]) in
-            let entries = selectedSessions.map { (peerKey: $0.key, requestId: $0.value.requestId, handshakeHash: $0.value.handshakeHash, selectedAtMs: $0.value.selectedAtMs) }
+        let snapshot = lock.withLock { () -> (activeReqId: String?, entries: [(peerKey: String, requestId: String, handshakeHash: Data, lastSelectAtMs: Int64)]) in
+            let entries = selectedSessions.map { (peerKey: $0.key, requestId: $0.value.requestId, handshakeHash: $0.value.handshakeHash, lastSelectAtMs: $0.value.lastSelectAtMs) }
             return (activeRequest?.requestId, entries)
         }
         var doomed: [String] = []
@@ -866,7 +892,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
             let currentHash = router.handshakeHash(entry.peerKey)
             let staleRequest = snapshot.activeReqId == nil || entry.requestId != snapshot.activeReqId
             let hashChanged = currentHash == nil || currentHash != entry.handshakeHash
-            let expired = now - entry.selectedAtMs > Self.selectedSessionTtlMs
+            let expired = now - entry.lastSelectAtMs > Self.selectedSessionTtlMs
             if staleRequest || hashChanged || expired {
                 doomed.append(entry.peerKey)
             }

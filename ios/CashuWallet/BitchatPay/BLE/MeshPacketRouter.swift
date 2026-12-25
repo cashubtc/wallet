@@ -261,8 +261,14 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
     }
 
     @discardableResult
-    func pruneIdleNoiseSessions(maxIdleMs: Int64) -> Int {
-        noiseSessions.pruneIdleSessions(maxIdleMs: maxIdleMs, isProtectedPeer: isProtectedNoisePeer)
+    func pruneIdleNoiseSessions(
+        maxIdleMs: Int64,
+        isProtectedPeer: ((String) -> Bool)? = nil
+    ) -> Int {
+        noiseSessions.pruneIdleSessions(
+            maxIdleMs: maxIdleMs,
+            isProtectedPeer: isProtectedPeer ?? isProtectedNoisePeer
+        )
     }
 
     func broadcastAnnounce(targetLinkId: String? = nil) {

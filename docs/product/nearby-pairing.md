@@ -100,6 +100,15 @@ Unknown TLVs or statuses make the payload invalid (ignored). No text travels.
   with a fresh `SELECT` on that exact Noise handshake whose `payerNonce`
   matches the locked `sasCommit`. A TOKEN arriving while it is Verifying counts
   as MATCHED.
+- The receiver keeps the session of a payer that sent `SELECT` for its active
+  request for 120 s after that payer's last `SELECT`, so a payer can take its
+  time over the amount. Other quiet sessions are dropped after 15 s. When all
+  slots are taken, an older quiet session can still be dropped to make room.
+- Before sending a TOKEN, a payer that has heard nothing from the receiver for
+  10 s repeats its `SELECT` (same `sasCommit`) and waits for the `OFFER`. If
+  none comes it runs a new handshake with the same receiver key. No TOKEN is
+  sent until the receiver answers; if it never does, the payment fails and the
+  ecash stays with the payer.
 - After STOPPED either side resets that Noise session; the receiver goes back
   to Broadcasting with the request still open.
 

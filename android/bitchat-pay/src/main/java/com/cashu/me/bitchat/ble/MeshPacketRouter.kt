@@ -205,8 +205,10 @@ class MeshPacketRouter(
 
     fun sessionEstablishedAtMs(peerId: String): Long? = noiseSessions.sessionEstablishedAtMs(peerId)
 
-    fun pruneIdleNoiseSessions(maxIdleMs: Long): Int =
-        noiseSessions.pruneIdleSessions(maxIdleMs = maxIdleMs, isProtectedPeer = isProtectedNoisePeer)
+    fun pruneIdleNoiseSessions(
+        maxIdleMs: Long,
+        isProtectedPeer: (String) -> Boolean = isProtectedNoisePeer,
+    ): Int = noiseSessions.pruneIdleSessions(maxIdleMs = maxIdleMs, isProtectedPeer = isProtectedPeer)
 
     fun broadcastAnnounce(targetLinkId: String? = null) {
         val announcement = IdentityAnnouncement(

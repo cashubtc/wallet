@@ -1,5 +1,6 @@
 package com.cashu.me.bitchat
 
+import com.cashu.me.bitchat.ble.BitchatBleConstants
 import com.cashu.me.bitchat.ble.InboundMeshFrame
 import com.cashu.me.bitchat.ble.MeshPacketRouter
 import com.cashu.me.bitchat.ble.MeshRouterCallbacks
@@ -44,6 +45,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * End-to-end 3-node simulated bitchat mesh test:
@@ -779,6 +781,9 @@ class BitchatEndToEndSessionTest {
         store: RememberedPeerStore = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
         receiverId: BitchatIdentity = BitchatIdentity.generateRandom(),
         verifyResendIntervalMs: Long = 2_000L,
+        handshakeRetryIntervalMs: Long = 150L,
+        handshakeTimeoutMs: Long = 12_000L,
+        clockMs: () -> Long = System::currentTimeMillis,
     ): TwoPhones {
         val senderId = BitchatIdentity.generateRandom()
         val receiverTransport = FakeMeshTransport()
@@ -806,16 +811,19 @@ class BitchatEndToEndSessionTest {
             },
             dispatcher = Dispatchers.Default,
             controlRetryDelayMs = 40L,
+            clockMs = clockMs,
         )
         val sendSession = BitchatSendSession(
             identity = senderId,
             transport = senderTransport,
             rememberedPeers = store,
             dispatcher = Dispatchers.Default,
-            handshakeRetryIntervalMs = 150L,
+            handshakeTimeoutMs = handshakeTimeoutMs,
+            handshakeRetryIntervalMs = handshakeRetryIntervalMs,
             tokenRetryIntervalMs = 250L,
             verifyResendIntervalMs = verifyResendIntervalMs,
             controlRetryDelayMs = 40L,
+            clockMs = clockMs,
         )
         val requestId = "req-${receiverName.lowercase().replace(' ', '-')}"
         val creq = Nut18BitchatCodec.buildRequest(
@@ -1159,6 +1167,91 @@ class BitchatEndToEndSessionTest {
         )
         receiveSession.stop()
         sendSession.stop()
+    }
+
+    /** Lets the receiver's housekeeping run once after the clock moved. */
+    private suspend fun awaitReceiverHousekeeping() = delay(BitchatBleConstants.REQUEST_REBROADCAST_INTERVAL_MS + 500)
+
+    /** MATCHED is repeated a few times; those must not land after the clock moved and look like activity. */
+    private suspend fun selectMatchAndSettle(phones: TwoPhones) {
+        selectAndMatch(phones.sendSession, phones.requestId)
+        delay(400)
+    }
+
+    @Test
+    fun `a payer that waits on the pay screen keeps its session and the payment arrives`() = runBlocking {
+        val clockOffset = AtomicLong(0L)
+        val phones = twoPhones(clockMs = { System.currentTimeMillis() + clockOffset.get() })
+        selectMatchAndSettle(phones)
+
+        clockOffset.addAndGet(30_000L)
+        awaitReceiverHousekeeping()
+
+        val startedAt = System.currentTimeMillis()
+        assertTrue(phones.sendSession.deliverToken("cashuBo2F0_waited", amount = 21L, unit = "sat", mintUrl = null))
+        assertTrue(System.currentTimeMillis() - startedAt < 1_500)
+        assertEquals(listOf("cashuBo2F0_waited"), phones.receivedTokens.toList())
+        assertTrue(phones.sendSession.state.value.receiptAcknowledged)
+        phones.stop()
+    }
+
+    @Test
+    fun `a payer whose session the receiver dropped reconnects before sending ecash`() = runBlocking {
+        val clockOffset = AtomicLong(0L)
+        val phones = twoPhones(clockMs = { System.currentTimeMillis() + clockOffset.get() })
+        selectMatchAndSettle(phones)
+
+        // Past the receiver's limit for a selected payer: its side of the session is gone.
+        clockOffset.addAndGet(300_000L)
+        awaitReceiverHousekeeping()
+
+        assertTrue(phones.sendSession.deliverToken("cashuBo2F0_reconnected", amount = 21L, unit = "sat", mintUrl = null))
+        assertEquals(listOf("cashuBo2F0_reconnected"), phones.receivedTokens.toList())
+        assertTrue(phones.sendSession.state.value.receiptAcknowledged)
+        phones.stop()
+    }
+
+    @Test
+    fun `no ecash is sent when a quiet receiver cannot be reached`() = runBlocking {
+        val clockOffset = AtomicLong(0L)
+        val phones = twoPhones(
+            handshakeTimeoutMs = 600L,
+            clockMs = { System.currentTimeMillis() + clockOffset.get() },
+        )
+        selectMatchAndSettle(phones)
+
+        clockOffset.addAndGet(30_000L)
+        phones.senderTransport.dropOutbound = { true }
+
+        assertFalse(phones.sendSession.deliverToken("cashuBo2F0_unsent", amount = 21L, unit = "sat", mintUrl = null))
+        assertEquals(BitchatSendPhase.Failure, phones.sendSession.state.value.phase)
+        phones.senderTransport.dropOutbound = null
+        delay(500)
+        assertTrue(phones.receivedTokens.isEmpty())
+        phones.stop()
+    }
+
+    @Test
+    fun `a receiver that stopped asking turns a waiting payer down`() = runBlocking {
+        val clockOffset = AtomicLong(0L)
+        val phones = twoPhones(clockMs = { System.currentTimeMillis() + clockOffset.get() })
+        selectMatchAndSettle(phones)
+        val replacement = Nut18BitchatCodec.buildRequest(
+            id = "req-replacement",
+            amount = 30L,
+            unit = "sat",
+            noisePublicKeyHex = phones.receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = phones.receiverId.signingPublicKeyHex,
+        )
+        phones.receiveSession.start("req-replacement", replacement, unit = "sat", nickname = "Alice")
+
+        clockOffset.addAndGet(12_000L)
+
+        assertFalse(phones.sendSession.deliverToken("cashuBo2F0_stale", amount = 21L, unit = "sat", mintUrl = null))
+        assertEquals(BitchatSendPhase.Failure, phones.sendSession.state.value.phase)
+        assertEquals(PaymentReceiptReason.REQUEST_INACTIVE, phones.sendSession.state.value.rejection)
+        assertTrue(phones.receivedTokens.isEmpty())
+        phones.stop()
     }
 
     private suspend fun waitUntil(timeoutMs: Long, predicate: () -> Boolean) {

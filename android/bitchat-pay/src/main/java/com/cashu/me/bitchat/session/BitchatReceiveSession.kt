@@ -81,7 +81,10 @@ class BitchatReceiveSession(
         val selectedAtMs: Long,
         val sasCommit: ByteArray?,
         val receiverNonce: ByteArray?,
-    )
+    ) {
+        /** Last SELECT on this session. A payer repeats it to check that this phone still listens. */
+        @Volatile var lastSelectAtMs: Long = selectedAtMs
+    }
 
     private val mutableState = MutableStateFlow(
         BitchatReceiveState(
@@ -194,6 +197,24 @@ class BitchatReceiveSession(
             clockMs() - selected.selectedAtMs <= maxVerifySessionAgeMs
     }
 
+    /**
+     * A payer that selected the active request may stay quiet while it enters an amount or
+     * reviews the payment, so its session outlives the idle limit for unselected peers.
+     * This covers idle pruning only: when every slot is taken, [isProtectedPaymentPeer] still
+     * decides which session makes room, so quiet payers cannot hold all the slots.
+     */
+    private fun isWaitingPayer(peerId: String): Boolean {
+        if (isProtectedPaymentPeer(peerId)) return true
+        val activeReqId = activeRequest?.requestId ?: return false
+        val selected = selectedSessions[peerId.lowercase()] ?: return false
+        return selected.requestId == activeReqId &&
+            clockMs() - selected.lastSelectAtMs <= SELECTED_SESSION_TTL_MS
+    }
+
+    private fun pruneIdleSessions() {
+        router.pruneIdleNoiseSessions(idleUnselectedSessionMs, ::isWaitingPayer)
+    }
+
     /** The nickname [peerId] announced, if that announcement carried [noiseStaticPublicKey]. */
     private fun announcedNickname(peerId: String, noiseStaticPublicKey: ByteArray): String? {
         val authSigning = router.authenticatedSigningKey(peerId)
@@ -254,7 +275,7 @@ class BitchatReceiveSession(
                 broadcastActiveRequest()
                 while (isActive) {
                     delay(BitchatBleConstants.REQUEST_REBROADCAST_INTERVAL_MS)
-                    router.pruneIdleNoiseSessions(idleUnselectedSessionMs)
+                    pruneIdleSessions()
                     pruneStaleSelectedSessions()
                     if (armed && !processing) {
                         router.broadcastAnnounce()
@@ -406,7 +427,7 @@ class BitchatReceiveSession(
                 val select = CashuPaymentSelectPayload.decode(payload.body) ?: return
                 if (select.requestId == req.requestId && armed && !processing) {
                     val handshakeHash = router.handshakeHash(peerId) ?: return
-                    router.pruneIdleNoiseSessions(idleUnselectedSessionMs)
+                    pruneIdleSessions()
                     val peerKey = peerId.lowercase()
                     val selected = synchronized(verifyLock) {
                         val existing = selectedSessions[peerKey]
@@ -419,6 +440,7 @@ class BitchatReceiveSession(
                                     select.sasCommit != null &&
                                     existing.sasCommit.contentEquals(select.sasCommit))
                             if (!sameCommit) return
+                            existing.lastSelectAtMs = clockMs()
                             existing
                         } else {
                             val commit = select.sasCommit?.copyOf()
@@ -627,7 +649,7 @@ class BitchatReceiveSession(
             val hashChanged = currentHash == null || !selected.handshakeHash.contentEquals(currentHash)
             val isActivePeer = verifyingPeerId?.equals(peerKey, ignoreCase = true) == true ||
                 (processing && mutableState.value.senderPeerId?.equals(peerKey, ignoreCase = true) == true)
-            !isActivePeer && (staleRequest || hashChanged || now - selected.selectedAtMs > SELECTED_SESSION_TTL_MS)
+            !isActivePeer && (staleRequest || hashChanged || now - selected.lastSelectAtMs > SELECTED_SESSION_TTL_MS)
         }
     }
 
