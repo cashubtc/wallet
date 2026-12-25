@@ -68,17 +68,6 @@ extension WalletManager {
         transactionService.storedOnchainObservation(quoteId: quoteId)
     }
 
-    func checkMintQuote(quoteId: String) async throws -> MintQuoteInfo {
-        return try await operationCoordinator.perform(
-            kind: .mintQuote,
-            resourceID: quoteId
-        ) { _ in
-            let quote = try await self.lightningService.checkMintQuote(quoteId: quoteId)
-            self.rememberMintQuoteForScheduling(quote)
-            return quote
-        }
-    }
-
     func mintTokens(quoteId: String) async throws -> UInt64 {
         let amount = try await operationCoordinator.perform(
             kind: .mint,
@@ -153,24 +142,6 @@ extension WalletManager {
                 address: address,
                 amount: amount,
                 preferredMintURL: preferredMintURL
-            )
-        }
-    }
-
-    func subscribeToMintQuote(
-        quoteId: String,
-        paymentMethod: PaymentMethodKind
-    ) async throws -> ActiveSubscription? {
-        // Creating the subscription touches the wallet and is serialized. The
-        // caller's long-lived `recv()` only waits for notifications; any quote
-        // status or mint work it triggers re-enters through coordinated methods.
-        return try await operationCoordinator.perform(
-            kind: .mintQuote,
-            resourceID: quoteId
-        ) { _ in
-            try await self.lightningService.subscribeToMintQuote(
-                quoteId: quoteId,
-                paymentMethod: paymentMethod
             )
         }
     }

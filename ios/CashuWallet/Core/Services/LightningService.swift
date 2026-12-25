@@ -718,10 +718,7 @@ class LightningService {
         throw WalletError.networkError(failureMessage)
     }
 
-    func subscribeToMintQuote(
-        quoteId: String,
-        paymentMethod: PaymentMethodKind
-    ) async throws -> ActiveSubscription? {
+    func subscribeToMintQuote(quoteId: String) async throws -> ActiveSubscription {
         guard let repo = walletRepository() else {
             throw WalletError.notInitialized
         }
@@ -743,6 +740,7 @@ class LightningService {
             mintUrl: MintUrl(url: context.mintURL),
             unit: context.unit
         )
+        let paymentMethod = storedQuote.flatMap { PaymentMethodKind.from($0.paymentMethod) } ?? .bolt11
         let params = SubscribeParams(kind: paymentMethod.subscriptionKind, filters: [quoteId], id: nil)
         return try await wallet.subscribe(params: params)
     }
@@ -1684,6 +1682,68 @@ private extension PaymentMethodKind {
             return .bolt12MintQuote
         case .onchain:
             return .onchainMintQuote
+        }
+    }
+}
+
+/// A native subscription, as far as following a mint quote needs it.
+protocol MintQuoteSubscription: AnyObject {
+    func tryRecv() async throws -> NotificationPayload?
+}
+
+extension ActiveSubscription: MintQuoteSubscription {}
+
+extension AsyncStream where Element == Void {
+    /// Signals for as long as someone listens: `work` is cancelled when nobody
+    /// does any more. Signals that arrive while the last one is still waiting
+    /// to be read add nothing.
+    static func signals(_ work: @escaping @MainActor (_ signal: @escaping () -> Void) async -> Void) -> Self {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let task = Task { @MainActor in
+                await work { continuation.yield() }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// A signal for every update the mint sends about a quote.
+    ///
+    /// CDK closes a subscription when its last reference goes, and a `recv()`
+    /// cannot be cancelled: waiting in one keeps the subscription of a closed
+    /// screen open until the mint's next update, which may never come. Looking
+    /// for an update without waiting is a local call, and lets go at once.
+    static func mintQuoteUpdates(
+        quoteID: String,
+        subscribe: @escaping @MainActor () async throws -> MintQuoteSubscription
+    ) -> Self {
+        .signals { signal in
+            do {
+                let subscription = try await subscribe()
+                while !Task.isCancelled {
+                    guard let update = try await subscription.tryRecv() else {
+                        try await Task.sleep(for: .milliseconds(250))
+                        continue
+                    }
+                    if update.references(mintQuoteID: quoteID) { signal() }
+                }
+            } catch is CancellationError {
+                // Nobody listens any more.
+            } catch {
+                AppLogger.wallet.error(
+                    "watching a mint quote goes on without its updates error_type=\(String(reflecting: type(of: error)), privacy: .public)"
+                )
+            }
+        }
+    }
+}
+
+private extension NotificationPayload {
+    func references(mintQuoteID: String) -> Bool {
+        switch self {
+        case .mintQuoteUpdate(let update): update.quote == mintQuoteID
+        case .mintQuoteOnchainUpdate(let update): update.quote == mintQuoteID
+        case .proofState, .meltQuoteUpdate, .meltQuoteOnchainUpdate: false
         }
     }
 }

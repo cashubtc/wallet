@@ -70,7 +70,6 @@ struct ReceiveLightningView: View {
     @State private var mintQuote: MintQuoteInfo?
     @State private var isCreatingRequest = false
     @State private var isMinting = false
-    @State private var isCheckingPayment = false
     @State private var mintRetryStatus = MintQuoteRetryStatus()
     @State private var isPaid = false
     @State private var receivedAmount: UInt64?
@@ -94,24 +93,22 @@ struct ReceiveLightningView: View {
     /// imperatively, so the accessibility action presents the share sheet.
     @State private var showShareSheet = false
     @State private var qrShareText = ""
-    @State private var quoteStatusTask: Task<Void, Never>?
+    /// Reads the wallet's watch of the quote on screen.
+    @State private var watchTask: Task<Void, Never>?
     @State private var requestCreationTask: Task<Void, Never>?
     @State private var expiryTimeRemaining: TimeInterval = 0
     @State private var expiryTimer: Timer?
     @State private var isExpired = false
+    /// The latest block explorer sighting. The mint says nothing until it
+    /// credits a deposit, so this is the only source of "in mempool" and
+    /// confirmations (DESIGN.md → On-chain receive status).
     @State private var onchainObservation: OnchainPaymentObservation?
     /// The person asked for the address's QR back while a deposit is shown.
     @State private var showsDepositQR = false
-    /// Block-explorer watch for the address on screen. The mint says nothing
-    /// until it credits a deposit, so this is the only source of "in mempool"
-    /// and confirmations (DESIGN.md → On-chain receive status).
-    @State private var onchainObservationTask: Task<Void, Never>?
-    @State private var monitoredQuoteId: String?
-    /// On-chain quotes abandoned via "Use new address" — a payment may already
-    /// be racing toward the old address, so keep checking them for the life of
-    /// the sheet (Android parity). Mint-status checks only; no explorer polling.
-    @State private var abandonedOnchainQuoteIds: [String] = []
-    @State private var abandonedQuoteTask: Task<Void, Never>?
+    /// Watches of the on-chain quotes abandoned via "Use new address", by quote:
+    /// a payment may already be racing toward the old address, so they go on for
+    /// the life of the sheet (Android parity).
+    @State private var abandonedQuoteTasks: [String: Task<Void, Never>] = [:]
 
     // Multi-unit mint: the user's explicit unit pick for this receive (nil = the
     // mint's default mintable unit), plus the picker flag.
@@ -405,15 +402,10 @@ struct ReceiveLightningView: View {
                 requestCreationTask?.cancel()
                 requestCreationTask = nil
                 isCreatingRequest = false
-                quoteStatusTask?.cancel()
                 expiryTimer?.invalidate()
-                quoteStatusTask = nil
                 expiryTimer = nil
-                monitoredQuoteId = nil
-                abandonedQuoteTask?.cancel()
-                abandonedQuoteTask = nil
-                onchainObservationTask?.cancel()
-                onchainObservationTask = nil
+                stopWatching()
+                stopWatchingAbandonedQuotes()
             }
     }
 
@@ -835,8 +827,11 @@ struct ReceiveLightningView: View {
         reusablePaymentObservation.startObserving(quoteID: quote.id, amountIssued: quote.amountIssued)
         if quote.paymentMethod == .bolt12 { persistReceiveIntent(for: quote) }
         mintRetryStatus = walletManager.mintQuoteRetryStatus(quoteID: quote.id)
-        startQuoteMonitoring(for: quote)
-        if quote.paymentMethod == .onchain { startOnchainObservation(for: quote) }
+        // The last sighting, so a reopened sheet is current at once.
+        if quote.paymentMethod == .onchain {
+            onchainObservation = walletManager.storedOnchainObservation(quoteId: quote.id)
+        }
+        startWatching(quote)
         if quote.paymentMethod != .bolt12 { startExpiryCountdown(quote: quote) }
     }
 
@@ -901,26 +896,6 @@ struct ReceiveLightningView: View {
             retryState: isMinting ? .none : mintRetryStatus.state,
             isPastExpiry: isExpired
         )
-    }
-
-    /// Looks for the deposit every 30 s until the mint credits it, starting
-    /// from the last stored sighting so a reopened sheet is current at once.
-    /// A new sighting (or confirmation) asks the mint straight away, since the
-    /// mint credits on its own confirmation threshold.
-    private func startOnchainObservation(for quote: MintQuoteInfo) {
-        onchainObservationTask?.cancel()
-        onchainObservation = walletManager.storedOnchainObservation(quoteId: quote.id)
-        onchainObservationTask = Task { @MainActor in
-            while !Task.isCancelled, !isPaid, mintQuote?.id == quote.id,
-                  (mintQuote?.amountPaid ?? 0) == 0 {
-                if let observation = await walletManager.observeOnchainDeposit(quote: quote),
-                   !Task.isCancelled, mintQuote?.id == quote.id, observation != onchainObservation {
-                    onchainObservation = observation
-                    await refreshMintQuoteStatus()
-                }
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-            }
-        }
     }
 
     /// Friendly name of the quote's issuing mint. A quote remains bound to this
@@ -1256,8 +1231,7 @@ struct ReceiveLightningView: View {
         isPaid = false
         isExpired = false
         onchainObservation = nil
-        monitoredQuoteId = nil
-        quoteStatusTask?.cancel()
+        stopWatching()
 
         requestCreationTask = Task { @MainActor in
             defer { if !Task.isCancelled { isCreatingRequest = false } }
@@ -1357,9 +1331,8 @@ struct ReceiveLightningView: View {
         isPaid = false
         isExpired = false
         onchainObservation = nil
-        monitoredQuoteId = nil
         expiryTimeRemaining = 0
-        quoteStatusTask?.cancel()
+        stopWatching()
         expiryTimer?.invalidate()
 
         requestCreationTask = Task { @MainActor in
@@ -1432,10 +1405,8 @@ struct ReceiveLightningView: View {
         isPaid = false
         isExpired = false
         onchainObservation = nil
-        monitoredQuoteId = nil
         expiryTimeRemaining = 0
-        quoteStatusTask?.cancel()
-        onchainObservationTask?.cancel()
+        stopWatching()
         expiryTimer?.invalidate()
 
         requestCreationTask = Task { @MainActor in
@@ -1514,260 +1485,106 @@ struct ReceiveLightningView: View {
             if expiryTimeRemaining <= 0 {
                 isExpired = true
                 expiryTimer?.invalidate()
-                if quote.paymentMethod != .onchain, (mintQuote?.mintableAmount ?? 0) == 0 {
-                    quoteStatusTask?.cancel()
-                }
             }
         }
     }
 
-    /// "Use new address" re-keys every monitor to the replacement quote
-    /// (`createRequest` resets `monitoredQuoteId` and cancels
-    /// `quoteStatusTask`); this keeps the outgoing address on a 30s
-    /// mint-status check so a payment already in flight still lands with the
-    /// full success screen. Multiple presses accrue; ids are deduped.
+    // MARK: - Watching for the payment
+
+    private func startWatching(_ quote: MintQuoteInfo) {
+        watchTask?.cancel()
+        watchTask = Task { @MainActor in
+            for await update in walletManager.watchMintQuote(quoteID: quote.id, confirmationOwner: .inFlow) {
+                await show(update)
+            }
+        }
+    }
+
+    private func stopWatching() {
+        watchTask?.cancel()
+        watchTask = nil
+        isMinting = false
+    }
+
+    /// "Use new address" puts the replacement on screen; a payment already in
+    /// flight to the old address still lands with the full success screen.
+    /// Multiple presses accrue.
     private func trackAbandonedOnchainQuote() {
         guard let quote = mintQuote,
               quote.paymentMethod == .onchain,
               quote.state != .issued,
-              !abandonedOnchainQuoteIds.contains(quote.id) else { return }
-        abandonedOnchainQuoteIds.append(quote.id)
-        startAbandonedQuoteWatcher()
-    }
-
-    private func startAbandonedQuoteWatcher() {
-        guard abandonedQuoteTask == nil else { return }
-        abandonedQuoteTask = Task { @MainActor in
-            while !Task.isCancelled && !isPaid && !abandonedOnchainQuoteIds.isEmpty {
-                await checkAbandonedOnchainQuotes()
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+              abandonedQuoteTasks[quote.id] == nil else { return }
+        abandonedQuoteTasks[quote.id] = Task { @MainActor in
+            for await update in walletManager.watchMintQuote(quoteID: quote.id, confirmationOwner: .inFlow)
+            where !update.isIssuing && update.quote.hasSettledPayment {
+                await showReceipt(for: update.quote, amount: update.quote.amountIssued)
             }
-            abandonedQuoteTask = nil
         }
     }
 
+    private func stopWatchingAbandonedQuotes() {
+        abandonedQuoteTasks.values.forEach { $0.cancel() }
+        abandonedQuoteTasks = [:]
+    }
+
     @MainActor
-    private func checkAbandonedOnchainQuotes() async {
-        for quoteId in abandonedOnchainQuoteIds {
-            guard !isPaid, !Task.isCancelled else { return }
-            guard let result = await walletManager.refreshPendingMintQuote(quoteId: quoteId),
-                  result.hasSettledPayment else { continue }
-            abandonedOnchainQuoteIds.removeAll { $0 == quoteId }
-            quoteStatusTask?.cancel()
-            monitoredQuoteId = nil
-            expiryTimer?.invalidate()
-            // The refreshed quote lands in the same update as `isPaid`; set
-            // outside the animation it would turn the QR face's exit into a cut.
-            try? await Task.sleep(for: .milliseconds(1))
-            withAnimation(CashuMotion.reflow) { mintQuote = result.quote }
-            await completeReceivedQuote(receivedAmount: result.quote.amountIssued)
+    private func show(_ update: WatchedMintQuote) async {
+        guard !Task.isCancelled, !isPaid, mintQuote?.id == update.quote.id else { return }
+        if !update.isIssuing, let amount = receivedAmount(in: update.quote) {
+            await showReceipt(for: update.quote, amount: amount)
             return
         }
+        mintQuote = update.quote
+        isMinting = update.isIssuing
+        if !update.isIssuing { mintRetryStatus = update.retryStatus }
+        if let deposit = update.deposit { onchainObservation = deposit }
     }
 
-    private func startQuoteMonitoring(for quote: MintQuoteInfo) {
-        guard monitoredQuoteId != quote.id else { return }
-
-        monitoredQuoteId = quote.id
-        quoteStatusTask?.cancel()
-        quoteStatusTask = Task { @MainActor in
-            switch quote.paymentMethod {
-            case .bolt11:
-                if quote.state != .pending || quote.mintableAmount > 0 {
-                    await refreshMintQuoteStatus()
-                }
-                guard !Task.isCancelled, !isPaid else { return }
-                await monitorBolt11Quote(quoteId: quote.id)
-            case .bolt12:
-                // A reusable offer must keep making progress even when a
-                // websocket stays connected but stops delivering updates.
-                // Polling also reconciles every paid/issued counter delta, so
-                // no individual payment can leave the quote stranded.
-                await pollMintQuote(quoteId: quote.id, initialInterval: 5, maxInterval: 15)
-            case .onchain:
-                await refreshMintQuoteStatus()
-                await monitorMintQuoteViaSubscription(quoteId: quote.id, paymentMethod: .onchain)
-            }
+    /// What a quote's ecash adds to the wallet, once it is issued. A payment
+    /// that still waits for its ecash is not received yet. A reusable offer
+    /// counts only what was issued since its last receipt.
+    private func receivedAmount(in quote: MintQuoteInfo) -> UInt64? {
+        if quote.paymentMethod == .bolt12 {
+            return reusablePaymentObservation.newlyIssuedAmount(quote.amountIssued)
         }
-    }
-
-    /// The websocket is an accelerator, not the only path to "paid": a socket
-    /// can stay connected while a proxy, NAT or mobile network silently stops
-    /// delivering its frames. A slow poll beside it keeps the sheet making
-    /// progress in that case (Android `ReceiveLightningScreen` parity, which
-    /// always polls next to the subscription). Whichever loop finishes first
-    /// (paid, expired, quote replaced) cancels the other.
-    @MainActor
-    private func monitorBolt11Quote(quoteId: String) async {
-        // Without websockets the subscription path already polls, backing off from 5 s to 15 s.
-        guard SettingsManager.shared.useWebsockets else {
-            await monitorMintQuoteViaSubscription(quoteId: quoteId, paymentMethod: .bolt11)
-            return
-        }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { @MainActor in
-                await monitorMintQuoteViaSubscription(quoteId: quoteId, paymentMethod: .bolt11)
-            }
-            group.addTask { @MainActor in
-                await pollMintQuote(quoteId: quoteId, initialInterval: 15, maxInterval: 15)
-            }
-            await group.next()
-            group.cancelAll()
-        }
-    }
-
-    @MainActor
-    private func monitorMintQuoteViaSubscription(
-        quoteId: String,
-        paymentMethod: PaymentMethodKind
-    ) async {
-        do {
-            if SettingsManager.shared.useWebsockets,
-               let subscription = try await walletManager.subscribeToMintQuote(
-                quoteId: quoteId,
-                paymentMethod: paymentMethod
-            ) {
-                while !Task.isCancelled && !isPaid && mintQuote?.id == quoteId
-                    && (!isExpired || paymentMethod == .onchain || (mintQuote?.mintableAmount ?? 0) > 0) {
-                    let notification = try await subscription.recv()
-                    guard !Task.isCancelled else { break }
-
-                    switch notification {
-                    case .mintQuoteUpdate(let quoteUpdate):
-                        guard quoteUpdate.quote == quoteId else { continue }
-                        await refreshMintQuoteStatus()
-                    case .mintQuoteOnchainUpdate(let quoteUpdate):
-                        guard quoteUpdate.quote == quoteId else { continue }
-                        await refreshMintQuoteStatus()
-                    case .proofState, .meltQuoteUpdate, .meltQuoteOnchainUpdate:
-                        continue
-                    }
-                }
-                return
-            }
-        } catch {
-            // Fall back to polling when subscriptions are unavailable or fail.
-        }
-
-        guard !Task.isCancelled, !isPaid else { return }
-        let initialInterval: UInt64 = paymentMethod == .onchain ? 30 : 5
-        let maxInterval: UInt64 = paymentMethod == .onchain ? 30 : 15
-        await pollMintQuote(quoteId: quoteId, initialInterval: initialInterval, maxInterval: maxInterval)
-    }
-
-    @MainActor
-    private func pollMintQuote(
-        quoteId: String,
-        initialInterval: UInt64,
-        maxInterval: UInt64
-    ) async {
-        var interval = initialInterval
-
-        while !Task.isCancelled && !isPaid && mintQuote?.id == quoteId {
-            try? await Task.sleep(nanoseconds: interval * 1_000_000_000)
-
-            guard !Task.isCancelled, !isPaid, mintQuote?.id == quoteId,
-                  !isExpired || mintQuote?.paymentMethod == .onchain ||
-                    (mintQuote?.mintableAmount ?? 0) > 0 else { break }
-            await refreshMintQuoteStatus()
-
-            if interval < maxInterval {
-                interval = min(interval + 1, maxInterval)
-            }
-        }
-    }
-
-    @MainActor
-    private func refreshMintQuoteStatus(force: Bool = false) async {
-        guard let quote = mintQuote, !isPaid, !isMinting, !isCheckingPayment,
-              force || !isExpired || quote.paymentMethod == .onchain || quote.mintableAmount > 0 else { return }
-
-        isCheckingPayment = true
-        isMinting = quote.mintableAmount > 0 && (force || walletManager.shouldAttemptMintQuote(quoteID: quote.id))
-        defer {
-            isCheckingPayment = false
-            isMinting = false
-        }
-
-        // The first status check can itself recover an interrupted CDK saga.
-        // Keep it inside reconciliation so its issuance delta and retry deadline
-        // are handled before balance updates or receive feedback.
-        // Scoped to this quote: the History reload must not walk the block
-        // explorer for every other address on each check.
-        guard let result = await walletManager.refreshPendingMintQuote(
-            quoteId: quote.id,
-            force: force,
-            observingQuoteID: quote.id
-        ), !Task.isCancelled, mintQuote?.id == quote.id else { return }
-        if result.hasSettledPayment {
-            // A settled refresh is followed by the paid swap in the same
-            // update; every body-read change of that update must sit inside
-            // the animation or the QR face's exit renders as a cut. The
-            // status check may have published wallet state as it returned,
-            // so the swap first takes a run-loop pass of its own.
-            try? await Task.sleep(for: .milliseconds(1))
-            guard !Task.isCancelled, mintQuote?.id == quote.id else { return }
-            withAnimation(CashuMotion.reflow) {
-                mintQuote = result.quote
-                mintRetryStatus = result.retryStatus
-            }
-        } else {
-            mintQuote = result.quote
-            mintRetryStatus = result.retryStatus
-        }
-
-        if result.quote.paymentMethod == .bolt12 {
-            if let amount = reusablePaymentObservation.newlyIssuedAmount(result.quote.amountIssued) {
-                await completeReceivedQuote(receivedAmount: amount)
-            }
-        } else if result.hasSettledPayment {
-            await completeReceivedQuote(receivedAmount: result.quote.amountIssued)
-        }
+        return quote.hasSettledPayment ? quote.amountIssued : nil
     }
 
     private func retryPendingMintQuote() {
         guard let quote = mintQuote, quote.mintableAmount > 0, !isMinting else { return }
+        // Shows at once, before the mint has answered the check that comes first.
+        isMinting = true
         Task { @MainActor in
-            await refreshMintQuoteStatus(force: true)
+            let result = await walletManager.refreshPendingMintQuote(
+                quoteId: quote.id, confirmationOwner: .inFlow, force: true
+            )
+            // Issued ecash is about to swap the request for its receipt, and
+            // nothing may change before that does.
+            if result?.hasSettledPayment != true { isMinting = false }
         }
     }
 
-    /// Present a receipt only after reconciliation confirms ecash was issued.
+    /// Swap the request for its receipt, for ecash that has been issued.
     @MainActor
-    private func completeReceivedQuote(receivedAmount: UInt64? = nil) async {
-        guard !isPaid else { return }
+    private func showReceipt(for quote: MintQuoteInfo, amount: UInt64) async {
+        // The wallet published its balance and history right before this. Every
+        // observed change of the swap must sit inside one animation, or the QR
+        // face's fast exit renders as a single-frame cut, so the swap first
+        // takes a run-loop pass of its own.
+        try? await Task.sleep(for: .milliseconds(1))
+        guard !Task.isCancelled, !isPaid else { return }
         expiryTimer?.invalidate()
-        // Every observed change of this update sits inside one animation —
-        // the paid flag, the monitor state, and the wallet notification the
-        // home screen listens to. Any of them landing outside it turned the
-        // QR face's fast exit into a single-frame cut.
         withAnimation(CashuMotion.reflow) {
-            self.receivedAmount = receivedAmount
+            mintQuote = quote
+            mintRetryStatus = MintQuoteRetryStatus()
+            receivedAmount = amount
             isPaid = true
-            // Returning to a reusable QR starts monitoring again with the
-            // same issuance baseline, so the previous payment cannot replay
-            // success.
-            monitoredQuoteId = nil
-
-            // Fire the home-screen toast (same notification the NPC mint flow
-            // posts from WalletManager) so the user sees the receipt on the
-            // home screen after dismiss.
-            if let quote = mintQuote,
-               let amount = receivedAmount ?? quote.amount,
-               amount > 0 {
-                walletManager.postReceivedMintNotification(
-                    amount: amount,
-                    unit: quote.unit,
-                    homeHaptic: false
-                )
-            }
+            // Returning to a reusable QR starts a new watch with the same
+            // issuance baseline, so the previous payment cannot replay success.
+            stopWatching()
         }
-
-        quoteStatusTask?.cancel()
-        onchainObservationTask?.cancel()
+        stopWatchingAbandonedQuotes()
     }
-
-
 }
 
 /// The on-chain sheet's Status row: always mounted, one line, and only its

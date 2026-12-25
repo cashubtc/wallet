@@ -252,6 +252,7 @@
 		T2B0000000000015 /* MintTransferEligibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B0000000000015 /* MintTransferEligibilityTests.swift */; };
 		T2B0000000000016 /* CrossMintServiceIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B0000000000016 /* CrossMintServiceIntegrationTests.swift */; };
 		T2B0000000000017 /* MintTransferEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B0000000000017 /* MintTransferEngineTests.swift */; };
+		C0A5F06000000000000000A5 /* MintQuoteWatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A5F06000000000000000A6 /* MintQuoteWatchTests.swift */; };
 		T2B0000000000018 /* MintTransferProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B0000000000018 /* MintTransferProjectionTests.swift */; };
 		T2B0000000000100 /* ConnectMintContextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B0000000000100 /* ConnectMintContextTests.swift */; };
 		F9B9C2789923138C562B8CBF /* StoredWalletAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DDA5FB4E01D8EAEC9BB97FA /* StoredWalletAccount.swift */; };
@@ -579,6 +580,7 @@
 		T1B0000000000015 /* MintTransferEligibilityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MintTransferEligibilityTests.swift; path = CashuWalletTests/MintTransferEligibilityTests.swift; sourceTree = "<group>"; };
 		T1B0000000000016 /* CrossMintServiceIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CrossMintServiceIntegrationTests.swift; path = CashuWalletTests/CrossMintServiceIntegrationTests.swift; sourceTree = "<group>"; };
 		T1B0000000000017 /* MintTransferEngineTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MintTransferEngineTests.swift; path = CashuWalletTests/MintTransferEngineTests.swift; sourceTree = "<group>"; };
+		C0A5F06000000000000000A6 /* MintQuoteWatchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MintQuoteWatchTests.swift; path = CashuWalletTests/MintQuoteWatchTests.swift; sourceTree = "<group>"; };
 		T1B0000000000018 /* MintTransferProjectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MintTransferProjectionTests.swift; path = CashuWalletTests/MintTransferProjectionTests.swift; sourceTree = "<group>"; };
 		T1B0000000000100 /* ConnectMintContextTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ConnectMintContextTests.swift; path = CashuWalletTests/ConnectMintContextTests.swift; sourceTree = "<group>"; };
 		5DDA5FB4E01D8EAEC9BB97FA /* StoredWalletAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoredWalletAccount.swift; sourceTree = "<group>"; };
@@ -691,6 +693,7 @@
 				T1B0000000000015 /* MintTransferEligibilityTests.swift */,
 				T1B0000000000016 /* CrossMintServiceIntegrationTests.swift */,
 				T1B0000000000017 /* MintTransferEngineTests.swift */,
+				C0A5F06000000000000000A6 /* MintQuoteWatchTests.swift */,
 				T1B0000000000018 /* MintTransferProjectionTests.swift */,
 				T1B0000000000004 /* TransactionServiceTests.swift */,
 				T1B0000000000101 /* TransactionTechnicalDetailsTests.swift */,
@@ -1500,6 +1503,7 @@
 				T2B0000000000015 /* MintTransferEligibilityTests.swift in Sources */,
 				T2B0000000000016 /* CrossMintServiceIntegrationTests.swift in Sources */,
 				T2B0000000000017 /* MintTransferEngineTests.swift in Sources */,
+				C0A5F06000000000000000A5 /* MintQuoteWatchTests.swift in Sources */,
 				T2B0000000000018 /* MintTransferProjectionTests.swift in Sources */,
 				T2B0000000000004 /* TransactionServiceTests.swift in Sources */,
 				T2B0000000000101 /* TransactionTechnicalDetailsTests.swift in Sources */,

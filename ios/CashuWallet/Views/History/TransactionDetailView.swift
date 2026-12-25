@@ -146,10 +146,11 @@ struct TransactionDetailView: View {
         .task(id: monitoredQuoteID) {
             guard let quoteID = monitoredQuoteID else { return }
             if seed.monitorsMintQuoteWhileOpen {
-                await walletManager.monitorDisplayedMintQuote(quoteID: quoteID, homeHaptic: true)
+                // The history row shows what the watch finds.
+                for await _ in walletManager.watchMintQuote(quoteID: quoteID, confirmationOwner: .home) {}
             } else {
                 // Expired receipts still get a final late-payment recovery check.
-                await walletManager.refreshPendingMintQuote(quoteId: quoteID)
+                await walletManager.refreshPendingMintQuote(quoteId: quoteID, confirmationOwner: .home)
             }
         }
         .fullScreenCover(item: $claimReceiveToken) { pending in
@@ -309,7 +310,9 @@ struct TransactionDetailView: View {
     private func retryDeposit() {
         guard let quoteID = transaction.mintQuoteIdForStatusRefresh else { return }
         HapticFeedback.selection()
-        Task { await walletManager.refreshPendingMintQuote(quoteId: quoteID, force: true) }
+        Task {
+            await walletManager.refreshPendingMintQuote(quoteId: quoteID, confirmationOwner: .home, force: true)
+        }
     }
 
     private var hasReceiptActions: Bool {
