@@ -68,6 +68,7 @@ internal val deviceScopedStores: List<DeviceScopedStore> = listOf(
         setting(StorageKeys.settingsCheckIncomingInvoices),
         setting(StorageKeys.settingsPeriodicallyCheckIncomingInvoices),
         setting(StorageKeys.settingsUseWebsockets),
+        setting(StorageKeys.settingsCheckPendingOnStartup),
         setting(StorageKeys.settingsNostrRelays),
         setting(StorageKeys.priceEnabled),
         setting(StorageKeys.priceCurrencyCode),

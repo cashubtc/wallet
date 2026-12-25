@@ -34,31 +34,31 @@ class StoredSettingsTest {
     private val relays = listOf("wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net")
 
     private val pins = listOf(
-        Pin("settings.useBitcoinSymbol", true, { useBitcoinSymbol }, { useBitcoinSymbol = false }, false),
-        Pin("settings.showFiatBalance", false, { showFiatBalance }, { showFiatBalance = true }, true),
-        Pin("settings.bitcoinPriceCurrency", "USD", { bitcoinPriceCurrency }, { bitcoinPriceCurrency = "EUR" }, "EUR"),
-        Pin("settings.checkSentTokens", true, { checkSentTokens }, { checkSentTokens = false }, false),
-        Pin("settings.useWebsockets", true, { useWebsockets }, { useWebsockets = false }, false),
-        Pin("settings.enablePaymentRequests", true, { enablePaymentRequests }, { enablePaymentRequests = false }, false),
-        Pin(
+        setting("settings.useBitcoinSymbol", true, { useBitcoinSymbol }, { copy(useBitcoinSymbol = false) }, false),
+        setting("settings.showFiatBalance", false, { showFiatBalance }, { copy(showFiatBalance = true) }, true),
+        setting("settings.bitcoinPriceCurrency", "USD", { bitcoinPriceCurrency }, { copy(bitcoinPriceCurrency = "EUR") }, "EUR"),
+        setting("settings.checkSentTokens", true, { checkSentTokens }, { copy(checkSentTokens = false) }, false),
+        setting("settings.useWebsockets", true, { useWebsockets }, { copy(useWebsockets = false) }, false),
+        setting("settings.enablePaymentRequests", true, { enablePaymentRequests }, { copy(enablePaymentRequests = false) }, false),
+        setting(
             "settings.receivePaymentRequestsAutomatically", true,
-            { receivePaymentRequestsAutomatically }, { receivePaymentRequestsAutomatically = false }, false,
+            { receivePaymentRequestsAutomatically }, { copy(receivePaymentRequestsAutomatically = false) }, false,
         ),
-        Pin("settings.showP2PKButtonInDrawer", false, { showP2PKButtonInDrawer }, { showP2PKButtonInDrawer = true }, true),
-        Pin("settings.checkIncomingInvoices", true, { checkIncomingInvoices }, { checkIncomingInvoices = false }, false),
-        Pin(
+        setting("settings.showP2PKButtonInDrawer", false, { showP2PKButtonInDrawer }, { copy(showP2PKButtonInDrawer = true) }, true),
+        setting("settings.checkIncomingInvoices", true, { checkIncomingInvoices }, { copy(checkIncomingInvoices = false) }, false),
+        setting(
             "settings.periodicallyCheckIncomingInvoices", true,
-            { periodicallyCheckIncomingInvoices }, { periodicallyCheckIncomingInvoices = false }, false,
+            { periodicallyCheckIncomingInvoices }, { copy(periodicallyCheckIncomingInvoices = false) }, false,
         ),
-        Pin("settings.nostrRelays", relays, { nostrRelays }, { nostrRelays = listOf("wss://r") }, "[\"wss://r\"]", listOf("wss://r")),
+        setting("settings.nostrRelays", relays, { nostrRelays }, { copy(nostrRelays = listOf("wss://r")) }, "[\"wss://r\"]", listOf("wss://r")),
         Pin("settings.nostrSignerType", "SEED", { nostrSignerType }, { nostrSignerType = "PRIVATE_KEY" }, "PRIVATE_KEY"),
-        Pin("settings.nostrMintBackupEnabled", true, { nostrMintBackupEnabled }, { nostrMintBackupEnabled = false }, false),
-        Pin("settings.amountDisplayPrimary", "fiat", { amountDisplayPrimary }, { amountDisplayPrimary = "sats" }, "sats"),
-        Pin("settings.homeBalancePrimary", "sats", { homeBalancePrimary }, { homeBalancePrimary = "fiat" }, "fiat"),
-        Pin("settings.homeBalanceUnit", "sat", { homeBalanceUnit }, { homeBalanceUnit = "usd" }, "usd"),
-        Pin("settings.hideBalances", false, { hideBalances }, { hideBalances = true }, true),
-        Pin("settings.sentryEnabled", false, { sentryEnabled }, { sentryEnabled = true }, true),
-        Pin("settings.appLockEnabled", false, { appLockEnabled }, { appLockEnabled = true }, true),
+        setting("settings.nostrMintBackupEnabled", true, { nostrMintBackupEnabled }, { copy(nostrMintBackupEnabled = false) }, false),
+        setting("settings.amountDisplayPrimary", "fiat", { amountDisplayPrimary }, { copy(amountDisplayPrimary = "sats") }, "sats"),
+        setting("settings.homeBalancePrimary", "sats", { homeBalancePrimary }, { copy(homeBalancePrimary = "fiat") }, "fiat"),
+        setting("settings.homeBalanceUnit", "sat", { homeBalanceUnit }, { copy(homeBalanceUnit = "usd") }, "usd"),
+        setting("settings.hideBalances", false, { hideBalances }, { copy(hideBalances = true) }, true),
+        setting("settings.sentryEnabled", false, { sentryEnabled }, { copy(sentryEnabled = true) }, true),
+        setting("settings.appLockEnabled", false, { appLockEnabled }, { copy(appLockEnabled = true) }, true),
         Pin("cashu.local.onboardingCompleted", false, { onboardingCompleted }, { onboardingCompleted = true }, true),
         Pin("wallet.restoreIncomplete", false, { walletRestoreIncomplete }, { walletRestoreIncomplete = true }, true),
         Pin(
@@ -73,6 +73,16 @@ class StoredSettingsTest {
         Pin("price.cachedBTC.EUR", null, { cachedPrice("eur") }, { setCachedPrice(2.5, "eur") }, "2.5", 2.5),
         Pin("price.cachedBTCDate.EUR", null, { cachedPriceDate("eur") }, { setCachedPriceDate(9, "eur") }, 9L),
     )
+
+    /** The pin of a setting that is published. */
+    private fun setting(
+        key: String,
+        absent: Any,
+        read: SettingsState.() -> Any,
+        change: SettingsState.() -> SettingsState,
+        stored: Any,
+        value: Any = stored,
+    ) = Pin(key, absent, { settings.read() }, { update(change) }, stored, value)
 
     @get:Rule
     val temporaryFolder = TemporaryFolder()
@@ -94,7 +104,7 @@ class StoredSettingsTest {
     @Test
     fun everySettingHasItsDefaultUntilItIsWritten() {
         pins.forEach { pin -> assertEquals(pin.key, pin.absent, pin.read(store)) }
-        assertEquals(true, store.checkPendingOnStartup)
+        assertEquals(true, store.settings.checkPendingOnStartup)
         assertEquals("Reading a default must not write it", emptyMap<String, Any>(), disk.all())
     }
 
@@ -117,7 +127,7 @@ class StoredSettingsTest {
             assertEquals(pin.key, pin.value, pin.read(SettingsStore(context)))
         }
         put("settings.checkPendingOnStartup", false)
-        assertEquals(false, store.checkPendingOnStartup)
+        assertEquals(false, store.settings.checkPendingOnStartup)
     }
 
     @Test
@@ -153,6 +163,37 @@ class StoredSettingsTest {
     }
 
     @Test
+    fun aChangeStartsFromWhatIsStoredAndWritesOnlyWhatIsDifferent() {
+        val manager = SettingsManager(store)
+        store.nostrSignerType = "PRIVATE_KEY"
+
+        manager.update { copy(useWebsockets = false, homeBalanceUnit = "sat") }
+
+        assertEquals(mapOf("settings.nostrSignerType" to "PRIVATE_KEY", "settings.useWebsockets" to false), disk.all())
+        assertEquals("PRIVATE_KEY", manager.state.value.nostrSignerType)
+        assertEquals(false, manager.state.value.useWebsockets)
+    }
+
+    @Test
+    fun theFiatSettingsAndTheirPriceSettingsChangeTogether() {
+        val manager = SettingsManager(store)
+        manager.setShowFiatBalance(true)
+        manager.setBitcoinPriceCurrency("chf")
+        manager.setBitcoinPriceCurrency("not a currency")
+
+        assertEquals(
+            mapOf(
+                "settings.showFiatBalance" to true,
+                "price.enabled" to true,
+                "settings.bitcoinPriceCurrency" to "CHF",
+                "price.currencyCode" to "CHF",
+            ),
+            disk.all(),
+        )
+        assertEquals("CHF", manager.state.value.bitcoinPriceCurrency)
+    }
+
+    @Test
     fun anAmountOrderThatIsNotKnownShowsFiat() {
         put("settings.amountDisplayPrimary", "other")
         put("settings.homeBalancePrimary", " SATS ")
@@ -163,11 +204,11 @@ class StoredSettingsTest {
 
     @Test
     fun emptiedRelaysStayEmptyAndUnreadableOnesAreTheDefaults() {
-        store.nostrRelays = emptyList()
+        store.update { copy(nostrRelays = emptyList()) }
         assertEquals("[]", disk.string("settings.nostrRelays"))
-        assertEquals(emptyList<String>(), store.nostrRelays)
+        assertEquals(emptyList<String>(), store.settings.nostrRelays)
         put("settings.nostrRelays", "not a list")
-        assertEquals(relays, store.nostrRelays)
+        assertEquals(relays, store.settings.nostrRelays)
     }
 
     @Test
@@ -184,8 +225,7 @@ class StoredSettingsTest {
 
     @Test
     fun thePriceSettingsFollowTheFiatSettingsUntilTheyAreWritten() {
-        store.showFiatBalance = true
-        store.bitcoinPriceCurrency = "CHF"
+        store.update { copy(showFiatBalance = true, bitcoinPriceCurrency = "CHF") }
         assertEquals(true, store.priceEnabled)
         assertEquals("CHF", store.priceCurrencyCode)
         store.priceEnabled = false
@@ -253,6 +293,8 @@ class StoredSettingsTest {
             .flatMap(WalletScopedComponent::stores) + deviceScopedStores.map(DeviceScopedStore::store)
         val settings = stores.filter { it.kind == Kind.Key && it.preferenceFile == "settings_store" && !it.isPrefix }
         val pinned = pins.map(Pin::key).filterNot { it.startsWith("price.cached") } +
+            // Only ever read.
+            "settings.checkPendingOnStartup" +
             listOf("settings.p2pkKeys", "settings.p2pkPendingDeletionIds")
         // Only ever cleared: an older version wrote it.
         assertEquals(pinned.toSet() + "cashuRequests.processedNIP17Ids.v1", settings.map(PersistentStore::name).toSet())

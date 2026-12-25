@@ -144,7 +144,7 @@ fun P2PKScreen(
                 title = "Quick lock to my key",
                 subtitle = "Show a \u201CLock to my key\u201D shortcut when sending ecash.",
                 checked = settings.showP2PKButtonInDrawer,
-                onCheckedChange = settingsManager::setShowP2PKButtonInDrawer,
+                onCheckedChange = { value -> settingsManager.update { copy(showP2PKButtonInDrawer = value) } },
             )
 
             Spacer(Modifier.height(CashuTheme.spacing.default))

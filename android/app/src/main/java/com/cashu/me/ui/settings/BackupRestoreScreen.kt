@@ -115,7 +115,7 @@ fun BackupRestoreScreen(
                 subtitle = "Publish after every mint change.",
                 leadingIcon = Icons.Outlined.Inventory2,
                 checked = settings.nostrMintBackupEnabled,
-                onCheckedChange = settingsManager::setNostrMintBackupEnabled,
+                onCheckedChange = { value -> settingsManager.update { copy(nostrMintBackupEnabled = value) } },
             )
             NavRow(
                 title = if (backupState.isBackingUp) "Backing up…" else "Back up now",

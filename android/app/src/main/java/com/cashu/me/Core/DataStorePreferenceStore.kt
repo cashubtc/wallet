@@ -17,6 +17,14 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.descriptors.elementNames
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 internal class DataStorePreferenceStore(
     context: Context,
@@ -53,6 +61,34 @@ internal class DataStorePreferenceStore(
 
     fun putLong(key: String, value: Long) {
         edit { preferences -> preferences[longPreferencesKey(key)] = value }
+    }
+
+    /** Reads an object that is stored one key for each property. An absent key leaves the default. */
+    fun <T> decode(serializer: KSerializer<T>): T {
+        val stored = all()
+        val fields = serializer.descriptor.elementNames.mapNotNull { key ->
+            when (val value = stored[key]) {
+                null -> null
+                is Boolean -> key to JsonPrimitive(value)
+                is String -> key to JsonPrimitive(value)
+                else -> error("Unsupported preference type.")
+            }
+        }
+        return Json.decodeFromJsonElement(serializer, JsonObject(fields.toMap()))
+    }
+
+    /** Writes the properties that are not the same in [to] as in [from], in one edit. */
+    fun <T> putChanges(serializer: KSerializer<T>, from: T, to: T) {
+        val json = Json { encodeDefaults = true }
+        val before = json.encodeToJsonElement(serializer, from).jsonObject
+        val changes = json.encodeToJsonElement(serializer, to).jsonObject.filter { (key, value) -> before[key] != value }
+        if (changes.isEmpty()) return
+        edit { preferences ->
+            changes.forEach { (key, value) ->
+                if (value.jsonPrimitive.isString) preferences[stringPreferencesKey(key)] = value.jsonPrimitive.content
+                else preferences[booleanPreferencesKey(key)] = value.jsonPrimitive.boolean
+            }
+        }
     }
 
     fun keys(): Set<String> = all().keys

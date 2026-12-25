@@ -28,8 +28,8 @@ data class PriceState(
 )
 
 interface PriceSettingsStore {
-    var showFiatBalance: Boolean
-    var bitcoinPriceCurrency: String
+    val showFiatBalance: Boolean
+    val bitcoinPriceCurrency: String
     var priceEnabled: Boolean
     var priceCurrencyCode: String
 

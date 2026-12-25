@@ -43,29 +43,6 @@ fun validateNostrRelay(candidate: String, existing: List<String>): RelayAddResul
     return RelayAddResult.Added(trimmed)
 }
 
-data class SettingsState(
-    val useBitcoinSymbol: Boolean = true,
-    val showFiatBalance: Boolean = false,
-    val bitcoinPriceCurrency: String = "USD",
-    val checkPendingOnStartup: Boolean = true,
-    val checkSentTokens: Boolean = true,
-    val useWebsockets: Boolean = true,
-    val enablePaymentRequests: Boolean = true,
-    val receivePaymentRequestsAutomatically: Boolean = true,
-    val showP2PKButtonInDrawer: Boolean = false,
-    val amountDisplayPrimary: String = "fiat",
-    val homeBalancePrimary: String = "sats",
-    val homeBalanceUnit: String = "sat",
-    val hideBalances: Boolean = false,
-    val sentryEnabled: Boolean = false,
-    val appLockEnabled: Boolean = false,
-    val checkIncomingInvoices: Boolean = true,
-    val periodicallyCheckIncomingInvoices: Boolean = true,
-    val nostrSignerType: String = "SEED",
-    val nostrRelays: List<String> = emptyList(),
-    val nostrMintBackupEnabled: Boolean = true,
-)
-
 /** The settings store's part of the replacement journal, with which device keys to delete at the end. */
 @kotlinx.serialization.Serializable
 internal data class SettingsWalletScopedSnapshot(
@@ -119,7 +96,7 @@ class SettingsManager(
         }
     }
 
-    private val mutableState = MutableStateFlow(loadState())
+    private val mutableState = MutableStateFlow(settingsStore.settings)
     val state: StateFlow<SettingsState> = mutableState.asStateFlow()
 
     override val useWebsockets: Boolean get() = state.value.useWebsockets
@@ -129,47 +106,45 @@ class SettingsManager(
     var sentryService: SentryService? = null
     var claimEligibleHeldPayments: (() -> Unit)? = null
 
-    fun setUseBitcoinSymbol(value: Boolean) = update { settingsStore.useBitcoinSymbol = value }
-    fun setShowFiatBalance(value: Boolean) = update {
-        settingsStore.showFiatBalance = value
+    /**
+     * Changes settings that need nothing else: `update { copy(useWebsockets = false) }`.
+     * What [change] makes different is written and then published at once.
+     */
+    @Synchronized
+    fun update(change: SettingsState.() -> SettingsState) {
+        mutableState.value = settingsStore.update(change)
+    }
+
+    fun setShowFiatBalance(value: Boolean) {
         settingsStore.priceEnabled = value
+        update { copy(showFiatBalance = value) }
     }
-    fun setUseWebsockets(value: Boolean) = update { settingsStore.useWebsockets = value }
-    fun setCheckIncomingInvoices(value: Boolean) = update { settingsStore.checkIncomingInvoices = value }
-    fun setPeriodicallyCheckIncomingInvoices(value: Boolean) = update {
-        settingsStore.periodicallyCheckIncomingInvoices = value
-    }
-    fun setCheckSentTokens(value: Boolean) = update { settingsStore.checkSentTokens = value }
-    fun setEnablePaymentRequests(value: Boolean) = update { settingsStore.enablePaymentRequests = value }
+
     fun setReceivePaymentRequestsAutomatically(value: Boolean) {
         val previous = state.value.receivePaymentRequestsAutomatically
-        update {
-            settingsStore.receivePaymentRequestsAutomatically = value
-        }
+        update { copy(receivePaymentRequestsAutomatically = value) }
         if (value && !previous) {
             claimEligibleHeldPayments?.invoke()
         }
     }
-    fun setShowP2PKButtonInDrawer(value: Boolean) = update { settingsStore.showP2PKButtonInDrawer = value }
+
     // Mirrors Swift SettingsManager.sentryEnabled didSet: persist, then start/stop the SDK on change.
     fun setSentryEnabled(value: Boolean) {
-        val previous = settingsStore.sentryEnabled
-        update { settingsStore.sentryEnabled = value }
+        val previous = settingsStore.settings.sentryEnabled
+        update { copy(sentryEnabled = value) }
         if (value == previous) return
         if (value) sentryService?.initialize() else sentryService?.shutdown()
     }
-    fun setAppLockEnabled(value: Boolean) = update { settingsStore.appLockEnabled = value }
-    fun setBitcoinPriceCurrency(value: String) = update {
+
+    fun setBitcoinPriceCurrency(value: String) {
         val normalized = value.uppercase()
-        if (normalized in supportedFiatCurrencies) {
-            settingsStore.bitcoinPriceCurrency = normalized
-            settingsStore.priceCurrencyCode = normalized
-        }
+        if (normalized !in supportedFiatCurrencies) return
+        settingsStore.priceCurrencyCode = normalized
+        update { copy(bitcoinPriceCurrency = normalized) }
     }
-    fun setAmountDisplayPrimary(value: String) = update {
-        settingsStore.amountDisplayPrimary = AmountDisplayPrimary.fromRaw(value).rawValue
-    }
-    fun setHomeBalanceUnit(unit: String) = update { settingsStore.homeBalanceUnit = unit }
+
+    fun setAmountDisplayPrimary(value: String) =
+        update { copy(amountDisplayPrimary = AmountDisplayPrimary.fromRaw(value).rawValue) }
 
     /**
      * Lands the home balance tap cycle on [step]. Primary and private mode are
@@ -177,12 +152,8 @@ class SettingsManager(
      * the way back to bitcoin.
      */
     fun applyHomeBalanceStep(step: HomeBalanceStep) = update {
-        val target = HomeBalanceCycle.settings(
-            step,
-            keeping = AmountDisplayPrimary.fromRaw(settingsStore.homeBalancePrimary),
-        )
-        settingsStore.homeBalancePrimary = target.primary.rawValue
-        settingsStore.hideBalances = target.hidden
+        val target = HomeBalanceCycle.settings(step, keeping = AmountDisplayPrimary.fromRaw(homeBalancePrimary))
+        copy(homeBalancePrimary = target.primary.rawValue, hideBalances = target.hidden)
     }
 
     /**
@@ -190,28 +161,18 @@ class SettingsManager(
      * Null means the input was blank and nothing happened.
      */
     fun addRelay(relay: String): RelayAddResult? {
-        val result = validateNostrRelay(relay, settingsStore.nostrRelays)
+        val result = validateNostrRelay(relay, settingsStore.settings.nostrRelays)
         if (result is RelayAddResult.Added) {
-            update { settingsStore.nostrRelays = settingsStore.nostrRelays + result.relay }
+            update { copy(nostrRelays = nostrRelays + result.relay) }
         }
         return result
     }
 
-    fun removeRelay(relay: String) = update {
-        settingsStore.nostrRelays = settingsStore.nostrRelays.filterNot { it == relay }
-    }
+    fun removeRelay(relay: String) = update { copy(nostrRelays = nostrRelays.filterNot { it == relay }) }
 
-    fun resetNostrRelaysToDefault() = update {
-        settingsStore.resetNostrRelaysToDefault()
-    }
+    fun resetNostrRelaysToDefault() = update { copy(nostrRelays = defaultNostrRelays) }
 
-    fun setNostrMintBackupEnabled(value: Boolean) = update {
-        settingsStore.nostrMintBackupEnabled = value
-    }
-
-    fun resetWalletScopedData() = update {
-        settingsStore.clearWalletScopedData()
-    }
+    fun resetWalletScopedData() = publishing { settingsStore.clearWalletScopedData() }
 
     var onboardingCompleted: Boolean
         get() = settingsStore.onboardingCompleted
@@ -228,42 +189,18 @@ class SettingsManager(
 
     internal fun snapshotWalletScopedData(): PreferenceSnapshot = settingsStore.snapshotWalletScopedData()
 
-    internal fun prepareForWalletReplacement() = update {
+    internal fun prepareForWalletReplacement() = publishing {
         settingsStore.clearWalletScopedData()
         settingsStore.nostrSignerType = NostrSignerType.Seed.rawValue
     }
 
-    internal fun restoreWalletScopedData(snapshot: PreferenceSnapshot) = update {
+    internal fun restoreWalletScopedData(snapshot: PreferenceSnapshot) = publishing {
         settingsStore.restoreWalletScopedData(snapshot)
     }
 
-    private fun update(block: () -> Unit) {
-        block()
-        mutableState.value = loadState()
-    }
-
-    private fun loadState(): SettingsState = settingsStore.withReadSnapshot {
-        SettingsState(
-            useBitcoinSymbol = settingsStore.useBitcoinSymbol,
-            showFiatBalance = settingsStore.showFiatBalance,
-            bitcoinPriceCurrency = settingsStore.bitcoinPriceCurrency,
-            checkPendingOnStartup = settingsStore.checkPendingOnStartup,
-            checkSentTokens = settingsStore.checkSentTokens,
-            useWebsockets = settingsStore.useWebsockets,
-            enablePaymentRequests = settingsStore.enablePaymentRequests,
-            receivePaymentRequestsAutomatically = settingsStore.receivePaymentRequestsAutomatically,
-            showP2PKButtonInDrawer = settingsStore.showP2PKButtonInDrawer,
-            amountDisplayPrimary = AmountDisplayPrimary.fromRaw(settingsStore.amountDisplayPrimary).rawValue,
-            homeBalancePrimary = AmountDisplayPrimary.fromRaw(settingsStore.homeBalancePrimary).rawValue,
-            homeBalanceUnit = settingsStore.homeBalanceUnit,
-            hideBalances = settingsStore.hideBalances,
-            sentryEnabled = settingsStore.sentryEnabled,
-            appLockEnabled = settingsStore.appLockEnabled,
-            checkIncomingInvoices = settingsStore.checkIncomingInvoices,
-            periodicallyCheckIncomingInvoices = settingsStore.periodicallyCheckIncomingInvoices,
-            nostrSignerType = settingsStore.nostrSignerType,
-            nostrRelays = settingsStore.nostrRelays,
-            nostrMintBackupEnabled = settingsStore.nostrMintBackupEnabled,
-        )
+    @Synchronized
+    private fun publishing(change: () -> Unit) {
+        change()
+        mutableState.value = settingsStore.settings
     }
 }
