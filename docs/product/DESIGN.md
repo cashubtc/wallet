@@ -1397,9 +1397,10 @@ section. Defined in `HistoryView.swift` → `cashuRequestRow(request:, staggerIn
 ### Sheets
 
 Sheets are the dominant modal pattern. Full-screen covers are the full-screen
-*payment pages* — token claim, scan-routed melt / Cashu-request pay, held
-NUT-18 approval — screens that must read as brand-new with nothing visible
-beneath. The camera scanner itself is a `.sheet` everywhere.
+*payment pages* — token claim, held NUT-18 approval — screens that must read
+as brand-new with nothing visible beneath. The camera scanner itself is a
+`.sheet` everywhere, and a scanned invoice or Cashu Request opens Send's own
+payment steps as a sheet.
 
 **Sheet-navigation contract** (mirrored on Android by `AuthenticatedShell`):
 
@@ -1840,13 +1841,13 @@ One component per platform: `DetailRowGroup { … }` on iOS (each row its own
 subview, so the hairlines fall between them) and `DetailRowGroup { … }` on
 Android (each row one child, so the lines fall between them). It holds the rows on the
 Cashu, Lightning, BOLT12 and Bitcoin request pages, History receipts and their
-Details sheet, the Send, Cashu Request and scanner pay confirms, the sent
-token, Receive Ecash, Transfer's review, pending ecash, the payment status
+Details sheet, the Send and Cashu Request pay confirms, the sent token,
+Receive Ecash, Transfer's review, pending ecash, the payment status
 screens and Nearby's pay face. Nearby's discover list is people to choose
-from, not facts, so its rows stay bare. The Mint detail page keeps its own sectioned
-list, and the Estimated fee line over an any-amount keypad (the scanner's on
-iOS, the pay face's on Android) stays a bare row: it belongs to the amount
-being typed, not to a block of facts.
+from, not facts, so its rows stay bare. The Mint detail page keeps its own
+sectioned list, and the Estimated fee line over an any-amount Cashu Request's
+keypad stays a bare row: it belongs to the amount being typed, not to a block
+of facts.
 
 **The Aligned-Note Rule (2026-12-04).** A note that follows a screen's detail
 rows (New mint on Receive Ecash, a failed payment on a pay confirm, a fee that
@@ -1878,10 +1879,10 @@ One component per platform: `DetailNotes { InlineNotice(…) }` on iOS, which
 sets the notices inside it in this style and draws nothing when it holds
 none; `DetailNotes(notes = listOf(DetailNote(…)))` on Android. It applies only
 where a note follows detail rows: Receive Ecash, the Lightning and Cashu
-Request pay confirms (and the scanner's Cashu Request pay sheet on iOS),
-Transfer's review, a pending send's recovery page, the Cashu Request page, and
-a History receipt. A note under a text field or under an amount, a status
-line, and a notice above a screen's rows keep their own look.
+Request pay confirms, Transfer's review, a pending send's recovery page, the
+Cashu Request page, and a History receipt. A note under a text field or under
+an amount, a status line, and a notice above a screen's rows keep their own
+look.
 
 **The Retry Rule (2026-12-05).** When Receive Ecash can't reach the mint for
 its fee, the page holds still through Retry: the warning stays in the hero and
