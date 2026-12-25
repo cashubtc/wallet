@@ -144,10 +144,42 @@ internal fun meltOptionsForLightningRequest(
     return CdkMeltOptions.Amountless(CdkAmount(amountMsat.toULong()))
 }
 
+/** Creates CDK's wallet service, or restores it when the client already holds a secret key. */
+internal fun openCdkNwcService(
+    wallet: CdkWallet,
+    relays: List<String>,
+    seed: ByteArray,
+    clientSecretKey: String?,
+    maxPaymentMsat: ULong?,
+): CdkNwcService {
+    val serviceSecretKey = nwcDeriveServiceSecretKeyFromSeed(seed)
+    return if (clientSecretKey.isNullOrBlank()) {
+        CdkNwcService.create(
+            wallet = wallet,
+            relays = relays,
+            serviceSecretKey = serviceSecretKey,
+            maxPaymentMsat = maxPaymentMsat,
+        )
+    } else {
+        CdkNwcService.restore(
+            wallet = wallet,
+            relays = relays,
+            serviceSecretKey = serviceSecretKey,
+            clientSecretKey = clientSecretKey,
+            maxPaymentMsat = maxPaymentMsat,
+        )
+    }
+}
+
+/** The constructor parameters open CDK's native objects, which only load on a device. */
 class CdkWalletGatewayImpl internal constructor(
+    private val openRepository: (String, CdkWalletSqliteDatabase) -> CdkWalletRepository =
+        { mnemonic, db -> CdkWalletRepository(mnemonic, customWalletStore(db)) },
+    private val openNwcService: (CdkWallet, List<String>, ByteArray, String?, ULong?) -> CdkNwcService =
+        ::openCdkNwcService,
     private val openDatabase: (String) -> CdkWalletSqliteDatabase,
 ) : WalletGateway {
-    constructor() : this({ CdkWalletSqliteDatabase(it) })
+    constructor() : this(openDatabase = { CdkWalletSqliteDatabase(it) })
     private var database: CdkWalletSqliteDatabase? = null
     private var repository: CdkWalletRepository? = null
     // Admit owners before wallet services start, or after preparation has returned a failure.
@@ -177,7 +209,7 @@ class CdkWalletGatewayImpl internal constructor(
         val db = openDatabase(databasePath)
         abandonedOwners = runCatching { abandonedReservationOwners(db) }.getOrDefault(emptySet())
         database = db
-        repository = CdkWalletRepository(mnemonic, customWalletStore(db))
+        repository = openRepository(mnemonic, db)
     }
 
     override suspend fun closeWalletRepository() = cdkCall {
@@ -204,23 +236,7 @@ class CdkWalletGatewayImpl internal constructor(
         val normalizedMintUrl = normalizeMintUrl(mintUrl)
         ensureWalletUnlocked(normalizedMintUrl)
         val wallet = walletFor(normalizedMintUrl)
-        val serviceSecretKey = nwcDeriveServiceSecretKeyFromSeed(seed)
-        val nativeService = if (clientSecretKey.isNullOrBlank()) {
-            CdkNwcService.create(
-                wallet = wallet,
-                relays = relays,
-                serviceSecretKey = serviceSecretKey,
-                maxPaymentMsat = maxPaymentMsat,
-            )
-        } else {
-            CdkNwcService.restore(
-                wallet = wallet,
-                relays = relays,
-                serviceSecretKey = serviceSecretKey,
-                clientSecretKey = clientSecretKey,
-                maxPaymentMsat = maxPaymentMsat,
-            )
-        }
+        val nativeService = openNwcService(wallet, relays, seed, clientSecretKey, maxPaymentMsat)
         CdkNwcServiceHandle(
             service = nativeService,
             connectionUri = nativeService.connectionUri(),
