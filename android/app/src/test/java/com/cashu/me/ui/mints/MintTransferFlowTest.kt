@@ -6,7 +6,6 @@ import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.MintTransferEntry
 import com.cashu.me.Core.MintTransferFlowWallet
 import com.cashu.me.Core.MintTransferRoute.Slot
-import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Models.MeltProofSelection
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintTransferException
@@ -14,6 +13,7 @@ import com.cashu.me.Models.MintTransferOutcome
 import com.cashu.me.Models.MintTransferPlan
 import com.cashu.me.Models.MintTransferStage
 import com.cashu.me.ui.RecordingHaptics
+import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.ui.mints.MintTransferFlow.Step
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope

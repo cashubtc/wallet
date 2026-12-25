@@ -70,8 +70,8 @@ import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.testing.UiTestTags
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.ui.components.WalletHaptic
+import com.cashu.me.ui.components.rememberWalletHaptics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 

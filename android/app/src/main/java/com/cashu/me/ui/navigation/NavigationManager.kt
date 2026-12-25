@@ -1,4 +1,4 @@
-package com.cashu.me.Core.Navigation
+package com.cashu.me.ui.navigation
 
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets

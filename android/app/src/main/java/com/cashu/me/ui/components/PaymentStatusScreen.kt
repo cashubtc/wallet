@@ -58,8 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountParts
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuMotion

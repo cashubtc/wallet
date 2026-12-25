@@ -1,4 +1,4 @@
-package com.cashu.me.Views.Components
+package com.cashu.me.ui.components
 
 import com.cashu.me.Core.AnimatedUrDecodeUpdate
 import org.junit.Assert.assertEquals

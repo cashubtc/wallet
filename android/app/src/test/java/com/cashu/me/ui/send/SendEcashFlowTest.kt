@@ -4,11 +4,11 @@ import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.PendingTokenClaimCheckResult
 import com.cashu.me.Core.SendEcashFlowWallet
-import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.WalletState
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.SendTokenResult
 import com.cashu.me.ui.RecordingHaptics
+import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.ui.send.SendEcashFlow.Step
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope

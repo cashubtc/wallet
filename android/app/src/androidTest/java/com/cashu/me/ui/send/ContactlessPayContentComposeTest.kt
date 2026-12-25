@@ -1,4 +1,4 @@
-package com.cashu.me.Views.Send
+package com.cashu.me.ui.send
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width

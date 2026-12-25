@@ -8,9 +8,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.cashu.me.Core.SensitiveClipboard
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.WalletHapticPerformer
-import com.cashu.me.Core.rememberWalletHaptics
 
 /**
  * The one way the app copies. Every copy feels the same: the value lands on

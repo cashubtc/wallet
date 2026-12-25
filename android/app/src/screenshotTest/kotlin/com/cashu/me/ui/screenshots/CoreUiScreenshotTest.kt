@@ -34,8 +34,8 @@ import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.Core.NostrSignerType
-import com.cashu.me.Views.Send.ContactlessAvailability
-import com.cashu.me.Views.Send.ContactlessPayContent
+import com.cashu.me.ui.send.ContactlessAvailability
+import com.cashu.me.ui.send.ContactlessPayContent
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.AmountHero

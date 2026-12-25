@@ -80,10 +80,10 @@ import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Core.WalletHaptic
+import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.displayText
-import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.ui.components.rememberWalletHaptics
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.BalanceDisplay
 import com.cashu.me.ui.components.TextButtonContext

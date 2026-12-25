@@ -1,6 +1,5 @@
-package com.cashu.me.Views.Components
+package com.cashu.me.ui.components
 
-import com.cashu.me.ui.components.findActivity
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -65,11 +64,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cashu.me.Core.AnimatedUrDecodeUpdate
 import com.cashu.me.Core.AnimatedUrDecoder
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.rememberWalletHaptics
-import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.NoticeSeverity
-import com.cashu.me.ui.components.PrimaryButton
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode

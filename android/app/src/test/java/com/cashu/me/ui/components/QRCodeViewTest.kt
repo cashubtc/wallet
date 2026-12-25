@@ -1,4 +1,4 @@
-package com.cashu.me.Views.Components
+package com.cashu.me.ui.components
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

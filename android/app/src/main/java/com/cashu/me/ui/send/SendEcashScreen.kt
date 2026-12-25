@@ -83,10 +83,10 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletHaptic
+import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.rememberWalletHaptics
-import com.cashu.me.Views.Components.ScannerQuickAction
+import com.cashu.me.ui.components.rememberWalletHaptics
+import com.cashu.me.ui.components.ScannerQuickAction
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountNote

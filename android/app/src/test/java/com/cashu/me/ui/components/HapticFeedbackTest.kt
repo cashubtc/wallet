@@ -1,4 +1,4 @@
-package com.cashu.me.Core
+package com.cashu.me.ui.components
 
 import android.view.HapticFeedbackConstants
 import org.junit.Assert.assertEquals

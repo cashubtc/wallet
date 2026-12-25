@@ -1,4 +1,4 @@
-package com.cashu.me.Core.Navigation
+package com.cashu.me.ui.navigation
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

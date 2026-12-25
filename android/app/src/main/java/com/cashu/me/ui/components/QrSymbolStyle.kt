@@ -1,4 +1,4 @@
-package com.cashu.me.Views.Components
+package com.cashu.me.ui.components
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio

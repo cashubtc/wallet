@@ -2,7 +2,6 @@ package com.cashu.me.ui.shell
 
 import androidx.compose.runtime.Composable
 import com.cashu.me.App.AppContainer
-import com.cashu.me.Views.Send.ContactlessPayView
 import com.cashu.me.ui.bitchat.BitchatNearbySheet
 import com.cashu.me.ui.mints.ConnectMintContext
 import com.cashu.me.ui.mints.ConnectMintSheetContent
@@ -11,6 +10,7 @@ import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.navigation.cashuRequestDetailRouteFor
 import com.cashu.me.ui.receive.ReceiveEcashScreen
 import com.cashu.me.ui.receive.ReceiveLightningScreen
+import com.cashu.me.ui.send.ContactlessPayView
 import com.cashu.me.ui.send.SendEcashScreen
 import com.cashu.me.ui.send.UnifiedSendScreen
 

@@ -1,4 +1,4 @@
-package com.cashu.me.Views.Send
+package com.cashu.me.ui.send
 
 import com.cashu.me.ui.components.findActivity
 import android.content.Context

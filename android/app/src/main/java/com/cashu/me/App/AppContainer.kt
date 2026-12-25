@@ -10,7 +10,7 @@ import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.Navigation.NavigationManager
+import com.cashu.me.ui.navigation.NavigationManager
 import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.NwcManager

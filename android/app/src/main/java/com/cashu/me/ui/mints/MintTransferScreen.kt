@@ -64,7 +64,7 @@ import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintDisplayName
-import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.ui.components.rememberWalletHaptics
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintTransferOutcome
 import com.cashu.me.Models.MintTransferPlan

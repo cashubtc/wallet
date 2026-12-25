@@ -1,9 +1,9 @@
 package com.cashu.me.ui.shell
 
 import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Core.Navigation.CashuRoute
-import com.cashu.me.Core.Navigation.DeepLinkResult
 import com.cashu.me.Models.PendingReceiveToken
+import com.cashu.me.ui.navigation.CashuRoute
+import com.cashu.me.ui.navigation.DeepLinkResult
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.send.SendEcashDraft
 import org.junit.Assert.assertEquals

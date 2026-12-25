@@ -1,4 +1,4 @@
-package com.cashu.me.Views.Components
+package com.cashu.me.ui.components
 
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
