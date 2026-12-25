@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +59,33 @@ class WalletOperationGateTest {
         gate.enter()
         gate.leave()
         gate.whileIdle { }
+    }
+
+    @Test
+    fun `an operation that arrives between two wallets never starts`() = runBlocking {
+        val installing = CompletableDeferred<Unit>()
+        val finishing = CompletableDeferred<Unit>()
+        val boundary = launch(start = CoroutineStart.UNDISPATCHED) {
+            gate.whileIdle {
+                gate.retireWallet()
+                installing.await()
+                gate.admitNextWallet()
+                finishing.await()
+            }
+        }
+        val forOldWallet = async(start = CoroutineStart.UNDISPATCHED) { runCatching { gate.enter() }.exceptionOrNull() }
+        installing.complete(Unit)
+        // It ends now rather than waiting for the boundary to finish.
+        assertTrue(withTimeout(5_000) { forOldWallet.await() } is WalletReplaced)
+
+        // The next wallet's own work, such as its request listener, may already ask.
+        val forNextWallet = async(start = CoroutineStart.UNDISPATCHED) { gate.enter() }
+        yield()
+        assertTrue(forNextWallet.isActive)
+        finishing.complete(Unit)
+        boundary.join()
+        forNextWallet.await()
+        gate.leave()
     }
 
     @Test

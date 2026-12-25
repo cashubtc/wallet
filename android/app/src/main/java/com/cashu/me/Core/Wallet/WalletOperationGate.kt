@@ -44,7 +44,17 @@ internal class WalletOperationGate {
      * boundary that leaves the wallet alone does not, and the operations it
      * held back then go ahead.
      */
-    fun retireWallet() = state.update { it.copy(wallet = it.wallet + 1) }
+    fun retireWallet() = nextWallet()
+
+    /**
+     * Called by a boundary that retired the wallet, once the next one is in
+     * place and before anything starts on it. Whatever arrived in between was
+     * still meant for the old wallet and ends too. What arrives from here on
+     * waits for the boundary to finish and then goes ahead.
+     */
+    fun admitNextWallet() = nextWallet()
+
+    private fun nextWallet() = state.update { it.copy(wallet = it.wallet + 1) }
 
     /** Runs [boundary] with no operation inside the gate. One boundary at a time. */
     suspend fun <T> whileIdle(boundary: suspend () -> T): T {

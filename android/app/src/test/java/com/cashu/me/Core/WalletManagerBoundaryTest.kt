@@ -4,6 +4,8 @@ import com.cashu.me.Core.WalletManagerHarness.Companion.MintUrl
 import com.cashu.me.Core.WalletManagerHarness.Companion.withWallet
 import com.cashu.me.test.fixtures.FakeWalletGateway
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -51,6 +53,32 @@ class WalletManagerBoundaryTest {
         // Nothing of the old wallet was written back after it was cleared.
         assertTrue(manager.state.value.mints.isEmpty())
         assertTrue(walletStore.loadMints().isEmpty())
+    }
+
+    @Test
+    fun `a payment that arrives while the wallet is being deleted never starts`() =
+        neverPaysFromBetweenWallets { deleteWallet() }
+
+    @Test
+    fun `a payment that arrives while the wallet is being replaced never starts`() =
+        neverPaysFromBetweenWallets { createNewWalletFromMnemonic(FakeWalletGateway.FixedMnemonic) }
+
+    private fun neverPaysFromBetweenWallets(boundary: suspend WalletManager.() -> Unit) = withWallet {
+        val quote = manager.createMeltQuote("lnbc21n1invoice")
+        val held = HeldCall()
+        gateway.beforeMeltPayment = held::invoke
+        val late = CompletableDeferred<Throwable?>()
+        gateway.onRepositoryClosed = {
+            gateway.onRepositoryClosed = {}
+            screen.launch(start = CoroutineStart.UNDISPATCHED) {
+                late.complete(runCatching { manager.meltTokens(quote.id, MintUrl) }.exceptionOrNull())
+            }
+        }
+
+        manager.boundary()
+
+        withTimeout(WalletManagerHarness.TimeoutMs) { assertTrue(late.await() is WalletReplaced) }
+        assertEquals(0, held.calls.get())
     }
 
     /** The restore turned out to be of the wallet already open, which stays as it is. */

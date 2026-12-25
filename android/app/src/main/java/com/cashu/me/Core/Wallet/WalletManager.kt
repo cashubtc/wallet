@@ -430,6 +430,7 @@ class WalletManager(
                 cashuRequestListener?.resetForWalletBoundary(restart = false)
                 mintInfoRefresher.clear()
                 MintLogoBitmapCache.clear()
+                operationGate.admitNextWallet()
                 update {
                     WalletState(
                         isInitialized = true,
@@ -2136,6 +2137,7 @@ class WalletManager(
                 gateway.closeWalletRepository()
                 recoverWalletReplacement()
                 val recoveredMnemonic = secureStorage.loadString(StorageKeys.secureWalletMnemonic)
+                operationGate.admitNextWallet()
                 if (recoveredMnemonic != null) {
                     npcService.reloadStoredSettings()
                     openWalletRepositoryWithRecovery(recoveredMnemonic)
@@ -2151,6 +2153,7 @@ class WalletManager(
             cleanupSteps = listOf(WalletReplacementCleanupStep("wallet recovery journal") { recoverWalletReplacement() }),
             onCleanupFailure = { description, error -> AppLogger.wallet.error("Post-commit $description cleanup failed", error) },
         )
+        operationGate.admitNextWallet()
         loadCachedState(needsOnboarding = needsOnboarding)
         if (!needsOnboarding) {
             runCatching { loadTransactions(includeRemoteObservations = false) }
