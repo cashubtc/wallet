@@ -254,7 +254,7 @@ fun MintTransferScreen(
     }
 
     val amountDisplay = AmountDisplayContext.of(settings, priceState)
-    var amount by rememberAmountEntry("sat", amountDisplay)
+    var amount by rememberAmountEntry("sat", amountDisplay, exact = maxPlan?.amount)
 
     val sourceMint = route?.let { mint(it.sourceMintUrl) }
     val destinationMint = route?.let { mint(it.destinationMintUrl) }

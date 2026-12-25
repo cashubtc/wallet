@@ -154,6 +154,16 @@ final class AmountEntryPolicyTests: XCTestCase {
         XCTAssertEqual(converted("3293", yen, dollars), "21.50")
     }
 
+    func testAQuotedMaxIsKeptExactlyWhateverTheTextSays() {
+        // Max quoted 1,234 sats, which in cents only comes close: 1,236.
+        let max = dollars.entry.filled(1_234)
+        XCTAssertEqual(max.raw, "1.20")
+        XCTAssertEqual(max.baseUnits, 1_236)
+        XCTAssertEqual(max.reexpressed(display: sats.display, amount: 1_234).raw, "1234")
+        // Worth less than a cent, it leaves no text to flip.
+        XCTAssertEqual(dollars.entry.filled(5).reexpressed(display: sats.display, amount: 5).raw, "5")
+    }
+
     func testAnotherMintUnitClearsTheAmount() {
         XCTAssertEqual(converted("21.50", euroMint, dollars), "")
         XCTAssertEqual(converted("21.50", dollars, euroMint), "")

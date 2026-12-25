@@ -118,7 +118,7 @@ struct MintTransferView: View {
             .sheet(item: $picking) { direction in
                 mintPicker(for: direction)
             }
-            .keepsAmountEntry($typedAmount, as: amount)
+            .keepsAmountEntry($typedAmount, as: amount, exact: maxPlan?.amount)
         }
         .accessibilityIdentifier("mints-transfer-screen")
         // A stray swipe must not hide a transfer while money is moving.
@@ -169,7 +169,10 @@ struct MintTransferView: View {
 
     /// The typed amount at the current price. Only sats move between mints.
     private var amount: AmountEntry {
-        typedAmount.reexpressed(display: AmountDisplayContext(settings: settings, price: priceService))
+        typedAmount.reexpressed(
+            display: AmountDisplayContext(settings: settings, price: priceService),
+            amount: maxPlan?.amount
+        )
     }
 
     /// A Max amount is the quote's, exactly. Fiat entry is too coarse to carry

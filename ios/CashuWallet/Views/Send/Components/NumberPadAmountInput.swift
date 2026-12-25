@@ -36,9 +36,17 @@ extension View {
     /// change starts from the amount that was on screen. It re-reads `typed`
     /// itself: text set in the same update, by the screen opening, is newer
     /// than `current`.
-    func keepsAmountEntry(_ typed: Binding<AmountEntry>, as current: AmountEntry) -> some View {
+    func keepsAmountEntry(
+        _ typed: Binding<AmountEntry>,
+        as current: AmountEntry,
+        exact: UInt64? = nil
+    ) -> some View {
         onChange(of: current, initial: true) { _, current in
-            typed.wrappedValue = typed.wrappedValue.reexpressed(unit: current.unit, display: current.display)
+            typed.wrappedValue = typed.wrappedValue.reexpressed(
+                unit: current.unit,
+                display: current.display,
+                amount: exact
+            )
         }
     }
 }

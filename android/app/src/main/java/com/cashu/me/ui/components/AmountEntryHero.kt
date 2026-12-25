@@ -76,16 +76,19 @@ fun AmountEntryHero(
  * The amount a screen is typing, kept in the wallet's current [unit] and
  * [display] as they change: the unit flipping, a mint's own unit picked, a
  * price arriving. See [AmountEntry.reexpressed] for what each does to the text.
+ *
+ * @param exact the amount itself while the text only comes close to it
  */
 @Composable
 internal fun rememberAmountEntry(
     unit: String,
     display: AmountDisplayContext,
+    exact: Long? = null,
     initial: () -> AmountEntry = { AmountEntry(unit = unit, display = display) },
 ): MutableState<AmountEntry> {
     val entry = remember { mutableStateOf(initial()) }
     LaunchedEffect(unit, display) {
-        entry.value = entry.value.reexpressed(unit, display)
+        entry.value = entry.value.reexpressed(unit, display, amount = exact ?: entry.value.baseUnits)
     }
     return entry
 }

@@ -143,6 +143,17 @@ class AmountEntryPolicyTest {
     }
 
     @Test
+    fun `a quoted max is kept exactly whatever the text says`() {
+        // Max quoted 1,234 sats, which in cents only comes close: 1,236.
+        val max = dollars.entry.filled(1_234)
+        assertEquals("1.20", max.raw)
+        assertEquals(1_236L, max.baseUnits)
+        assertEquals("1234", max.reexpressed(display = sats.display, amount = 1_234).raw)
+        // Worth less than a cent, it leaves no text to flip.
+        assertEquals("5", dollars.entry.filled(5).reexpressed(display = sats.display, amount = 5).raw)
+    }
+
+    @Test
     fun `another mint unit clears the amount`() {
         assertEquals("", converted("21.50", euroMint, dollars))
         assertEquals("", converted("21.50", dollars, euroMint))

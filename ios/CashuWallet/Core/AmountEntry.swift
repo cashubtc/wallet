@@ -74,13 +74,21 @@ struct AmountEntry: Equatable {
     /// them. When what they count changes (sats to fiat, or another currency)
     /// they are rewritten to keep the amount. A new price alone keeps the text:
     /// typed fiat stays as typed and its sats move.
-    func reexpressed(unit newUnit: String? = nil, display newDisplay: AmountDisplayContext) -> AmountEntry {
+    ///
+    /// - Parameter amount: the amount itself, where the text can only come
+    ///   close to it (a Max quoted in sats while fiat is typed).
+    func reexpressed(
+        unit newUnit: String? = nil,
+        display newDisplay: AmountDisplayContext,
+        amount: UInt64? = nil
+    ) -> AmountEntry {
         let next = AmountEntry(raw: raw, unit: newUnit ?? unit, display: newDisplay)
-        guard !raw.isEmpty else { return next }
+        let amount = amount ?? baseUnits
+        guard !raw.isEmpty || amount > 0 else { return next }
         guard next.unit.lowercased() == unit.lowercased() else { return next.withRaw("") }
         let sameDigits = next.primary == primary
             && (!isFiat || next.display.currencyCode == display.currencyCode)
-        return sameDigits ? next : next.filled(baseUnits)
+        return sameDigits ? next : next.filled(amount)
     }
 
     private func satsForFiat(_ minorUnits: UInt64) -> UInt64 {

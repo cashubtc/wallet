@@ -88,14 +88,21 @@ data class AmountEntry(
      * them. When what they count changes (sats to fiat, or another currency)
      * they are rewritten to keep the amount. A new price alone keeps the text:
      * typed fiat stays as typed and its sats move.
+     *
+     * @param amount the amount itself, where the text can only come close to
+     *   it (a Max quoted in sats while fiat is typed)
      */
-    fun reexpressed(unit: String = this.unit, display: AmountDisplayContext): AmountEntry {
+    fun reexpressed(
+        unit: String = this.unit,
+        display: AmountDisplayContext,
+        amount: Long = baseUnits,
+    ): AmountEntry {
         val next = AmountEntry(raw, unit, display)
-        if (raw.isEmpty()) return next
+        if (raw.isEmpty() && amount == 0L) return next
         if (!unit.equals(this.unit, ignoreCase = true)) return next.withRaw("")
         val sameDigits = next.primary == primary &&
             (!isFiat || next.display.currencyCode == this.display.currencyCode)
-        return if (sameDigits) next else next.filled(baseUnits)
+        return if (sameDigits) next else next.filled(amount)
     }
 
     private fun satsForFiat(minorUnits: Long): Long {
