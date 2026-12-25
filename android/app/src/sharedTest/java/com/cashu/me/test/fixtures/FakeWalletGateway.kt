@@ -28,11 +28,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
+import org.cashudevkit.PendingMelt
 
 /**
- * Stateful deterministic native-wallet replacement used only by app-level
- * instrumentation. Tests drive quote transitions explicitly; it starts no
- * timers and performs no network or relay calls.
+ * Stateful deterministic native-wallet replacement for app-level
+ * instrumentation and for JVM tests of the wallet manager. Tests drive quote
+ * transitions explicitly; it starts no timers and performs no network or relay
+ * calls.
  */
 class FakeWalletGateway(
     initialBalances: Map<String, Long> = emptyMap(),
@@ -57,6 +59,10 @@ class FakeWalletGateway(
     var beforeMeltQuote: suspend () -> Unit = {}
     var lastMeltQuoteAmountSats: Long? = null
     var beforeMeltPayment: suspend () -> Unit = {}
+    /** Set to have the next melts accepted for asynchronous settlement. */
+    var pendingMelt: PendingMelt? = null
+    var beforeSagaRecovery: suspend (mintUrl: String) -> Unit = {}
+    var onRepositoryClosed: () -> Unit = {}
     /** Override the settled fee to exercise refunds of the quote reserve. */
     var meltFeePaidOverride: Long? = null
     var pendingSendClaimed = false
@@ -140,6 +146,7 @@ class FakeWalletGateway(
             throw failure
         }
         repositoryOpen = false
+        onRepositoryClosed()
     }
 
     override suspend fun hasWallets(): Boolean = walletUrls.isNotEmpty()
@@ -355,9 +362,9 @@ class FakeWalletGateway(
                 mintUrl = quote.mintUrl,
                 paymentMethod = quote.paymentMethod,
                 request = quote.request,
-                settlement = MeltSettlement.Settled,
+                settlement = if (pendingMelt == null) MeltSettlement.Settled else MeltSettlement.Pending,
             ),
-            pendingMelt = null,
+            pendingMelt = pendingMelt,
         )
     }
 
@@ -405,6 +412,7 @@ class FakeWalletGateway(
     val sagaRecoveryCalls = AtomicInteger()
     override suspend fun recoverIncompleteSagas(mintUrl: String): SagaRecoveryReport {
         sagaRecoveryCalls.incrementAndGet()
+        beforeSagaRecovery(mintUrl)
         return SagaRecoveryReport(recovered = 0, compensated = 0, skipped = 0, failed = 0)
     }
 
