@@ -149,7 +149,7 @@ class CashuRequestListener(
             retiringClients.toList()
         }
         clients.forEach { it.stop() }
-        clients.forEach { it.stopAndJoin() }
+        clients.forEach { it.cancelAndJoin() }
         synchronized(this) {
             retiringClients.removeAll(clients.toSet())
         }
