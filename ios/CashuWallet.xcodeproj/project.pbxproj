@@ -343,6 +343,14 @@
 		7CCF60905DF049BE941F501F /* AmountlessMeltBlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 407136ACD87AF56639B767CC /* AmountlessMeltBlock.swift */; };
 		56B3791A5BDB79E62C149777 /* PasteTextLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAB9386B5A0E92C884112587 /* PasteTextLink.swift */; };
 		0CCAC676D269DCD3174CE439 /* LightningAddressResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8A2553D9E500DC2F02BB9B5 /* LightningAddressResolver.swift */; };
+		91AA145EFB6B179F77033C43 /* HomeActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB6432198C17A66B06FBE7FF /* HomeActivity.swift */; };
+		DCEF20E352AF58109DE32F61 /* SagaTransactionId.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7332D2F54655994518B4A887 /* SagaTransactionId.swift */; };
+		FE3505B4BB1CE6384AE24751 /* MintReceiptProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22B21F7562ED9FA741FAD888 /* MintReceiptProjection.swift */; };
+		6EE2976B50378A1BCA5FB124 /* MintTransferProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DCB317E24A632D416B8C8CC /* MintTransferProjection.swift */; };
+		FB83868BF07FCF046AACEDB7 /* MintSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62DA0D03857F49DEC2820CE /* MintSelection.swift */; };
+		5892E68D7D254CD03DFCB5F0 /* OnchainDepositStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32E7A03D7C7B02655EA023BE /* OnchainDepositStatus.swift */; };
+		8FE40726E4E76ED803634BD9 /* P2PKPublicKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C63131DB008C4232EF461E4 /* P2PKPublicKey.swift */; };
+		CAC0FDB3CE7FDC9F120AE56E /* WalletManager+FailureRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928EF80EFBF611F00C5A30F5 /* WalletManager+FailureRecovery.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -699,6 +707,14 @@
 		407136ACD87AF56639B767CC /* AmountlessMeltBlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountlessMeltBlock.swift; sourceTree = "<group>"; };
 		CAB9386B5A0E92C884112587 /* PasteTextLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteTextLink.swift; sourceTree = "<group>"; };
 		A8A2553D9E500DC2F02BB9B5 /* LightningAddressResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightningAddressResolver.swift; sourceTree = "<group>"; };
+		BB6432198C17A66B06FBE7FF /* HomeActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeActivity.swift; sourceTree = "<group>"; };
+		7332D2F54655994518B4A887 /* SagaTransactionId.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SagaTransactionId.swift; sourceTree = "<group>"; };
+		22B21F7562ED9FA741FAD888 /* MintReceiptProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintReceiptProjection.swift; sourceTree = "<group>"; };
+		8DCB317E24A632D416B8C8CC /* MintTransferProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintTransferProjection.swift; sourceTree = "<group>"; };
+		D62DA0D03857F49DEC2820CE /* MintSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintSelection.swift; sourceTree = "<group>"; };
+		32E7A03D7C7B02655EA023BE /* OnchainDepositStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainDepositStatus.swift; sourceTree = "<group>"; };
+		4C63131DB008C4232EF461E4 /* P2PKPublicKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P2PKPublicKey.swift; sourceTree = "<group>"; };
+		928EF80EFBF611F00C5A30F5 /* WalletManager+FailureRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+FailureRecovery.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1160,6 +1176,7 @@
 				WMF0000000000000 /* Storage */,
 				46E5416B3B6D4106B7EF2C85 /* PendingSendRecovery.swift */,
 				85948366C3C542BC933C6CB2 /* WalletManager+SendRecovery.swift */,
+				928EF80EFBF611F00C5A30F5 /* WalletManager+FailureRecovery.swift */,
 			);
 			path = Wallet;
 			sourceTree = "<group>";
@@ -1168,6 +1185,7 @@
 			isa = PBXGroup;
 			children = (
 				D100000000000212 /* Data+Hashing.swift */,
+				4C63131DB008C4232EF461E4 /* P2PKPublicKey.swift */,
 				D100000000000205 /* WalletNotifications.swift */,
 			);
 			path = Foundation;
@@ -1177,6 +1195,7 @@
 			isa = PBXGroup;
 			children = (
 				D100000000000204 /* MintInfo.swift */,
+				D62DA0D03857F49DEC2820CE /* MintSelection.swift */,
 				D100000000000290 /* MintTransfer.swift */,
 				A09100000000000000000004 /* MintURLIdentity.swift */,
 			);
@@ -1189,6 +1208,7 @@
 				D100000000000201 /* PaymentMethodKind.swift */,
 				D100000000000202 /* PaymentRequestParser.swift */,
 				D100000000000203 /* OnchainExplorer.swift */,
+				32E7A03D7C7B02655EA023BE /* OnchainDepositStatus.swift */,
 			);
 			path = Payments;
 			sourceTree = "<group>";
@@ -1224,6 +1244,10 @@
 			children = (
 				D100000000000208 /* WalletTransaction.swift */,
 				D100000000000213 /* TransactionTechnicalDetails.swift */,
+				BB6432198C17A66B06FBE7FF /* HomeActivity.swift */,
+				7332D2F54655994518B4A887 /* SagaTransactionId.swift */,
+				22B21F7562ED9FA741FAD888 /* MintReceiptProjection.swift */,
+				8DCB317E24A632D416B8C8CC /* MintTransferProjection.swift */,
 			);
 			path = Transactions;
 			sourceTree = "<group>";
@@ -1804,19 +1828,26 @@
 				AC5100000000000000000003 /* ActionErrorMessages.swift in Sources */,
 				D20000000000010C /* PendingTokenClaim.swift in Sources */,
 				D20000000000010D /* WalletOperationCoordinator.swift in Sources */,
+				CAC0FDB3CE7FDC9F120AE56E /* WalletManager+FailureRecovery.swift in Sources */,
 				WS00000000000001 /* WalletScopedRegistry.swift in Sources */,
 				WS00000000000002 /* WalletScopedComponents.swift in Sources */,
 				308A34C268A34350989D0C6A /* DepositRecovery.swift in Sources */,
 				D200000000000201 /* PaymentMethodKind.swift in Sources */,
 				D200000000000202 /* PaymentRequestParser.swift in Sources */,
 				D200000000000203 /* OnchainExplorer.swift in Sources */,
+				5892E68D7D254CD03DFCB5F0 /* OnchainDepositStatus.swift in Sources */,
 				D200000000000204 /* MintInfo.swift in Sources */,
+				FB83868BF07FCF046AACEDB7 /* MintSelection.swift in Sources */,
 				D200000000000290 /* MintTransfer.swift in Sources */,
 				A09100000000000000000003 /* MintURLIdentity.swift in Sources */,
 				D200000000000205 /* WalletNotifications.swift in Sources */,
 				D200000000000206 /* QuoteModels.swift in Sources */,
 				D200000000000207 /* QuoteStates.swift in Sources */,
 				D200000000000208 /* WalletTransaction.swift in Sources */,
+				6EE2976B50378A1BCA5FB124 /* MintTransferProjection.swift in Sources */,
+				FE3505B4BB1CE6384AE24751 /* MintReceiptProjection.swift in Sources */,
+				DCEF20E352AF58109DE32F61 /* SagaTransactionId.swift in Sources */,
+				91AA145EFB6B179F77033C43 /* HomeActivity.swift in Sources */,
 				D200000000000213 /* TransactionTechnicalDetails.swift in Sources */,
 				D200000000000214 /* WalletManager+TransactionDetails.swift in Sources */,
 				D200000000000215 /* TransactionTechnicalDetailsView.swift in Sources */,
@@ -1825,6 +1856,7 @@
 				E36800000000000000000002 /* MintRestoreBatch.swift in Sources */,
 				D200000000000211 /* TokenInfo.swift in Sources */,
 				D200000000000212 /* Data+Hashing.swift in Sources */,
+				8FE40726E4E76ED803634BD9 /* P2PKPublicKey.swift in Sources */,
 				1100000000000005 /* KeychainService.swift in Sources */,
 				AB00000000000001 /* CashuRequest.swift in Sources */,
 				1100000000000007 /* MainWalletView.swift in Sources */,
