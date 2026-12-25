@@ -1,6 +1,5 @@
-package com.cashu.me.Core.NfcReceive
+package com.cashu.me.nfc
 
-import com.cashu.me.Core.Services.NDEFTextRecordCoder
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 

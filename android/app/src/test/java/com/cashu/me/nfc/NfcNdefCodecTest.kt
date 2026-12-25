@@ -1,4 +1,4 @@
-package com.cashu.me.Core.NfcReceive
+package com.cashu.me.nfc
 
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals

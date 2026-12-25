@@ -1,4 +1,4 @@
-package com.cashu.me.Core.Services
+package com.cashu.me.nfc
 
 import android.content.Context
 import kotlinx.coroutines.NonCancellable

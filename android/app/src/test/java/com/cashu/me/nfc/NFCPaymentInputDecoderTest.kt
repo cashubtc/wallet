@@ -1,4 +1,4 @@
-package com.cashu.me.Core.Services
+package com.cashu.me.nfc
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows

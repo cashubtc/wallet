@@ -23,6 +23,7 @@ import com.cashu.me.R
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.mints.compatibleMintsForCashuPaymentRequest
 import com.cashu.me.mints.selectMintForCashuPaymentRequest
+import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow

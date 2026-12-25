@@ -1,4 +1,4 @@
-package com.cashu.me.Core.NfcReceive
+package com.cashu.me.nfc
 
 import com.cashu.me.model.MintUrlIdentity
 import kotlinx.coroutines.delay

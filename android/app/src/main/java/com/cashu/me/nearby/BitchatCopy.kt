@@ -1,4 +1,4 @@
-package com.cashu.me.ui.bitchat
+package com.cashu.me.nearby
 
 import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 

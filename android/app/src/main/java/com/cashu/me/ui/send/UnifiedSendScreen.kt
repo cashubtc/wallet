@@ -2,7 +2,7 @@ package com.cashu.me.ui.send
 
 import androidx.compose.runtime.rememberUpdatedState
 import com.cashu.me.format.AmountDisplayContext
-import com.cashu.me.ui.bitchat.BitchatCopy
+import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.bitchat.NearbyIcon
 import com.cashu.me.ui.components.rememberLastNonNull
 import androidx.activity.compose.BackHandler
@@ -71,7 +71,7 @@ import com.cashu.me.format.PriceService
 import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.WalletMessageSeverity
 import com.cashu.me.wallet.WalletManager
-import com.cashu.me.Core.Bitchat.BitchatPermissions
+import com.cashu.me.nearby.BitchatPermissions
 import com.cashu.me.quotes.presentation
 import com.cashu.me.model.MeltPaymentSummary
 import com.cashu.me.model.MeltQuoteInfo

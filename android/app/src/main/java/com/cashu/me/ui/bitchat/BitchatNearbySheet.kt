@@ -45,9 +45,10 @@ import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.format.AmountDisplayPrimary
 import com.cashu.me.format.AmountEntry
 import com.cashu.me.format.AmountFormatter
-import com.cashu.me.Core.Bitchat.BitchatBleAvailability
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
-import com.cashu.me.Core.Bitchat.BitchatPermissions
+import com.cashu.me.nearby.BitchatBleAvailability
+import com.cashu.me.nearby.BitchatCopy
+import com.cashu.me.nearby.BitchatPaymentCoordinator
+import com.cashu.me.nearby.BitchatPermissions
 import com.cashu.me.format.PriceService
 import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.WalletManager

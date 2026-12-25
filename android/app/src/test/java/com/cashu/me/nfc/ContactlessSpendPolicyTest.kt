@@ -1,4 +1,4 @@
-package com.cashu.me.Core.Services
+package com.cashu.me.nfc
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async

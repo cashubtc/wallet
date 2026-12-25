@@ -54,11 +54,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 import com.cashu.me.security.AppLockManager
-import com.cashu.me.Core.Services.ContactlessSpendPolicy
+import com.cashu.me.nfc.ContactlessSpendPolicy
 import com.cashu.me.ui.security.findFragmentActivity
-import com.cashu.me.Core.Services.NFCPaymentInput
-import com.cashu.me.Core.Services.NFCPaymentService
-import com.cashu.me.Core.Services.NFCReaderDelegate
+import com.cashu.me.nfc.NFCPaymentInput
+import com.cashu.me.nfc.NFCPaymentService
+import com.cashu.me.nfc.NFCReaderDelegate
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.format.CurrencyAmount
 import com.cashu.me.format.CurrencyRegistry

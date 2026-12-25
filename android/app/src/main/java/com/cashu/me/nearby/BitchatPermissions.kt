@@ -1,4 +1,4 @@
-package com.cashu.me.Core.Bitchat
+package com.cashu.me.nearby
 
 import android.Manifest
 import android.bluetooth.BluetoothManager

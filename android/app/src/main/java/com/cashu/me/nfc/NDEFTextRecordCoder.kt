@@ -1,4 +1,4 @@
-package com.cashu.me.Core.Services
+package com.cashu.me.nfc
 
 import android.nfc.NdefRecord
 import java.nio.charset.Charset

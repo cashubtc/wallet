@@ -2,14 +2,14 @@ package com.cashu.me.wallet
 
 import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.requests.CashuRequestStore
-import com.cashu.me.Core.NfcReceive.isLocalTestMintUrl
-import com.cashu.me.Core.NfcReceive.normalizeNfcMint
-import com.cashu.me.Core.NfcReceive.validateForeignMintUrl
+import com.cashu.me.nfc.isLocalTestMintUrl
+import com.cashu.me.nfc.normalizeNfcMint
+import com.cashu.me.nfc.validateForeignMintUrl
 import com.cashu.me.settings.P2PKKeyStore
 import com.cashu.me.cdk.EcashGateway
 import com.cashu.me.cdk.ForeignNfcSettlement
 import com.cashu.me.cdk.NfcReceiveReceipt
-import com.cashu.me.Core.Services.ContactlessSendCallbacks
+import com.cashu.me.nfc.ContactlessSendCallbacks
 import com.cashu.me.settings.normalizeP2PKPublicKeyForSend
 import com.cashu.me.storage.WalletStore
 import com.cashu.me.model.PendingReceiveToken

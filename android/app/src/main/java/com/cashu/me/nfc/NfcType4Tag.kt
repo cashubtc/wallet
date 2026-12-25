@@ -1,4 +1,4 @@
-package com.cashu.me.Core.NfcReceive
+package com.cashu.me.nfc
 
 internal sealed interface NfcType4Event {
     data object Connected : NfcType4Event

@@ -1,16 +1,16 @@
-package com.cashu.me.Core.Bitchat
+package com.cashu.me.nearby
 
 import android.content.Context
 import com.cashu.me.requests.CashuRequestStore
-import com.cashu.me.Core.NfcReceive.NfcSettlementRoute
-import com.cashu.me.Core.NfcReceive.normalizeNfcMint
-import com.cashu.me.Core.NfcReceive.shouldOfferNfcReceive
-import com.cashu.me.Core.NfcReceive.validateNfcReceiveTerms
+import com.cashu.me.nfc.NfcSettlementRoute
+import com.cashu.me.nfc.normalizeNfcMint
+import com.cashu.me.nfc.shouldOfferNfcReceive
+import com.cashu.me.nfc.validateNfcReceiveTerms
 import com.cashu.me.requests.PaymentRequestBuilder
 import com.cashu.me.storage.SecureStorage
 import com.cashu.me.storage.StorageKeys
-import com.cashu.me.Core.Services.ContactlessReclaimOutcome
-import com.cashu.me.Core.Services.ContactlessSendCallbacks
+import com.cashu.me.nfc.ContactlessReclaimOutcome
+import com.cashu.me.nfc.ContactlessSendCallbacks
 import com.cashu.me.requests.TokenParser
 import com.cashu.me.wallet.userFacingWalletMessage
 import com.cashu.me.wallet.WalletManager
@@ -47,7 +47,6 @@ import org.cashudevkit.Token as CdkToken
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
-import com.cashu.me.ui.bitchat.BitchatCopy
 
 internal fun CashuRequest.shouldOfferBitchatReceive(): Boolean = shouldOfferNfcReceive()
 

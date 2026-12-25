@@ -39,12 +39,13 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.cashu.me.Core.Bitchat.BitchatBleAvailability
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
-import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
 import com.cashu.me.model.CashuRequest
+import com.cashu.me.nearby.BitchatBleAvailability
+import com.cashu.me.nearby.BitchatCopy
+import com.cashu.me.nearby.BitchatPaymentCoordinator
+import com.cashu.me.nearby.BitchatPermissions
 import com.cashu.me.ui.components.KeyboardBottomSheet
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen

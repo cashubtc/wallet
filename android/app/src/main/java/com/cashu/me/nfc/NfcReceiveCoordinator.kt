@@ -1,4 +1,4 @@
-package com.cashu.me.Core.NfcReceive
+package com.cashu.me.nfc
 
 import com.cashu.me.cdk.toDomainUnit
 import com.cashu.me.requests.TokenParser

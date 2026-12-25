@@ -1,6 +1,6 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.Services.ContactlessSendCallbacks
+import com.cashu.me.nfc.ContactlessSendCallbacks
 import com.cashu.me.test.fixtures.FakeWalletGateway
 import com.cashu.me.wallet.WalletManagerHarness.Companion.MintUrl
 import com.cashu.me.wallet.WalletManagerHarness.Companion.withWallet

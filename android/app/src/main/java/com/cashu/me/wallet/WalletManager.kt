@@ -1,6 +1,5 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.Services.ContactlessSendCallbacks
 import com.cashu.me.cdk.CdkWalletGateway
 import com.cashu.me.cdk.ForeignNfcSettlement
 import com.cashu.me.cdk.NfcReceiveReceipt
@@ -21,6 +20,7 @@ import com.cashu.me.model.ReceiveTokenPreview
 import com.cashu.me.model.RestoreMintResult
 import com.cashu.me.model.SendTokenResult
 import com.cashu.me.model.WalletTransaction
+import com.cashu.me.nfc.ContactlessSendCallbacks
 import com.cashu.me.nostr.NPCQuote
 import com.cashu.me.nostr.NPCQuoteClaimHandler
 import com.cashu.me.nostr.NPCService

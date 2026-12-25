@@ -33,18 +33,18 @@ class ScrollEdgeFadeGuardTest {
         assertEquals(ALLOWED, fadeCallsByFile())
     }
 
-    private val uiRoot: File =
-        sequenceOf(File("src/main/java/com/cashu/me/ui"), File("app/src/main/java/com/cashu/me/ui"))
+    private val sourceRoot: File =
+        sequenceOf(File("src/main/java/com/cashu/me"), File("app/src/main/java/com/cashu/me"))
             .firstOrNull { it.isDirectory }
-            ?: error("cannot locate the ui source root")
+            ?: error("cannot locate the source root")
 
-    /** How many fade calls each file makes, comments removed, by path under `ui/`. */
+    /** How many fade calls each file makes, comments removed, by path under `com/cashu/me/`. */
     private fun fadeCallsByFile(): Map<String, Int> =
-        uiRoot.walkTopDown()
+        sourceRoot.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .map { file ->
                 val code = file.readText().replace(BLOCK_COMMENT, "").replace(LINE_COMMENT, "")
-                file.relativeTo(uiRoot).invariantSeparatorsPath to FADE_CALL.findAll(code).count()
+                file.relativeTo(sourceRoot).invariantSeparatorsPath to FADE_CALL.findAll(code).count()
             }
             .filter { (_, count) -> count > 0 }
             .toMap()
@@ -52,8 +52,8 @@ class ScrollEdgeFadeGuardTest {
     private companion object {
         /** The fades that predate the rule (DESIGN-ANDROID.md, the charter). */
         val ALLOWED = mapOf(
-            "home/HomeScreen.kt" to 1,
-            "restore/RestoreWalletFlow.kt" to 3,
+            "ui/home/HomeScreen.kt" to 1,
+            "ui/restore/RestoreWalletFlow.kt" to 3,
         )
 
         // A call, not the `fun Modifier.scrollEdgeFade(` declaration.

@@ -45,9 +45,9 @@ import com.cashu.me.format.AmountFormatter
 import com.cashu.me.requests.CashuRequestStore
 import com.cashu.me.requests.CashuRequestNostrReadiness
 import com.cashu.me.nostr.NostrService
-import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
-import com.cashu.me.Core.NfcReceive.NfcReceivePhase
-import com.cashu.me.Core.NfcReceive.shouldOfferNfcReceive
+import com.cashu.me.nfc.NfcReceiveCoordinator
+import com.cashu.me.nfc.NfcReceivePhase
+import com.cashu.me.nfc.shouldOfferNfcReceive
 import com.cashu.me.requests.PaymentRequestBuilder
 import kotlinx.coroutines.flow.collect
 import com.cashu.me.wallet.ReceiveConfirmationOwner
@@ -81,9 +81,9 @@ import com.cashu.me.ui.receive.nfc.TapReceiveLook
 import com.cashu.me.ui.receive.nfc.openNfcSettings
 import com.cashu.me.ui.receive.nfc.rememberTapReceiveLook
 import com.cashu.me.ui.receive.nfc.NfcReceiveOverlay
-import com.cashu.me.Core.Bitchat.BitchatBleAvailability
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
-import com.cashu.me.Core.Bitchat.shouldOfferBitchatReceive
+import com.cashu.me.nearby.BitchatBleAvailability
+import com.cashu.me.nearby.BitchatPaymentCoordinator
+import com.cashu.me.nearby.shouldOfferBitchatReceive
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.ui.bitchat.BitchatReceiveLifecycle
 import com.cashu.me.ui.bitchat.rememberNearbyReceiveActions

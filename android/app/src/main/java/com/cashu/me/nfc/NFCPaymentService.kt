@@ -1,4 +1,4 @@
-package com.cashu.me.Core.Services
+package com.cashu.me.nfc
 
 import com.cashu.me.format.AmountFormatter
 import com.cashu.me.requests.PaymentRequestDecoder

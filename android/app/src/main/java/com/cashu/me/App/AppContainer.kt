@@ -15,8 +15,8 @@ import com.cashu.me.nostr.NostrMintBackupService
 import com.cashu.me.nostr.NostrService
 import com.cashu.me.nostr.NwcManager
 import com.cashu.me.settings.P2PKKeyStore
-import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
+import com.cashu.me.nfc.NfcReceiveCoordinator
+import com.cashu.me.nearby.BitchatPaymentCoordinator
 import com.cashu.me.storage.WalletDatabasePathManager
 import com.cashu.me.format.PriceService
 import com.cashu.me.settings.PrimaryP2PKKey

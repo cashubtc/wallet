@@ -1,6 +1,6 @@
 package com.cashu.me.liveintegration
 
-import com.cashu.me.Core.Services.ContactlessSendCallbacks
+import com.cashu.me.nfc.ContactlessSendCallbacks
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
