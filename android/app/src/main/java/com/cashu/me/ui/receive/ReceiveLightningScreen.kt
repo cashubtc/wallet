@@ -1,5 +1,7 @@
 package com.cashu.me.ui.receive
 
+import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Models.MintUrlIdentity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.cashu.me.ui.components.rememberAmountEntry
 import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.statusSwap
@@ -87,7 +90,6 @@ import com.cashu.me.Core.normalizedOfferDescription
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.CashuRequestStore
-import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.OnchainExplorer
 import com.cashu.me.Core.OnchainPaymentObservation
@@ -288,7 +290,6 @@ fun ReceiveLightningScreen(
     val copyAction = rememberCopyAction()
 
     var face: ReceiveLnFace by remember { mutableStateOf(initialQuote?.let { ReceiveLnFace.Display(it) } ?: ReceiveLnFace.Input) }
-    var amount by remember { mutableStateOf("") }
     var method by remember { mutableStateOf(initialQuote?.paymentMethod ?: PaymentMethodKind.Bolt11) }
     var creating by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -368,20 +369,8 @@ fun ReceiveLightningScreen(
     } else {
         activeMint?.resolvedMintUnit(selectedReceiveUnit) ?: "sat"
     }
-    val currency = CurrencyRegistry.currencyForMintUnit(effectiveUnit)
-    val isSatUnit = effectiveUnit.equals("sat", ignoreCase = true)
-    // Fiat only while the Currency setting is on, like Send: with it off the
-    // keypad stays in sats and no fiat line shows, whatever price is cached.
-    val entryFiatPrice = priceState.btcPrice.takeIf { settings.showFiatBalance && it > 0 }
-    val amountEntryContext = ReceiveAmountEntry.context(
-        quoteUnit = effectiveUnit,
-        mintUnitDecimals = currency.decimals,
-        preferredPrimary = settings.amountDisplayPrimary,
-        btcPrice = entryFiatPrice ?: 0.0,
-        fiatCurrencyCode = priceState.currencyCode,
-    )
-    var previousAmountEntryContext by remember { mutableStateOf(amountEntryContext) }
-    val amountValidation = ReceiveAmountEntry.validation(amount, amountEntryContext)
+    val amountDisplay = AmountDisplayContext.of(settings, priceState)
+    var amount by rememberAmountEntry(effectiveUnit, amountDisplay)
     val showsUnitSelector = activeMint?.supportsMultipleMintUnits == true &&
         method != PaymentMethodKind.Onchain
 
@@ -430,12 +419,10 @@ fun ReceiveLightningScreen(
         forceNew: Boolean = false,
         amountOverride: Long? = null,
     ) {
-        val explicit = amountOverride?.takeIf { it > 0L }
-            ?: ReceiveAmountEntry.quoteAmount(
-                raw = amount,
-                context = amountEntryContext,
-                amountless = false,
-            )
+        // One read of the entry, so the amount and its unit always match.
+        val typed = amount
+        val override = amountOverride?.takeIf { it > 0L }
+        val explicit = override ?: typed.baseUnits.takeIf { it > 0L }
         if (!amountless && requestMethod.requiresMintAmount && explicit == null) {
             errorText = "Enter an amount."
             return
@@ -448,10 +435,10 @@ fun ReceiveLightningScreen(
         // else uses the typed base units.
         val requestAmount = if (amountless) null else explicit
         errorText = null
-        val requestUnit = if (requestMethod == PaymentMethodKind.Onchain) {
-            "sat"
-        } else {
-            amountEntryContext.quoteUnit
+        val requestUnit = when {
+            requestMethod == PaymentMethodKind.Onchain -> "sat"
+            requestAmount == null || override != null -> effectiveUnit
+            else -> typed.unit
         }
         // Offers are immutable: reuse only matches an offer carrying
         // this exact description, so a changed description mints fresh.
@@ -521,7 +508,7 @@ fun ReceiveLightningScreen(
 
     fun createNewReusableInvoice() {
         method = PaymentMethodKind.Bolt12
-        amount = ""
+        amount = amount.withRaw("")
         errorText = null
         createMintRequest(
             requestMethod = PaymentMethodKind.Bolt12,
@@ -557,7 +544,7 @@ fun ReceiveLightningScreen(
         method = PaymentMethodKind.Bolt12
         errorText = null
         if (nextAmount == null || nextAmount <= 0L) {
-            amount = ""
+            amount = amount.withRaw("")
             createMintRequest(
                 requestMethod = PaymentMethodKind.Bolt12,
                 amountless = true,
@@ -565,15 +552,7 @@ fun ReceiveLightningScreen(
             )
         } else {
             val quoteUnit = (face as? ReceiveLnFace.Display)?.quote?.unit ?: effectiveUnit
-            val decimals = CurrencyRegistry.currencyForMintUnit(quoteUnit).decimals
-            val nextContext = ReceiveAmountEntry.context(
-                quoteUnit = quoteUnit,
-                mintUnitDecimals = decimals,
-                preferredPrimary = settings.amountDisplayPrimary,
-                btcPrice = entryFiatPrice ?: 0.0,
-                fiatCurrencyCode = priceState.currencyCode,
-            )
-            amount = ReceiveAmountEntry.rawForBaseUnits(nextAmount, nextContext)
+            amount = AmountEntry(unit = quoteUnit, display = amountDisplay).filled(nextAmount)
             createMintRequest(
                 requestMethod = PaymentMethodKind.Bolt12,
                 amountless = false,
@@ -598,13 +577,10 @@ fun ReceiveLightningScreen(
             currentQuote.paymentMethod == PaymentMethodKind.Bolt12 &&
             !currentQuote.isAmountless
         ) {
-            // Preserve the displayed fixed amount via the same keypad/quote
-            // conversion as the Amount pencil. `UnitAmountEntry.entryString`
-            // would rebuild a mint-unit string and, on a sat quote with fiat
-            // primary, parse it as fiat — reminting the wrong amount.
+            // Preserve the displayed fixed amount, the same way as the Amount pencil.
             setReusableOfferAmount(currentQuote.amount)
         } else {
-            amount = ""
+            amount = amount.withRaw("")
             createMintRequest(
                 requestMethod = PaymentMethodKind.Bolt12,
                 amountless = true,
@@ -619,7 +595,7 @@ fun ReceiveLightningScreen(
      */
     fun applyMethodOption(kind: PaymentMethodKind) {
         method = kind
-        amount = ""
+        amount = amount.withRaw("")
         errorText = null
         if (!kind.requiresMintAmount) {
             createMintRequest(requestMethod = kind, amountless = true)
@@ -635,17 +611,6 @@ fun ReceiveLightningScreen(
             // path, not a keypad that can't create without an amount.
             applyMethodOption(fallback)
         }
-    }
-
-    // Preserve the represented sat amount if a cached price becomes available
-    // or the persisted primary setting changes while this screen is open.
-    LaunchedEffect(amountEntryContext) {
-        amount = ReceiveAmountEntry.convert(
-            raw = amount,
-            from = previousAmountEntryContext,
-            to = amountEntryContext,
-        )
-        previousAmountEntryContext = amountEntryContext
     }
 
 // Dismissal contract: system back = swipe = abandon to the wallet — the
@@ -909,7 +874,7 @@ fun ReceiveLightningScreen(
                                 npcState.isEnabled && npcState.isInitialized && npcState.lightningAddress.isNotBlank()
                             },
                             amount = amount,
-                            onAmountChange = { amount = it; errorText = null },
+                            onAmountChange = { amount = amount.withRaw(it); errorText = null },
                             selectedMethod = method,
                             creating = creating,
                             mint = activeMint,
@@ -920,25 +885,14 @@ fun ReceiveLightningScreen(
                             // row drops its chevron and stops opening a picker.
                             onPickMint = { mintPickerOpen = true }
                                 .takeIf { walletState.mints.size > 1 },
-                            isSatUnit = isSatUnit,
-                            unit = effectiveUnit,
-                            amountSats = ReceiveAmountEntry.amountBaseUnits(amount, amountEntryContext),
-                            entryPrimary = amountEntryContext.bitcoin.primary,
                             onFlipEntryPrimary = { next ->
                                 settingsManager.setAmountDisplayPrimary(next.rawValue)
                             },
-                            btcPrice = entryFiatPrice,
-                            fiatCurrencyCode = priceState.currencyCode,
-                            useBitcoinSymbol = settings.useBitcoinSymbol,
-                            formatter = formatter,
-                            decimals = amountEntryContext.entryDecimals,
-                            amountValid = amountValidation == ReceiveAmountValidation.Valid,
                             errorText = errorText,
                             onCreate = {
                                 createMintRequest(
                                     requestMethod = method,
-                                    amountless = !method.requiresMintAmount &&
-                                        amountValidation == ReceiveAmountValidation.Empty,
+                                    amountless = !method.requiresMintAmount && amount.isZero,
                                 )
                             },
                         )
@@ -1065,29 +1019,13 @@ fun ReceiveLightningScreen(
                         }
                     }
                     val amountLabel = liveQuote.amount?.let {
-                        if (liveQuote.unit.equals("sat", ignoreCase = true)) {
-                            formatter.formatWalletSats(it, settings.useBitcoinSymbol)
-                        } else {
-                            CurrencyAmount(
-                                it,
-                                CurrencyRegistry.currencyForMintUnit(liveQuote.unit),
-                            ).formatted()
-                        }
+                        formatter.mintUnitText(it, liveQuote.unit, settings.useBitcoinSymbol)
                     }
                     // Green/received state is based on issued ecash, never on
                     // a Lightning payment that is still waiting to be minted.
                     val receivedAmountLabel = liveQuote.amountIssued
                         .takeIf { it > 0 }
-                        ?.let { issued ->
-                            if (liveQuote.unit.equals("sat", ignoreCase = true)) {
-                                formatter.formatWalletSats(issued, settings.useBitcoinSymbol)
-                            } else {
-                                CurrencyAmount(
-                                    issued,
-                                    CurrencyRegistry.currencyForMintUnit(liveQuote.unit),
-                                ).formatted()
-                            }
-                        }
+                        ?.let { formatter.mintUnitText(it, liveQuote.unit, settings.useBitcoinSymbol) }
 
                     // Runs on WalletManager's app-lifetime scope so dismissing
                     // the sheet cannot cancel a paid quote midway through
@@ -1134,13 +1072,7 @@ fun ReceiveLightningScreen(
                                     face = ReceiveLnFace.Display(settledQuote)
                                     successInfo = ReceiveSuccessInfo(
                                         amountLabel = receivedAmount?.let {
-                                            if (settledQuote.unit.equals("sat", ignoreCase = true)) {
-                                                formatter.formatWalletSats(it, settings.useBitcoinSymbol)
-                                            } else {
-                                                CurrencyAmount(
-                                                    it, CurrencyRegistry.currencyForMintUnit(settledQuote.unit),
-                                                ).formatted()
-                                            }
+                                            formatter.mintUnitText(it, settledQuote.unit, settings.useBitcoinSymbol)
                                         },
                                         mintName = walletState.mints.firstOrNull {
                                             it.url == settledQuote.mintUrl
@@ -1268,17 +1200,10 @@ fun ReceiveLightningScreen(
                         descriptionLabel = quoteIntent?.displayDescription
                             ?: liveQuote.description,
                         errorText = errorText,
-                        amountPrimary = AmountDisplayPrimary.fromRaw(settings.amountDisplayPrimary),
+                        display = amountDisplay,
                         onFlipAmountPrimary = {
                             settingsManager.setAmountDisplayPrimary(it.rawValue)
                         },
-                        fiatPrice = if (settings.showFiatBalance) {
-                            priceState.btcPrice.takeIf { it > 0 }
-                        } else {
-                            null
-                        },
-                        fiatCurrencyCode = settings.bitcoinPriceCurrency,
-                        useBitcoinSymbol = settings.useBitcoinSymbol,
                         depositStatus = depositStatus,
                         requiredConfirmations = walletState.mints
                             .firstOrNull { m -> liveQuote.mintUrl?.let { MintUrlIdentity.normalized(it) } == MintUrlIdentity.normalized(m.url) }
@@ -1352,7 +1277,7 @@ fun ReceiveLightningScreen(
             // itself through onDismiss.
             onSelect = { mint ->
                 mint?.let { pickedMintUrl = it.url }
-                amount = ""
+                amount = amount.withRaw("")
                 errorText = null
             },
             onDismiss = { mintPickerOpen = false },
@@ -1365,7 +1290,7 @@ fun ReceiveLightningScreen(
             selectedUnit = effectiveUnit,
             onSelect = {
                 selectedReceiveUnit = it
-                amount = ""
+                amount = amount.withRaw("")
                 errorText = null
             },
             onDismiss = { unitPickerOpen = false },
@@ -1386,25 +1311,10 @@ fun ReceiveLightningScreen(
 
     val displayQuote = (face as? ReceiveLnFace.Display)?.quote
     if (reusableAmountPickerOpen && displayQuote?.paymentMethod == PaymentMethodKind.Bolt12) {
-        val quoteUnit = displayQuote.unit
-        val isSat = quoteUnit.equals("sat", ignoreCase = true)
-        val quoteCurrency = CurrencyRegistry.currencyForMintUnit(quoteUnit)
-        val editEntryContext = ReceiveAmountEntry.context(
-            quoteUnit = quoteUnit,
-            mintUnitDecimals = quoteCurrency.decimals,
-            preferredPrimary = settings.amountDisplayPrimary,
-            btcPrice = entryFiatPrice ?: 0.0,
-            fiatCurrencyCode = priceState.currencyCode,
-        )
         ReusableAmountEditSheet(
             initialAmount = displayQuote.amount.takeUnless { displayQuote.isAmountless },
-            isSat = isSat,
-            unit = quoteUnit,
-            entryContext = editEntryContext,
-            fiatCurrencyCode = priceState.currencyCode,
-            btcPrice = entryFiatPrice,
-            useBitcoinSymbol = settings.useBitcoinSymbol,
-            formatter = formatter,
+            unit = displayQuote.unit,
+            display = amountDisplay,
             onFlipEntryPrimary = { next ->
                 settingsManager.setAmountDisplayPrimary(next.rawValue)
             },
@@ -1466,24 +1376,14 @@ private fun CreatingOverlay(method: PaymentMethodKind) {
  */
 @Composable
 internal fun InputFace(
-    amount: String,
+    amount: AmountEntry,
     onAmountChange: (String) -> Unit,
     selectedMethod: PaymentMethodKind,
     creating: Boolean,
     mint: MintInfo?,
     mintBalanceText: String?,
     onPickMint: (() -> Unit)?,
-    isSatUnit: Boolean,
-    unit: String,
-    amountSats: Long,
-    entryPrimary: AmountDisplayPrimary,
     onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit,
-    btcPrice: Double?,
-    fiatCurrencyCode: String,
-    useBitcoinSymbol: Boolean,
-    formatter: AmountFormatter,
-    decimals: Int,
-    amountValid: Boolean,
     errorText: String?,
     onCreate: () -> Unit,
     onShowLightningAddress: (() -> Unit)? = null,
@@ -1528,26 +1428,11 @@ internal fun InputFace(
         // Sat mint unit: iOS CurrencyAmountDisplay entry mode — preferred unit
         // leads, mint-unit (sats) stays visible/flipable. Non-sat mint units
         // stay native with no BTC-price conversion.
-        if (isSatUnit) {
-            AmountFlipDisplay(
-                amountSats = amountSats,
-                primary = entryPrimary,
-                onFlip = onFlipEntryPrimary,
-                btcPrice = btcPrice,
-                currencyCode = fiatCurrencyCode,
-                useBitcoinSymbol = useBitcoinSymbol,
-                entryRaw = amount,
-                primaryAccessibilityPrefix = "Request amount",
-            )
-        } else {
-            AmountEntryHero(
-                entryRaw = amount,
-                isSat = false,
-                unit = unit,
-                useBitcoinSymbol = useBitcoinSymbol,
-                formatter = formatter,
-            )
-        }
+        AmountEntryHero(
+            entry = amount,
+            onFlip = onFlipEntryPrimary,
+            accessibilityPrefix = "Request amount",
+        )
         if (errorText != null) {
             Spacer(Modifier.height(CashuTheme.spacing.default))
             InlineNotice(text = errorText, severity = NoticeSeverity.Error)
@@ -1569,12 +1454,12 @@ internal fun InputFace(
             Spacer(Modifier.height(CashuTheme.spacing.snug))
         }
         NumberPadFooter(
-            amount = amount,
+            amount = amount.raw,
             onAmountChange = onAmountChange,
-            decimals = decimals,
+            decimals = amount.decimals,
             buttonText = if (creating) "Creating…" else selectedMethod.createActionTitle,
             onButtonClick = onCreate,
-            buttonEnabled = !creating && (!selectedMethod.requiresMintAmount || amountValid),
+            buttonEnabled = !creating && (!selectedMethod.requiresMintAmount || !amount.isZero),
             buttonLoading = creating,
         )
     }
@@ -1604,11 +1489,8 @@ private fun DisplayFace(
     mintName: String?,
     descriptionLabel: String?,
     errorText: String?,
-    amountPrimary: AmountDisplayPrimary,
+    display: AmountDisplayContext,
     onFlipAmountPrimary: (AmountDisplayPrimary) -> Unit,
-    fiatPrice: Double?,
-    fiatCurrencyCode: String,
-    useBitcoinSymbol: Boolean,
     depositStatus: OnchainDepositStatus?,
     requiredConfirmations: Int?,
     showsPayment: Boolean,
@@ -1656,7 +1538,7 @@ private fun DisplayFace(
                     label = "onchain-hero",
                 ) { payment ->
                     if (payment && depositStatus != null) {
-                        val spoken = onchainDepositSpoken(depositStatus, requiredConfirmations, useBitcoinSymbol)
+                        val spoken = onchainDepositSpoken(depositStatus, requiredConfirmations, display)
                         Box(
                             modifier = Modifier
                                 .size(qrSize + CashuTheme.spacing.comfortable * 2)
@@ -1671,7 +1553,7 @@ private fun DisplayFace(
                                 status = depositStatus,
                                 requiredConfirmations = requiredConfirmations,
                                 amountLabel = depositStatus.seenAmount?.let {
-                                    depositAmountFormatter.satsParts(it, useBitcoinSymbol).joined
+                                    depositAmountFormatter.satsParts(it, display.useBitcoinSymbol).joined
                                 },
                             )
                         }
@@ -1698,11 +1580,8 @@ private fun DisplayFace(
                     amountLabel = amountLabel,
                     unit = quote.unit,
                     paymentMethod = quote.paymentMethod,
-                    primary = amountPrimary,
+                    display = display,
                     onFlipPrimary = onFlipAmountPrimary,
-                    btcPrice = fiatPrice,
-                    currencyCode = fiatCurrencyCode,
-                    useBitcoinSymbol = useBitcoinSymbol,
                 )
             }
             // On-chain keeps nothing above its rows: progress lives with the
@@ -1747,7 +1626,7 @@ private fun DisplayFace(
                     if (depositStatus == OnchainDepositStatus.Expired) {
                         OnchainDepositStatusRow(
                             status = depositStatus,
-                            useBitcoinSymbol = useBitcoinSymbol,
+                            display = display,
                             onRetry = onRetryPendingMint,
                         )
                     }
@@ -1855,23 +1734,17 @@ internal fun GeneratedInvoiceAmount(
     amountLabel: String,
     unit: String,
     paymentMethod: PaymentMethodKind,
-    primary: AmountDisplayPrimary,
+    display: AmountDisplayContext,
     onFlipPrimary: (AmountDisplayPrimary) -> Unit,
-    btcPrice: Double?,
-    currencyCode: String,
-    useBitcoinSymbol: Boolean,
 ) {
     val supportsPreferredUnit = amount > 0L &&
-        unit.equals("sat", ignoreCase = true) &&
+        CurrencyRegistry.isSatoshiUnit(unit) &&
         (paymentMethod == PaymentMethodKind.Bolt11 || paymentMethod == PaymentMethodKind.Bolt12)
     if (supportsPreferredUnit) {
         AmountFlipDisplay(
-            amountSats = amount,
-            primary = primary,
+            amount = amount,
+            display = display,
             onFlip = onFlipPrimary,
-            btcPrice = btcPrice,
-            currencyCode = currencyCode,
-            useBitcoinSymbol = useBitcoinSymbol,
             primaryTextStyle = CashuTheme.type.amountCompact,
             primaryAccessibilityPrefix = when (paymentMethod) {
                 PaymentMethodKind.Bolt11 -> "Invoice amount"
@@ -2000,13 +1873,13 @@ private fun MintQuoteSettlementStatus(
 @Composable
 internal fun OnchainDepositStatusRow(
     status: OnchainDepositStatus,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     // Offered only once retries need attention: the row gains a trailing
     // retry glyph and becomes the button, like the Address row's copy glyph.
     onRetry: (() -> Unit)? = null,
 ) {
     val formatter = remember { AmountFormatter() }
-    val value = status.sheetValue { formatter.satsParts(it, useBitcoinSymbol) }
+    val value = status.sheetValue { formatter.satsParts(it, display.useBitcoinSymbol) }
     val retry = onRetry.takeIf { status.needsAttention }
     val stacked = LocalDensity.current.fontScale > 1.3f
     val rowStyle = MaterialTheme.typography.bodyMedium
@@ -2107,25 +1980,15 @@ private const val AddDescriptionAction = "Add a description"
 @Composable
 private fun ReusableAmountEditSheet(
     initialAmount: Long?,
-    isSat: Boolean,
     unit: String,
-    entryContext: ReceiveAmountEntryContext,
-    fiatCurrencyCode: String,
-    btcPrice: Double?,
-    useBitcoinSymbol: Boolean,
-    formatter: AmountFormatter,
+    display: AmountDisplayContext,
     onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit,
     onDone: (Long?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var amount by remember {
-        mutableStateOf(ReceiveAmountEntry.rawForBaseUnits(initialAmount ?: 0, entryContext))
-    }
-    var previousEntryContext by remember { mutableStateOf(entryContext) }
-    LaunchedEffect(entryContext) {
-        amount = ReceiveAmountEntry.convert(amount, previousEntryContext, entryContext)
-        previousEntryContext = entryContext
+    var amount by rememberAmountEntry(unit, display) {
+        AmountEntry(unit = unit, display = display).filled(initialAmount ?: 0L)
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2146,37 +2009,19 @@ private fun ReusableAmountEditSheet(
                 onNavigationClick = onDismiss,
             )
             Spacer(Modifier.weight(1f))
-            if (isSat) {
-                AmountFlipDisplay(
-                    amountSats = ReceiveAmountEntry.amountBaseUnits(amount, entryContext),
-                    primary = entryContext.bitcoin.primary,
-                    onFlip = onFlipEntryPrimary,
-                    btcPrice = btcPrice,
-                    currencyCode = fiatCurrencyCode,
-                    useBitcoinSymbol = useBitcoinSymbol,
-                    entryRaw = amount,
-                    primaryAccessibilityPrefix = "Offer amount",
-                )
-            } else {
-                AmountEntryHero(
-                    entryRaw = amount,
-                    isSat = false,
-                    unit = unit,
-                    useBitcoinSymbol = useBitcoinSymbol,
-                    formatter = formatter,
-                )
-            }
+            AmountEntryHero(
+                entry = amount,
+                onFlip = onFlipEntryPrimary,
+                accessibilityPrefix = "Offer amount",
+            )
             Spacer(Modifier.weight(1f))
             NumberPadFooter(
-                amount = amount,
-                onAmountChange = { amount = it },
-                decimals = entryContext.entryDecimals,
+                amount = amount.raw,
+                onAmountChange = { amount = amount.withRaw(it) },
+                decimals = amount.decimals,
                 buttonText = "Done",
                 onButtonClick = {
-                    onDone(
-                        ReceiveAmountEntry.amountBaseUnits(amount, entryContext)
-                            .takeIf { it > 0L },
-                    )
+                    onDone(amount.baseUnits.takeIf { it > 0L })
                 },
             )
         }

@@ -36,6 +36,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.Core.AmountEntry
+import com.cashu.me.ui.components.rememberAmountEntry
 import com.cashu.me.ui.theme.statusSwap
 import java.net.URI
 import com.cashu.me.Core.AmountFormatter
@@ -48,10 +51,7 @@ import com.cashu.me.Core.NfcReceive.shouldOfferNfcReceive
 import com.cashu.me.Core.PaymentRequestBuilder
 import com.cashu.me.Core.ReceiveConfirmationOwner
 import com.cashu.me.Core.mintDisplayName
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.UnitAmountEntry
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.CashuRequest
@@ -334,11 +334,8 @@ fun CashuRequestDetailScreen(
             // The face being left keeps no live controls while it fades.
             Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
                 if (request != null && shownPayment != null) {
-                    val isSatRequest = request.unit.equals("sat", ignoreCase = true)
-                    val requestCurrency = CurrencyRegistry.currencyForMintUnit(request.unit)
                     val amountLabel = shownPayment.amount.takeIf { it > 0L }?.let {
-                        if (isSatRequest) formatter.formatWalletSats(it, settings.useBitcoinSymbol)
-                        else CurrencyAmount(it, requestCurrency).formatted()
+                        formatter.mintUnitText(it, request.unit, settings.useBitcoinSymbol)
                     }
                     val mintName = receiptMintName(
                         payment = shownPayment,
@@ -386,13 +383,8 @@ fun CashuRequestDetailScreen(
                         }
 
                         // Request amounts render in the request's own unit.
-                        val isSatRequest = request.unit.equals("sat", ignoreCase = true)
-                        val requestCurrency = CurrencyRegistry.currencyForMintUnit(request.unit)
-                        fun formatRequestAmount(amount: Long): String = if (isSatRequest) {
-                            formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
-                        } else {
-                            CurrencyAmount(amount, requestCurrency).formatted()
-                        }
+                        fun formatRequestAmount(amount: Long): String =
+                            formatter.mintUnitText(amount, request.unit, settings.useBitcoinSymbol)
                         val activeMintUrl = request.mints.firstOrNull()
                         val requestMint = activeMintUrl?.let { url -> walletState.mints.firstOrNull { it.url == url } }
                         val requestEditable = request.isEcashRequest && !transferActive
@@ -462,15 +454,11 @@ fun CashuRequestDetailScreen(
                     }
 
                     if (amountPickerOpen && request?.isEcashRequest == true) {
-                        val isSatRequest = request.unit.equals("sat", ignoreCase = true)
-                        val requestCurrency = CurrencyRegistry.currencyForMintUnit(request.unit)
                         CashuRequestAmountEditSheet(
                             initialAmount = request.amount,
-                            isSat = isSatRequest,
                             unit = request.unit,
-                            decimals = requestCurrency.decimals,
-                            useBitcoinSymbol = settings.useBitcoinSymbol,
-                            formatter = formatter,
+                            // No price: a request's amount is typed in its own unit.
+                            display = AmountDisplayContext(useBitcoinSymbol = settings.useBitcoinSymbol),
                             onDone = { value ->
                                 regenerate(nextAmount = value)
                                 amountPickerOpen = false
@@ -501,14 +489,7 @@ fun CashuRequestDetailScreen(
                     if (keepNfcSessionMounted) {
                         val nfcSuccessAmountLabel = request?.let { currentRequest ->
                             nfcState.amount?.takeIf { it > 0L }?.let { amount ->
-                                if (currentRequest.unit.equals("sat", ignoreCase = true)) {
-                                    formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
-                                } else {
-                                    CurrencyAmount(
-                                        amount,
-                                        CurrencyRegistry.currencyForMintUnit(currentRequest.unit),
-                                    ).formatted()
-                                }
+                                formatter.mintUnitText(amount, currentRequest.unit, settings.useBitcoinSymbol)
                             }
                         }
                         val nfcSuccessMintName = nfcState.settlementMint?.let { url ->
@@ -532,14 +513,7 @@ fun CashuRequestDetailScreen(
                     if (keepBitchatSessionMounted) {
                         val bitchatSuccessAmountLabel = request?.let { currentRequest ->
                             bitchatState.amountReceived?.takeIf { it > 0L }?.let { amount ->
-                                if (currentRequest.unit.equals("sat", ignoreCase = true)) {
-                                    formatter.formatWalletSats(amount, settings.useBitcoinSymbol)
-                                } else {
-                                    CurrencyAmount(
-                                        amount,
-                                        CurrencyRegistry.currencyForMintUnit(currentRequest.unit),
-                                    ).formatted()
-                                }
+                                formatter.mintUnitText(amount, currentRequest.unit, settings.useBitcoinSymbol)
                             }
                         }
                         BitchatReceiveOverlay(
@@ -638,16 +612,15 @@ internal fun NfcReceivePhase.isNfcTransferActive(): Boolean = this in setOf(
 @Composable
 private fun CashuRequestAmountEditSheet(
     initialAmount: Long?,
-    isSat: Boolean,
     unit: String,
-    decimals: Int,
-    useBitcoinSymbol: Boolean,
-    formatter: AmountFormatter,
+    display: AmountDisplayContext,
     onDone: (Long?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var amount by remember { mutableStateOf(UnitAmountEntry.entryString(initialAmount ?: 0, decimals)) }
+    var amount by rememberAmountEntry(unit, display) {
+        AmountEntry(unit = unit, display = display).filled(initialAmount ?: 0L)
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -668,20 +641,14 @@ private fun CashuRequestAmountEditSheet(
                 onNavigationClick = onDismiss,
             )
             Spacer(Modifier.weight(1f))
-            AmountEntryHero(
-                entryRaw = amount,
-                isSat = isSat,
-                unit = unit,
-                useBitcoinSymbol = useBitcoinSymbol,
-                formatter = formatter,
-            )
+            AmountEntryHero(entry = amount)
             Spacer(Modifier.weight(1f))
             NumberPadFooter(
-                amount = amount,
-                onAmountChange = { amount = it },
-                decimals = decimals,
+                amount = amount.raw,
+                onAmountChange = { amount = amount.withRaw(it) },
+                decimals = amount.decimals,
                 buttonText = "Done",
-                onButtonClick = { onDone(UnitAmountEntry.baseUnits(amount, decimals).takeIf { it > 0 }) },
+                onButtonClick = { onDone(amount.baseUnits.takeIf { it > 0L }) },
             )
         }
     }
