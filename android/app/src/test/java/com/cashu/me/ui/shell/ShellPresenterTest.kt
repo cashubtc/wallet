@@ -3,7 +3,6 @@ package com.cashu.me.ui.shell
 import com.cashu.me.Core.Navigation.CashuRoute
 import com.cashu.me.Core.Navigation.DeepLinkResult
 import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.ui.navigation.Routes
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.send.SendEcashDraft
 import org.junit.Assert.assertEquals
@@ -360,32 +359,6 @@ class ShellPresenterTest {
 
         openLink(CashuRoute.Receive, " ")
         assertEquals("A link without a token opens the paste sheet", WalletFlow.ReceiveEcash, presenter.flow)
-        dismissFlow()
-
-        openLink(CashuRoute.Contactless)
-        assertEquals(WalletFlow.Contactless, presenter.flow)
-        dismissFlow()
-
-        openLink(CashuRoute.Scanner)
-        assertEquals(ScannerTarget.Auto, presenter.scannerTarget)
-    }
-
-    @Test
-    fun linksThatOnlyMoveTheTabsOpenAtOnceEvenPastAWaitingPayment() {
-        openFlow(WalletFlow.Send)
-        val link = DeepLinkResult(CashuRoute.Mints, "https://mint.example")
-
-        assertEquals(
-            ShellInterrupt.DeepLink(link),
-            presenter.presentNext(pendingInterrupts(Held, link), locked = true),
-        )
-
-        assertEquals(WalletFlow.Send, presenter.flow)
-        assertEquals("https://mint.example", presenter.mintPrefill)
-        openLink(CashuRoute.Main)
-        openLink(CashuRoute.History)
-        openLink(CashuRoute.Settings)
-        assertEquals(listOf(TopTab.Mints, TopTab.Home, TopTab.History, Routes.SETTINGS), navigation)
     }
 
     // endregion
@@ -429,7 +402,7 @@ class ShellPresenterTest {
 
     private fun openReceiveDetail() = presenter.openFromTabs(FlowHandoffDestination.ReceiveDetail(Token))
 
-    private fun openLink(route: CashuRoute, payload: String? = null) {
+    private fun openLink(route: CashuRoute, payload: String) {
         val link = DeepLinkResult(route, payload)
         assertEquals(
             ShellInterrupt.DeepLink(link),

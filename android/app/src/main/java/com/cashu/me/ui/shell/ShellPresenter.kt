@@ -11,7 +11,6 @@ import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.ui.navigation.Routes
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.send.SendEcashDraft
 
@@ -336,12 +335,9 @@ internal class ShellPresenter(
     // region Interrupts
 
     /**
-     * Opens the first of [pending] that may open now, and returns it so its
-     * owner can let go of it.
-     *
-     * Payment surfaces wait until the shell is idle: an unprompted one must
-     * never stack on, or replace, a story in progress. Other links only move
-     * the tabs, so they open at once.
+     * Opens the first of [pending] once the shell is idle, and returns it so
+     * its owner can let go of it. An unprompted surface must never stack on, or
+     * replace, a story in progress.
      */
     fun presentNext(pending: List<ShellInterrupt>, locked: Boolean): ShellInterrupt? {
         val isIdle = shellIsIdleForInterrupt(
@@ -351,24 +347,14 @@ internal class ShellPresenter(
             scannerVisible = scannerTarget != null,
             locked = locked,
         )
-        val next = pending.firstOrNull { isIdle || !it.opensPaymentSurface } ?: return null
+        if (!isIdle) return null
+        val next = pending.firstOrNull() ?: return null
         when (next) {
             is ShellInterrupt.HeldPayment -> openReceiveDetail(next.token)
             is ShellInterrupt.DeepLink -> openDeepLink(next.link)
         }
         return next
     }
-
-    // Scanner belongs here: its overlay renders in the activity window and
-    // would mount underneath an open sheet's dialog window.
-    private val ShellInterrupt.opensPaymentSurface: Boolean
-        get() = when (this) {
-            is ShellInterrupt.HeldPayment -> true
-            is ShellInterrupt.DeepLink -> when (link.route) {
-                CashuRoute.Receive, CashuRoute.Send, CashuRoute.Contactless, CashuRoute.Scanner -> true
-                CashuRoute.Main, CashuRoute.History, CashuRoute.Mints, CashuRoute.Settings -> false
-            }
-        }
 
     private fun openDeepLink(link: DeepLinkResult) {
         val payload = link.payload.orEmpty()
@@ -377,12 +363,6 @@ internal class ShellPresenter(
             CashuRoute.Receive ->
                 if (payload.isNotBlank()) openReceiveDetail(payload) else openFlow(WalletFlow.ReceiveEcash)
             CashuRoute.Send -> openSend(payload)
-            CashuRoute.Mints -> openMints(payload)
-            CashuRoute.Main -> openTab(TopTab.Home)
-            CashuRoute.History -> openTab(TopTab.History)
-            CashuRoute.Settings -> openRoute(Routes.SETTINGS)
-            CashuRoute.Scanner -> show(ShellPresentation.Scanner(ScannerTarget.Auto))
-            CashuRoute.Contactless -> openFlow(WalletFlow.Contactless)
         }
     }
 
