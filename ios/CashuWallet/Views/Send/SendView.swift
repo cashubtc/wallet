@@ -1227,6 +1227,10 @@ struct UnifiedSendView: View {
     /// The fee of the transfer that funded the target mint, for the receipt.
     /// Nil unless this attempt funded a mint first.
     @State private var fundingFee: CashuRequestFundingFee?
+    /// The mint the last attempt paid from, for its receipt only: balances move
+    /// with the payment, and the recommendation with them. Nil when the attempt
+    /// was still to add its mint.
+    @State private var creqPayingMint: MintInfo?
 
     // Flow control
     @State private var sendRecovery: PendingSendRecovery?
@@ -1321,9 +1325,20 @@ struct UnifiedSendView: View {
         }
     }
 
+    /// Whether the routed sheet has its X or back arrow. A failed Cashu Request
+    /// and pending ecash keep the X, since neither is sure to offer Done.
+    private var showsRoutedLeadingControl: Bool {
+        statusPhase == nil || sendRecovery != nil || (step == .failed && currentCreq != nil)
+    }
+
     /// Secondary line under an insufficient-balance notice: what's actually here.
     private var meltInsufficientDetail: String? {
-        guard let mint = currentAmountMint else { return nil }
+        // After Try Again the notice is still about the mint that fell short,
+        // even when the request can now be paid from another.
+        let shortMint = currentCreq == nil ? nil : creqPayingMint.flatMap { paying in
+            walletManager.mints.first { $0.id == paying.id }
+        }
+        guard let mint = shortMint ?? currentAmountMint else { return nil }
         return "You have \(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)) in \(mint.name)."
     }
 
@@ -1554,12 +1569,11 @@ struct UnifiedSendView: View {
                             }
                         }
                     }
-                } else if routedPresentation, statusPhase == nil || sendRecovery != nil {
+                } else if routedPresentation, showsRoutedLeadingControl {
                     // Receive-modal chrome: X abandons to the wallet; confirm
                     // reached from the amount step gets a back arrow instead.
                     // The status faces drop the leading control — Done owns
                     // dismissal there, and a swipe stays disabled mid-melt.
-                    // Pending ecash keeps the X: it has no Done of its own.
                     ToolbarItem(placement: .topBarLeading) {
                         if step == .confirm && !startedAtConfirm {
                             ConnectMintBackButton { backToAmount() }
@@ -1601,9 +1615,12 @@ struct UnifiedSendView: View {
                 repriceCreq()
             }
             .onChange(of: paymentAmountForCreq) { _, _ in repriceCreq() }
-            .onChange(of: step) { _, _ in
+            .onChange(of: step) { oldStep, newStep in
                 cancelMax()
                 maxFeedback = nil
+                // Back from a payment: the mint may have been added, or the
+                // balances moved, while the fee was held for the receipt.
+                if newStep == .confirm, oldStep != .amount { repriceCreq() }
             }
             .onChange(of: entryUnit) { oldUnit, newUnit in
                 cancelMax()
@@ -2962,7 +2979,7 @@ struct UnifiedSendView: View {
         HapticFeedback.impact(.medium)
         errorMessage = nil
         withAnimation(CashuMotion.reflow) {
-            selectedMint = mint   // the receipt names the mint that paid
+            creqPayingMint = mint
             fundingFee = nil
             step = .sending
         }
@@ -3013,9 +3030,7 @@ struct UnifiedSendView: View {
         HapticFeedback.impact(.medium)
         errorMessage = nil
         withAnimation(CashuMotion.reflow) {
-            // Balances move while the mint is funded and paid from, so the
-            // recommendation would drift. Nil when the mint is still to be added.
-            selectedMint = selectedPaymentMint
+            creqPayingMint = selectedPaymentMint
             fundingFee = .awaiting
             step = .sending
         }
@@ -3171,14 +3186,14 @@ struct UnifiedSendView: View {
 
     // creq fee
 
-    /// The mint or amount changed, so the fee did too. A payment under way or
-    /// done keeps the fee it was confirmed with, and the compact input only
-    /// hands the request on.
+    /// The mint or amount changed, so the fee did too. A payment under way,
+    /// done or failed keeps the fee it was confirmed with, and the compact
+    /// input only hands the request on.
     private func repriceCreq() {
         guard currentCreq != nil else { return }
         switch step {
-        case .amount, .confirm, .failed: recomputeFee()
-        case .input, .sending, .sent: break
+        case .amount, .confirm: recomputeFee()
+        case .input, .sending, .sent, .failed: break
         }
     }
 
@@ -3222,7 +3237,7 @@ struct UnifiedSendView: View {
         if let paidTopUp {
             return .init(label: "Mint", value: paidTopUp.mintName(in: walletManager.mints))
         }
-        if let mint = selectedPaymentMint {
+        if let mint = creqPayingMint ?? selectedPaymentMint {
             return .init(label: "Mint", value: mint.name)
         }
         if let host = acquireTargetName {
