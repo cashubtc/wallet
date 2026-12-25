@@ -1,7 +1,7 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.PaymentMethodKind
 
 /** The NUT-05 rail a locked melt pays over (iOS `meltPaymentMethod`). */
 internal fun meltPaymentMethod(decoded: PaymentRequestDecodeResult): PaymentMethodKind? = when (decoded) {

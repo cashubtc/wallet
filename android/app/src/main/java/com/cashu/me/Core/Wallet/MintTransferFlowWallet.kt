@@ -1,8 +1,8 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintTransferOutcome
-import com.cashu.me.Models.MintTransferPlan
-import com.cashu.me.Models.MintTransferStage
+import com.cashu.me.model.MintTransferOutcome
+import com.cashu.me.model.MintTransferPlan
+import com.cashu.me.model.MintTransferStage
 
 /** The wallet calls a mint transfer makes. [WalletManager] in the app, a fake in tests. */
 interface MintTransferFlowWallet {

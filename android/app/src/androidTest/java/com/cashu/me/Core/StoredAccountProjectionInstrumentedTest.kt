@@ -4,16 +4,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.cashu.me.Core.CDK.CdkWalletGateway
 import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
 import com.cashu.me.Core.CDK.WalletAccountReference
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.MintTransferRecord
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
-import com.cashu.me.Models.TransactionStatus as AppTransactionStatus
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.MintTransferRecord
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
+import com.cashu.me.model.TransactionStatus as AppTransactionStatus
 import com.cashu.me.test.fixtures.FakeWalletGateway
 import java.io.File
 import java.util.UUID
@@ -347,10 +347,10 @@ class StoredAccountProjectionInstrumentedTest {
         fake.openWalletRepository("fixture", "unused")
         fake.ensureWallet("https://a.example", "usd")
         fake.ensureWallet("https://b.example", "sat")
-        fun tx(id: String, mint: String, unit: String) = com.cashu.me.Models.WalletTransaction(
-            id = id, amount = 10, type = com.cashu.me.Models.TransactionType.Incoming,
-            kind = com.cashu.me.Models.TransactionKind.Ecash, dateEpochMillis = 1,
-            status = com.cashu.me.Models.TransactionStatus.Completed, mintUrl = mint, unit = unit,
+        fun tx(id: String, mint: String, unit: String) = com.cashu.me.model.WalletTransaction(
+            id = id, amount = 10, type = com.cashu.me.model.TransactionType.Incoming,
+            kind = com.cashu.me.model.TransactionKind.Ecash, dateEpochMillis = 1,
+            status = com.cashu.me.model.TransactionStatus.Completed, mintUrl = mint, unit = unit,
         )
         fake.addTransaction(tx("usd-old", "https://a.example", "usd"))
         val store = WalletStore(context, "history_failure_" + UUID.randomUUID())
@@ -358,7 +358,7 @@ class StoredAccountProjectionInstrumentedTest {
         WalletTransactionLoader(store, fake).load(mints, false)
         fake.addTransaction(tx("sat-new", "https://b.example", "sat"))
         val failing = object : CdkWalletGateway by fake {
-            override suspend fun listTransactions(unitsByMint: Map<String, List<String>>): List<com.cashu.me.Models.WalletTransaction> {
+            override suspend fun listTransactions(unitsByMint: Map<String, List<String>>): List<com.cashu.me.model.WalletTransaction> {
                 if (unitsByMint.containsKey("https://a.example")) error("Storage unavailable")
                 return fake.listTransactions(unitsByMint)
             }

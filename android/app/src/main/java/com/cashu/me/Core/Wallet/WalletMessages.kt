@@ -2,7 +2,7 @@ package com.cashu.me.Core.Wallet
 
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.MintTransferEligibility
-import com.cashu.me.Models.MintTransferException
+import com.cashu.me.model.MintTransferException
 
 /** Severity tier the UI should render a wallet message at (iOS ErrorSeverity). */
 enum class WalletMessageSeverity { Error, Caution, Info }

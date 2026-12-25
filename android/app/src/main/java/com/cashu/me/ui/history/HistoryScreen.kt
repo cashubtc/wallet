@@ -85,11 +85,11 @@ import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuRequestRow

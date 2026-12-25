@@ -1,7 +1,7 @@
 package com.cashu.me.Core.NfcReceive
 
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.CashuRequestPayment
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.CashuRequestPayment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

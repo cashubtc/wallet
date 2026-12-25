@@ -1,7 +1,7 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintUrlIdentity
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintUrlIdentity
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext

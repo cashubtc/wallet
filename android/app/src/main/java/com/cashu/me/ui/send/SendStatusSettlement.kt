@@ -2,11 +2,11 @@ package com.cashu.me.ui.send
 
 import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.Wallet.walletMessage
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltSettlement
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltSettlement
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.send.SendFlow.Step
 
 /** How often a waiting Send status asks the mint again, the foreground poll's pace. */

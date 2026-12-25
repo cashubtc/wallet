@@ -2,9 +2,9 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.MeltGateway
 import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltProofSelection
-import com.cashu.me.Models.MeltQuoteInfo
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltProofSelection
+import com.cashu.me.model.MeltQuoteInfo
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

@@ -30,11 +30,11 @@ import com.cashu.me.Core.meltUnavailableReason
 import com.cashu.me.Core.normalizedMintUrlForSelection
 import com.cashu.me.Core.routeForCashuPaymentRequest
 import com.cashu.me.Core.selectMintForMeltPayment
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.PaymentMethodKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

@@ -2,8 +2,8 @@ package com.cashu.me.Core
 
 import android.content.Context
 import com.cashu.me.Core.Platform.WalletDatabasePathManager
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintTransferRecord
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintTransferRecord
 import com.cashu.me.test.fixtures.FakeWalletGateway
 import java.io.File
 import java.nio.file.Files

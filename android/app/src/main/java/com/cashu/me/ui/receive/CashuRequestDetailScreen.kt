@@ -55,10 +55,10 @@ import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.CashuRequestPayment
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.CashuRequestPayment
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.components.rememberEntranceSettled
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.GhostButton

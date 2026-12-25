@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import java.net.URL
 
 internal fun normalizeUserMintUrl(
@@ -9,9 +9,9 @@ internal fun normalizeUserMintUrl(
 ): String? {
     val value = rawUrl.trim().trim('"', '\'')
     if (value.isBlank()) return null
-    val url = com.cashu.me.Models.MintUrlIdentity.withDefaultScheme(value)
+    val url = com.cashu.me.model.MintUrlIdentity.withDefaultScheme(value)
     if (url.any { it.isWhitespace() }) return null
-    if (com.cashu.me.Models.MintUrlIdentity.validationError(url, allowCleartextLocalTestMints) != null) return null
+    if (com.cashu.me.model.MintUrlIdentity.validationError(url, allowCleartextLocalTestMints) != null) return null
     return url
 }
 
@@ -25,7 +25,7 @@ internal fun mintUrlCandidates(
         .distinct()
 
 internal fun shortenMintUrl(url: String): String =
-    com.cashu.me.Models.MintUrlIdentity.display(url)
+    com.cashu.me.model.MintUrlIdentity.display(url)
 
 internal fun mintDisplayName(url: String, mints: List<MintInfo>): String =
     heldMintName(url, mints) ?: shortenMintUrl(url.trim())

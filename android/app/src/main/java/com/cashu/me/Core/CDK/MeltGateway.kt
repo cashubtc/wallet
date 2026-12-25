@@ -1,6 +1,6 @@
 package com.cashu.me.Core.CDK
 
-import com.cashu.me.Models.MeltQuoteInfo
+import com.cashu.me.model.MeltQuoteInfo
 
 /** Paying from ecash: melt quotes, payments, and settling the ones whose outcome is unclear. */
 interface MeltGateway {

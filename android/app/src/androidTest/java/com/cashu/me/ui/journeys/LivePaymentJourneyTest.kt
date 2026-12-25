@@ -2,9 +2,9 @@ package com.cashu.me.ui.journeys
 
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import com.cashu.me.liveintegration.PaymentFixtureTest
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
 import com.cashu.me.test.UiFailureArtifactsRule
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.AppTestFixture

@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.CashuRequest
+import com.cashu.me.model.CashuRequest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

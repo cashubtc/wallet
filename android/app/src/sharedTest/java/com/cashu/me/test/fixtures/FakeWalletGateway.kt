@@ -10,22 +10,22 @@ import com.cashu.me.Core.CDK.WalletGateway
 import com.cashu.me.Core.NPCQuote
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
 import com.cashu.me.Core.Services.completeContactlessSend
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MeltQuoteState
-import com.cashu.me.Models.MeltSettlement
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.NutSupport
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.RestoreMintResult
-import com.cashu.me.Models.SendTokenResult
-import com.cashu.me.Models.TokenInfo
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MeltQuoteState
+import com.cashu.me.model.MeltSettlement
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.NutSupport
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.RestoreMintResult
+import com.cashu.me.model.SendTokenResult
+import com.cashu.me.model.TokenInfo
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -528,8 +528,8 @@ class FakeWalletGateway(
         settlementMintUrl = normalize(settlementMintUrl),
     )
 
-    override suspend fun previewReceiveToken(tokenString: String): com.cashu.me.Models.ReceiveTokenPreview =
-        com.cashu.me.Models.ReceiveTokenPreview(
+    override suspend fun previewReceiveToken(tokenString: String): com.cashu.me.model.ReceiveTokenPreview =
+        com.cashu.me.model.ReceiveTokenPreview(
             checkNotNull(TokenInfo.parse(tokenString)), 0,
         )
 

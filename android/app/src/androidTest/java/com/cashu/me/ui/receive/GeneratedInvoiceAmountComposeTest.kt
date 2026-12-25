@@ -7,7 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.ui.setCashuContent
 import org.junit.Rule
 import org.junit.Test

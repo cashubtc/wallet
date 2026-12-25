@@ -63,7 +63,7 @@ import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.canonicalDiscoveredMintUrl
 import com.cashu.me.Core.shortenMintUrl
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.CashuSearchBar
 import com.cashu.me.ui.components.EmptyState

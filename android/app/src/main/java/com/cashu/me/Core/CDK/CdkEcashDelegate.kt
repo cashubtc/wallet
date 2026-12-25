@@ -8,10 +8,10 @@ import com.cashu.me.Core.Services.completeContactlessSend
 import com.cashu.me.Core.performRecoverablePaymentRequest
 import com.cashu.me.Core.performRecoverableSend
 import com.cashu.me.Core.toDomainUnit
-import com.cashu.me.Models.MintUrlIdentity
-import com.cashu.me.Models.ReceiveTokenPreview
-import com.cashu.me.Models.SagaTransactionId
-import com.cashu.me.Models.SendTokenResult
+import com.cashu.me.model.MintUrlIdentity
+import com.cashu.me.model.ReceiveTokenPreview
+import com.cashu.me.model.SagaTransactionId
+import com.cashu.me.model.SendTokenResult
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit

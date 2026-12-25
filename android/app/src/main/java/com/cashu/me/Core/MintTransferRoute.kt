@@ -1,7 +1,7 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.mintRemovalUrlsMatch
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 
 /**
  * Which two held mints a transfer runs between, and the rules for choosing

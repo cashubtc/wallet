@@ -4,7 +4,7 @@ import com.cashu.me.Core.CashuPaymentRequestRoute
 import com.cashu.me.Core.CashuPaymentRequestSummary
 import com.cashu.me.Core.normalizedMintUrlForSelection
 import com.cashu.me.Core.selectMintForCashuPaymentRequest
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 
 /** Select the mint shown by Send, including before an amount has been entered. */
 internal fun cashuRequestDisplayMint(

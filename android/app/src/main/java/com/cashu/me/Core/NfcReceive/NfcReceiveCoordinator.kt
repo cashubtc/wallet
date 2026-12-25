@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.PaymentRequestBuilder
-import com.cashu.me.Models.CashuRequest
+import com.cashu.me.model.CashuRequest
 import org.cashudevkit.Token as CdkToken
 
 enum class NfcReceivePhase {

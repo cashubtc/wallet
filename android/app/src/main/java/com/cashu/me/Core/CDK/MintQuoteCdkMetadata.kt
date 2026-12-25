@@ -1,7 +1,7 @@
 package com.cashu.me.Core.CDK
 
 import com.cashu.me.Core.mintQuoteLocalStorageExpiry
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import org.cashudevkit.Amount as CdkAmount
 import org.cashudevkit.MintQuote as CdkMintQuote
 

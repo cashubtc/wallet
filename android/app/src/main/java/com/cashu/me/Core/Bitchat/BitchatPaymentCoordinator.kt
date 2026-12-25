@@ -15,7 +15,7 @@ import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.toDomainUnit
-import com.cashu.me.Models.CashuRequest
+import com.cashu.me.model.CashuRequest
 import com.cashu.me.bitchat.ble.AndroidBleMeshTransport
 import com.cashu.me.bitchat.crypto.BitchatIdentity
 import com.cashu.me.bitchat.session.BitchatReceivePhase

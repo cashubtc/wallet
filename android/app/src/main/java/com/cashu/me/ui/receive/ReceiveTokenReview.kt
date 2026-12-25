@@ -22,10 +22,10 @@ import com.cashu.me.Core.Wallet.ReceiveFeeFailure
 import com.cashu.me.Core.Wallet.WalletMessage
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.ReceiveTokenPreview
-import com.cashu.me.Models.TokenInfo
+import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.ReceiveTokenPreview
+import com.cashu.me.model.TokenInfo
 import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow

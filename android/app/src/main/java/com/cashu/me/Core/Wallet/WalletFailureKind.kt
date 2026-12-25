@@ -4,7 +4,7 @@ import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.CDK.MintRestoreBlockedByPendingEcash
 import com.cashu.me.Core.CashuRequestDeliveryReturned
 import com.cashu.me.Core.PendingSendRecovery
-import com.cashu.me.Models.MintTransferException
+import com.cashu.me.model.MintTransferException
 import org.cashudevkit.FfiException
 
 /**

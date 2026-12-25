@@ -29,7 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.theme.CashuTheme
 
 /** The selected mint's role in the value flow. */

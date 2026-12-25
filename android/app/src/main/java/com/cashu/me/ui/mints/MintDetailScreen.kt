@@ -79,8 +79,8 @@ import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.fiatText
 import com.cashu.me.Core.mintRemovalConfirmationMessage
 import com.cashu.me.Core.shortenMintUrl
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.NutSupport
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.NutSupport
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.DestructiveTextButton
 import com.cashu.me.ui.components.GhostButton

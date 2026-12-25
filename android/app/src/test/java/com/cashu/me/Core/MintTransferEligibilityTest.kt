@@ -1,9 +1,9 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.MintTransferEligibility.Blocker
-import com.cashu.me.Models.Bolt11SatCapability
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.Bolt11SatCapability
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.PaymentMethodKind
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

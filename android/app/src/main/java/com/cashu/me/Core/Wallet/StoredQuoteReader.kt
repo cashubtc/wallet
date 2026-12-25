@@ -2,11 +2,11 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.MeltGateway
 import com.cashu.me.Core.CDK.MintQuoteGateway
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import kotlinx.coroutines.CancellationException
 
 /** Reads the quotes behind history rows and requests from the wallet database, for display only. */

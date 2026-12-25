@@ -73,10 +73,10 @@ import com.cashu.me.Core.Wallet.WalletMessageSeverity
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.Core.presentation
-import com.cashu.me.Models.MeltPaymentSummary
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MeltSettlement
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MeltPaymentSummary
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MeltSettlement
+import com.cashu.me.model.MintInfo
 import com.cashu.me.R
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.CashuTextField

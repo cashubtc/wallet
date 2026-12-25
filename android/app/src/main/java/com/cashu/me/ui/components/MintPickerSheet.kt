@@ -34,10 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
-import com.cashu.me.Models.MintUrlIdentity
+import com.cashu.me.model.MintUrlIdentity
 
 // Matches iOS CashuRequestMintPickerSheet / MintSelectorSheet: 40pt avatar.
 private val AvatarSize = 40.dp

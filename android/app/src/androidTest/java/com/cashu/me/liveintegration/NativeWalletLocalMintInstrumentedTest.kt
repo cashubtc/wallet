@@ -14,9 +14,9 @@ import com.cashu.me.Core.PaymentRequestBuilder
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.TokenParser
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -1,4 +1,4 @@
-package com.cashu.me.Models
+package com.cashu.me.model
 
 import java.net.URI
 import java.net.URL

@@ -5,7 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import com.cashu.me.Core.Protocols.SecureStorage
-import com.cashu.me.Models.P2PKKeyInfo
+import com.cashu.me.model.P2PKKeyInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

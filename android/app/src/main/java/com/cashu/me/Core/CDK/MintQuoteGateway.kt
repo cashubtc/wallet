@@ -1,8 +1,8 @@
 package com.cashu.me.Core.CDK
 
 import com.cashu.me.Core.NPCQuote
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.PaymentMethodKind
 import kotlinx.coroutines.flow.Flow
 
 /** Receiving over Lightning or on-chain: mint quotes and issuing the ecash they pay for. */

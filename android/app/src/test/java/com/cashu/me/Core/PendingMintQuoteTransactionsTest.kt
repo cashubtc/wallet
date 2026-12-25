@@ -1,12 +1,12 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -252,7 +252,7 @@ class PendingMintQuoteTransactionsTest {
         val retrying = pendingMintQuoteTransactions(
             quotes = listOf(deposit.copy(amountPaid = 42)), trackedMintUrls = setOf(MintUrl),
             quoteIdsWithTransactions = emptySet(), timestamps = mutableMapOf(), nowEpochMillis = 1,
-            retryStates = mapOf(deposit.id to com.cashu.me.Models.MintQuoteRetryState.RetryScheduled),
+            retryStates = mapOf(deposit.id to com.cashu.me.model.MintQuoteRetryState.RetryScheduled),
         ).single()
         assertEquals("Pending", retrying.statusNote)
         assertEquals(com.cashu.me.Core.OnchainDepositStatus.Retrying(42, needsAttention = false), retrying.onchainDeposit)

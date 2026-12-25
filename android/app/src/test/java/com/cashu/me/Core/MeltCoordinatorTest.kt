@@ -4,7 +4,7 @@ import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.OtherMintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.withArea
-import com.cashu.me.Models.MeltProofSelection
+import com.cashu.me.model.MeltProofSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

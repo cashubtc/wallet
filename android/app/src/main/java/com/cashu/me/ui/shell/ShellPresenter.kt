@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.TokenParser
-import com.cashu.me.Models.PendingReceiveToken
+import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.ui.navigation.CashuRoute
 import com.cashu.me.ui.navigation.DeepLinkResult
 import com.cashu.me.ui.navigation.TopTab

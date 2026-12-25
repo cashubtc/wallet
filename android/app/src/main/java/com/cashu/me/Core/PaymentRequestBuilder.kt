@@ -246,7 +246,7 @@ object LockedReceiveRequest {
         val primary = p2pkKeyStore.primaryP2PKKeyInfo() ?: return null
         return runCatching {
             PaymentRequestBuilder.build(
-                id = com.cashu.me.Models.CashuRequest.newId(),
+                id = com.cashu.me.model.CashuRequest.newId(),
                 amount = amount,
                 unit = "sat",
                 mints = emptyList(),

@@ -2,8 +2,8 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.EcashGateway
 import com.cashu.me.Core.CDK.MeltGateway
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MintQuoteInfo
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MintQuoteInfo
 import kotlinx.coroutines.CancellationException
 
 /** Paying a Cashu Request, from the balance at hand or with a top-up first: [CashuRequestTopUpEngine]. */

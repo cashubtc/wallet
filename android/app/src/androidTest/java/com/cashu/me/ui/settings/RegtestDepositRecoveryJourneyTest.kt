@@ -6,7 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.graphics.writeToTestStorage
 import com.cashu.me.Core.DepositRecoveryRequest
 import com.cashu.me.Core.DepositRecoveryStatus
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.AppTestFixture
 import com.cashu.me.test.fixtures.FixtureMode

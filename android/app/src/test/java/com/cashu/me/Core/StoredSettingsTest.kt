@@ -2,7 +2,7 @@ package com.cashu.me.Core
 
 import android.content.Context
 import com.cashu.me.Core.PersistentStore.Kind
-import com.cashu.me.Models.P2PKKeyInfo
+import com.cashu.me.model.P2PKKeyInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking

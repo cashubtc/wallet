@@ -1,10 +1,10 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteRetryState
-import com.cashu.me.Models.MintQuoteScheduleRecord
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteRetryState
+import com.cashu.me.model.MintQuoteScheduleRecord
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

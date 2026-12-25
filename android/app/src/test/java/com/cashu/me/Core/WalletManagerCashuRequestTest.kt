@@ -3,7 +3,7 @@ package com.cashu.me.Core
 import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.WalletManagerHarness.Companion.MintUrl
 import com.cashu.me.Core.WalletManagerHarness.Companion.withWallet
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin

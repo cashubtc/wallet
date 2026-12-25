@@ -16,8 +16,8 @@ import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.Wallet.walletMessage
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.CashuRequestPayment
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.CashuRequestPayment
 import com.cashu.me.ui.components.CashuRequestRow
 import com.cashu.me.ui.components.ConfirmationToastPill
 import com.cashu.me.ui.components.EmptyState

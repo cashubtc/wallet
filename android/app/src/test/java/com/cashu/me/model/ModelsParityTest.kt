@@ -1,12 +1,7 @@
-package com.cashu.me.Core
+package com.cashu.me.model
 
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import com.cashu.me.Models.TokenInfo
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

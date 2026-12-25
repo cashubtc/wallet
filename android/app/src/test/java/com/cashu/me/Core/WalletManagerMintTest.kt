@@ -2,7 +2,7 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.WalletManagerHarness.Companion.MintUrl
 import com.cashu.me.Core.WalletManagerHarness.Companion.withWallet
-import com.cashu.me.Models.MintTransferRecord
+import com.cashu.me.model.MintTransferRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

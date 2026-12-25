@@ -26,7 +26,7 @@ import androidx.compose.ui.Modifier
 import com.cashu.me.Core.MnemonicInput
 import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.restore.RestoreMintsStep

@@ -3,8 +3,8 @@ package com.cashu.me.ui.send
 import com.cashu.me.Core.CashuPaymentRequestRoute
 import com.cashu.me.Core.cashuRequestTopUpShortfall
 import com.cashu.me.Core.selectCashuRequestFundingSource
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.PaymentMethodKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

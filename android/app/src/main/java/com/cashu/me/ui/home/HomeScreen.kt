@@ -84,7 +84,7 @@ import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.displayText
 import com.cashu.me.ui.components.rememberWalletHaptics
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.components.BalanceDisplay
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.balanceHeroHeight

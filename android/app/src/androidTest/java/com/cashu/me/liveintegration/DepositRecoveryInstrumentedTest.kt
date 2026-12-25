@@ -4,8 +4,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
 import com.cashu.me.Core.DepositRecoveryRequest
 import com.cashu.me.Core.DepositRecoveryStatus
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.test.fixtures.AppTestFixture
 import com.cashu.me.test.fixtures.FixtureMode
 import java.io.File

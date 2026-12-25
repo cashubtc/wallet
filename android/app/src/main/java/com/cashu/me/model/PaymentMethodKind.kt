@@ -1,4 +1,4 @@
-package com.cashu.me.Models
+package com.cashu.me.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

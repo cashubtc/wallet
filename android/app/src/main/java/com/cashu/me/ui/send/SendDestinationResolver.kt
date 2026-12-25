@@ -4,7 +4,7 @@ import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.compatibleMintsForCashuPaymentRequest
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 
 internal sealed interface SendDestinationResolution {
     data class Melt(

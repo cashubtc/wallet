@@ -1,7 +1,7 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.SagaTransactionId
-import com.cashu.me.Models.TransactionStatus
+import com.cashu.me.model.SagaTransactionId
+import com.cashu.me.model.TransactionStatus
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.CancellationException
 import org.cashudevkit.FfiException

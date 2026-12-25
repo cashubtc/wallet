@@ -1,9 +1,9 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.PaymentMethodKind
 
 internal const val CASHU_REQUEST_MAX_INPUT_PROOFS = 32L
 

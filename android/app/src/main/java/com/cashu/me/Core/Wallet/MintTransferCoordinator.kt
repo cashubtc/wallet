@@ -2,12 +2,12 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.MeltGateway
 import com.cashu.me.Core.CDK.MintQuoteGateway
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltProofSelection
-import com.cashu.me.Models.MintTransferOutcome
-import com.cashu.me.Models.MintTransferPlan
-import com.cashu.me.Models.MintTransferStage
-import com.cashu.me.Models.hasUnfinishedTransfer
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltProofSelection
+import com.cashu.me.model.MintTransferOutcome
+import com.cashu.me.model.MintTransferPlan
+import com.cashu.me.model.MintTransferStage
+import com.cashu.me.model.hasUnfinishedTransfer
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch

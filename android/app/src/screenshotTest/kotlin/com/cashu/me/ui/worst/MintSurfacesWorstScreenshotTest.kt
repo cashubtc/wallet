@@ -33,7 +33,7 @@ import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.InspectorRowStyle
 import com.cashu.me.ui.components.MintAvatar

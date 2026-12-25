@@ -1,4 +1,4 @@
-package com.cashu.me.Models
+package com.cashu.me.model
 
 /**
  * CDK derives the transaction id of a saga-managed operation from the

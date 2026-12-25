@@ -17,11 +17,11 @@ import com.cashu.me.Core.Wallet.WalletMessageSeverity
 import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.Wallet.walletMessage
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintTransferException
-import com.cashu.me.Models.MintTransferOutcome
-import com.cashu.me.Models.MintTransferPlan
-import com.cashu.me.Models.MintTransferStage
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintTransferException
+import com.cashu.me.model.MintTransferOutcome
+import com.cashu.me.model.MintTransferPlan
+import com.cashu.me.model.MintTransferStage
 import com.cashu.me.ui.components.AmountNote
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.WalletHaptic

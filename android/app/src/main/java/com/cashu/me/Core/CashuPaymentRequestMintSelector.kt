@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 
 internal sealed interface CashuPaymentRequestRoute {
     data class PayWithEcash(val mint: MintInfo, val amountSats: Long) : CashuPaymentRequestRoute
@@ -104,4 +104,4 @@ internal fun routeForCashuPaymentRequest(
 }
 
 internal fun normalizedMintUrlForSelection(url: String?): String? =
-    com.cashu.me.Models.MintUrlIdentity.comparisonKey(url)
+    com.cashu.me.model.MintUrlIdentity.comparisonKey(url)

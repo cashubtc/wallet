@@ -3,9 +3,9 @@ package com.cashu.me.Core.CDK
 import java.net.URI
 import kotlinx.coroutines.Deferred
 import org.cashudevkit.PendingMelt
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MintQuoteInfo
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MintQuoteInfo
 
 /**
  * Every wallet operation CDK provides. Code that needs one area depends on

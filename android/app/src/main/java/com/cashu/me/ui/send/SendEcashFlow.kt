@@ -14,7 +14,7 @@ import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletState
 import com.cashu.me.Core.runPendingTokenClaimCheck
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.ui.components.spokenText
 import kotlinx.coroutines.CancellationException

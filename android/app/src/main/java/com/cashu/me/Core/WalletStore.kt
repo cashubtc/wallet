@@ -8,12 +8,12 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import com.cashu.me.Core.Protocols.StorageKeys
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintQuoteScheduleRecord
-import com.cashu.me.Models.MintTransferRecord
-import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintQuoteScheduleRecord
+import com.cashu.me.model.MintTransferRecord
+import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.model.WalletTransaction
 
 class WalletStore(
     context: Context,

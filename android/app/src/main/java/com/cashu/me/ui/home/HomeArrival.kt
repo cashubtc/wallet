@@ -7,8 +7,8 @@ import androidx.compose.runtime.setValue
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.WalletState
 import com.cashu.me.Core.recentPaymentTransactions
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

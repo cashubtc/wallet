@@ -1,8 +1,8 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.ReceiveRecoveryCandidate
-import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.test.fixtures.AppTestFixture
 import com.cashu.me.test.fixtures.FakeWalletGateway
 import com.cashu.me.test.fixtures.FixtureMode

@@ -5,19 +5,19 @@ import com.cashu.me.Core.mintQuoteAmountForDomain
 import com.cashu.me.Core.mintQuoteDisplayExpiry
 import com.cashu.me.Core.mintQuoteStateForDomain
 import com.cashu.me.Core.toDomainUnit
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MeltQuoteState
-import com.cashu.me.Models.MintContact
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.MintSoftware
-import com.cashu.me.Models.NutSupport
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MeltQuoteState
+import com.cashu.me.model.MintContact
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.MintSoftware
+import com.cashu.me.model.NutSupport
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import org.cashudevkit.Amount as CdkAmount
 import org.cashudevkit.BitcoinNetwork as CdkBitcoinNetwork
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit

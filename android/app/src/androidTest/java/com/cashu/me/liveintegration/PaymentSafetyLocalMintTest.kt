@@ -5,11 +5,11 @@ import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
 import com.cashu.me.Core.CDK.MeltInputFeeChangedException
 import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.NostrService
-import com.cashu.me.Models.MeltQuoteState
-import com.cashu.me.Models.MeltSettlement
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MeltQuoteState
+import com.cashu.me.model.MeltSettlement
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL

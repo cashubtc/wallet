@@ -42,9 +42,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cashu.me.Core.Bitchat.BitchatBleAvailability
 import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
 import com.cashu.me.Core.Bitchat.BitchatPermissions
-import com.cashu.me.Models.CashuRequest
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
+import com.cashu.me.model.CashuRequest
 import com.cashu.me.ui.components.KeyboardBottomSheet
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen

@@ -11,10 +11,10 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import com.cashu.me.Core.Platform.AndroidSecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintQuoteScheduleRecord
-import com.cashu.me.Models.MintTransferRecord
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintQuoteScheduleRecord
+import com.cashu.me.model.MintTransferRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

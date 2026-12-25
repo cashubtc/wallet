@@ -1,7 +1,7 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.CashuRequestPayment
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.CashuRequestPayment
 import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

@@ -2,8 +2,8 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.MintTransferEligibility.Blocker
 import com.cashu.me.Core.MintTransferRoute.Slot
-import com.cashu.me.Models.Bolt11SatCapability
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.Bolt11SatCapability
+import com.cashu.me.model.MintInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

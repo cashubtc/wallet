@@ -4,7 +4,7 @@ import com.cashu.me.Core.CDK.ReceiveRecoveryCandidate
 import com.cashu.me.Core.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.OtherMintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.withArea
-import com.cashu.me.Models.PendingReceiveToken
+import com.cashu.me.model.PendingReceiveToken
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

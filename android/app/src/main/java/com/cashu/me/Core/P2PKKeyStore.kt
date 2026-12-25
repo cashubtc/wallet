@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import com.cashu.me.Core.Protocols.SecureStorage
-import com.cashu.me.Models.P2PKKeyInfo
+import com.cashu.me.model.P2PKKeyInfo
 
 /** The device keys to show. Never the private keys. */
 data class P2PKKeyStoreState(

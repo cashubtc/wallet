@@ -1,7 +1,7 @@
 package com.cashu.me.Core.NfcReceive
 
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.MintUrlIdentity
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.MintUrlIdentity
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI

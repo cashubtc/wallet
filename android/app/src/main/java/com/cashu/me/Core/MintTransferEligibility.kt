@@ -1,8 +1,8 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.mintRemovalUrlsMatch
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.PaymentMethodKind
 
 /**
  * Pure rules for whether ecash can move from one held mint to another

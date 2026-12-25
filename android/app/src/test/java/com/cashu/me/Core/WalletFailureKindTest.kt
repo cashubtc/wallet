@@ -9,7 +9,7 @@ import com.cashu.me.Core.Wallet.WalletMessageSeverity
 import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.walletFailureKind
 import com.cashu.me.Core.Wallet.walletMessage
-import com.cashu.me.Models.MintTransferException
+import com.cashu.me.model.MintTransferException
 import org.cashudevkit.FfiException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

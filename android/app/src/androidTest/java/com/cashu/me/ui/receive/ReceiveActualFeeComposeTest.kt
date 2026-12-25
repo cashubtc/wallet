@@ -7,7 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Models.TokenInfo
+import com.cashu.me.model.TokenInfo
 import com.cashu.me.ui.setCashuContent
 import java.util.Locale
 import org.junit.Rule

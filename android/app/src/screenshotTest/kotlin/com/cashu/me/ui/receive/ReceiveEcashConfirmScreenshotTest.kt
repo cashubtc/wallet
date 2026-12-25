@@ -11,7 +11,7 @@ import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.Wallet.ReceiveFeeFailure
-import com.cashu.me.Models.TokenInfo
+import com.cashu.me.model.TokenInfo
 import com.cashu.me.ui.theme.CashuTheme
 import java.net.URI
 import java.util.Locale

@@ -11,8 +11,8 @@ import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.theme.CashuTheme
 

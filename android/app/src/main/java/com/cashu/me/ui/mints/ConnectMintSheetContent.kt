@@ -45,7 +45,7 @@ import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.shortenMintUrl
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.ReservedNoticeSlot
 import com.cashu.me.ui.components.MintAvatar

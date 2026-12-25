@@ -1,7 +1,7 @@
 package com.cashu.me.Core.CDK
 
-import com.cashu.me.Models.ReceiveTokenPreview
-import com.cashu.me.Models.SendTokenResult
+import com.cashu.me.model.ReceiveTokenPreview
+import com.cashu.me.model.SendTokenResult
 
 /** Sending and receiving tokens, including contactless payments and Cashu requests. */
 interface EcashGateway {

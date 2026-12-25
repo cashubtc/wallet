@@ -1,10 +1,6 @@
-package com.cashu.me.Core
+package com.cashu.me.model
 
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
-import com.cashu.me.Models.liveDetail
+import com.cashu.me.Core.TransactionDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

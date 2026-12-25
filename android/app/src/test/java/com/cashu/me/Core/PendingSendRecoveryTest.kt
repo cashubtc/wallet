@@ -1,7 +1,7 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.SagaTransactionId
-import com.cashu.me.Models.TransactionStatus
+import com.cashu.me.model.SagaTransactionId
+import com.cashu.me.model.TransactionStatus
 import com.cashu.me.Core.Wallet.walletMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking

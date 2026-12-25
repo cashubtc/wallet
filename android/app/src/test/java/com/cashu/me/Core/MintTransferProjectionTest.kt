@@ -1,13 +1,13 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintTransferRecord
-import com.cashu.me.Models.MintTransferRecord.State
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintTransferRecord
+import com.cashu.me.model.MintTransferRecord.State
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.history.unifiedFiltered
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals

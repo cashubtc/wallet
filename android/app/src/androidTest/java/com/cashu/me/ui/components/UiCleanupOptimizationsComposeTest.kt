@@ -19,11 +19,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.Wallet.ReceiveFeeFailure
-import com.cashu.me.Models.TokenInfo
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.TokenInfo
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.receive.ConfirmContent
 import com.cashu.me.ui.receive.P2PKLockState
 import com.cashu.me.ui.receive.ReceiveMintTrust

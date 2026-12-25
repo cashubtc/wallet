@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.CashuRequest
+import com.cashu.me.model.CashuRequest
 
 /**
  * Creates a Nostr-delivered NUT-18 request.

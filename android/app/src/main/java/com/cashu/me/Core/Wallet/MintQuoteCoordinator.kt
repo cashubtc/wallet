@@ -2,13 +2,13 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.MintQuoteGateway
 import com.cashu.me.Core.CDK.SagaRecoveryReport
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteRetryState
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.awaitingIssuanceMintQuoteIds
-import com.cashu.me.Models.draftMintQuoteIds
-import com.cashu.me.Models.ownedMintQuoteIds
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteRetryState
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.awaitingIssuanceMintQuoteIds
+import com.cashu.me.model.draftMintQuoteIds
+import com.cashu.me.model.ownedMintQuoteIds
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

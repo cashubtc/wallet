@@ -1,6 +1,6 @@
 package com.cashu.me.Core.CDK
 
-import com.cashu.me.Models.MintUrlIdentity
+import com.cashu.me.model.MintUrlIdentity
 import org.cashudevkit.NwcService as CdkNwcService
 import org.cashudevkit.Wallet as CdkWallet
 import org.cashudevkit.nwcDeriveServiceSecretKeyFromSeed

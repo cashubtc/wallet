@@ -1,8 +1,8 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MeltQuoteState
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MeltQuoteState
+import com.cashu.me.model.PaymentMethodKind
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

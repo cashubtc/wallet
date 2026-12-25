@@ -1,8 +1,8 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
 
 /** Reopen the stored artifact; missing or settled one-shot quotes retain receipts. */
 internal suspend fun resolveStoredReceiveQuote(

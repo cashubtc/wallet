@@ -1,9 +1,9 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
+import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

@@ -1,4 +1,4 @@
-package com.cashu.me.Models
+package com.cashu.me.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

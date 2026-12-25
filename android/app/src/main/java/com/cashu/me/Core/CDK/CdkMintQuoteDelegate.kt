@@ -1,10 +1,10 @@
 package com.cashu.me.Core.CDK
 
 import com.cashu.me.Core.NPCQuote
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.MintUrlIdentity
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.MintUrlIdentity
+import com.cashu.me.model.PaymentMethodKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow

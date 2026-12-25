@@ -64,7 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.MintTransferRoute.Slot
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.CanvasDivider
 import com.cashu.me.ui.components.NoticeSeverity

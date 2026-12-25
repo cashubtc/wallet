@@ -139,7 +139,7 @@ fun ReceiveEcashScreen(
         }
         inputHint = null
         runCatching {
-            val id = com.cashu.me.Models.CashuRequest.newId()
+            val id = com.cashu.me.model.CashuRequest.newId()
             cashuRequestStore.createNostrCashuRequest(
                 id = id,
                 amount = null,

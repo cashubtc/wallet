@@ -3,10 +3,10 @@ package com.cashu.me.Core
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.CashuRequestPayment
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.CashuRequestPayment
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 
 data class CashuRequestStoreState(
     val requests: List<CashuRequest> = emptyList(),

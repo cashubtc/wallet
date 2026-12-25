@@ -52,7 +52,7 @@ import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.ActivityDetailSheet
 import com.cashu.me.ui.components.SecondaryButton

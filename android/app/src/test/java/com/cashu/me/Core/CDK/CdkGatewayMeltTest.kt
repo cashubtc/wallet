@@ -1,6 +1,6 @@
 package com.cashu.me.Core.CDK
 
-import com.cashu.me.Models.MeltSettlement
+import com.cashu.me.model.MeltSettlement
 import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread

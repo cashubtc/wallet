@@ -1,8 +1,8 @@
 package com.cashu.me.ui.history
 
 import com.cashu.me.Core.HistoryFilter
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.CashuRequestPayment
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.CashuRequestPayment
 import org.junit.Assert.*
 import org.junit.Test
 

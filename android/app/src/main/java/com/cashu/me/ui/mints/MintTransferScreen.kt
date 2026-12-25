@@ -65,10 +65,10 @@ import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.ui.components.rememberWalletHaptics
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintTransferOutcome
-import com.cashu.me.Models.MintTransferPlan
-import com.cashu.me.Models.MintTransferStage
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintTransferOutcome
+import com.cashu.me.model.MintTransferPlan
+import com.cashu.me.model.MintTransferStage
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.AmountNote

@@ -20,7 +20,7 @@ import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.displayMintUnitAmount
-import com.cashu.me.Models.CashuRequest
+import com.cashu.me.model.CashuRequest
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
 

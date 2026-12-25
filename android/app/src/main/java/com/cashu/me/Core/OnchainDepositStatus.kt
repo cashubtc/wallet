@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintQuoteRetryState
+import com.cashu.me.model.MintQuoteRetryState
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 

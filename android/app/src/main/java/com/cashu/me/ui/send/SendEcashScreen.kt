@@ -405,7 +405,7 @@ fun SendEcashScreen(
 private fun InputFace(
     amount: AmountEntry,
     onAmountChange: (String) -> Unit,
-    activeMint: com.cashu.me.Models.MintInfo?,
+    activeMint: com.cashu.me.model.MintInfo?,
     onPickMint: (() -> Unit)?,
     onUseMax: () -> Unit,
     canUseMax: Boolean,

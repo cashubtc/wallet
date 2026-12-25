@@ -2,14 +2,14 @@ package com.cashu.me.Core
 
 import java.time.Instant
 import java.time.temporal.ChronoUnit
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 
 data class TechnicalDetailRow(
     val label: String,

@@ -1,7 +1,7 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.model.WalletTransaction
 
 internal fun nextTransactionUpdateVersion(current: Long): Long =
     if (current == Long.MAX_VALUE) 1 else current + 1

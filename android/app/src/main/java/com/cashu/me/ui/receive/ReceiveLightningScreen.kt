@@ -2,7 +2,7 @@ package com.cashu.me.ui.receive
 
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Models.MintUrlIdentity
+import com.cashu.me.model.MintUrlIdentity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
@@ -96,11 +96,11 @@ import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintQuoteDisplayExpiry
 import com.cashu.me.Core.quoteExpiryText
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.WalletTransaction
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.WalletTransaction
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountText

@@ -28,11 +28,11 @@ import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.Core.NostrSignerType
 import com.cashu.me.ui.send.ContactlessAvailability
 import com.cashu.me.ui.send.ContactlessPayContent

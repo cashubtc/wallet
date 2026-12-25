@@ -1,6 +1,5 @@
-package com.cashu.me.Core
+package com.cashu.me.model
 
-import com.cashu.me.Models.MintInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

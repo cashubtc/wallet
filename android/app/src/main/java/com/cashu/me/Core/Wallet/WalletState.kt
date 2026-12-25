@@ -1,8 +1,8 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.model.WalletTransaction
 
 /**
  * Sanitized startup failure shown before a wallet runtime is available.

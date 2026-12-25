@@ -37,7 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.PayFlowTopSpacer
 import com.cashu.me.ui.components.AmountEntryMintSelector

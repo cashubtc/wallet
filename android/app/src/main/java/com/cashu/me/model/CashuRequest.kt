@@ -1,4 +1,4 @@
-package com.cashu.me.Models
+package com.cashu.me.model
 
 import java.util.UUID
 import kotlinx.serialization.Serializable

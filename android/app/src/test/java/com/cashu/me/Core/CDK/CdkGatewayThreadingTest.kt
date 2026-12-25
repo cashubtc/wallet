@@ -4,7 +4,7 @@ import com.cashu.me.Core.DepositRecoveryRequest
 import com.cashu.me.Core.NPCQuote
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier

@@ -1,6 +1,6 @@
 package com.cashu.me.ui.receive
 
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 
 /**
  * The mint a Receive Bitcoin request uses. Picking a mint on that screen

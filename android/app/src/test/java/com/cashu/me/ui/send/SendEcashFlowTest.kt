@@ -5,8 +5,8 @@ import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.PendingTokenClaimCheckResult
 import com.cashu.me.Core.SendEcashFlowWallet
 import com.cashu.me.Core.WalletState
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.SendTokenResult
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.SendTokenResult
 import com.cashu.me.ui.RecordingHaptics
 import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.ui.send.SendEcashFlow.Step

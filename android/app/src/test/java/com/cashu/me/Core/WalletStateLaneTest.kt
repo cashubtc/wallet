@@ -2,7 +2,7 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.WalletManagerHarness.Companion.MintUrl
 import com.cashu.me.Core.WalletManagerHarness.Companion.withWallet
-import com.cashu.me.Models.PendingReceiveToken
+import com.cashu.me.model.PendingReceiveToken
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async

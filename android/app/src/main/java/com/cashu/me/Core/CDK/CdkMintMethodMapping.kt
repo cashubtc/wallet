@@ -1,7 +1,7 @@
 package com.cashu.me.Core.CDK
 
-import com.cashu.me.Models.Bolt11SatCapability
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.Bolt11SatCapability
+import com.cashu.me.model.PaymentMethodKind
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.Nuts as CdkNuts
 import org.cashudevkit.PaymentMethod as CdkPaymentMethod

@@ -97,7 +97,7 @@ import com.cashu.me.Core.MnemonicInput
 import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.WalletStartupFailure
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.IconSwap
@@ -1770,4 +1770,4 @@ private fun RecommendedMintAvatar(name: String, url: String, iconUrl: String?, s
 
 /** iOS shortenUrl: strip scheme + trailing slash for display. */
 private fun shortenMintUrl(url: String): String =
-    com.cashu.me.Models.MintUrlIdentity.display(url)
+    com.cashu.me.model.MintUrlIdentity.display(url)

@@ -1,4 +1,4 @@
-package com.cashu.me.Models
+package com.cashu.me.model
 
 import com.cashu.me.Core.CDK.mintRemovalUrlsMatch
 import com.cashu.me.Core.MintTransferEligibility

@@ -3,7 +3,7 @@ package com.cashu.me.Core
 import com.cashu.me.Core.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.OtherMintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.withArea
-import com.cashu.me.Models.MintTransferRecord
+import com.cashu.me.model.MintTransferRecord
 import kotlinx.coroutines.async
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,7 +48,7 @@ class MintTransferCoordinatorTest {
     @Test
     fun `only drafts of an earlier process are forgotten`() = withArea {
         hold(OtherMintUrl, 0)
-        val earlier = gateway.createMintQuote(33, com.cashu.me.Models.PaymentMethodKind.Bolt11, OtherMintUrl)
+        val earlier = gateway.createMintQuote(33, com.cashu.me.model.PaymentMethodKind.Bolt11, OtherMintUrl)
         saveTransfer("earlier", earlier.id, createdAtEpochMillis = 1)
         val transfers = coordinator()
         val plan = transfers.prepareMintTransfer(MintUrl, OtherMintUrl, 21)

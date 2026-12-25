@@ -1,8 +1,8 @@
 package com.cashu.me.Core.CDK
 
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.RestoreMintResult
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.RestoreMintResult
+import com.cashu.me.model.WalletTransaction
 
 /** The wallet repository itself: its seed, lifecycle, mints and stored accounts. */
 interface WalletRepositoryGateway {

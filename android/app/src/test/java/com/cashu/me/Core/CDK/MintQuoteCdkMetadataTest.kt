@@ -1,7 +1,7 @@
 package com.cashu.me.Core.CDK
 
 import com.cashu.me.Core.LOCAL_NEVER_EXPIRES_EPOCH_SECONDS
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import kotlinx.coroutines.runBlocking
 import org.cashudevkit.Amount as CdkAmount
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit

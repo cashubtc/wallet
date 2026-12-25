@@ -59,8 +59,8 @@ import com.cashu.me.Core.PasteOutcome
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintUrlCandidates
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.RestoreMintResult
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.RestoreMintResult
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
@@ -1334,7 +1334,7 @@ fun restoreSeedInstallErrorMessage(error: Throwable): String {
 
 /** iOS shortenUrl: strip scheme + trailing slash for display. */
 fun shortenMintUrl(url: String): String =
-    com.cashu.me.Models.MintUrlIdentity.display(url)
+    com.cashu.me.model.MintUrlIdentity.display(url)
 
 /** iOS normalizedMintUrl: quote-strip, https-default, trailing-slash trim. */
 fun normalizeMintUrl(raw: String): String? {
@@ -1352,6 +1352,6 @@ fun normalizeMintUrl(raw: String): String? {
         .removePrefix("HTTP://")
     if (withoutScheme.isBlank() || !withoutScheme.contains('.')) return null
     val host = runCatching { java.net.URL(trimmed).host }.getOrNull()
-    if (host.isNullOrBlank() || com.cashu.me.Models.MintUrlIdentity.isMistypedSchemeHost(host)) return null
+    if (host.isNullOrBlank() || com.cashu.me.model.MintUrlIdentity.isMistypedSchemeHost(host)) return null
     return trimmed.trimEnd('/')
 }

@@ -1,8 +1,8 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
 import com.cashu.me.bitchat.protocol.Nut18BitchatTransport
+import com.cashu.me.model.PaymentMethodKind
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.PaymentType as CdkPaymentType
 import org.cashudevkit.decodeInvoice

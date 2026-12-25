@@ -3,8 +3,8 @@ package com.cashu.me.liveintegration
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
 import com.cashu.me.Core.CDK.ReceiveRecoveryCandidate
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -60,7 +60,7 @@ class ReceiptRecoveryInstrumentedTest {
             assertEquals(16L, receiver.totalBalance(mint))
             val transactions = receiver.listTransactions(mapOf(mint to listOf("sat")))
             assertEquals(1, transactions.size)
-            assertEquals(com.cashu.me.Models.TransactionStatus.Completed, transactions.single().status)
+            assertEquals(com.cashu.me.model.TransactionStatus.Completed, transactions.single().status)
         } finally {
             control("reset")
             sender.closeWalletRepository()

@@ -1,8 +1,8 @@
 package com.cashu.me.Core.CDK
 
 import com.cashu.me.Core.toDomainUnit
-import com.cashu.me.Models.ReceiveTokenPreview
-import com.cashu.me.Models.TokenInfo
+import com.cashu.me.model.ReceiveTokenPreview
+import com.cashu.me.model.TokenInfo
 import org.cashudevkit.TokenData
 
 internal fun TokenData.toReceiveTokenPreview(): ReceiveTokenPreview {

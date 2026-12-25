@@ -1,11 +1,11 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.CDK.mintRemovalUrlsMatch
-import com.cashu.me.Models.MintTransferLeg
-import com.cashu.me.Models.MintTransferRecord
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MintTransferLeg
+import com.cashu.me.model.MintTransferRecord
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 
 /**
  * A transfer between two held mints is one event to the user, but CDK records

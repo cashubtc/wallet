@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.SendTokenResult
+import com.cashu.me.model.SendTokenResult
 
 /** The wallet calls sending ecash makes. [WalletManager] in the app, a fake in tests. */
 interface SendEcashFlowWallet {

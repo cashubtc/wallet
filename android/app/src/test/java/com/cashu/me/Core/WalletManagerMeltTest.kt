@@ -4,8 +4,8 @@ import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.WalletManagerHarness.Companion.MintUrl
 import com.cashu.me.Core.WalletManagerHarness.Companion.withWallet
-import com.cashu.me.Models.MeltSettlement
-import com.cashu.me.Models.TransactionType
+import com.cashu.me.model.MeltSettlement
+import com.cashu.me.model.TransactionType
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import org.cashudevkit.Amount

@@ -3,10 +3,10 @@ package com.cashu.me.Core
 import com.cashu.me.Core.CDK.MintQuoteGateway
 import com.cashu.me.Core.Wallet.WalletFailureClassifier
 import com.cashu.me.Core.Wallet.WalletFailureKind
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteRetryStatus
-import com.cashu.me.Models.MintQuoteScheduleRecord
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteRetryStatus
+import com.cashu.me.model.MintQuoteScheduleRecord
+import com.cashu.me.model.PaymentMethodKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -174,14 +174,14 @@ internal class WalletMintQuoteSyncService private constructor(
     ): DepositRecoveryResult = reconciliationMutex.withLock {
         val lookup = importQuote()
         val quote = lookup.quote
-        if (quote.hasSettledPayment || quote.state == com.cashu.me.Models.MintQuoteState.Issued) {
+        if (quote.hasSettledPayment || quote.state == com.cashu.me.model.MintQuoteState.Issued) {
             return@withLock DepositRecoveryResult(DepositRecoveryStatus.AlreadyClaimed, quote.unit)
         }
         if (!lookup.hasSigningKey) return@withLock DepositRecoveryResult(DepositRecoveryStatus.KeyNotFound, quote.unit)
         adopt(quote)
         val result = syncPendingMintQuoteUnlocked(quote.id, force = true)
         DepositRecoveryResult.from(result.quote ?: quote, result.newlyIssued,
-            result.retryStatus.state != com.cashu.me.Models.MintQuoteRetryState.None)
+            result.retryStatus.state != com.cashu.me.model.MintQuoteRetryState.None)
     }
 
     private suspend fun syncPendingMintQuoteUnlocked(quoteId: String, force: Boolean): MintQuoteSyncResult =

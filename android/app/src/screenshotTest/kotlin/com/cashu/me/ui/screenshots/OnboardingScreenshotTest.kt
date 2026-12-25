@@ -47,7 +47,7 @@ import com.cashu.me.Core.SeedPhraseEntry
 import com.cashu.me.ui.restore.RestoreSeedStageContent
 import com.cashu.me.ui.restore.SeedEntryCopy
 import com.cashu.me.ui.restore.rememberSeedPhraseEntryState
-import com.cashu.me.Models.RestoreMintResult
+import com.cashu.me.model.RestoreMintResult
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 

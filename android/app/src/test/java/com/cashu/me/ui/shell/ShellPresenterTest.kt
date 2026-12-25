@@ -1,7 +1,7 @@
 package com.cashu.me.ui.shell
 
 import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Models.PendingReceiveToken
+import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.ui.navigation.CashuRoute
 import com.cashu.me.ui.navigation.DeepLinkResult
 import com.cashu.me.ui.navigation.TopTab

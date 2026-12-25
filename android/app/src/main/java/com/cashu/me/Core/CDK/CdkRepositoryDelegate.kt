@@ -1,9 +1,9 @@
 package com.cashu.me.Core.CDK
 
 import com.cashu.me.Core.toDomainUnit
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.RestoreMintResult
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.RestoreMintResult
+import com.cashu.me.model.WalletTransaction
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.KeysetLoadPolicy as CdkKeysetLoadPolicy
 import org.cashudevkit.MintUrl as CdkMintUrl

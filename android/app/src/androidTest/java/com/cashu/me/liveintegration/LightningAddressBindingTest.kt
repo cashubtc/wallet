@@ -4,7 +4,7 @@ import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL

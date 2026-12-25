@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 

@@ -1,8 +1,8 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.WalletManagerHarness.Companion.withWallet
-import com.cashu.me.Models.MintQuoteRetryState
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.MintQuoteRetryState
+import com.cashu.me.model.PaymentMethodKind
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job

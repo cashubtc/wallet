@@ -3,7 +3,7 @@ package com.cashu.me.Core
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.cashu.me.Models.P2PKKeyInfo
+import com.cashu.me.model.P2PKKeyInfo
 
 /** Why [SettingsManager.addRelay] accepted or rejected a relay URL. */
 sealed interface RelayAddResult {

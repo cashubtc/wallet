@@ -20,7 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import com.cashu.me.Core.Protocols.StorageKeys
-import com.cashu.me.Models.P2PKKeyInfo
+import com.cashu.me.model.P2PKKeyInfo
 
 /**
  * The settings that are published, each declared here once: the key it is stored

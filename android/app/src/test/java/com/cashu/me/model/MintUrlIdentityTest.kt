@@ -1,6 +1,6 @@
-package com.cashu.me.Core
+package com.cashu.me.model
 
-import com.cashu.me.Models.MintUrlIdentity
+import com.cashu.me.Core.normalizeUserMintUrl
 import org.junit.Assert.*
 import org.junit.Test
 

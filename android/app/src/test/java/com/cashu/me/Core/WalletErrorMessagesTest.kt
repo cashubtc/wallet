@@ -4,7 +4,7 @@ import com.cashu.me.Core.MintTransferEligibility.Blocker
 import com.cashu.me.Core.Wallet.WalletErrorMessages
 import com.cashu.me.Core.Wallet.WalletMessage
 import com.cashu.me.Core.Wallet.WalletMessageSeverity
-import com.cashu.me.Models.MintTransferException
+import com.cashu.me.model.MintTransferException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

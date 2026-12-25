@@ -1,7 +1,7 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.WalletManager.WalletReplacementSnapshot
-import com.cashu.me.Models.P2PKKeyInfo
+import com.cashu.me.model.P2PKKeyInfo
 
 /** One place the app keeps data between launches. */
 internal data class PersistentStore(
