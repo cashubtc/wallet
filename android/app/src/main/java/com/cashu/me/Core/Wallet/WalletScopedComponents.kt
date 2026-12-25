@@ -60,7 +60,6 @@ internal val deviceScopedStores: List<DeviceScopedStore> = listOf(
         setting(StorageKeys.settingsAppLockEnabled),
         setting(StorageKeys.settingsSentryEnabled),
         setting(StorageKeys.settingsShowP2PKButtonInDrawer),
-        setting(StorageKeys.settingsCheckPendingOnStartup),
         setting(StorageKeys.settingsCheckSentTokens),
         setting(StorageKeys.settingsCheckIncomingInvoices),
         setting(StorageKeys.settingsPeriodicallyCheckIncomingInvoices),
@@ -89,11 +88,6 @@ internal val deviceScopedStores: List<DeviceScopedStore> = listOf(
         "the replacement journal itself",
         PersistentStore.secret(DurableWalletReplacement.KEY),
         PersistentStore.derivedFile(".replacement-backup-v1"),
-    ),
-    deviceScoped(
-        "removed by the step that creates it",
-        PersistentStore.derivedFilePrefix(".replacing."),
-        PersistentStore.derivedFilePrefix(".rollback."),
     ),
 ).flatten()
 
