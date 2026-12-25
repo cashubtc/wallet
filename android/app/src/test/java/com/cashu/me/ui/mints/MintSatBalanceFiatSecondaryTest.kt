@@ -1,5 +1,11 @@
 package com.cashu.me.ui.mints
 
+import com.cashu.me.Core.fiatText
+import com.cashu.me.Core.SettingsState
+import com.cashu.me.Core.PriceState
+import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.AmountDisplayContext
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -10,53 +16,33 @@ import org.junit.Test
  * stay hidden (iOS `showFiat`).
  */
 class MintSatBalanceFiatSecondaryTest {
+    private fun caption(balanceSats: Long, showFiat: Boolean, btcPrice: Double): String? =
+        AmountFormatter(Locale.US).fiatText(
+            balanceSats,
+            "sat",
+            AmountDisplayContext.of(SettingsState(showFiatBalance = showFiat), PriceState(btcPrice = btcPrice)),
+        )
 
     @Test
     fun preferenceOffHidesTheCaption() {
-        assertNull(
-            mintSatBalanceFiatSecondary(
-                balanceSats = 100_000,
-                showFiat = false,
-                btcPrice = 50_000.0,
-                currencyCode = "USD",
-            ),
-        )
+        assertNull(caption(balanceSats = 100_000, showFiat = false, btcPrice = 50_000.0))
     }
 
     @Test
     fun missingPriceHidesTheCaption() {
-        assertNull(
-            mintSatBalanceFiatSecondary(
-                balanceSats = 100_000,
-                showFiat = true,
-                btcPrice = 0.0,
-                currencyCode = "USD",
-            ),
-        )
+        assertNull(caption(balanceSats = 100_000, showFiat = true, btcPrice = 0.0))
     }
 
     @Test
     fun subCentConversionHidesTheCaption() {
-        assertNull(
-            mintSatBalanceFiatSecondary(
-                balanceSats = 1,
-                showFiat = true,
-                btcPrice = 50_000.0,
-                currencyCode = "USD",
-            ),
-        )
+        assertNull(caption(balanceSats = 1, showFiat = true, btcPrice = 50_000.0))
     }
 
     @Test
     fun enabledWithPriceShowsTheConversion() {
         assertEquals(
             "$50.00",
-            mintSatBalanceFiatSecondary(
-                balanceSats = 100_000,
-                showFiat = true,
-                btcPrice = 50_000.0,
-                currencyCode = "USD",
-            ),
+            caption(balanceSats = 100_000, showFiat = true, btcPrice = 50_000.0),
         )
     }
 }

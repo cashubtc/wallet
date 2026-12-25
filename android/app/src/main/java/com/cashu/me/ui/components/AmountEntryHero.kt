@@ -95,7 +95,7 @@ fun AmountEntryHero(
     AmountPair(
         text = text,
         onFlip = onFlip,
-        // Geist's entry hero has a tighter line box than iOS's SF amount.
+        // The entry hero's line box is tighter than iOS's.
         // Compensate here so the visible conversion gap matches, without
         // changing the hero's metrics or the smaller receipt amount pairs.
         lineGap = CashuTheme.spacing.default,
@@ -109,6 +109,7 @@ fun AmountEntryHero(
             parts = text.primaryParts,
             scale = scale,
             color = color,
+            typed = true,
             accessibilityPrefix = accessibilityPrefix,
         )
     }

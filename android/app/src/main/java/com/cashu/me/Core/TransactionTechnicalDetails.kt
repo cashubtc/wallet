@@ -2,7 +2,6 @@ package com.cashu.me.Core
 
 import java.time.Instant
 import java.time.temporal.ChronoUnit
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MintQuoteInfo
@@ -236,9 +235,5 @@ object TransactionTechnicalDetails {
     // Grouped, and with the ₿ or sat the user chose, like every other sat
     // amount in the app, so a deposit reads the same here as on its History row.
     private fun nativeAmount(amount: Long, unit: String, useBitcoinSymbol: Boolean): String =
-        if (CurrencyRegistry.isSatoshiUnit(unit)) {
-            AmountFormatter().formatSats(amount, includeUnit = true, useBitcoinSymbol = useBitcoinSymbol)
-        } else {
-            TransactionDisplay.formatNativeAmount(amount, unit)
-        }
+        AmountFormatter().mintUnitText(amount, unit, useBitcoinSymbol = useBitcoinSymbol)
 }

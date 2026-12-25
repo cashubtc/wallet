@@ -69,13 +69,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
+import com.cashu.me.Core.fiatText
 import com.cashu.me.Core.mintRemovalConfirmationMessage
 import com.cashu.me.Core.shortenMintUrl
 import com.cashu.me.Models.MintInfo
@@ -207,12 +207,8 @@ fun MintDetailScreen(
                     // iOS parity: the fiat conversion rides beneath the sat
                     // balance when the user enabled it — sats only, never the
                     // non-sat unit rows below.
-                    secondaryValue = mintSatBalanceFiatSecondary(
-                        balanceSats = mint.balance,
-                        showFiat = settings.showFiatBalance,
-                        btcPrice = priceState.btcPrice,
-                        currencyCode = settings.bitcoinPriceCurrency,
-                    ),
+                    secondaryValue = AmountFormatter()
+                        .fiatText(mint.balance, "sat", AmountDisplayContext.of(settings, priceState)),
                     leadingIcon = Icons.Outlined.CurrencyBitcoin,
                     valueMonospaced = true,
                     // A balance is never cut short: at large text on a narrow
@@ -224,7 +220,7 @@ fun MintDetailScreen(
                         style = InspectorRowStyle.Standard,
                         label = "Balance (${unit.uppercase()})",
                         value = unitBalances[unit]?.let {
-                            CurrencyAmount(it, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
+                            AmountFormatter().mintUnitText(it, unit, settings.useBitcoinSymbol)
                         } ?: "…",
                         leadingIcon = Icons.Outlined.Payments,
                         valueMonospaced = true,
@@ -749,23 +745,6 @@ private fun mintContactIcon(method: String): ImageVector = when (method.trim().l
     "website", "url", "web" -> Icons.Outlined.Public
     "telegram" -> Icons.Outlined.Send
     else -> Icons.Outlined.Person
-}
-
-/**
- * Fiat caption beneath a sat balance (iOS `showFiat`): only when the user's
- * fiat-balance preference is on and a usable BTC price is loaded. Sub-cent
- * conversions stay hidden (`AmountFormatter.formatFiat` returns null), and
- * non-sat unit balances never reach here — they render native-only.
- */
-internal fun mintSatBalanceFiatSecondary(
-    balanceSats: Long,
-    showFiat: Boolean,
-    btcPrice: Double,
-    currencyCode: String,
-    formatter: AmountFormatter = AmountFormatter(),
-): String? {
-    if (!showFiat || btcPrice <= 0) return null
-    return formatter.formatFiat(balanceSats, btcPrice, currencyCode)
 }
 
 // Inline copy-row glyph (smaller than the body 20dp).

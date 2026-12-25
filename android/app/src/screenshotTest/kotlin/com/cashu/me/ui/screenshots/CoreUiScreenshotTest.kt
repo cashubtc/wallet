@@ -21,6 +21,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.Wallpapers
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
+import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.AmountDisplayPrimary
@@ -35,6 +37,7 @@ import com.cashu.me.Core.NostrSignerType
 import com.cashu.me.Views.Send.ContactlessAvailability
 import com.cashu.me.Views.Send.ContactlessPayContent
 import com.cashu.me.ui.components.AmountEntryHero
+import com.cashu.me.ui.components.AmountHero
 import com.cashu.me.ui.components.BalanceDisplay
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.CompactSheetContent
@@ -51,6 +54,7 @@ import com.cashu.me.ui.components.ToggleRow
 import com.cashu.me.ui.components.TransactionRow
 import com.cashu.me.ui.components.TransactionRowModel
 import com.cashu.me.ui.settings.NostrKeySection
+import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
 
 @PreviewTest
@@ -118,13 +122,7 @@ fun balanceHeaderLongScreenshot() {
 @Composable
 fun amountEntryScreenshot() {
     PreviewFrame {
-        AmountEntryHero(
-            entryRaw = "12500",
-            isSat = true,
-            unit = "sat",
-            useBitcoinSymbol = false,
-            formatter = AmountFormatter(),
-        )
+        AmountEntryHero(AmountEntry("12500"))
     }
 }
 
@@ -134,13 +132,7 @@ fun amountEntryScreenshot() {
 @Composable
 fun amountEntryBitcoinScreenshot() {
     PreviewFrame {
-        AmountEntryHero(
-            entryRaw = "12500",
-            isSat = true,
-            unit = "sat",
-            useBitcoinSymbol = true,
-            formatter = AmountFormatter(),
-        )
+        AmountEntryHero(AmountEntry("12500", display = AmountDisplayContext(useBitcoinSymbol = true)))
     }
 }
 
@@ -153,16 +145,14 @@ fun amountEntryBitcoinScreenshot() {
 @Preview(name = "amount-entry-fiat", widthDp = 390, heightDp = 400, showBackground = true)
 @Composable
 fun amountEntryFiatScreenshot() {
+    val dollars = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 100_000.0)
     PreviewFrame {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("", "21", "21.", "21.5", "21.50").forEach { raw ->
-                AmountEntryHero(
-                    entryRaw = raw,
-                    isSat = false,
-                    unit = "USD",
-                    useBitcoinSymbol = false,
-                    formatter = AmountFormatter(),
-                    fiatCurrencyCode = "USD",
+                // The numerals alone: a live entry's sats line would crowd the list.
+                AmountHero(
+                    parts = AmountFormatter().entryParts(AmountEntry(raw, display = dollars)),
+                    scale = AmountScale.Hero,
                 )
             }
         }

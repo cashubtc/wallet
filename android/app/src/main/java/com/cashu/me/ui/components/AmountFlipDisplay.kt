@@ -314,6 +314,7 @@ fun AmountFlipDisplay(
                     parts = shown.primaryParts,
                     scale = primaryScale,
                     color = color,
+                    rollDigits = true,
                     accessibilityPrefix = primaryAccessibilityPrefix,
                 )
             } else {
@@ -328,6 +329,7 @@ fun AmountFlipDisplay(
                     },
                     style = (primaryTextStyle ?: MaterialTheme.typography.displayMedium).withMonoDigits(),
                     color = color,
+                    rollDigits = true,
                 )
             }
         }
@@ -412,16 +414,23 @@ internal fun AmountPair(
                 LaunchedEffect(Unit) {
                     entrance.animateTo(1f, quietSpec())
                 }
+                // Cross-fades when the units trade places, and only then. A new
+                // value of the same unit is simply there, as on iOS: it changes
+                // on every key, and the typed amount is what to watch.
                 AnimatedContent(
-                    targetState = secondary,
+                    targetState = text.effectivePrimary to secondary,
+                    contentKey = { it.first },
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier.graphicsLayer { alpha = entrance.value },
                     transitionSpec = {
-                        quietFade()
+                        // No size transform: it would clip a value that
+                        // just grew until its own width caught up.
+                        quietFade().using(null)
                     },
                     label = "amount-flip-control",
-                ) { shown ->
+                ) { (_, shown) ->
                     Text(
-                        text = bitcoinAmountText(shown),
+                        text = shown,
                         style = CashuTheme.type.amountSecondary,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

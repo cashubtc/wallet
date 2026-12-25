@@ -74,12 +74,8 @@ class HomeBalanceTest {
         // Stored fiat with no price: displayText falls back to sats, so the
         // step is the unit and the next tap goes to private.
         val noPrice = AmountFormatter(java.util.Locale.US).displayText(
-            amountSats = 500,
-            preferredPrimary = AmountDisplayPrimary.Fiat.rawValue,
-            showFiat = true,
-            btcPrice = null,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
+            500,
+            AmountDisplayContext(AmountDisplayPrimary.Fiat),
         )
         val current = HomeBalanceCycle.current(isHidden = false, effectivePrimary = noPrice.effectivePrimary, isSatPage = true)
         assertEquals(HomeBalanceStep.Unit, current)
