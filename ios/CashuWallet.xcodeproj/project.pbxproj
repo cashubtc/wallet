@@ -317,6 +317,10 @@
 		76016BCC6A9737F7D634FB1F /* BitchatEndToEndSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 546B9FEFA075DC4B4B786B67 /* BitchatEndToEndSessionTests.swift */; };
 		AFB64AF703D89C1CF5AB612C /* NearbyPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB32FB2AECC09901D07F5AF0 /* NearbyPresentationTests.swift */; };
 		856C5FBC318B9A84C2B45EB3 /* NearbyEmojiCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABAD117993C5853BB2D5B9CF /* NearbyEmojiCodeTests.swift */; };
+		WMF0000000000101 /* DurableWalletReplacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000102 /* DurableWalletReplacement.swift */; };
+		WMF0000000000201 /* WalletFileMoves.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000202 /* WalletFileMoves.swift */; };
+		WMF0000000000301 /* WalletMnemonicRollback.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000302 /* WalletMnemonicRollback.swift */; };
+		WMF0000000000401 /* WalletReplacementCheckpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000402 /* WalletReplacementCheckpoint.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -647,6 +651,10 @@
 		546B9FEFA075DC4B4B786B67 /* BitchatEndToEndSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatEndToEndSessionTests.swift; sourceTree = "<group>"; };
 		FB32FB2AECC09901D07F5AF0 /* NearbyPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPresentationTests.swift; sourceTree = "<group>"; };
 		ABAD117993C5853BB2D5B9CF /* NearbyEmojiCodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyEmojiCodeTests.swift; sourceTree = "<group>"; };
+		WMF0000000000102 /* DurableWalletReplacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DurableWalletReplacement.swift; sourceTree = "<group>"; };
+		WMF0000000000202 /* WalletFileMoves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletFileMoves.swift; sourceTree = "<group>"; };
+		WMF0000000000302 /* WalletMnemonicRollback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletMnemonicRollback.swift; sourceTree = "<group>"; };
+		WMF0000000000402 /* WalletReplacementCheckpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletReplacementCheckpoint.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1121,6 +1129,7 @@
 				WS00000000000011 /* WalletScopedRegistry.swift */,
 				WS00000000000012 /* WalletScopedComponents.swift */,
 				8ED477B70CA24BF98A9B4D6A /* DepositRecovery.swift */,
+				WMF0000000000000 /* Storage */,
 			);
 			path = Wallet;
 			sourceTree = "<group>";
@@ -1330,6 +1339,17 @@
 				ABAD117993C5853BB2D5B9CF /* NearbyEmojiCodeTests.swift */,
 			);
 			path = "CashuWalletTests/Bitchat";
+			sourceTree = "<group>";
+		};
+		WMF0000000000000 /* Storage */ = {
+			isa = PBXGroup;
+			children = (
+				WMF0000000000102 /* DurableWalletReplacement.swift */,
+				WMF0000000000202 /* WalletFileMoves.swift */,
+				WMF0000000000302 /* WalletMnemonicRollback.swift */,
+				WMF0000000000402 /* WalletReplacementCheckpoint.swift */,
+			);
+			path = Storage;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1787,6 +1807,10 @@
 				E32692A9480E3C49BBF13F46 /* CashuTextRole.swift in Sources */,
 				CM00000000000001 /* CashuMotion.swift in Sources */,
 				B1790D26812303E8F31BC782 /* AmountLockup.swift in Sources */,
+				WMF0000000000101 /* DurableWalletReplacement.swift in Sources */,
+				WMF0000000000201 /* WalletFileMoves.swift in Sources */,
+				WMF0000000000301 /* WalletMnemonicRollback.swift in Sources */,
+				WMF0000000000401 /* WalletReplacementCheckpoint.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
