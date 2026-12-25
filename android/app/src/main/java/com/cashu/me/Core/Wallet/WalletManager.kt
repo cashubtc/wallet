@@ -511,8 +511,7 @@ class WalletManager(
                         restoreMint = { withContext(Dispatchers.IO) { gateway.restoreMint(it) } },
                     )
                     if (mutableState.value.mints.none { it.url == mintUrl }) return@walletOperation
-                    refreshBalance()
-                    loadTransactions(includeRemoteObservations = false)
+                    ledgerChanged()
                 }
             }.onSuccess {
                 AppLogger.wallet.info("Background restore completed for added mint $mintUrl")
@@ -577,8 +576,7 @@ class WalletManager(
             MintUrlIdentity.validationError(normalized, allowCleartextLocalTestMints)?.let { throw IllegalArgumentException(it) }
             val trackedMintUrl = ensureMintTracked(normalized)
             val result = withContext(Dispatchers.IO) { gateway.restoreMint(trackedMintUrl) }
-            refreshBalance()
-            loadTransactions(includeRemoteObservations = false)
+            ledgerChanged()
             result
         }
 
@@ -785,8 +783,7 @@ class WalletManager(
                 // Keep any proofs already committed by NUT-09 or an issue
                 // saga visible even if a later request fails.
                 reconcileReceivedAccounts()
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
+                ledgerChanged()
                 scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
             }
         }
@@ -812,8 +809,7 @@ class WalletManager(
         confirmationOwner: ReceiveConfirmationOwner,
     ): Long = walletOperation {
         gateway.mintTokens(quoteId).also { amount ->
-            refreshBalance()
-            loadTransactions(includeRemoteObservations = false)
+            ledgerChanged()
             publishMintQuoteReceipt(quoteId, amount, unit, confirmationOwner)
         }
     }
@@ -1068,8 +1064,7 @@ class WalletManager(
             val amount = gateway.mintNPCQuote(quote.copy(mintUrl = normalizedMintUrl), p2pkPubkey)
             markNPCQuoteProcessed(quote.id)
             p2pkPubkey?.let(settingsManager::markP2PKKeyUsed)
-            refreshBalance()
-            loadTransactions(includeRemoteObservations = false)
+            ledgerChanged()
             val confirmationOwner = npcService.publishReceivedPayment(com.cashu.me.Core.NPCPaymentReceipt(
                 quoteId = quote.id,
                 address = address,
@@ -1105,8 +1100,7 @@ class WalletManager(
         val confirmation = try {
             gateway.meltTokens(quoteId, mintUrl)
         } catch (failure: com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
-            refreshBalance()
-            loadTransactions(includeRemoteObservations = false)
+            ledgerChanged()
             throw failure
         }
         val result = confirmation.result
@@ -1119,8 +1113,7 @@ class WalletManager(
             // the fast path and startup/foreground recovery the slow one.
             watchPendingMelt(pendingMelt, quoteId)
         }
-        refreshBalance()
-        loadTransactions(includeRemoteObservations = false)
+        ledgerChanged()
         return result
     }
 
@@ -1141,8 +1134,7 @@ class WalletManager(
         pendingMeltWaiters[quoteId] = scope.launch {
             try {
                 withContext(Dispatchers.IO) { pendingMelt.wait() }
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
+                ledgerChanged()
             } catch (error: Throwable) {
                 // Recovery polling retries the reconciliation later.
                 AppLogger.wallet.error("Pending melt wait failed for quote $quoteId", error)
@@ -1172,8 +1164,7 @@ class WalletManager(
         }
 
         if (settledAny) {
-            refreshBalance()
-            loadTransactions(includeRemoteObservations = false)
+            ledgerChanged()
         }
     }
 
@@ -1361,8 +1352,7 @@ class WalletManager(
                         ensureMintTracked(it)
                     },
                 )
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
+                ledgerChanged()
                 confirmationOwner?.let { publishReceivedPayment(received, unit, it) }
             }
         }
@@ -1448,8 +1438,7 @@ class WalletManager(
         walletStore.saveProcessedCashuRequests(
             (walletStore.loadProcessedCashuRequests() + processedId).distinct().sorted(),
         )
-        refreshBalance()
-        loadTransactions(includeRemoteObservations = false)
+        ledgerChanged()
         publishReceivedPayment(
             receipt.amountReceived,
             unit,
@@ -1482,8 +1471,7 @@ class WalletManager(
                 )
             }
         } finally {
-            refreshBalance()
-            loadTransactions(includeRemoteObservations = false)
+            ledgerChanged()
         }
         publishReceivedPayment(
             settlement.amountReceived,
@@ -1524,8 +1512,7 @@ class WalletManager(
         walletOperation {
             val claimed = checkPendingSendClaimInternal(transaction)
             if (claimed) {
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
+                ledgerChanged()
             }
             claimed
         }
@@ -1648,8 +1635,7 @@ class WalletManager(
         }
         // No local rows to merge anymore: only a claim changes history.
         if (claimedCount > 0) {
-            refreshBalance()
-            loadTransactions(includeRemoteObservations = false)
+            ledgerChanged()
         } else if (foundPending) {
             loadTransactions(includeRemoteObservations = false)
         }
@@ -1662,15 +1648,13 @@ class WalletManager(
      */
     suspend fun checkSendRecovery(context: PendingSendRecovery): PendingSendRecovery = walletOperation {
         val result = gateway.checkSendRecovery(context)
-        refreshBalance()
-        loadTransactions(includeRemoteObservations = false)
+        ledgerChanged()
         result
     }
 
     suspend fun reclaimPendingSend(operationId: String, mintUrl: String, unit: String): Long = walletOperation {
         val amount = gateway.revokePendingSend(mintUrl, operationId, unit)
-        refreshBalance()
-        loadTransactions(includeRemoteObservations = false)
+        ledgerChanged()
         amount
     }
 
@@ -1824,13 +1808,11 @@ class WalletManager(
             val confirmation = try {
                 gateway.meltAllUnspentSkippingSwap(quoteId, mintUrl, selection.expectedInputFee)
             } catch (failure: com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
+                ledgerChanged()
                 throw failure
             }
             confirmation.residualSettlement?.let { watchResidualMeltSettlement(it, quoteId) }
-            refreshBalance()
-            loadTransactions(includeRemoteObservations = false)
+            ledgerChanged()
             confirmation.result
         }
     }
@@ -1862,8 +1844,7 @@ class WalletManager(
         pendingMeltWaiters[quoteId] = scope.launch {
             try {
                 settlement.await()
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
+                ledgerChanged()
             } catch (error: Throwable) {
                 // Recovery polling retries the reconciliation later.
                 AppLogger.wallet.error("Residual melt settlement failed for quote $quoteId", error)
@@ -1871,6 +1852,16 @@ class WalletManager(
                 pendingMeltWaiters.remove(quoteId)
             }
         }
+    }
+
+    /**
+     * Ecash came in or went out: read the balance, then the history. What
+     * changes only one of the two, or must not fail with the other, reads it
+     * on its own.
+     */
+    private suspend fun ledgerChanged() {
+        refreshBalance()
+        loadTransactions(includeRemoteObservations = false)
     }
 
     suspend fun loadTransactions(includeRemoteObservations: Boolean = true) {
@@ -1929,8 +1920,7 @@ class WalletManager(
         settingsManager.onboardingCompleted = true
         settingsManager.walletRestoreIncomplete = false
         loadCachedState(needsOnboarding = false)
-        refreshBalance()
-        loadTransactions(includeRemoteObservations = false)
+        ledgerChanged()
     }
 
     /** Restore complete (iOS completeRestore): dismiss onboarding, then refresh the Nostr backup. */
@@ -2127,8 +2117,7 @@ class WalletManager(
             }
         }
         if (candidates.isNotEmpty()) {
-            refreshBalance()
-            loadTransactions(includeRemoteObservations = false)
+            ledgerChanged()
         }
         // Deliberately no receive confirmation or token redemption here.
     }
