@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
@@ -47,12 +45,10 @@ import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
-import com.cashu.me.ui.components.CashuModalBottomSheet
-import com.cashu.me.ui.components.CompactSheetContent
+import com.cashu.me.ui.components.KeyboardBottomSheet
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.SheetHeader
-import com.cashu.me.ui.components.rememberSheetDismissAction
 import com.cashu.me.ui.receive.CashuRequestReceiptRows
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
@@ -267,37 +263,29 @@ internal fun BitchatReceiveState.connectedLine(): String? = when (phase) {
 
 /**
  * The compact sheet Edit opens: just your name, the same field as in
- * Settings › Nearby payments. Saving closes it.
+ * Settings › Nearby payments, with the keyboard up. Saving closes it; like
+ * iOS's it has no Close, and swiping it down leaves the name as it was.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BitchatNameSheet(
     name: String,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val dismiss = rememberSheetDismissAction(sheetState)
-    CashuModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetGesturesEnabled = !dismiss.isDismissing,
-        containerColor = CashuTheme.colors.compactSheetContainer,
-    ) {
-        CompactSheetContent {
-            BitchatNameSheetContent(
-                name = name,
-                onSave = { saved ->
-                    onSave(saved)
-                    dismiss(onDismiss)
-                },
-            )
-        }
+    KeyboardBottomSheet(onDismissRequest = onDismiss) { dismiss ->
+        BitchatNameSheetContent(
+            name = name,
+            onSave = { saved -> dismiss.choose({ onSave(saved) }, onDismiss) },
+        )
     }
 }
 
 @Composable
-internal fun BitchatNameSheetContent(name: String, onSave: (String) -> Unit) {
+internal fun BitchatNameSheetContent(
+    name: String,
+    onSave: (String) -> Unit,
+    focusOnAppear: Boolean = true,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -305,10 +293,11 @@ internal fun BitchatNameSheetContent(name: String, onSave: (String) -> Unit) {
             .imePadding()
             .testTag("bitchatNameSheet"),
     ) {
-        SheetHeader(title = BitchatCopy.SheetTitle)
+        SheetHeader(title = BitchatCopy.NearbyNameLabel)
         NearbyNameField(
             name = name,
             onSave = onSave,
+            focusOnAppear = focusOnAppear,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = CashuTheme.spacing.comfortable)

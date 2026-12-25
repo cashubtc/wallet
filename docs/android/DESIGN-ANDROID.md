@@ -139,6 +139,11 @@ like a port, make the Android-native choice instead.
   slides away. Repeated taps cannot dispatch twice and interruption cancels
   the pending action. Receipt backdrop blur clears when
   dismissal starts and returns if the sheet settles open again.
+- **Sheets that open the keyboard** (2026-12-22): a compact sheet that is there
+  to be typed in (Nearby name, Description, Payment limit) uses
+  `KeyboardBottomSheet`, so the sheet and the keyboard rise and leave as one
+  move, as on iOS. A plain sheet that focuses its own field stays under the
+  keyboard until the keyboard has stopped.
 - **No hard cuts**: full-screen overlays (scanner, contactless) slide over the
   shell (`CashuApp.kt`); the bottom bar animates away on push
   (`WalletScaffold.kt`). The payment terminal's entrance splits by mount:

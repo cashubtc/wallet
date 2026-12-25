@@ -107,7 +107,6 @@ import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.CashuTextField
-import com.cashu.me.ui.components.CompactSheetContent
 import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.FlowSheetTitle
 import com.cashu.me.ui.components.IconSwap
@@ -165,6 +164,7 @@ import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.LocalInDetailRowGroup
 import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.KeyboardBottomSheet
 import com.cashu.me.ui.components.TextButtonContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -300,6 +300,8 @@ fun ReceiveLightningScreen(
     var mintPickerOpen by remember { mutableStateOf(false) }
     var reusableAmountPickerOpen by remember { mutableStateOf(false) }
     var reusableDescriptionEditorOpen by remember { mutableStateOf(false) }
+    // Saved, and its sheet is sliding away over the new offer being made.
+    var reusableDescriptionSaved by remember { mutableStateOf(false) }
     // Description the next reusable BOLT12 offer is minted with. Initialized
     // once per mint/unit from the last presented amountless offer intent so
     // re-opening the screen reloads the described offer instead of minting a
@@ -1391,19 +1393,21 @@ fun ReceiveLightningScreen(
         )
     }
 
-    if (reusableDescriptionEditorOpen &&
-        displayQuote?.paymentMethod == PaymentMethodKind.Bolt12 &&
+    val canEditDescription = displayQuote?.paymentMethod == PaymentMethodKind.Bolt12 &&
         mintSupportsBolt12Description
-    ) {
+    if (reusableDescriptionEditorOpen && (canEditDescription || reusableDescriptionSaved)) {
         ReusableDescriptionEditSheet(
             initialDescription = cashuRequestState.requests
-                .firstOrNull { it.quoteId == displayQuote.id }?.memo
-                ?: displayQuote.description,
+                .firstOrNull { it.quoteId != null && it.quoteId == displayQuote?.id }?.memo
+                ?: displayQuote?.description,
             onDone = { next ->
-                reusableDescriptionEditorOpen = false
+                reusableDescriptionSaved = true
                 setReusableOfferDescription(next)
             },
-            onDismiss = { reusableDescriptionEditorOpen = false },
+            onDismiss = {
+                reusableDescriptionEditorOpen = false
+                reusableDescriptionSaved = false
+            },
         )
     }
 }
@@ -2160,80 +2164,71 @@ private fun ReusableAmountEditSheet(
  * never from profile or mint metadata. Empty →
  * removes the description (plain offer).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReusableDescriptionEditSheet(
     initialDescription: String?,
     onDone: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var description by rememberSaveable { mutableStateOf(initialDescription.orEmpty()) }
     val focusRequester = remember { FocusRequester() }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        scrimColor = CashuTheme.colors.sheetScrim,
-        containerColor = CashuTheme.colors.compactSheetContainer,
-    ) {
-        CompactSheetContent {
-            Column(
+    KeyboardBottomSheet(onDismissRequest = onDismiss) { dismiss ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CashuTheme.spacing.loose)
+                .padding(bottom = CashuTheme.spacing.comfortable),
+        ) {
+            SheetHeader(
+                title = "Description",
+                navigationIcon = Icons.Outlined.Close,
+                navigationContentDescription = "Close",
+                onNavigationClick = { dismiss(onDismiss) },
+            )
+            Text(
+                text = "Add a note for anyone paying this invoice.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = CashuTheme.spacing.comfortable),
+            )
+            CashuTextField(
+                value = description,
+                onValueChange = { description = it.take(MAX_OFFER_DESCRIPTION_LENGTH) },
+                label = "Description",
+                placeholder = "e.g. Coffee tips",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = CashuTheme.spacing.loose)
-                    .padding(bottom = CashuTheme.spacing.comfortable),
+                    .focusRequester(focusRequester)
+                    .testTag("reusable-description-field"),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                minLines = 3,
+                maxLines = 5,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
             ) {
-                SheetHeader(
-                    title = "Description",
-                    navigationIcon = Icons.Outlined.Close,
-                    navigationContentDescription = "Close",
-                    onNavigationClick = onDismiss,
+                Text(
+                    text = "Leave blank to remove.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "Add a note for anyone paying this invoice.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "${description.length} / $MAX_OFFER_DESCRIPTION_LENGTH",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = CashuTheme.spacing.comfortable),
-                )
-                CashuTextField(
-                    value = description,
-                    onValueChange = { description = it.take(MAX_OFFER_DESCRIPTION_LENGTH) },
-                    label = "Description",
-                    placeholder = "e.g. Coffee tips",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                        .testTag("reusable-description-field"),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    minLines = 3,
-                    maxLines = 5,
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
-                    horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-                ) {
-                    Text(
-                        text = "Leave blank to remove.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "${description.length} / $MAX_OFFER_DESCRIPTION_LENGTH",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                PrimaryButton(
-                    text = "Save",
-                    onClick = { onDone(description.trim().ifEmpty { null }) },
-                    modifier = Modifier.fillMaxWidth().testTag("reusable-description-save"),
                 )
             }
+            PrimaryButton(
+                text = "Save",
+                onClick = { dismiss.choose({ onDone(description.trim().ifEmpty { null }) }, onDismiss) },
+                modifier = Modifier.fillMaxWidth().testTag("reusable-description-save"),
+            )
         }
         LaunchedEffect(Unit) { focusRequester.requestFocus() }
     }
