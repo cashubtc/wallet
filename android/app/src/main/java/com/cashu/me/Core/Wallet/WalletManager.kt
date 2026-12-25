@@ -884,7 +884,7 @@ class WalletManager(
      * checked after dismissal, suspension, and relaunch as well as while its QR
      * is visible. Every path uses [WalletMintQuoteSyncService]'s single lane and
      * verifies `amountPaid` against `amountIssued` before reporting success.
-     * Silent by design (iOS parity): must never flip the global loading flag.
+     * Silent by design (iOS parity).
      *
      * @param force when false (poll / startup / History open), the pass only
      *   runs when the gateway lane is idle enough; when true (pull-to-refresh),
