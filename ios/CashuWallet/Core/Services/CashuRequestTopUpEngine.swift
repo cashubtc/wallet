@@ -19,6 +19,8 @@ struct CashuRequestTopUpEngine {
 
     fileprivate struct TopUp {
         let quote: MintQuoteInfo
+        /// The amount of the request it was made for.
+        let amount: UInt64
         var fundingQuoteID: String?
         var funding: MeltPaymentResult?
     }
@@ -39,7 +41,7 @@ struct CashuRequestTopUpEngine {
     var fundingEndedUnpaid: (_ meltQuoteID: String) async -> Bool
     /// Check the top-up quote and issue what has been paid. Nil when its state
     /// is not known.
-    var issue: (_ quoteID: String, _ force: Bool) async -> MintQuoteReconciliationResult?
+    var issue: (_ quoteID: String, _ force: Bool) async -> MintQuoteInfo?
     var pay: (_ encoded: String, _ amount: UInt64, _ targetMintURL: String) async throws -> Void
     var pause: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
@@ -62,24 +64,25 @@ struct CashuRequestTopUpEngine {
         var earlierFunding: MeltPaymentResult?
         if let earlier = topUps.byRequest[key] {
             onStage(.minting)
-            let result = await issue(earlier.quote.id, true)
-            let quote = result?.quote ?? earlier.quote
+            let quote = await issue(earlier.quote.id, true) ?? earlier.quote
             if quote.hasSettledPayment {
-                topUps.byRequest[key] = nil
+                // Its ecash is in the balance the shortfall is measured against.
                 earlierFunding = earlier.funding
+                topUps.byRequest[key] = nil
             } else if await (quote.mintableAmount > 0 ? true : isStillFunding(earlier)) {
+                if amount <= earlier.amount {
+                    // Made for this, so there is nothing to measure.
+                    try await finishAndPay(
+                        encoded: encoded, amount: amount, targetMintURL: targetMintURL, quoteID: earlier.quote.id
+                    )
+                    return earlier.funding
+                }
+                // The request's amount was raised: its ecash is part of it.
                 try await waitUntilIssued(quoteID: earlier.quote.id)
                 earlierFunding = earlier.funding
-            } else if result?.wasChecked == true, quote.isExpired {
-                topUps.byRequest[key] = nil
-            } else {
-                // Nobody has paid this invoice, so it can still be the one that is.
-                topUps.byRequest[key] = TopUp(quote: earlier.quote)
             }
         }
 
-        // The ecash of an earlier top-up counts from here on, and covers the
-        // request unless its amount has grown since.
         let missing = await shortfall(amount, targetMintURL)
         if missing == 0 {
             try await pay(encoded, amount, targetMintURL)
@@ -88,12 +91,15 @@ struct CashuRequestTopUpEngine {
 
         onStage(.preparingTransfer)
         let quote: MintQuoteInfo
-        if let unpaid = topUps.byRequest[key]?.quote, unpaid.amount == missing {
+        if let unpaid = topUps.byRequest[key]?.quote, unpaid.amount == missing, !unpaid.isExpired {
             quote = unpaid
         } else {
+            // Until there is a new invoice the old one stays on record: when the
+            // mint could not be asked, it may have been paid after all.
             quote = try await createTopUpQuote(missing, targetMintURL)
-            topUps.byRequest[key] = TopUp(quote: quote)
         }
+        let topUp = TopUp(quote: quote, amount: amount)
+        topUps.byRequest[key] = topUp
         let needsExternalTopUp = NeedsExternalTopUp(
             targetQuote: quote, targetMintURL: targetMintURL, mintAmount: missing
         )
@@ -109,16 +115,18 @@ struct CashuRequestTopUpEngine {
 
         // Noted before any money moves, so a payment whose outcome is lost is
         // still looked up before another one is made.
-        topUps.byRequest[key] = TopUp(quote: quote, fundingQuoteID: fundingQuote.id)
+        topUps.byRequest[key] = TopUp(quote: quote, amount: amount, fundingQuoteID: fundingQuote.id)
         onStage(.waitingForPayment)
         let funding: MeltPaymentResult
         do {
             funding = try await fund(fundingQuote.id, source.url)
         } catch MeltPaymentRecoveryError.compensated(let operationID) {
-            topUps.byRequest[key] = TopUp(quote: quote)
+            topUps.byRequest[key] = topUp
             throw MeltPaymentRecoveryError.compensated(operationID: operationID)
         }
-        topUps.byRequest[key] = TopUp(quote: quote, fundingQuoteID: fundingQuote.id, funding: funding)
+        topUps.byRequest[key] = TopUp(
+            quote: quote, amount: amount, fundingQuoteID: fundingQuote.id, funding: funding
+        )
 
         onStage(.minting)
         try await finishAndPay(encoded: encoded, amount: amount, targetMintURL: targetMintURL, quoteID: quote.id)

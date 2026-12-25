@@ -87,27 +87,27 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
         XCTAssertEqual(wallet.payments, [100])
     }
 
-    func testAnExternalTopUpKeepsItsInvoiceUntilThatIsPaidOrRunsOut() async throws {
+    func testAnExternalTopUpKeepsItsInvoiceUntilThatIsPaid() async throws {
         wallet.sourceBalance = 0
         let first = await wallet.failure() as? NeedsExternalTopUp
         let reopened = await wallet.failure() as? NeedsExternalTopUp
         XCTAssertEqual(first?.targetQuote.id, "top-up-0")
         XCTAssertEqual(reopened?.targetQuote.id, "top-up-0")
 
-        wallet.expire("top-up-0")
-        wallet.mintAnswers = false
-        let unknown = await wallet.failure() as? NeedsExternalTopUp
-        XCTAssertEqual(unknown?.targetQuote.id, "top-up-0", "Someone may have paid it in time")
-
-        wallet.mintAnswers = true
-        let renewed = await wallet.failure() as? NeedsExternalTopUp
-        XCTAssertEqual(renewed?.targetQuote.id, "top-up-1")
-
-        wallet.markPaid("top-up-1")
+        wallet.markPaid("top-up-0")
         try await wallet.engine.finishAndPay(
-            encoded: "request", amount: 100, targetMintURL: FakeWallet.target, quoteID: "top-up-1"
+            encoded: "request", amount: 100, targetMintURL: FakeWallet.target, quoteID: "top-up-0"
         )
         XCTAssertEqual(wallet.payments, [100])
+    }
+
+    func testAnExternalTopUpWhoseInvoiceRanOutGetsAnother() async throws {
+        wallet.sourceBalance = 0
+        wallet.invoiceExpiry = 1
+        let first = await wallet.failure() as? NeedsExternalTopUp
+        let renewed = await wallet.failure() as? NeedsExternalTopUp
+        XCTAssertEqual(first?.targetQuote.id, "top-up-0")
+        XCTAssertEqual(renewed?.targetQuote.id, "top-up-1")
     }
 
     func testAnExternalTopUpPaidAfterItsSheetClosedPaysTheRequest() async throws {
@@ -122,17 +122,45 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
         XCTAssertEqual(wallet.payments, [100])
     }
 
-    func testAResumedTopUpLeavesOnlyTheRestOfALargerAmountToFund() async throws {
+    /// The balance it read last can be the one from before the issuance.
+    func testAResumedTopUpPaysForItsAmountWithoutMeasuringAgain() async throws {
         wallet.mintIssues = false
         _ = await wallet.failure()
-        wallet.mintIssues = true
+        wallet.issuesAfterAttempts = 2
+        wallet.measuredBalance = 0
 
-        _ = try await wallet.engine.acquireAndPay(
-            encoded: "request", amount: 500, targetMintURL: FakeWallet.target
-        )
+        _ = try await wallet.pay()
+
+        XCTAssertEqual(wallet.fundingAttempts, 1)
+        XCTAssertEqual(wallet.payments, [100])
+    }
+
+    func testAResumedTopUpLeavesOnlyTheRestOfARaisedAmountToFund() async throws {
+        wallet.mintIssues = false
+        _ = await wallet.failure()
+        wallet.issuesAfterAttempts = 2
+
+        _ = try await wallet.pay(500)
 
         XCTAssertEqual(wallet.topUpQuotes.values.compactMap(\.amount).sorted(), [100, 400])
         XCTAssertEqual(wallet.payments, [500])
+    }
+
+    func testAnInvoiceThatRanOutUncheckedIsKeptUntilThereIsAnother() async throws {
+        wallet.sourceBalance = 0
+        wallet.invoiceExpiry = 1
+        _ = await wallet.failure()
+        wallet.mintAnswers = false
+        let offline = await wallet.failure()
+        XCTAssertTrue(offline is URLError)
+
+        // Someone had paid it in time.
+        wallet.markPaid("top-up-0")
+        wallet.mintAnswers = true
+        _ = try await wallet.pay()
+
+        XCTAssertEqual(wallet.topUpQuotes.count, 1)
+        XCTAssertEqual(wallet.payments, [100])
     }
 
     /// Its ecash is spent or still at the mint; either way it is no longer the
@@ -182,10 +210,15 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
         var forced: [Bool] = []
         var pauses: [Duration] = []
         var fundingAttempts = 0
+        var invoiceExpiry: UInt64?
         var sourceBalance: UInt64 = 1_000
         var targetBalance: UInt64 = 0
         var mintIssues = true
+        /// Makes the mint issue again at this attempt from now.
+        var issuesAfterAttempts = 0
         var mintAnswers = true
+        /// What the wallet reads as its balance, when that is not up to date.
+        var measuredBalance: UInt64?
         var fundingFailure: MeltPaymentRecoveryError?
         var endedUnpaid = false
         var paymentFailure: Error?
@@ -195,11 +228,15 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
         var engine: CashuRequestTopUpEngine {
             CashuRequestTopUpEngine(
                 topUps: topUps,
-                shortfall: { amount, _ in amount > self.targetBalance ? amount - self.targetBalance : 0 },
+                shortfall: { amount, _ in
+                    let held = self.measuredBalance ?? self.targetBalance
+                    return amount > held ? amount - held : 0
+                },
                 createTopUpQuote: { amount, mintURL in
+                    guard self.mintAnswers else { throw URLError(.notConnectedToInternet) }
                     let quote = MintQuoteInfo(
                         id: "top-up-\(self.topUpQuotes.count)", request: "invoice", amount: amount,
-                        isAmountless: false, paymentMethod: .bolt11, state: .pending, expiry: nil,
+                        isAmountless: false, paymentMethod: .bolt11, state: .pending, expiry: self.invoiceExpiry,
                         createdAt: nil, mintURL: mintURL
                     )
                     self.topUpQuotes[quote.id] = quote
@@ -226,9 +263,11 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
                 fundingEndedUnpaid: { _ in self.endedUnpaid },
                 issue: { quoteID, force in
                     self.forced.append(force)
-                    return self.issue(quoteID).map {
-                        MintQuoteReconciliationResult(observed: $0, wasChecked: self.mintAnswers)
+                    if self.issuesAfterAttempts > 0 {
+                        self.issuesAfterAttempts -= 1
+                        self.mintIssues = self.issuesAfterAttempts == 0
                     }
+                    return self.issue(quoteID)
                 },
                 pay: { _, amount, _ in
                     if let failure = self.paymentFailure { throw failure }
@@ -240,8 +279,8 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
             )
         }
 
-        func pay() async throws -> MeltPaymentResult? {
-            try await engine.acquireAndPay(encoded: "request", amount: 100, targetMintURL: Self.target)
+        func pay(_ amount: UInt64 = 100) async throws -> MeltPaymentResult? {
+            try await engine.acquireAndPay(encoded: "request", amount: amount, targetMintURL: Self.target)
         }
 
         func failure() async -> Error? {
@@ -259,16 +298,8 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
             topUpQuotes[quoteID]?.state = .paid
         }
 
-        func expire(_ quoteID: String) {
-            guard let quote = topUpQuotes[quoteID] else { return }
-            topUpQuotes[quoteID] = MintQuoteInfo(
-                id: quote.id, request: quote.request, amount: quote.amount, isAmountless: false,
-                paymentMethod: .bolt11, state: .pending, expiry: 1, createdAt: nil, mintURL: quote.mintURL
-            )
-        }
-
         func issue(_ quoteID: String) -> MintQuoteInfo? {
-            if mintIssues, let quote = topUpQuotes[quoteID], quote.mintableAmount > 0 {
+            if mintIssues, mintAnswers, let quote = topUpQuotes[quoteID], quote.mintableAmount > 0 {
                 targetBalance += quote.mintableAmount
                 topUpQuotes[quoteID]?.amountIssued = quote.amountPaid
                 topUpQuotes[quoteID]?.state = .issued

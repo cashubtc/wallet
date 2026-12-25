@@ -33,7 +33,7 @@ internal class CashuRequestTopUpEngine(
     private val fundingEndedUnpaid: suspend (meltQuoteId: String) -> Boolean,
     // Check the top-up quote and issue what has been paid. Null when its state
     // is not known.
-    private val issue: suspend (quoteId: String, force: Boolean) -> MintQuoteSyncResult?,
+    private val issue: suspend (quoteId: String, force: Boolean) -> MintQuoteInfo?,
     private val pay: suspend (encoded: String, amountSats: Long, targetMintUrl: String) -> Unit,
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
@@ -41,6 +41,8 @@ internal class CashuRequestTopUpEngine(
 
     private data class TopUp(
         val quote: MintQuoteInfo,
+        /** The amount of the request it was made for. */
+        val amountSats: Long,
         val fundingQuoteId: String? = null,
         val funding: MeltPaymentResult? = null,
     )
@@ -61,33 +63,38 @@ internal class CashuRequestTopUpEngine(
         val key = Key(encoded, normalizedMintUrlForSelection(targetMintUrl))
         var earlierFunding: MeltPaymentResult? = null
         topUps[key]?.let { earlier ->
-            val result = issue(earlier.quote.id, true)
-            val quote = result?.quote ?: earlier.quote
+            val quote = issue(earlier.quote.id, true) ?: earlier.quote
             when {
+                // Its ecash is in the balance the shortfall is measured against.
                 quote.hasSettledPayment -> {
-                    topUps -= key
                     earlierFunding = earlier.funding
+                    topUps -= key
                 }
                 quote.mintableAmount > 0 || isStillFunding(earlier) -> {
+                    if (amountSats <= earlier.amountSats) {
+                        // Made for this, so there is nothing to measure.
+                        finishAndPay(encoded, amountSats, targetMintUrl, earlier.quote.id)
+                        return CashuRequestAcquireResult.Paid(earlier.funding)
+                    }
+                    // The request's amount was raised: its ecash is part of it.
                     waitUntilIssued(earlier.quote.id)
                     earlierFunding = earlier.funding
                 }
-                result?.wasChecked == true && quote.isExpired -> topUps -= key
-                // Nobody has paid this invoice, so it can still be the one that is.
-                else -> topUps[key] = TopUp(earlier.quote)
             }
         }
 
-        // The ecash of an earlier top-up counts from here on, and covers the
-        // request unless its amount has grown since.
         val missing = shortfall(amountSats, targetMintUrl)
         if (missing == 0L) {
             pay(encoded, amountSats, targetMintUrl)
             return CashuRequestAcquireResult.Paid(earlierFunding)
         }
 
-        val quote = topUps[key]?.quote?.takeIf { it.amount == missing }
-            ?: createTopUpQuote(missing, targetMintUrl).also { topUps[key] = TopUp(it) }
+        // Until there is a new invoice the old one stays on record: when the mint
+        // could not be asked, it may have been paid after all.
+        val quote = topUps[key]?.quote?.takeIf { it.amount == missing && !it.isExpired }
+            ?: createTopUpQuote(missing, targetMintUrl)
+        val topUp = TopUp(quote, amountSats)
+        topUps[key] = topUp
         val needsExternalTopUp = CashuRequestAcquireResult.NeedsExternalTopUp(
             quote = quote,
             targetMintUrl = targetMintUrl,
@@ -107,14 +114,14 @@ internal class CashuRequestTopUpEngine(
 
         // Noted before any money moves, so a payment whose outcome is lost is
         // still looked up before another one is made.
-        topUps[key] = TopUp(quote, fundingQuoteId = fundingQuote.id)
+        topUps[key] = topUp.copy(fundingQuoteId = fundingQuote.id)
         val funding = try {
             fund(fundingQuote.id, source.url)
         } catch (recovery: MeltPaymentRecoveryException) {
-            if (!recovery.unresolved) topUps[key] = TopUp(quote)
+            if (!recovery.unresolved) topUps[key] = topUp
             throw recovery
         }
-        topUps[key] = TopUp(quote, fundingQuoteId = fundingQuote.id, funding = funding)
+        topUps[key] = topUp.copy(fundingQuoteId = fundingQuote.id, funding = funding)
 
         finishAndPay(encoded, amountSats, targetMintUrl, quote.id)
         return CashuRequestAcquireResult.Paid(funding)

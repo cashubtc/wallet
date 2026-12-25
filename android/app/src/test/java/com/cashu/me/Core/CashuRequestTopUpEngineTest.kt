@@ -8,8 +8,10 @@ import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Models.MintQuoteState
 import com.cashu.me.Models.PaymentMethodKind
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,24 +102,24 @@ class CashuRequestTopUpEngineTest {
     }
 
     @Test
-    fun `an external top-up keeps its invoice until that is paid or runs out`() = runBlocking {
+    fun `an external top-up keeps its invoice until that is paid`() = runBlocking {
         wallet.sourceBalance = 0
         val first = wallet.pay() as CashuRequestAcquireResult.NeedsExternalTopUp
         val reopened = wallet.pay() as CashuRequestAcquireResult.NeedsExternalTopUp
         assertEquals(first.quote.id, reopened.quote.id)
 
-        wallet.expire(first.quote.id)
-        wallet.mintAnswers = false
-        val unknown = wallet.pay() as CashuRequestAcquireResult.NeedsExternalTopUp
-        assertEquals("Someone may have paid it in time", first.quote.id, unknown.quote.id)
-
-        wallet.mintAnswers = true
-        val renewed = wallet.pay() as CashuRequestAcquireResult.NeedsExternalTopUp
-        assertEquals(2, wallet.topUpQuotes.size)
-
-        wallet.markPaid(renewed.quote.id)
-        wallet.engine.finishAndPay("request", 100, TARGET, renewed.quote.id)
+        wallet.markPaid(first.quote.id)
+        wallet.engine.finishAndPay("request", 100, TARGET, first.quote.id)
         assertEquals(listOf(100L), wallet.payments)
+    }
+
+    @Test
+    fun `an external top-up whose invoice ran out gets another`() = runBlocking {
+        wallet.sourceBalance = 0
+        wallet.invoiceExpiry = 1
+        val first = wallet.pay() as CashuRequestAcquireResult.NeedsExternalTopUp
+        val renewed = wallet.pay() as CashuRequestAcquireResult.NeedsExternalTopUp
+        assertNotEquals(first.quote.id, renewed.quote.id)
     }
 
     @Test
@@ -131,16 +133,47 @@ class CashuRequestTopUpEngineTest {
         assertEquals(listOf(100L), wallet.payments)
     }
 
+    /** The balance it read last can be the one from before the issuance. */
     @Test
-    fun `a resumed top-up leaves only the rest of a larger amount to fund`() = runBlocking {
+    fun `a resumed top-up pays for its amount without measuring again`() = runBlocking {
         wallet.mintIssues = false
         wallet.failure()
-        wallet.mintIssues = true
+        wallet.issuesAfterAttempts = 2
+        wallet.measuredBalance = 0
 
-        wallet.engine.acquireAndPay("request", 500, TARGET)
+        wallet.pay()
+
+        assertEquals(1, wallet.fundingAttempts)
+        assertEquals(listOf(100L), wallet.payments)
+    }
+
+    @Test
+    fun `a resumed top-up leaves only the rest of a raised amount to fund`() = runBlocking {
+        wallet.mintIssues = false
+        wallet.failure()
+        wallet.issuesAfterAttempts = 2
+
+        wallet.pay(500)
 
         assertEquals(listOf(100L, 400L), wallet.topUpQuotes.values.map { it.amount })
         assertEquals(listOf(500L), wallet.payments)
+    }
+
+    @Test
+    fun `an invoice that ran out unchecked is kept until there is another`() = runBlocking {
+        wallet.sourceBalance = 0
+        wallet.invoiceExpiry = 1
+        val topUp = wallet.pay() as CashuRequestAcquireResult.NeedsExternalTopUp
+        wallet.mintAnswers = false
+        assertTrue(wallet.failure() is IOException)
+
+        // Someone had paid it in time.
+        wallet.markPaid(topUp.quote.id)
+        wallet.mintAnswers = true
+        wallet.pay()
+
+        assertEquals(1, wallet.topUpQuotes.size)
+        assertEquals(listOf(100L), wallet.payments)
     }
 
     /** Its ecash is spent or still at the mint; either way it is no longer the top-up's failure. */
@@ -183,21 +216,27 @@ class CashuRequestTopUpEngineTest {
         val forced = mutableListOf<Boolean>()
         val pauses = mutableListOf<Long>()
         var fundingAttempts = 0
+        var invoiceExpiry: Long? = null
         var sourceBalance = 1_000L
         var targetBalance = 0L
         var mintIssues = true
+        /** Makes the mint issue again at this attempt from now. */
+        var issuesAfterAttempts = 0
         var mintAnswers = true
+        /** What the wallet reads as its balance, when that is not up to date. */
+        var measuredBalance: Long? = null
         var fundingFailure: Throwable? = null
         var endedUnpaid = false
         var paymentFailure: Throwable? = null
 
         val engine = CashuRequestTopUpEngine(
-            shortfall = { amount, _ -> (amount - targetBalance).coerceAtLeast(0) },
+            shortfall = { amount, _ -> (amount - (measuredBalance ?: targetBalance)).coerceAtLeast(0) },
             createTopUpQuote = { amount, mintUrl ->
+                if (!mintAnswers) throw IOException("The mint is out of reach.")
                 MintQuoteInfo(
                     id = "top-up-${topUpQuotes.size}", request = "invoice", amount = amount,
                     paymentMethod = PaymentMethodKind.Bolt11, state = MintQuoteState.Unpaid,
-                    expiryEpochSeconds = null, mintUrl = mintUrl,
+                    expiryEpochSeconds = invoiceExpiry, mintUrl = mintUrl,
                 ).also { topUpQuotes[it.id] = it }
             },
             fundingSource = { amount, _ ->
@@ -219,7 +258,8 @@ class CashuRequestTopUpEngineTest {
             fundingEndedUnpaid = { endedUnpaid },
             issue = { quoteId, force ->
                 forced += force
-                MintQuoteSyncResult(quote = issue(quoteId), wasChecked = mintAnswers)
+                if (issuesAfterAttempts > 0) mintIssues = --issuesAfterAttempts == 0
+                issue(quoteId)
             },
             pay = { _, amount, _ ->
                 paymentFailure?.let { throw it }
@@ -230,15 +270,14 @@ class CashuRequestTopUpEngineTest {
             pause = { pauses += it },
         )
 
-        suspend fun pay() = engine.acquireAndPay("request", 100, TARGET)
+        suspend fun pay(amount: Long = 100) = engine.acquireAndPay("request", amount, TARGET)
         suspend fun failure(): Throwable? = runCatching { pay() }.exceptionOrNull()
 
         fun markPaid(quoteId: String) = change(quoteId) { it.copy(state = MintQuoteState.Paid, amountPaid = it.amount!!) }
-        fun expire(quoteId: String) = change(quoteId) { it.copy(expiryEpochSeconds = 1) }
 
         fun issue(quoteId: String): MintQuoteInfo {
             val quote = topUpQuotes.getValue(quoteId)
-            if (mintIssues && quote.mintableAmount > 0) {
+            if (mintIssues && mintAnswers && quote.mintableAmount > 0) {
                 targetBalance += quote.mintableAmount
                 change(quoteId) { it.copy(state = MintQuoteState.Issued, amountIssued = it.amountPaid) }
             }
