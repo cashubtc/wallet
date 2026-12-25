@@ -549,8 +549,14 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         let threshold = min(BitchatFragmentReassembler.defaultFragmentThresholdBytes, attCap)
         let parts = fragmenter.fragmentIfNeeded(packet, mtuThresholdBytes: threshold)
         let encodedFrames: [Data] = parts.compactMap { part in
-            let usePadding = parts.count == 1 && part.type == BitchatMessageType.noiseEncrypted.rawValue && attCap >= 256
-            return BitchatBinaryProtocol.encode(part, padding: usePadding)
+            // Apply PKCS#7 padding on unfragmented Noise packets only when the resulting
+            // padded block fits within the negotiated ATT payload limit.
+            let usePadding = parts.count == 1 && part.type == BitchatMessageType.noiseEncrypted.rawValue
+            return BitchatBinaryProtocol.encode(
+                part,
+                padding: usePadding,
+                maxPaddedBytes: usePadding ? attCap : nil
+            )
         }
         guard !encodedFrames.isEmpty else { return false }
         return transport.broadcastRawFrames(
