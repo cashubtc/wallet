@@ -26,7 +26,6 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountParts
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.AmountUnitScale
-import com.cashu.me.ui.theme.BitcoinSymbol
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.asSubordinateUnit
 import com.cashu.me.ui.theme.oneStepDown
@@ -167,20 +166,17 @@ private fun lockup(parts: AmountParts, style: TextStyle): AnnotatedString {
     // long amount the symbol shrinks with its digits. In sp it stayed full
     // size, set the line's height, and the shrunken digits were clipped.
     val symbolSpan = SpanStyle(fontSize = SymbolScale.em)
-    val bitcoinSymbolSpan = SpanStyle(
-        fontSize = 1.em,
-        fontFamily = BitcoinSymbol,
-        fontWeight = style.fontWeight,
-    )
+    // The Bitcoin sign is the unit's own mark, drawn at the digits' full size.
+    val bitcoinSymbolSpan = SpanStyle(fontSize = 1.em)
 
     return buildAnnotatedString {
         when (val affix = parts.affix) {
-            // A hidden balance steps down one weight. Geist's asterisk carries
-            // about 15% more ink than SF's at the same weight, so at the hero's
-            // semibold it reads heavier than the iOS mask; at medium it sits
-            // within 4% of it.
+            // A hidden balance steps down two weights. Inter's asterisk carries
+            // about a third more ink than SF's at the same weight, so at the
+            // hero's semibold it reads heavier than the iOS mask; at regular
+            // it is the closest.
             is AmountParts.Affix.None -> if (parts.value == AmountFormatter.HiddenDigits) {
-                withStyle(SpanStyle(fontWeight = (style.fontWeight ?: FontWeight.Normal).oneStepDown())) {
+                withStyle(SpanStyle(fontWeight = (style.fontWeight ?: FontWeight.Normal).oneStepDown().oneStepDown())) {
                     append(parts.value)
                 }
             } else {

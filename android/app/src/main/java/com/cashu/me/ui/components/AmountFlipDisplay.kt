@@ -148,7 +148,7 @@ fun AmountFlipDisplay(
     } else {
         Modifier
     }
-    // Geist's entry hero has a tighter line box than iOS's SF amount.
+    // The entry hero's line box is tighter than iOS's.
     // Compensate here so the visible conversion gap matches, without
     // changing the hero's metrics or the smaller receipt amount pairs.
     val lineGap = Arrangement.spacedBy(
@@ -250,7 +250,7 @@ fun AmountFlipDisplay(
                     label = "amount-flip-control",
                 ) { (_, text) ->
                     Text(
-                        text = bitcoinAmountText(text),
+                        text = text,
                         style = CashuTheme.type.amountSecondary,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

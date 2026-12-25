@@ -53,6 +53,7 @@ import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.theme.withSlashedZero
 
@@ -224,7 +225,7 @@ internal fun LightningAddressReceiveContent(
                                 Spacer(Modifier.height(CashuTheme.spacing.comfortable))
                                 Text(
                                     text = address,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero(),
+                                    style = MaterialTheme.typography.bodyMedium.inMono(CashuTheme.fonts).withSlashedZero(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.MiddleEllipsis,

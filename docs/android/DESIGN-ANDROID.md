@@ -46,41 +46,52 @@ like a port, make the Android-native choice instead.
   systemOrange (`#FF9F0A`) in dark. `onPendingContainer` (`#96500A`) keeps its
   other jobs, the caution glyphs, pending status values and filled notices.
 
-### Type — Geist on the M3 scale
-*Rewritten 2026-08-03.*
+### Type — Inter on the M3 scale
+*Rewritten 2026-12-22.*
 
-- **Geist Sans and Geist Mono, bundled** (`res/font/geist.ttf`,
-  `geist_mono.ttf`; SIL OFL 1.1, surfaced in Settings → Licenses). Android-first
-  carve-out, user-directed: iOS keeps SF Pro because SF Symbols are metrically
-  bound to it and system-presented surfaces cannot be restyled. Neither cost
-  applies here — Compose renders its own text and every M3 component reads
-  `MaterialTheme.typography`, so the swap is total.
-- **Source the GitHub release build, never Google Fonts.** The Google Fonts
-  build strips the full OpenType table; if it were substituted,
-  `withMonoDigits()` would silently no-op and every amount column would start
-  jittering with no error anywhere. `GeistFontTest` parses the shipped files and
-  fails the build if `tnum`, `ss09`, the `wght`-only axis set, or the declared
-  cap/ascent ratios are wrong.
-- **Sizes, line heights and tracking are Material's own.** Geist's cap height
-  (0.710) and x-height (0.530) are within a thousandth of Roboto's, so
-  Material's Roboto-tuned reading tracking transfers unchanged rather than
-  needing a Geist-specific table. Measured, not assumed.
+- **Inter, bundled** (`res/font/inter.ttf`, the rsms/inter 4.1 release; SIL OFL
+  1.1, surfaced in Settings → Licenses). It is the closest open face to SF Pro,
+  which iOS is set in and which Apple does not license for Android, so the two
+  apps share letter shapes, figures and the Bitcoin sign. It replaced Geist,
+  whose squarer curves and flagged 1 made the apps look like two products, and
+  Manrope, which was bundled for the ₿ that Geist lacks.
+- **Geist Mono stays** (`res/font/geist_mono.ttf`) for keys, seed words, tokens
+  and invoices, where it does the job SF Mono does on iOS.
+- **Ship the GitHub release build.** A build with the OpenType tables stripped
+  would make `withMonoDigits()` silently no-op and every amount column would
+  jitter with no error anywhere. `AppFontTest` parses the shipped files and fails
+  the build if `tnum`, the ₿, the `opsz` axis, Geist Mono's `ss09`, or the
+  declared cap/ascent ratios are wrong.
+- **Two optical sizes.** iOS sets SF Pro's optical size from the text size;
+  Android does not, so `CashuFonts` carries `sans` (below 20sp) and `display`
+  (20sp and up), two settings of the one file.
+- **Sizes match iOS, line boxes stay Material's.** `bodyLarge` and `titleMedium`
+  are 17sp in their stock 24sp line, the iOS body size. `bodyMedium` stays 14sp
+  because it stands in for two iOS sizes, 15pt subheadline and 13pt footnote.
+  `TypographyGuardTest` lists every shared size.
+- **Tracking is Inter's, not Material's.** Material's is reading compensation for
+  Roboto (+0.5sp at 16sp) and opens visible gaps in another face. Each value in
+  `CashuTracking.Inter` is the one at which Inter sets a line as wide as SF Pro
+  does at that size and weight, plus the role's delta from the iOS table.
+- **Moving a style to mono goes through `inMono(fonts)`**, which drops the
+  tracking with the family. A bare `copy(fontFamily = …)` keeps Inter's and
+  crowds the string.
 - **`ui/theme/Type.kt` owns everything.** `CashuTheme.type.*` supplies twelve
   app roles on top of the Material scale. `TextStyle.atSize(size, leading,
   trackingEm)` is the only sanctioned way to change a size — a bare
   `copy(fontSize = …)` orphans the line height, which is how the entry hero came
   to set 64sp type in a 52sp box, a 0.81× ratio that crops the glyph.
   `TypographyGuardTest` enforces this with an empty allowlist.
-- **The amount ladder is four rungs**: `amountHero` 52sp (balance *and* live
-  entry — one component, `ui/components/AmountHero.kt`), `amountConfirm` 40sp,
-  `amountCompact` 28sp, `amountRow` 16sp. Typed by role, never by point size.
-  52 rather than 56 because Geist sets ~7% wider than Roboto.
+- **The amount ladder is four rungs**: `amountHero` 64sp (balance *and* live
+  entry — one component, `ui/components/AmountHero.kt`), `amountConfirm` 48sp,
+  `amountCompact` 36sp, `amountRow` 17sp, the iOS sizes. Typed by role, never by
+  point size.
 - **The unit is subordinated, not set at parity.** Formatters return
   `AmountParts`; `AmountHero` composes value and unit as two runs of one string
   (one `Text`, so autosize scales both together) with a unit word at half size,
   one weight down, secondary ink, baseline-aligned.
 - Money always chains `withMonoDigits()`. The mono roles add `withSlashedZero()`
-  — via **`ss09`**, since Geist ships no standard `zero` feature.
+  — via **`ss09`**, since Geist Mono ships no standard `zero` feature.
 - **Weight carve-out (2026-07-10, user-directed):** tab titles render **Bold**
   via the shared `ui/components/TabTopBar.kt`, so every top-level tab's
   collapsing title is identical by construction. Native collapse-on-scroll is
@@ -264,9 +275,9 @@ like a port, make the Android-native choice instead.
 - **Private balance** (2026-10-25): the home balance's tap cycle ends in a
   private step that masks the hero, Recent rows and History rows with fixed asterisks.
   It uses the same `AmountText` cross-fade as every other amount swap, and the
-  hero and rows keep their heights. The hidden hero's asterisks drop one weight
-  (semibold to medium), because Geist's asterisk is heavier than SF's; at
-  medium the two platforms' masks carry about the same ink. Scope and wording follow DESIGN.md, The
+  hero and rows keep their heights. The hidden hero's asterisks drop two weights
+  (semibold to regular), because Inter's asterisk is heavier than SF's; at
+  regular the two platforms' masks are closest. Scope and wording follow DESIGN.md, The
   Private Balance Rule.
 - **Reduce-motion**: decorative loops (waiting pulses, spinner ring, bounces,
   cascades) render their resting state when system animations are off.

@@ -24,18 +24,14 @@ import com.cashu.me.ui.theme.CashuFonts
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.withMonoDigits
-import com.cashu.me.ui.theme.BitcoinSymbol
 import com.cashu.me.ui.theme.rememberReducedMotion
 
-/** Keep the existing Bitcoin face at the surrounding text's size and weight. */
-internal fun bitcoinAmountText(text: String): AnnotatedString = buildAnnotatedString {
-    append(text)
-    text.forEachIndexed { index, character ->
-        if (character == '₿') {
-            addStyle(SpanStyle(fontFamily = BitcoinSymbol), index, index + 1)
-        }
-    }
-}
+/**
+ * Inter's tabular figures give the asterisk a digit's full width, which spreads
+ * the mask into four separate marks. Set to its own width it reads as one
+ * hidden amount, as on iOS. The mask never changes, so nothing can jitter.
+ */
+private const val ProportionalMask = "'tnum' 0"
 
 /**
  * Lowers each run of private mode's asterisks onto the digits' centre line.
@@ -50,7 +46,10 @@ internal fun AnnotatedString.withLoweredHiddenDigits(fonts: CashuFonts): Annotat
     val mask = AmountFormatter.HiddenDigits
     var start = text.indexOf(mask)
     if (start < 0) return this
-    val lowered = SpanStyle(baselineShift = BaselineShift(-fonts.asteriskDropRatio / fonts.ascentRatio))
+    val lowered = SpanStyle(
+        baselineShift = BaselineShift(-fonts.asteriskDropRatio / fonts.ascentRatio),
+        fontFeatureSettings = ProportionalMask,
+    )
     return buildAnnotatedString {
         append(this@withLoweredHiddenDigits)
         while (start >= 0) {
@@ -99,7 +98,7 @@ fun AmountText(
 ) {
     val resolvedColor = if (color == Color.Unspecified) LocalContentColor.current else color
     val finalStyle = style.withMonoDigits().copy(color = resolvedColor)
-    val styledText = (annotated ?: bitcoinAmountText(text)).withLoweredHiddenDigits(CashuTheme.fonts)
+    val styledText = (annotated ?: AnnotatedString(text)).withLoweredHiddenDigits(CashuTheme.fonts)
     val contentAlignment = when (finalStyle.textAlign) {
         TextAlign.Center -> Alignment.Center
         TextAlign.End, TextAlign.Right -> Alignment.CenterEnd

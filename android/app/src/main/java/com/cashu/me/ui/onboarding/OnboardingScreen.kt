@@ -127,6 +127,7 @@ import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.scaledBy
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.rememberAppeared
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.settlesBeforePresses
@@ -1427,11 +1428,10 @@ private fun SeedGrid(words: List<String>, revealed: Boolean) {
     val fade = if (!revealed && !canBlur) SeedUnblurredAlpha else 1f
     // iOS `RecoveryWordGrid` sets the number and the word in body-size mono,
     // 6pt apart, which fits two columns on a phone rather than three.
-    val indexStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero()
-    val wordStyle = MaterialTheme.typography.bodyLarge.copy(
-        fontFamily = CashuTheme.fonts.mono,
-        fontWeight = FontWeight.Medium,
-    )
+    val indexStyle = MaterialTheme.typography.bodyLarge.inMono(CashuTheme.fonts).withSlashedZero()
+    val wordStyle = MaterialTheme.typography.bodyLarge
+        .inMono(CashuTheme.fonts)
+        .copy(fontWeight = FontWeight.Medium)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val indexWidth = with(density) {

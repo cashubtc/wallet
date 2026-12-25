@@ -100,29 +100,73 @@ class TypographyGuardTest {
         }
     }
 
-    /** Keep the shared Home and entry hero aligned with iOS's 64pt base. */
+    /**
+     * The sizes shared with iOS (`CashuTextRole.swift`, in points at the default
+     * text size). The two apps read as one product only while these agree.
+     */
     @Test
-    fun `amount hero matches the cross-platform scale`() {
-        assertEquals(64.sp, cashuTypeRoles(CashuFonts.Geist).amountHero.fontSize)
+    fun `role sizes match iOS`() {
+        val roles = cashuTypeRoles(CashuFonts.App)
+        val material = cashuTypography(CashuFonts.App)
+        mapOf(
+            "amountHero" to (roles.amountHero to 64),
+            "amountConfirm" to (roles.amountConfirm to 48),
+            "amountCompact" to (roles.amountCompact to 36),
+            "amountRow" to (roles.amountRow to 17),
+            "amountSecondary" to (roles.amountSecondary to 17),
+            "mintSelector" to (roles.mintSelector to 15),
+            "title" to (roles.title to 34),
+            "overline" to (roles.overline to 12),
+            "buttonLabel" to (roles.buttonLabel to 17),
+            "sheetTitle" to (roles.sheetTitle to 17),
+            "numberPadKey" to (roles.numberPadKey to 28),
+            "metadata" to (roles.metadata to 13),
+            "body" to (material.bodyLarge to 17),
+            "headline" to (material.titleMedium to 17),
+        ).forEach { (name, expected) ->
+            assertEquals("$name drifted from iOS", expected.second.sp, expected.first.fontSize)
+        }
     }
 
     /**
      * Fires when a Material upgrade moves a token underneath the explicit
      * scale. The scale is written out in full precisely so this can be checked:
-     * anything that differs from stock beyond the declared family swap is drift
-     * we did not choose.
+     * anything that differs from stock beyond the family, the tracking and the
+     * two body sizes is drift we did not choose.
      */
     @Test
-    fun `the Material scale differs from stock only in font family`() {
-        val stock = Typography()
-        val ours = cashuTypography(CashuFonts.Geist)
-        materialRoles(stock).forEach { (name, stockStyle) ->
-            val ourStyle = materialRoles(ours).getValue(name)
-            assertEquals("$name size drifted", stockStyle.fontSize, ourStyle.fontSize)
-            assertEquals("$name line height drifted", stockStyle.lineHeight, ourStyle.lineHeight)
-            assertEquals("$name tracking drifted", stockStyle.letterSpacing, ourStyle.letterSpacing)
-            assertEquals("$name weight drifted", stockStyle.fontWeight, ourStyle.fontWeight)
-            assertEquals("$name should carry Geist", CashuFonts.Geist.sans, ourStyle.fontFamily)
+    fun `the Material scale differs from stock only where declared`() {
+        val stock = materialRoles(Typography())
+        val iosBody = setOf("bodyLarge", "titleMedium")
+        materialRoles(cashuTypography(CashuFonts.App)).forEach { (name, ours) ->
+            val stockStyle = stock.getValue(name)
+            val size = if (name in iosBody) 17.sp else stockStyle.fontSize
+            assertEquals("$name size drifted", size, ours.fontSize)
+            assertEquals("$name line height drifted", stockStyle.lineHeight, ours.lineHeight)
+            assertEquals("$name weight drifted", stockStyle.fontWeight, ours.fontWeight)
+        }
+    }
+
+    /**
+     * Material's tracking is fitted to Roboto and sets Inter visibly loose.
+     * Anything over a fiftieth of an em is that compensation coming back.
+     */
+    @Test
+    fun `the Material scale carries no Roboto tracking`() {
+        materialRoles(cashuTypography(CashuFonts.App)).forEach { (name, style) ->
+            val em = style.letterSpacing.value / style.fontSize.value
+            assertTrue("$name is tracked at $em em", em in -0.03f..0.02f)
+        }
+    }
+
+    /** Large text takes Inter's display cut, small text its reading cut. */
+    @Test
+    fun `the optical size follows the text size`() {
+        val fonts = CashuFonts.App
+        val sans = materialRoles(cashuTypography(fonts)) + allRoles().filterKeys { !it.startsWith("mono") }
+        sans.forEach { (name, style) ->
+            val expected = if (style.fontSize.value >= 20f) fonts.display else fonts.sans
+            assertEquals("$name has the wrong cut", expected, style.fontFamily)
         }
     }
 
@@ -142,17 +186,17 @@ class TypographyGuardTest {
     /** Every money role carries tabular figures. */
     @Test
     fun `money roles are tabular`() {
-        val roles = cashuTypeRoles(CashuFonts.Geist)
+        val roles = cashuTypeRoles(CashuFonts.App)
         AmountScale.entries.forEach { scale ->
             val features = roles.amount(scale).fontFeatureSettings.orEmpty()
             assertTrue("$scale is not tabular", "tnum" in features)
         }
     }
 
-    /** The mono roles carry the slashed zero. */
+    /** The mono roles carry the slashed zero and none of the sans tracking. */
     @Test
     fun `mono roles disambiguate zero`() {
-        val roles = cashuTypeRoles(CashuFonts.Geist)
+        val roles = cashuTypeRoles(CashuFonts.App)
         listOf(
             "monoDisplay" to roles.monoDisplay,
             "monoBody" to roles.monoBody,
@@ -160,11 +204,12 @@ class TypographyGuardTest {
         )
             .forEach { (name, style) ->
                 assertTrue("$name lacks ss09", "ss09" in style.fontFeatureSettings.orEmpty())
-                assertEquals("$name is not Geist Mono", CashuFonts.Geist.mono, style.fontFamily)
+                assertEquals("$name is not Geist Mono", CashuFonts.App.mono, style.fontFamily)
+                assertEquals("$name is tracked", 0f, style.letterSpacing.value, 0f)
             }
     }
 
-    private fun allRoles(): Map<String, TextStyle> = cashuTypeRoles(CashuFonts.Geist).let { r ->
+    private fun allRoles(): Map<String, TextStyle> = cashuTypeRoles(CashuFonts.App).let { r ->
         mapOf(
             "amountHero" to r.amountHero,
             "amountConfirm" to r.amountConfirm,

@@ -68,7 +68,6 @@ import com.cashu.me.Models.MintInfo
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.CanvasDivider
 import com.cashu.me.ui.components.NoticeSeverity
-import com.cashu.me.ui.components.bitcoinAmountText
 import com.cashu.me.ui.components.morphBlur
 import com.cashu.me.ui.components.noteColor
 import com.cashu.me.ui.testing.UiTestTags
@@ -504,7 +503,7 @@ private fun MaxControl(
 private fun SupportText(text: String, modifier: Modifier = Modifier) {
     Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
         Text(
-            text = bitcoinAmountText(text),
+            text = text,
             // A balance is a money value: at large text it wraps rather than
             // truncating or being clipped at the edge.
             style = MaterialTheme.typography.bodyMedium.withMonoDigits(),
@@ -524,7 +523,7 @@ private fun ProblemLine(balanceText: String, problem: String, description: Strin
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val problemColor = noteColor(NoticeSeverity.Caution)
     val line = buildAnnotatedString {
-        append(bitcoinAmountText("$balanceText, "))
+        append("$balanceText, ")
         withStyle(SpanStyle(color = problemColor)) { append(problem) }
     }
     Box(

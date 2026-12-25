@@ -1872,8 +1872,7 @@ internal fun GeneratedInvoiceAmount(
             btcPrice = btcPrice,
             currencyCode = currencyCode,
             useBitcoinSymbol = useBitcoinSymbol,
-            primaryTextStyle = MaterialTheme.typography.headlineMedium
-                .copy(fontWeight = FontWeight.SemiBold),
+            primaryTextStyle = CashuTheme.type.amountCompact,
             primaryAccessibilityPrefix = when (paymentMethod) {
                 PaymentMethodKind.Bolt11 -> "Invoice amount"
                 PaymentMethodKind.Bolt12 -> "Offer amount"
@@ -1883,9 +1882,7 @@ internal fun GeneratedInvoiceAmount(
     } else {
         AmountText(
             text = amountLabel,
-            style = MaterialTheme.typography.headlineMedium
-                .copy(fontWeight = FontWeight.SemiBold)
-                .withMonoDigits(),
+            style = CashuTheme.type.amountCompact,
             rollDigits = true,
         )
     }

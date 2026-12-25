@@ -70,7 +70,7 @@ fun CashuTheme(
         }
     }
 
-    val fonts = CashuFonts.Geist
+    val fonts = CashuFonts.App
     val reducedMotion = LocalReducedMotion.current ?: observeReducedMotion()
 
     CompositionLocalProvider(
