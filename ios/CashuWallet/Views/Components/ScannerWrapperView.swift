@@ -311,7 +311,7 @@ struct ScannerWrapperView: View {
 
     private static var defaultUsesTestCamera: Bool {
         #if DEBUG
-        IntegrationTestConfig.shouldUseDeterministicUIRuntime
+        AppRuntime.current.test.isEnabled
         #else
         false
         #endif

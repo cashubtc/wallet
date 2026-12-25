@@ -39,6 +39,7 @@
 		D20000000000010F /* MintTransferEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000010F /* MintTransferEngine.swift */; };
 		F06000000000000000000001 /* FocusedMintQuoteMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06000000000000000000002 /* FocusedMintQuoteMonitor.swift */; };
 		323A00000000000000000001 /* PriceServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 323A00000000000000000002 /* PriceServiceTests.swift */; };
+		A9A700000000000000000003 /* AppRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9A700000000000000000004 /* AppRuntimeTests.swift */; };
 		1100000000000001 /* CashuWalletApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000001 /* CashuWalletApp.swift */; };
 		1100000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000002 /* ContentView.swift */; };
 		1100000000000004 /* WalletManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000004 /* WalletManager.swift */; };
@@ -162,6 +163,7 @@
 		D200000000000211 /* TokenInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000211 /* TokenInfo.swift */; };
 		D200000000000212 /* Data+Hashing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000212 /* Data+Hashing.swift */; };
 		DD00000000000001 /* AppLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD00000000000011 /* AppLogger.swift */; };
+		A9A700000000000000000001 /* AppRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9A700000000000000000002 /* AppRuntime.swift */; };
 		DD00000000000002 /* BIP39WordList.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD00000000000012 /* BIP39WordList.swift */; };
 		SE00000000000002 /* SeedPhraseEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = SE00000000000012 /* SeedPhraseEntry.swift */; };
 		SE00000000000004 /* SeedWordEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = SE00000000000014 /* SeedWordEntry.swift */; };
@@ -345,6 +347,7 @@
 		D10000000000010F /* MintTransferEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintTransferEngine.swift; sourceTree = "<group>"; };
 		F06000000000000000000002 /* FocusedMintQuoteMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusedMintQuoteMonitor.swift; sourceTree = "<group>"; };
 		323A00000000000000000002 /* PriceServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PriceServiceTests.swift; path = CashuWalletTests/PriceServiceTests.swift; sourceTree = "<group>"; };
+		A9A700000000000000000004 /* AppRuntimeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AppRuntimeTests.swift; path = CashuWalletTests/AppRuntimeTests.swift; sourceTree = "<group>"; };
 		0100000000000001 /* CashuWallet.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CashuWallet.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2100000000000001 /* CashuWalletApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletApp.swift; sourceTree = "<group>"; };
 		2100000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -467,6 +470,7 @@
 		D524F7B6EDC481010F7CDA63 /* CashuTextRole.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CashuTextRole.swift; sourceTree = "<group>"; };
 		CM00000000000011 /* CashuMotion.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CashuMotion.swift; sourceTree = "<group>"; };
 		DD00000000000011 /* AppLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLogger.swift; sourceTree = "<group>"; };
+		A9A700000000000000000002 /* AppRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRuntime.swift; sourceTree = "<group>"; };
 		DD00000000000012 /* BIP39WordList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BIP39WordList.swift; sourceTree = "<group>"; };
 		SE00000000000012 /* SeedPhraseEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeedPhraseEntry.swift; sourceTree = "<group>"; };
 		DD00000000000013 /* HapticFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticFeedback.swift; sourceTree = "<group>"; };
@@ -637,6 +641,7 @@
 				03D544F8A3240A478911D900 /* Bitchat */,
 				C68F59F7A7AB4D16BAC0CFDB /* PendingSendRecoveryTests.swift */,
 				323A00000000000000000002 /* PriceServiceTests.swift */,
+				A9A700000000000000000004 /* AppRuntimeTests.swift */,
 				F1CF8C0C2E1379BCD23CF8C6 /* IntegrationTestBase.swift */,
 				E20100000000000000000002 /* PaymentSafetyIntegrationTests.swift */,
 				72DD529F60A8D9D1A81E3FBB /* NutshellIntegrationTests.swift */,
@@ -776,6 +781,7 @@
 				EE00000000000013 /* SettingsStore.swift */,
 				EE00000000000012 /* WalletStore.swift */,
 				DD00000000000011 /* AppLogger.swift */,
+				A9A700000000000000000002 /* AppRuntime.swift */,
 				DD00000000000012 /* BIP39WordList.swift */,
 				SE00000000000012 /* SeedPhraseEntry.swift */,
 				DD00000000000013 /* HapticFeedback.swift */,
@@ -1425,6 +1431,7 @@
 				856C5FBC318B9A84C2B45EB3 /* NearbyEmojiCodeTests.swift in Sources */,
 				B68EE599C9A64E3A9BDCB756 /* PendingSendRecoveryTests.swift in Sources */,
 				323A00000000000000000001 /* PriceServiceTests.swift in Sources */,
+				A9A700000000000000000003 /* AppRuntimeTests.swift in Sources */,
 				BF36C01CE0AB810E1B462448 /* IntegrationTestBase.swift in Sources */,
 				E20100000000000000000001 /* PaymentSafetyIntegrationTests.swift in Sources */,
 				349E3802577110813AC1A9E3 /* NutshellIntegrationTests.swift in Sources */,
@@ -1646,6 +1653,7 @@
 				AB00000000000051 /* CashuRequestAmountColumn.swift in Sources */,
 				CC00000000000008 /* LightningAddressSettingsSection.swift in Sources */,
 				DD00000000000001 /* AppLogger.swift in Sources */,
+				A9A700000000000000000001 /* AppRuntime.swift in Sources */,
 				DD00000000000002 /* BIP39WordList.swift in Sources */,
 				SE00000000000002 /* SeedPhraseEntry.swift in Sources */,
 				SE00000000000004 /* SeedWordEntry.swift in Sources */,

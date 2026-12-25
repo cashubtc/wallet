@@ -1350,7 +1350,7 @@ final class StepTapGate {
     }
 
     var isSettled: Bool {
-        if IntegrationTestConfig.shouldDisableAnimations { return true }
+        if !AppRuntime.current.animationsEnabled { return true }
         guard let changedAt else { return true }
         return ContinuousClock.now - changedAt >= SharedAxis.duration
     }
@@ -1367,16 +1367,16 @@ private struct SettlesBeforeTaps<Trigger: Hashable>: ViewModifier {
     init(trigger: Trigger, waitOnAppear: Bool) {
         self.trigger = trigger
         self.waitOnAppear = waitOnAppear
-        let skipWait = !waitOnAppear || IntegrationTestConfig.shouldDisableAnimations
+        let skipWait = !waitOnAppear || !AppRuntime.current.animationsEnabled
         _settledFor = State(initialValue: skipWait ? trigger : nil)
     }
 
     func body(content: Content) -> some View {
-        let settled = IntegrationTestConfig.shouldDisableAnimations || settledFor == trigger
+        let settled = !AppRuntime.current.animationsEnabled || settledFor == trigger
         content
             .allowsHitTesting(settled)
             .onChange(of: trigger) { _, _ in
-                if IntegrationTestConfig.shouldDisableAnimations {
+                if !AppRuntime.current.animationsEnabled {
                     settledFor = trigger
                 } else {
                     settledFor = nil
@@ -1384,7 +1384,7 @@ private struct SettlesBeforeTaps<Trigger: Hashable>: ViewModifier {
             }
             .task(id: trigger) {
                 guard settledFor != trigger else { return }
-                if IntegrationTestConfig.shouldDisableAnimations {
+                if !AppRuntime.current.animationsEnabled {
                     settledFor = trigger
                     return
                 }

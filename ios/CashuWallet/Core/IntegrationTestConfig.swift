@@ -1,124 +1,100 @@
+#if DEBUG
 import Foundation
 
-/// Configuration for integration testing mode
-/// Detected via environment variables set in CI
-struct IntegrationTestConfig {
-    /// Whether we're running in integration test mode
-    static var isEnabled: Bool {
-        ProcessInfo.processInfo.environment["CI_INTEGRATION_TEST"] == "1"
-    }
-    
-    /// Nutshell mint URL (typically http://localhost:3338)
-    static var nutshellMintURL: String? {
-        ProcessInfo.processInfo.environment["NUTSHELL_MINT_URL"]
-    }
-    
-    /// CDK mint URL (typically http://localhost:3339)
-    static var cdkMintURL: String? {
-        ProcessInfo.processInfo.environment["CDK_MINT_URL"]
-    }
-    
-    /// All configured test mint URLs
-    static var testMintURLs: [String] {
-        var urls: [String] = []
-        if let nutshell = nutshellMintURL {
-            urls.append(nutshell)
-        }
-        if let cdk = cdkMintURL {
-            urls.append(cdk)
-        }
-        return urls
-    }
-    
-    /// Whether to reset wallet state for fresh test runs
-    static var shouldResetWallet: Bool {
-        ProcessInfo.processInfo.environment["RESET_WALLET"] == "1"
+/// Configuration for integration testing mode, detected via environment
+/// variables the UI tests and capture tools set at launch.
+///
+/// Debug builds only. Production code asks `AppRuntime` instead; debug-only
+/// code reads this through `AppRuntime.current.test`.
+struct IntegrationTestConfig: Sendable {
+    private let environment: [String: String]
+
+    init(environment: [String: String]) {
+        self.environment = environment
     }
 
-    /// UI tests need a quiescent process. Production-only monitoring, relay
-    /// listeners, foreground reconciliation, and animations make XCTest wait
-    /// for unrelated work and introduce external-network flakiness.
-    static var shouldUseDeterministicUIRuntime: Bool {
-        isEnabled
+    /// Whether we're running in integration test mode
+    var isEnabled: Bool {
+        environment["CI_INTEGRATION_TEST"] == "1"
+    }
+
+    /// Whether to reset wallet state for fresh test runs
+    var shouldResetWallet: Bool {
+        isEnabled && environment["RESET_WALLET"] == "1"
     }
 
     /// Explicit live-payment tests retain real recovery and local relay listeners.
-    /// This is independent of visual determinism and telemetry suppression.
-    static var shouldRunPaymentServices: Bool {
-        #if DEBUG
-        return !isEnabled || ProcessInfo.processInfo.environment["UITEST_LIVE_PAYMENTS"] == "1"
-        #else
-        return !isEnabled
-        #endif
+    var usesLivePayments: Bool {
+        isEnabled && environment["UITEST_LIVE_PAYMENTS"] == "1"
     }
 
-    static var localPaymentTestRelay: String? {
-        #if DEBUG
-        guard isEnabled, shouldRunPaymentServices,
-              let value = ProcessInfo.processInfo.environment["UITEST_PAYMENT_RELAY"],
+    var localPaymentTestRelay: String? {
+        guard usesLivePayments,
+              let value = environment["UITEST_PAYMENT_RELAY"],
               let url = URL(string: value), url.scheme == "ws",
               ["localhost", "127.0.0.1"].contains(url.host ?? "") else { return nil }
         return value
-        #else
-        return nil
-        #endif
     }
 
-    static var shouldDisableAnimations: Bool {
-        ProcessInfo.processInfo.environment["UITEST_DISABLE_ANIMATIONS"] == "1"
+    var shouldDisableAnimations: Bool {
+        environment["UITEST_DISABLE_ANIMATIONS"] == "1"
+    }
+
+    /// `ASCII_FIELD_STATIC_TIME=2.5` freezes the onboarding field at that moment
+    /// (the docs/screenshots strips).
+    var asciiFieldStaticTime: Double? {
+        environment["ASCII_FIELD_STATIC_TIME"].flatMap(Double.init)
     }
 
     /// Whether UI tests should skip onboarding and start from a deterministic
     /// empty wallet. This keeps feature tests fast while the onboarding tests
     /// still exercise the real setup flow.
-    static var shouldSeedWallet: Bool {
-        ProcessInfo.processInfo.environment["UITEST_SEED_WALLET"] == "1"
+    var shouldSeedWallet: Bool {
+        environment["UITEST_SEED_WALLET"] == "1"
     }
 
     /// Whether the seeded UI-test wallet should include a placeholder active
     /// mint. This avoids live network setup for tests that only need receive UI.
-    static var shouldSeedMint: Bool {
-        ProcessInfo.processInfo.environment["UITEST_SEED_MINT"] == "1"
+    var shouldSeedMint: Bool {
+        environment["UITEST_SEED_MINT"] == "1"
     }
 
     /// Deterministic test-only mnemonic. Never use this wallet for real funds.
-    static var seedMnemonic: String {
-        ProcessInfo.processInfo.environment["UITEST_SEED_MNEMONIC"]
+    var seedMnemonic: String {
+        environment["UITEST_SEED_MNEMONIC"]
             ?? "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
     }
 
-    static var seedMintURL: String? {
-        ProcessInfo.processInfo.environment["UITEST_SEED_MINT_URL"] ?? nutshellMintURL
+    /// Falls back to the Nutshell mint URL (typically http://localhost:3338).
+    var seedMintURL: String? {
+        environment["UITEST_SEED_MINT_URL"] ?? environment["NUTSHELL_MINT_URL"]
+    }
+
+    /// Inactive mints added after the seeded one.
+    var seedExtraMintURLs: [String] {
+        environment["UITEST_SEED_EXTRA_MINT_URLS"]?
+            .split(separator: ",").map(String.init) ?? []
+    }
+
+    /// The result device authentication reports instead of asking the system.
+    var authenticationOutcome: String? {
+        isEnabled ? environment["UITEST_AUTHENTICATION"] : nil
     }
 
     /// Replaces the app root with the debug component catalog. Used to capture
-    /// every inline-error variant for cross-platform comparison; the catalog
-    /// itself is `#if DEBUG`, so this never resolves in Release.
+    /// every inline-error variant for cross-platform comparison.
     ///
     /// The value names the page — `matrix` (the shared contract) or `variants`
     /// (the hand-rolled facsimiles) — matching the two Android catalog previews
     /// so the platforms pair up one screenshot at a time. Anything else falls
     /// back to `matrix`.
-    static var componentCatalogPage: String? {
-        ProcessInfo.processInfo.environment["SHOW_COMPONENT_CATALOG"]
+    var componentCatalogPage: String? {
+        environment["SHOW_COMPONENT_CATALOG"]
             .flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    static var shouldShowComponentCatalog: Bool {
+    var shouldShowComponentCatalog: Bool {
         componentCatalogPage != nil
     }
 }
-
-extension IntegrationTestConfig {
-    /// Helper to check if a specific mint is configured
-    static func hasMint(_ name: String) -> Bool {
-        switch name.lowercased() {
-        case "nutshell":
-            return nutshellMintURL != nil
-        case "cdk":
-            return cdkMintURL != nil
-        default:
-            return false
-        }
-    }
-}
+#endif

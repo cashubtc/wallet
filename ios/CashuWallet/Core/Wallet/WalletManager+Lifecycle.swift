@@ -268,10 +268,11 @@ extension WalletManager {
     func initialize() async {
         guard !hasInitialized else { return }
         hasInitialized = true
+        #if DEBUG
         // UI-test support: wipe any persisted wallet so onboarding always shows
         // from a known-empty state. Driven by RESET_WALLET=1 in the test launch
         // environment; no effect in normal runs.
-        if IntegrationTestConfig.isEnabled && IntegrationTestConfig.shouldResetWallet {
+        if AppRuntime.current.test.shouldResetWallet {
             // Clear the resume marker before deletion publishes onboarding;
             // its onAppear must not enter the previous fixture's restore step.
             setICloudRestoreIncomplete(false)
@@ -289,10 +290,10 @@ extension WalletManager {
             setICloudRestoreIncomplete(false)
         }
 
-        if let relay = IntegrationTestConfig.localPaymentTestRelay {
+        if let relay = AppRuntime.current.test.localPaymentTestRelay {
             SettingsManager.shared.nostrRelays = [relay]
         }
-        if IntegrationTestConfig.shouldSeedWallet {
+        if AppRuntime.current.test.shouldSeedWallet {
             do {
                 try await installSeededUITestWallet()
                 return
@@ -300,6 +301,7 @@ extension WalletManager {
                 AppLogger.wallet.error("Seeded UI-test wallet initialization error: \(error)")
             }
         }
+        #endif
 
         await loadWalletState()
     }
@@ -612,7 +614,7 @@ extension WalletManager {
             }
         }
         needsOnboarding = false
-        guard IntegrationTestConfig.shouldRunPaymentServices else { return }
+        guard AppRuntime.current.runsPaymentServices else { return }
         startDeferredStartupMaintenance()
         CashuRequestListener.shared.attach(walletManager: self)
         CashuRequestListener.shared.requestStart()
@@ -812,13 +814,13 @@ extension WalletManager {
         // Cleanup failure leaves a committed journal that startup can safely finish.
         do { try await recoverWalletReplacement() }
         catch { AppLogger.wallet.error("Committed wallet recovery cleanup deferred: \(error)") }
-        if !IntegrationTestConfig.shouldUseDeterministicUIRuntime { performICloudBackup() }
+        if AppRuntime.current.usesExternalServices { performICloudBackup() }
     }
 
     private func resumeCashuRequestListener() {
         guard walletRepository != nil else { return }
         CashuRequestListener.shared.attach(walletManager: self)
-        guard IntegrationTestConfig.shouldRunPaymentServices else { return }
+        guard AppRuntime.current.runsPaymentServices else { return }
         CashuRequestListener.shared.requestStart()
     }
 
@@ -843,16 +845,18 @@ extension WalletManager {
         setupNPCQuoteListener()
     }
 
+    #if DEBUG
     private func installSeededUITestWallet() async throws {
-        try await installCleanWallet(mnemonic: IntegrationTestConfig.seedMnemonic)
+        try await installCleanWallet(mnemonic: AppRuntime.current.test.seedMnemonic)
         installSeededUITestMintIfNeeded()
         completeOnboarding()
         isInitialized = true
     }
 
     private func installSeededUITestMintIfNeeded() {
-        guard IntegrationTestConfig.shouldSeedMint,
-              let rawURL = IntegrationTestConfig.seedMintURL,
+        let test = AppRuntime.current.test
+        guard test.shouldSeedMint,
+              let rawURL = test.seedMintURL,
               !rawURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
@@ -873,9 +877,7 @@ extension WalletManager {
             lastUpdated: Date()
         )
 
-        let extraURLs = ProcessInfo.processInfo.environment["UITEST_SEED_EXTRA_MINT_URLS"]?
-            .split(separator: ",").map(String.init) ?? []
-        let extraMints = extraURLs.enumerated().map { index, url in
+        let extraMints = test.seedExtraMintURLs.enumerated().map { index, url in
             MintInfo(url: MintURLIdentity.normalized(url),
                 name: "Cashu mint \(index + 2)", isActive: false, balance: 0)
         }
@@ -883,6 +885,7 @@ extension WalletManager {
         activeMint = mint
         mintService.saveMints()
     }
+    #endif
 
     private func initializeWalletRepository(mnemonic: String) throws {
         let databaseURL = try walletDatabaseURL()

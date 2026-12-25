@@ -230,7 +230,7 @@ final class NWCManager: ObservableObject {
         let clientSecret = connectionUri.flatMap(Self.clientSecret(fromConnectionUri:))
         let budgetMsat = try Self.paymentLimitMsat(budgetSats)
         #if DEBUG
-        if IntegrationTestConfig.shouldUseDeterministicUIRuntime {
+        if AppRuntime.current.test.isEnabled {
             return UITestNWCService(clientSecret: clientSecret)
         }
         #endif
