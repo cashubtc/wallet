@@ -144,7 +144,11 @@ struct ComponentCatalogView: View {
             case .cashuRequest(let variant):
                 CashuRequestCatalogView(variant: variant)
             }
-            Spacer(minLength: 0)
+            // Nearby's page reaches the bottom edge, as in its sheet; the spacer
+            // and the gap before it would lift it.
+            if case .nearby = page {} else {
+                Spacer(minLength: 0)
+            }
         }
         // The status faces fill the screen; page padding would inset them.
         .padding(page.fillsScreen ? 0 : 16)

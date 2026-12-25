@@ -53,8 +53,8 @@ struct TransactionTechnicalDetails: Equatable {
         var mint: MintQuoteSnapshot? = nil
         var melt: MeltQuoteSnapshot? = nil
 
-        func details(for transaction: WalletTransaction) -> TransactionTechnicalDetails {
-            TransactionTechnicalDetails(transaction: transaction, mintQuote: mint, meltQuote: melt)
+        func details(for transaction: WalletTransaction, useBitcoinSymbol: Bool) -> TransactionTechnicalDetails {
+            TransactionTechnicalDetails(transaction: transaction, mintQuote: mint, meltQuote: melt, useBitcoinSymbol: useBitcoinSymbol)
         }
     }
 
@@ -72,15 +72,19 @@ struct TransactionTechnicalDetails: Equatable {
             .joined(separator: "\n\n")
     }
 
+    /// `useBitcoinSymbol` is the user's ₿ or sat setting, so sat amounts read
+    /// here as they do on the receipt and History row the sheet opens from.
     init(
         transaction: WalletTransaction,
         mintQuote: MintQuoteSnapshot? = nil,
-        meltQuote: MeltQuoteSnapshot? = nil
+        meltQuote: MeltQuoteSnapshot? = nil,
+        useBitcoinSymbol: Bool = false
     ) {
         let unit = transaction.unit
         var sections = [Section(title: "Transaction", rows: Self.transactionRows(
             transaction,
-            quoteMethod: mintQuote?.paymentMethod ?? meltQuote?.paymentMethod
+            quoteMethod: mintQuote?.paymentMethod ?? meltQuote?.paymentMethod,
+            useBitcoinSymbol: useBitcoinSymbol
         ))]
 
         if let quoteId = transaction.quoteId {
@@ -93,11 +97,11 @@ struct TransactionTechnicalDetails: Equatable {
                 rows.append(Self.reference("Request", request))
             }
             if let mintQuote {
-                rows += Self.mintQuoteRows(mintQuote, unit: unit)
+                rows += Self.mintQuoteRows(mintQuote, unit: unit, useBitcoinSymbol: useBitcoinSymbol)
             } else if let meltQuote {
                 rows.append(Self.plain("State", meltQuote.state))
-                rows.append(Self.plain("Quote amount", Self.nativeAmount(meltQuote.amount, unit: unit)))
-                rows.append(Self.plain("Fee reserve", Self.nativeAmount(meltQuote.feeReserve, unit: unit)))
+                rows.append(Self.plain("Quote amount", Self.nativeAmount(meltQuote.amount, unit: unit, useBitcoinSymbol: useBitcoinSymbol)))
+                rows.append(Self.plain("Fee reserve", Self.nativeAmount(meltQuote.feeReserve, unit: unit, useBitcoinSymbol: useBitcoinSymbol)))
                 rows.append(Self.expiryRow(meltQuote.expiry))
             }
             sections.append(Section(title: "Quote", rows: rows))
@@ -136,7 +140,7 @@ struct TransactionTechnicalDetails: Equatable {
 
     /// Receive artifacts have their own identity and lifecycle, not a synthetic
     /// completed transaction. Linked payments remain separate CDK transactions.
-    init(request: CashuRequest, mintQuote: MintQuoteSnapshot? = nil) {
+    init(request: CashuRequest, mintQuote: MintQuoteSnapshot? = nil, useBitcoinSymbol: Bool = false) {
         let method: String
         switch request.rail {
         case .ecash: method = "Ecash"
@@ -147,8 +151,8 @@ struct TransactionTechnicalDetails: Equatable {
         var rows = [
             Self.reference("ID", request.id), Self.plain("Method", method),
             Self.dateRow("Created", request.createdAt),
-            Self.plain("Amount", request.amount.map { Self.nativeAmount($0, unit: request.unit) } ?? "Any"),
-            Self.plain("Total received", Self.nativeAmount(request.totalReceived, unit: request.unit)),
+            Self.plain("Amount", request.amount.map { Self.nativeAmount($0, unit: request.unit, useBitcoinSymbol: useBitcoinSymbol) } ?? "Any"),
+            Self.plain("Total received", Self.nativeAmount(request.totalReceived, unit: request.unit, useBitcoinSymbol: useBitcoinSymbol)),
         ]
         for (index, mint) in request.mints.enumerated() {
             rows.append(Row(label: request.mints.count == 1 ? "Mint" : "Mint \(index + 1)", value: mint, fullValue: mint, isCopyable: true))
@@ -158,13 +162,13 @@ struct TransactionTechnicalDetails: Equatable {
         if let quoteID = request.quoteId {
             var quoteRows = [Self.reference("Quote ID", quoteID), Self.plain("Type", "Mint quote"),
                              Self.reference("Request", mintQuote?.request ?? request.encoded)]
-            if let mintQuote { quoteRows += Self.mintQuoteRows(mintQuote, unit: request.unit) }
+            if let mintQuote { quoteRows += Self.mintQuoteRows(mintQuote, unit: request.unit, useBitcoinSymbol: useBitcoinSymbol) }
             sections.append(Section(title: "Quote", rows: quoteRows))
         }
         for (index, payment) in request.receivedPayments.enumerated() {
             sections.append(Section(title: "Payment \(index + 1)", rows: [
                 Self.reference("Transaction ID", payment.transactionId),
-                Self.plain("Amount", Self.nativeAmount(payment.amount, unit: request.unit)),
+                Self.plain("Amount", Self.nativeAmount(payment.amount, unit: request.unit, useBitcoinSymbol: useBitcoinSymbol)),
                 Self.dateRow("Date", payment.receivedAt),
             ]))
         }
@@ -172,10 +176,10 @@ struct TransactionTechnicalDetails: Equatable {
         explorerURL = nil
     }
 
-    private static func mintQuoteRows(_ quote: MintQuoteSnapshot, unit: String) -> [Row] {
+    private static func mintQuoteRows(_ quote: MintQuoteSnapshot, unit: String, useBitcoinSymbol: Bool) -> [Row] {
         var rows = [plain("State", quote.state),
-                    plain("Amount paid", nativeAmount(quote.amountPaid, unit: unit)),
-                    plain("Amount issued", nativeAmount(quote.amountIssued, unit: unit)),
+                    plain("Amount paid", nativeAmount(quote.amountPaid, unit: unit, useBitcoinSymbol: useBitcoinSymbol)),
+                    plain("Amount issued", nativeAmount(quote.amountIssued, unit: unit, useBitcoinSymbol: useBitcoinSymbol)),
                     expiryRow(quote.expiry)]
         if quote.updatedAt > 0 { rows.append(dateRow("Last updated", Date(timeIntervalSince1970: TimeInterval(quote.updatedAt)))) }
         return rows
@@ -195,7 +199,8 @@ struct TransactionTechnicalDetails: Equatable {
 
     private static func transactionRows(
         _ transaction: WalletTransaction,
-        quoteMethod: PaymentMethodKind?
+        quoteMethod: PaymentMethodKind?,
+        useBitcoinSymbol: Bool
     ) -> [Row] {
         var rows: [Row] = []
         // App-synthesized rows (a quote awaiting payment, a held token) have no
@@ -210,8 +215,8 @@ struct TransactionTechnicalDetails: Equatable {
             rows.append(plain("Status detail", note))
         }
         rows.append(dateRow("Date", transaction.date))
-        rows.append(plain("Amount", nativeAmount(transaction.amount, unit: transaction.unit)))
-        rows.append(plain("Fee", nativeAmount(transaction.fee, unit: transaction.unit)))
+        rows.append(plain("Amount", nativeAmount(transaction.amount, unit: transaction.unit, useBitcoinSymbol: useBitcoinSymbol)))
+        rows.append(plain("Fee", nativeAmount(transaction.fee, unit: transaction.unit, useBitcoinSymbol: useBitcoinSymbol)))
         if let mintUrl = transaction.mintUrl, !mintUrl.isEmpty {
             // A URL stays legible; the row wraps instead of cutting it 8…6.
             rows.append(Row(label: "Mint", value: mintUrl, fullValue: mintUrl, isCopyable: true))
@@ -272,10 +277,10 @@ struct TransactionTechnicalDetails: Equatable {
         return dateRow("Expiry", Date(timeIntervalSince1970: TimeInterval(expiry)))
     }
 
-    private static func nativeAmount(_ amount: UInt64, unit: String) -> String {
-        // Grouped like every other sat amount in the app, so a deposit reads
-        // the same here as on its History row.
-        if CurrencyRegistry.isSatoshiUnit(unit) { return AmountFormatter.sats(amount, useBitcoinSymbol: false) }
+    private static func nativeAmount(_ amount: UInt64, unit: String, useBitcoinSymbol: Bool) -> String {
+        // Grouped, and with the ₿ or sat the user chose, like every other sat
+        // amount in the app, so a deposit reads the same here as on its History row.
+        if CurrencyRegistry.isSatoshiUnit(unit) { return AmountFormatter.sats(amount, useBitcoinSymbol: useBitcoinSymbol) }
         return CurrencyAmount(
             value: amount,
             currency: CurrencyRegistry.currency(forMintUnit: unit)

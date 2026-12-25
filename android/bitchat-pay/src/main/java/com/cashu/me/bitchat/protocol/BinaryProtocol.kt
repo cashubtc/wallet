@@ -144,7 +144,11 @@ object BinaryProtocol {
     private fun headerSize(version: UByte): Int =
         if (version == 1u.toUByte()) HEADER_SIZE_V1 else HEADER_SIZE_V2
 
-    fun encode(packet: BitchatPacket, padding: Boolean = true): ByteArray? {
+    fun encode(
+        packet: BitchatPacket,
+        padding: Boolean = true,
+        maxPaddedBytes: Int? = null,
+    ): ByteArray? {
         if (packet.payload.size > MAX_PAYLOAD_BYTES) return null
 
         var payload = packet.payload
@@ -184,7 +188,8 @@ object BinaryProtocol {
         val finalSize = if (padding) {
             val optimal = MessagePadding.optimalBlockSize(unpaddedSize)
             val padNeeded = optimal - unpaddedSize
-            if (padNeeded in 1..255) optimal else unpaddedSize
+            val fitsLimit = maxPaddedBytes == null || optimal <= maxPaddedBytes
+            if (padNeeded in 1..255 && fitsLimit) optimal else unpaddedSize
         } else {
             unpaddedSize
         }

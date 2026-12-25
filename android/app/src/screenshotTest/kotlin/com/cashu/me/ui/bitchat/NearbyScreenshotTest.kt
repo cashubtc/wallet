@@ -1,14 +1,17 @@
 package com.cashu.me.ui.bitchat
 
 import android.content.res.Configuration
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.bitchat.session.BitchatReceivePhase
+import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.ui.settings.NearbyPaymentsContent
 import com.cashu.me.ui.settings.NearbyReceiverContent
+import com.cashu.me.ui.theme.CashuTheme
 
 // Nearby (pay a phone close by): every face of the payer's sheet, the emoji
 // check on both phones, the receiver's segment and overlay, and Settings ›
@@ -85,6 +88,45 @@ fun nearbySingleConnectingScreenshot() = Sheet(BitchatSamples.connecting(Bitchat
 @Composable
 fun nearbyConnectingScreenshot() = Sheet(
     BitchatSamples.connecting(BitchatSamples.New, BitchatSamples.Remembered, BitchatSamples.Amountless),
+)
+
+// Setup: the compact sheet's first face, on the compact sheet's ground.
+
+@Composable
+private fun SetupSheet(state: BitchatSendState, dark: Boolean = false, permissionDenied: Boolean = false) =
+    BitchatPreviewSurface(dark) {
+        Surface(color = CashuTheme.colors.compactSheetContainer) {
+            BitchatNearbyContent(
+                state = state,
+                context = BitchatSamples.Context,
+                actions = BitchatNearbyActions(),
+                permissionDenied = permissionDenied,
+            )
+        }
+    }
+
+@PreviewTest
+@Preview(name = "setup-permission", widthDp = 412, heightDp = 520)
+@Composable
+fun setupPermissionScreenshot() = SetupSheet(
+    BitchatSendState(phase = BitchatSendPhase.PermissionRequired, localNickname = BitchatSamples.LocalName),
+)
+
+@PreviewTest
+@Preview(name = "setup-permission-denied-dark", widthDp = 412, heightDp = 521, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun setupPermissionDeniedDarkScreenshot() = SetupSheet(
+    BitchatSendState(phase = BitchatSendPhase.PermissionRequired, localNickname = BitchatSamples.LocalName),
+    dark = true,
+    permissionDenied = true,
+)
+
+@PreviewTest
+@Preview(name = "setup-bluetooth-off-dark", widthDp = 412, heightDp = 522, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun setupBluetoothOffDarkScreenshot() = SetupSheet(
+    BitchatSendState(phase = BitchatSendPhase.BluetoothOff, localNickname = BitchatSamples.LocalName),
+    dark = true,
 )
 
 // The emoji check
@@ -228,7 +270,7 @@ fun statusStoppedByReceiverScreenshot() = Sheet(BitchatSamples.stopped(NearbyChe
 @Preview(name = "receive-name-sheet", widthDp = 412, heightDp = 240)
 @Composable
 fun receiveNameSheetScreenshot() = BitchatPreviewSurface {
-    BitchatNameSheetContent(name = BitchatSamples.LocalName, onSave = {})
+    BitchatNameSheetContent(name = BitchatSamples.LocalName, onSave = {}, focusOnAppear = false)
 }
 
 @PreviewTest

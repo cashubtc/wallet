@@ -265,10 +265,12 @@ fun CashuNavHost(
             // Details readable until Back.
             var request by remember(requestId) { mutableStateOf<CashuRequest?>(null) }
             storeState.requests.firstOrNull { it.id == requestId }?.let { request = it }
+            val settings by container.settingsManager.state.collectAsState()
             request?.let {
                 RequestTechnicalDetailsPage(
                     request = it,
                     walletManager = container.walletManager,
+                    useBitcoinSymbol = settings.useBitcoinSymbol,
                     onBack = { navController.popIfCurrent(entry) },
                     onOpenPayment = openTransactionDetails,
                 )
@@ -319,9 +321,11 @@ fun CashuNavHost(
             arguments = listOf(navArgument("txId") { type = NavType.StringType }),
         ) { entry ->
             val transaction = rememberPageTransaction(entry, navController, container, openedTransactions) ?: return@page
+            val settings by container.settingsManager.state.collectAsState()
             TransactionTechnicalDetailsPage(
                 transaction = transaction,
                 walletManager = container.walletManager,
+                useBitcoinSymbol = settings.useBitcoinSymbol,
                 onBack = { navController.popIfCurrent(entry) },
             )
         }

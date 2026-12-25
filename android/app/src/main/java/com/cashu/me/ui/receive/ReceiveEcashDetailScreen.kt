@@ -347,6 +347,7 @@ internal fun ConfirmContent(
                                 ).formatted(),
                             ),
                             scale = AmountScale.Hero,
+                            rollDigits = true,
                             modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
                         )
                     }

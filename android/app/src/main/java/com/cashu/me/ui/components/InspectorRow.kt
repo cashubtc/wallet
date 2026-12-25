@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.theme.withMonoDigits
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -90,6 +91,9 @@ internal fun Modifier.paymentDetailWidth(): Modifier = fillMaxWidth()
  *   ink, with no value, and the pencil. TalkBack hears a button by that name.
  *   Pass it only while nothing is set. A row that is not [editable] has no
  *   action to offer, so it ignores this and shows its [label] and [value].
+ * @param rollsDigits the value is money that can change while the row is on
+ *   screen, so its digits roll (iOS `rollsDigits(of:)`). Stacked under its
+ *   label the value may wrap, and then it changes in place.
  */
 @Composable
 fun InspectorRow(
@@ -115,6 +119,7 @@ fun InspectorRow(
     // the two do not fit side by side, as the other styles always do.
     canStack: Boolean = style != InspectorRowStyle.Standard,
     unsetAction: String? = null,
+    rollsDigits: Boolean = false,
 ) {
     val rowStyle = if (style == InspectorRowStyle.Standard) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
     val columnModifier = when {
@@ -212,6 +217,7 @@ fun InspectorRow(
             valueColor = valueColor,
             secondaryValue = secondaryValue,
             loading = loading,
+            rollsDigits = rollsDigits,
             modifier = Modifier,
         )
     }
@@ -238,6 +244,7 @@ private fun InspectorRowContent(
     modifier: Modifier = Modifier,
     // The row is one action with no value (InspectorRow's unsetAction).
     isAction: Boolean = false,
+    rollsDigits: Boolean = false,
 ) {
     val grouped = LocalInDetailRowGroup.current
     val paymentDetails = style == InspectorRowStyle.Payment
@@ -331,7 +338,19 @@ private fun InspectorRowContent(
                         // Stacked, a long value wraps: a mint's host at its dots and
                         // hyphens, not mid-word.
                         val drawnValue = if (stacked) withHostBreaks(value) else value
-                        Text(
+                        if (rollsDigits && !stacked && !rememberReducedMotion()) {
+                            RollingAmountText(
+                                text = AnnotatedString(value),
+                                style = (if (valueMonospaced) rowStyle.withMonoDigits() else rowStyle).copy(
+                                    color = valueColor ?: MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.End,
+                                ),
+                                modifier = Modifier,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                                autoSize = null,
+                            )
+                        } else Text(
                             text = drawnValue,
                             modifier = if (stacked) Modifier.fillMaxWidth().plainTextSemantics(value, drawnValue) else Modifier,
                             style = if (valueMonospaced) {

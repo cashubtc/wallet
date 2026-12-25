@@ -45,5 +45,6 @@ fun AmountEntryHero(
         },
         scale = scale,
         color = color,
+        typed = true,
     )
 }

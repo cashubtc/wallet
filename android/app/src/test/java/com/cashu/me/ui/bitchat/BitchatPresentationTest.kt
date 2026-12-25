@@ -288,6 +288,29 @@ class BitchatPresentationTest {
     }
 
     @Test
+    fun `already claimed and unconfirmed reclaim failures hide peer rejection and are terminal`() {
+        val claimed = BitchatSendState(
+            phase = BitchatSendPhase.Failure,
+            confirmedOffer = request("a"),
+            rejection = PaymentReceiptReason.NOT_CLAIMED,
+            fundsAlreadyClaimed = true,
+        )
+        assertEquals(BitchatCopy.AlreadyClaimed, BitchatPresentation.statusTitle(claimed))
+        assertEquals(BitchatCopy.AlreadyClaimedDetail, BitchatPresentation.statusDetail(claimed))
+        assertTrue(BitchatPresentation.isTerminalFailure(claimed))
+
+        val unconfirmed = BitchatSendState(
+            phase = BitchatSendPhase.Failure,
+            confirmedOffer = request("a"),
+            rejection = PaymentReceiptReason.NOT_CLAIMED,
+            reclaimUnconfirmed = true,
+        )
+        assertEquals(BitchatCopy.PaymentFailed, BitchatPresentation.statusTitle(unconfirmed))
+        assertEquals(BitchatCopy.ReclaimUnconfirmedDetail, BitchatPresentation.statusDetail(unconfirmed))
+        assertTrue(BitchatPresentation.isTerminalFailure(unconfirmed))
+    }
+
+    @Test
     fun `only moving money locks the sheet`() {
         assertTrue(BitchatPresentation.locksDismissal(BitchatSendPhase.Sending))
         assertTrue(BitchatPresentation.locksDismissal(BitchatSendPhase.WaitingReceipt))
@@ -349,5 +372,19 @@ class BitchatPresentationTest {
         assertEquals("Not the Coffee Cart you saved", BitchatCopy.notTheSaved("Coffee Cart"))
         assertEquals("Recipient Tip Jar", BitchatCopy.recipient("Tip Jar", null))
         assertEquals("Recipient Tip Jar, Remembered", BitchatCopy.recipient("Tip Jar", "Remembered"))
+    }
+
+    @Test
+    fun aPhoneThatLeavesClosesItsRowWhereItWas() {
+        val (a, b, c, d) = listOf("a", "b", "c", "d").map { request(it) }
+        fun order(shown: List<NearbyPaymentRequest>, current: List<NearbyPaymentRequest>) =
+            mergeReceiverRows(shown, current).map { it.requestId }
+
+        assertEquals(listOf("a", "b", "c"), order(listOf(a, b, c), listOf(a, c)))
+        assertEquals(listOf("a", "b", "c"), order(listOf(a, b, c), listOf(b, c)))
+        assertEquals(listOf("a", "b", "c"), order(listOf(a, b, c), listOf(a, b)))
+        // Two neighbours leaving together keep their order; an arrival takes its own place.
+        assertEquals(listOf("a", "b", "c", "d"), order(listOf(a, b, c), listOf(a, d)))
+        assertEquals(listOf("a", "b"), order(emptyList(), listOf(a, b)))
     }
 }

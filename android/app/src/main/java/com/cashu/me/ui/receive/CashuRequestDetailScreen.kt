@@ -139,7 +139,12 @@ fun CashuRequestDetailScreen(
     }
     var technicalDetailsOpen by remember(displayedRequestId) { mutableStateOf(false) }
     if (technicalDetailsOpen && request != null && onOpenDetails == null) {
-        RequestTechnicalDetailsSheet(request, walletManager, onDismissRequest = { technicalDetailsOpen = false })
+        RequestTechnicalDetailsSheet(
+            request,
+            walletManager,
+            useBitcoinSymbol = settings.useBitcoinSymbol,
+            onDismissRequest = { technicalDetailsOpen = false },
+        )
     }
     var mintPickerOpen by remember { mutableStateOf(false) }
     var amountPickerOpen by remember { mutableStateOf(false) }

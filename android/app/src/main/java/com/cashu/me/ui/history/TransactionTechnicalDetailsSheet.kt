@@ -65,10 +65,11 @@ import androidx.compose.runtime.setValue
 fun TransactionTechnicalDetailsSheet(
     transaction: WalletTransaction,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
     onDismissRequest: () -> Unit,
 ) {
-    val (sections, explorerUrl) = rememberTransactionSections(transaction, walletManager)
-    TechnicalDetailsSheet(sections, explorerUrl, walletManager, onDismissRequest)
+    val (sections, explorerUrl) = rememberTransactionSections(transaction, walletManager, useBitcoinSymbol)
+    TechnicalDetailsSheet(sections, explorerUrl, walletManager, useBitcoinSymbol, onDismissRequest)
 }
 
 /** [TransactionTechnicalDetailsSheet] pushed as a page from a receipt page. */
@@ -76,9 +77,10 @@ fun TransactionTechnicalDetailsSheet(
 fun TransactionTechnicalDetailsPage(
     transaction: WalletTransaction,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
     onBack: () -> Unit,
 ) {
-    val (sections, explorerUrl) = rememberTransactionSections(transaction, walletManager)
+    val (sections, explorerUrl) = rememberTransactionSections(transaction, walletManager, useBitcoinSymbol)
     TechnicalDetailsPage(sections, explorerUrl, onBack)
 }
 
@@ -86,13 +88,16 @@ fun TransactionTechnicalDetailsPage(
 private fun rememberTransactionSections(
     transaction: WalletTransaction,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
 ): Pair<List<TechnicalDetailSection>, String?> {
     val walletState by walletManager.state.collectAsState()
     val current = walletState.transactions.firstOrNull { it.id == transaction.id } ?: transaction
     val uses24HourClock = DateDisplay.systemUses24HourClock
-    var sections by remember(current, uses24HourClock) { mutableStateOf(TransactionTechnicalDetails.sections(current)) }
-    LaunchedEffect(current, uses24HourClock) {
-        sections = walletManager.transactionTechnicalDetails(current)
+    var sections by remember(current, uses24HourClock, useBitcoinSymbol) {
+        mutableStateOf(TransactionTechnicalDetails.sections(current, useBitcoinSymbol = useBitcoinSymbol))
+    }
+    LaunchedEffect(current, uses24HourClock, useBitcoinSymbol) {
+        sections = walletManager.transactionTechnicalDetails(current, useBitcoinSymbol)
     }
     return sections to TransactionTechnicalDetails.explorerUrl(current, sections)
 }
@@ -101,10 +106,11 @@ private fun rememberTransactionSections(
 fun RequestTechnicalDetailsSheet(
     request: CashuRequest,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
     onDismissRequest: () -> Unit,
 ) {
-    val (sections, payments) = rememberRequestSections(request, walletManager)
-    TechnicalDetailsSheet(sections, null, walletManager, onDismissRequest, payments, UiTestTags.RequestDetailsSheet)
+    val (sections, payments) = rememberRequestSections(request, walletManager, useBitcoinSymbol)
+    TechnicalDetailsSheet(sections, null, walletManager, useBitcoinSymbol, onDismissRequest, payments, UiTestTags.RequestDetailsSheet)
 }
 
 /**
@@ -115,10 +121,11 @@ fun RequestTechnicalDetailsSheet(
 fun RequestTechnicalDetailsPage(
     request: CashuRequest,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
     onBack: () -> Unit,
     onOpenPayment: (WalletTransaction) -> Unit,
 ) {
-    val (sections, payments) = rememberRequestSections(request, walletManager)
+    val (sections, payments) = rememberRequestSections(request, walletManager, useBitcoinSymbol)
     TechnicalDetailsPage(sections, null, onBack, payments, onOpenPayment, UiTestTags.RequestDetailsSheet)
 }
 
@@ -126,6 +133,7 @@ fun RequestTechnicalDetailsPage(
 private fun rememberRequestSections(
     request: CashuRequest,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
 ): Pair<List<TechnicalDetailSection>, List<Pair<Int, WalletTransaction>>> {
     val walletState by walletManager.state.collectAsState()
     var quote by remember(request.id, request.quoteId) { mutableStateOf<MintQuoteInfo?>(null) }
@@ -133,7 +141,7 @@ private fun rememberRequestSections(
     val payments = request.receivedPayments.mapIndexedNotNull { index, payment ->
         walletState.transactions.firstOrNull { it.id == payment.transactionId }?.let { index + 1 to it }
     }
-    return TransactionTechnicalDetails.requestSections(request, quote) to payments
+    return TransactionTechnicalDetails.requestSections(request, quote, useBitcoinSymbol) to payments
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -142,6 +150,7 @@ private fun TechnicalDetailsSheet(
     sections: List<TechnicalDetailSection>,
     explorerUrl: String?,
     walletManager: WalletManager,
+    useBitcoinSymbol: Boolean,
     onDismissRequest: () -> Unit,
     payments: List<Pair<Int, WalletTransaction>> = emptyList(),
     testTag: String = UiTestTags.TransactionDetailsSheet,
@@ -182,7 +191,7 @@ private fun TechnicalDetailsSheet(
         }
     }
     selectedPayment?.let { payment ->
-        TransactionTechnicalDetailsSheet(payment, walletManager, onDismissRequest = { selectedPayment = null })
+        TransactionTechnicalDetailsSheet(payment, walletManager, useBitcoinSymbol, onDismissRequest = { selectedPayment = null })
     }
 }
 

@@ -100,10 +100,19 @@ final class RememberedPeerStore: @unchecked Sendable {
         loadFromDisk()
     }
 
-    func evaluateTrust(noisePublicKeyHex: String, advertisedNickname: String) -> PeerTrustState {
+    func evaluateTrust(
+        noisePublicKeyHex: String,
+        advertisedNickname: String,
+        signingPublicKeyHex: String? = nil
+    ) -> PeerTrustState {
         lock.withLock {
             let normalizedKey = noisePublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if let saved = peersByKey[normalizedKey] {
+                let candidateSigning = signingPublicKeyHex?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let savedSigning = saved.signingPublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if let candidateSigning, !candidateSigning.isEmpty, !savedSigning.isEmpty, candidateSigning != savedSigning {
+                    return .possibleImpersonation(conflictingLabel: saved.savedLabel)
+                }
                 return .remembered(saved)
             }
 

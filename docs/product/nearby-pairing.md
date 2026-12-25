@@ -38,43 +38,79 @@ receiver remembers nothing.
 
 ## Emoji code (contract)
 
-- `digest = SHA-256(ASCII("cashu-nearby-sas-v1") || handshakeHash)`, where
-  `handshakeHash` is the final Noise `h` (32 bytes) of the session the OFFER
-  arrived on. Both sides hold the same value.
-- Code = `EMOJIS[digest[0]]`, `EMOJIS[digest[1]]`, `EMOJIS[digest[2]]`,
-  `EMOJIS[digest[3]]` (bytes unsigned), shown clockwise from the top.
-- 4 × 8 bits = 32 bits. A phone in the middle runs two handshakes and would
-  have to make both codes collide live, inside the handshake timeout.
+The emoji code uses a three-move commit-reveal piggybacked onto the existing
+`SELECT` → `OFFER` → `VERIFY(STARTED)` messages over the established Noise XX
+channel, binding both peers' fresh 32-byte nonces to the Noise handshake hash
+and the active request ID with no extra roundtrips:
+
+1. In `CASHU_PAYMENT_SELECT`, the payer generates a fresh 32-byte `payerNonce`,
+   computes
+   `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || payerNonce || UTF-8(requestId))`,
+   and includes `sasCommit` in TLV `0x02` (32 bytes).
+2. The receiver locks `sasCommit` once for that `(handshakeHash, requestId)`,
+   generates a fresh 32-byte `receiverNonce`, and returns `receiverNonce` in
+   `CASHU_PAYMENT_OFFER` (TLV `0x03`, 32 bytes).
+3. When the receiver is not remembered, the payer enters **Verifying** and
+   reveals `payerNonce` in `CASHU_PAYMENT_VERIFY` (`STARTED`, TLV `0x03`,
+   32 bytes). The receiver verifies `sasCommit` in constant time before
+   entering **Verifying**.
+4. Both sides compute:
+   `digest = SHA-256(ASCII("cashu-nearby-sas-v2") || handshakeHash || payerNonce || receiverNonce || UTF-8(requestId))`
+   and take `EMOJIS[digest[0]]`, `EMOJIS[digest[1]]`, `EMOJIS[digest[2]]`,
+   `EMOJIS[digest[3]]` (bytes unsigned), shown clockwise from the top.
+- 4 × 8 bits = 32 bits, freshly committed per session.
 - The list lives in `NearbyEmojiCode` (Android `bitchat-pay/.../crypto/NearbyEmojiCode.kt`,
   iOS `ios/CashuWallet/BitchatPay/Crypto/NearbyEmojiCode.swift`), generated from one source.
   Every entry is one code point from Emoji 5.0 or older (Android 8 draws it)
   with emoji presentation by default, and has a unique short label.
 
-Test vectors:
+Test vector (v2 commit-reveal):
 
-| handshakeHash | digest[0..4] | Code |
-|---|---|---|
-| `00 01 02 … 1f` | `90 44 7c 70` | 🎾 Tennis, 🍍 Pineapple, ⛄ Snowman, 🍺 Beer |
-| `ff` × 32 | `14 97 67 00` | 🦉 Owl, 🎿 Ski, 🍪 Cookie, 🐶 Dog |
+- `handshakeHash`: `00 01 02 … 1f`
+- `requestId`: `"req-1"`
+- `payerNonce`: `11` × 32
+- `receiverNonce`: `22` × 32
+- `sasCommit`: `72f238a55abec8dc7ad850e0b44e4bca3cd01466866c5d2bfebf7495242b405c`
+- `digest[0..4]`: `a0 c4 0f 87` → 🎺 Trumpet, 📮 Mailbox, 🐔 Chicken, 🌋 Volcano
 
 ## Wire (contract)
 
-New Noise payload `CASHU_PAYMENT_VERIFY (0x34)`, TLV body:
+- `CASHU_PAYMENT_SELECT (0x33)` adds optional TLV `0x02` (1-byte length =
+  `0x20`, 32-byte `sasCommit`).
+- `CASHU_PAYMENT_OFFER (0x30)` adds optional TLV `0x03` (1-byte length =
+  `0x20`, 32-byte `receiverNonce`). Unremembered payers require TLV `0x03`
+  before starting verification.
+
+Noise payload `CASHU_PAYMENT_VERIFY (0x34)`, TLV body:
 
 | TLV | Length | Value |
 |---|---|---|
 | `0x01` request ID | 1-byte length | UTF-8 request ID |
 | `0x02` status | 1 | `0x01` STARTED, `0x02` MATCHED, `0x03` STOPPED |
+| `0x03` nonce (optional) | 32 | 32-byte `payerNonce` reveal on `STARTED` (forbidden on `MATCHED`/`STOPPED`) |
 
 Unknown TLVs or statuses make the payload invalid (ignored). No text travels.
 
-- Payer → receiver: STARTED when it enters Verifying, re-sent every 2 s while
-  Verifying (idempotent). MATCHED on confirm, STOPPED on "They don't match",
-  each sent redundantly like receipts.
-- Receiver → payer: STOPPED on "They don't match", sent redundantly.
-- The receiver acts on VERIFY only for its active, armed request, from the
-  peer whose session is established. A TOKEN arriving while it is Verifying
-  counts as MATCHED.
+- Payer → receiver: `STARTED` (with `payerNonce` revealing the committed nonce
+  from `SELECT`) when it enters Verifying, re-sent every 2 s while Verifying
+  (idempotent with the same `payerNonce`). `MATCHED` on confirm, `STOPPED` on
+  "They don't match", each sent redundantly like receipts.
+- Receiver → payer: `STOPPED` on "They don't match", sent redundantly.
+- The receiver acts on VERIFY only for its active, armed request, from a peer
+  with a fresh `SELECT` on that exact Noise handshake whose `payerNonce`
+  matches the locked `sasCommit`. A TOKEN arriving while it is Verifying counts
+  as MATCHED.
+- The receiver keeps the session of a payer that sent `SELECT` for its active
+  request for 120 s after that payer's last `SELECT`, so a payer can take its
+  time over the amount. Other quiet sessions are dropped after 15 s. When all
+  slots are taken, an older quiet session can still be dropped to make room.
+- Choosing a receiver always runs a new handshake, also for a remembered phone
+  that is still connected: a session accepts one `sasCommit` only.
+- Before sending a TOKEN, a payer that has heard nothing from the receiver for
+  10 s repeats its `SELECT` (same `sasCommit`) and waits for the `OFFER`. If
+  none comes it runs a new handshake with the same receiver key. No TOKEN is
+  sent until the receiver answers; if it never does, the payment fails and the
+  ecash stays with the payer.
 - After STOPPED either side resets that Noise session; the receiver goes back
   to Broadcasting with the request still open.
 
@@ -89,20 +125,50 @@ Verifying carries the four indexes and the sender's name when known.
 
 ## Screens
 
-**Discover (payer).**
-- Top: "You appear as" over your name in a large title style, with Edit.
-- Radar: you at the centre as a dot (your name is in the header, so the
-  centre never repeats a phone's initial), and other phones as monogram
-  circles with their names underneath. A slow sweep turns once every 6 s, and
-  each phone pings as the sweep passes: it swells 6% and a thin ring spreads
-  out from it. Phones arrive and leave with a fade from 92% size; past four
-  phones the names fade and the circles ease to the smaller size. While a
-  phone is connecting, the sweep fades out and the other phones dim to match
-  their rows. Reduce Motion hides the sweep and pings; on iPhone the rest
-  only fades.
-- One phone found: a prominent card under the radar (name, New / remembered /
-  caution, what it is asking for) and a primary button **Pay {name}**.
-- Several phones: the list under the radar, ordered as before.
+**Discover (payer).** Who you are, the radar, then what it found. The sheet's
+top button is X (close) here, a back arrow only while a phone is connecting
+and on the later steps.
+- Top: "You appear as" over your name in a large title style, with Edit, which
+  opens the name sheet.
+- Radar: you at the centre as a dot (never a monogram, so the centre never
+  repeats a phone's initial), two hairline rings, and other phones as
+  monogram circles with their names underneath. A slow sweep turns once every
+  6 s, and each phone pings as the sweep passes: it swells 6% and a thin ring
+  spreads out from it. Phones arrive and leave with a fade from 92% size; past
+  four phones the names fade and the circles ease to the smaller size. While
+  a phone is connecting, the sweep fades out and the other phones dim to
+  match their rows. Reduce Motion hides the sweep and pings.
+- The radar holds its place: its band depends only on the page's height, the
+  name and the text size, never on what was found, so it doesn't jump when a
+  second phone turns the card into a list. It is at most 300 pt (320dp on
+  Android) and gives up size on a short screen or at large text, never under
+  200; past that the page scrolls.
+- Under the radar the empty line, the one phone's card and the list replace
+  each other with a fade through, so two are never read at once. In the list a
+  phone that turns up fades in and the others make room.
+- One phone found: a card docked at the bottom, 12 from the edges, corners 36.
+  Monogram, name, and "New", "Remembered" or the caution line; the amount
+  large ("Any amount" in grey when the request sets none) with the memo right
+  under it; then **Pay {name}**, with a spinner while connecting (tapping it
+  again cancels). The button is the sheet's main action, solid ink on both
+  apps, since a grey fill vanishes on the grey card. It only connects: the payment is confirmed
+  on a later screen, whose button stays the quiet one.
+- Several phones: plain rows on the page, no box and no hairlines, ordered as
+  before. An open request says "Any amount" in grey in the amount's place.
+  *(2026-12-25: the "You appear as" header, the card and the bare rows are
+  back, after a version that set the facts as detail rows in a grouped box
+  with Pay pinned under them. A name and an amount set large say who and how
+  much at a glance, and small label and value rows did not. The card now
+  docks at the bottom instead of floating mid-screen.)*
+
+**Bluetooth setup (payer).** The sheet's first face while Nearby can't look
+yet: one large glyph, a title, one line and one button, as before; only the
+words changed. Not asked yet: radio waves, "Pay people nearby", the button
+"Allow Bluetooth". Refused (iOS): the waves struck through, "Bluetooth is off
+for Cashu" and "Open Settings", since the system won't ask again. Bluetooth
+off: "Bluetooth is off", "Open Settings" and "Check Again". Android keeps its
+Bluetooth glyphs and, as the system may still ask once more, "Allow
+Bluetooth" with an "Open Settings" link under it after a refusal.
 
 **Check the emojis (both phones).**
 - Four emojis at 96 pt/dp, each with its label under it, on a circle.
@@ -115,26 +181,31 @@ Verifying carries the four indexes and the sender's name when known.
 - Reduce Motion: a still 2×2 grid in code order.
 - Screen readers hear the four labels in order.
 
-**Receiver status & row (Cashu Request).** A centred `"Visible nearby"` status
-line (with a breathing dot while visible, switching to `"{name} connected"` once
-a payer connects) over the shared detail rows, with `"Nearby name"` as the first
-row (tapping opens the name editor; disabled while connected). Setup states
-(permission, Bluetooth off, or Location off on older Android) sit in that row's
-place.
+**Receiver radar & row (Cashu Request).** One line under the QR with the pay
+radar's two rings before it, at the line's height, you as a dot at the centre:
+`"Visible nearby as {name}"` with a ring leaving you every 1.3 s, switching to
+`"{name} connected"` with the rings at rest and the payer as a dot on the outer
+ring once a payer connects. Then `"Nearby name"` as the first of the shared
+detail rows (tapping opens the name editor; disabled while connected). In the
+setup states (permission, Bluetooth off, or Location off on older Android) the
+field dims, the line reads `"Nearby is off."` and the fix, the radar is the
+button, and the name row goes. The rings grow with the text and
+never take room from the QR. A change happens in place: the old words go, the
+new ones come, and the rings move with them.
 
 ## Copy
 
 | Where | Words |
 |---|---|
 | Discover header | "You appear as" / "{name}" / "Edit" |
-| Single-phone button | "Pay {name}" |
+| Discover, one phone | "{name}" / "New" or "Remembered" or the caution line; the amount or "Any amount"; the memo; button "Pay {name}" |
 | Check title | "Check the emojis" |
 | Check, payer | "{name} should show the same four." / buttons "They match", "They don't match" |
 | Check, receiver | "{name} wants to pay you. They should see the same four." (no name: "Someone wants to pay you. …") / "They don't match" |
 | Matched (receiver) | "Matched" |
 | Stopped by payer (payer's status) | "Stopped" / "Nothing was sent." |
 | Stopped by receiver (payer's status) | "Stopped" / "They said the emojis didn't match. Nothing was sent." |
-| Receiver status & row | "Visible nearby" / "{name} connected" and row "Nearby name" / "{name}" |
+| Receiver radar & row | "Visible nearby as {name}" / "{name} connected" / "Nearby is off. Allow Bluetooth" and row "Nearby name" / "{name}" |
 
 ## Emoji list (contract)
 

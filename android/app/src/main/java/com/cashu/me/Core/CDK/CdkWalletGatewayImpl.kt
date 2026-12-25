@@ -915,8 +915,13 @@ class CdkWalletGatewayImpl internal constructor(
                 approve = { contactless.approve(Math.addExact(amount, fee)) },
                 confirm = { prepared.confirm(memo) },
                 cancel = { prepared.cancel() },
-                reclaim = { wallet.revokeSend(prepared.operationId()); Unit },
+                reclaim = {
+                    val reclaimed = wallet.revokeSend(prepared.operationId()).value.toLong()
+                    check(reclaimed > 0L) { "No proofs were reclaimed." }
+                },
                 deliver = { contactless.deliver(it.encode()) },
+                checkClaimed = { wallet.checkSendStatus(prepared.operationId()) },
+                onReclaimOutcome = contactless.onReclaimOutcome,
             )
             SendTokenResult(
                 token = token.encode(), fee = fee,
