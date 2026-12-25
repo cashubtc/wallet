@@ -144,16 +144,25 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
 
     private final class PeripheralLink {
         let peripheral: CBPeripheral
-        var characteristic: CBCharacteristic?
+        // Another app on the same phone can publish this service too: every copy is part of the link.
+        var characteristics: [CBCharacteristic] = []
+        var unsettledCopies: Set<ObjectIdentifier> = []
         var isConnected = false
         var isReady = false
         var rssi: Int?
-        var assembler = BitchatNotificationStreamAssembler()
-        var pendingWrites: [Data] = []
+        var assemblers: [ObjectIdentifier: BitchatNotificationStreamAssembler] = [:]
+        var pendingWrites: [(data: Data, characteristic: CBCharacteristic)] = []
 
         init(peripheral: CBPeripheral, rssi: Int?) {
             self.peripheral = peripheral
             self.rssi = rssi
+        }
+
+        func resetCopies() {
+            characteristics = []
+            unsettledCopies = []
+            assemblers = [:]
+            pendingWrites = []
         }
     }
 
@@ -376,59 +385,48 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
     }
 
     private func sendToPeripheralLinkLocked(_ link: PeripheralLink, data: Data) -> Bool {
-        guard link.isReady,
-              link.peripheral.state == .connected,
-              let characteristic = link.characteristic
-        else { return false }
+        guard link.isReady, link.peripheral.state == .connected else { return false }
 
-        if characteristic.properties.contains(.writeWithoutResponse) {
-            let maxNoResp = link.peripheral.maximumWriteValueLength(for: .withoutResponse)
-            if maxNoResp > 0 && data.count > maxNoResp {
-                if characteristic.properties.contains(.write) {
-                    let maxWithResp = link.peripheral.maximumWriteValueLength(for: .withResponse)
-                    guard maxWithResp <= 0 || data.count <= maxWithResp else { return false }
-                    link.peripheral.writeValue(data, for: characteristic, type: .withResponse)
-                    return true
+        let maxNoResp = link.peripheral.maximumWriteValueLength(for: .withoutResponse)
+        let maxWithResp = link.peripheral.maximumWriteValueLength(for: .withResponse)
+        let fitsNoResp = maxNoResp <= 0 || data.count <= maxNoResp
+        let fitsWithResp = maxWithResp <= 0 || data.count <= maxWithResp
+        var sent = false
+        for characteristic in link.characteristics {
+            if characteristic.properties.contains(.writeWithoutResponse), fitsNoResp {
+                if link.pendingWrites.isEmpty && link.peripheral.canSendWriteWithoutResponse {
+                    link.peripheral.writeValue(data, for: characteristic, type: .withoutResponse)
+                } else {
+                    if link.pendingWrites.count >= Self.maxPendingWritesPerLink * link.characteristics.count {
+                        link.pendingWrites.removeFirst()
+                    }
+                    link.pendingWrites.append((data, characteristic))
+                    drainPeripheralWritesLocked(link)
                 }
-                return false
+                sent = true
+            } else if characteristic.properties.contains(.write), fitsWithResp {
+                link.peripheral.writeValue(data, for: characteristic, type: .withResponse)
+                sent = true
             }
-            if link.pendingWrites.isEmpty && link.peripheral.canSendWriteWithoutResponse {
-                link.peripheral.writeValue(data, for: characteristic, type: .withoutResponse)
-                return true
-            }
-            if link.pendingWrites.count >= Self.maxPendingWritesPerLink {
-                link.pendingWrites.removeFirst()
-            }
-            link.pendingWrites.append(data)
-            drainPeripheralWritesLocked(link)
-            return true
-        } else if characteristic.properties.contains(.write) {
-            let maxWithResp = link.peripheral.maximumWriteValueLength(for: .withResponse)
-            guard maxWithResp <= 0 || data.count <= maxWithResp else { return false }
-            link.peripheral.writeValue(data, for: characteristic, type: .withResponse)
-            return true
         }
-        return false
+        return sent
     }
 
     private func drainPeripheralWritesLocked(_ link: PeripheralLink) {
-        guard link.isReady,
-              link.peripheral.state == .connected,
-              let characteristic = link.characteristic
-        else { return }
+        guard link.isReady, link.peripheral.state == .connected else { return }
         let maxNoResp = link.peripheral.maximumWriteValueLength(for: .withoutResponse)
-        while !link.pendingWrites.isEmpty && link.peripheral.canSendWriteWithoutResponse {
-            let next = link.pendingWrites.removeFirst()
-            if maxNoResp > 0 && next.count > maxNoResp {
-                if characteristic.properties.contains(.write) {
+        while let next = link.pendingWrites.first, link.peripheral.canSendWriteWithoutResponse {
+            link.pendingWrites.removeFirst()
+            if maxNoResp > 0 && next.data.count > maxNoResp {
+                if next.characteristic.properties.contains(.write) {
                     let maxWithResp = link.peripheral.maximumWriteValueLength(for: .withResponse)
-                    if maxWithResp <= 0 || next.count <= maxWithResp {
-                        link.peripheral.writeValue(next, for: characteristic, type: .withResponse)
+                    if maxWithResp <= 0 || next.data.count <= maxWithResp {
+                        link.peripheral.writeValue(next.data, for: next.characteristic, type: .withResponse)
                     }
                 }
                 continue
             }
-            link.peripheral.writeValue(next, for: characteristic, type: .withoutResponse)
+            link.peripheral.writeValue(next.data, for: next.characteristic, type: .withoutResponse)
         }
     }
 
@@ -646,8 +644,7 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
         let link = peripheralLinks[uuid] ?? PeripheralLink(peripheral: peripheral, rssi: nil)
         link.isConnected = true
         link.isReady = false
-        link.characteristic = nil
-        link.assembler.reset()
+        link.resetCopies()
         peripheralLinks[uuid] = link
 
         peripheral.delegate = self
@@ -696,51 +693,61 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
             centralManager?.cancelPeripheralConnection(peripheral)
             return
         }
-        guard let service = peripheral.services?.first(where: { $0.uuid == BitchatBleConstants.serviceUUID }) else {
+        let copies = peripheral.services?.filter { $0.uuid == BitchatBleConstants.serviceUUID } ?? []
+        guard !copies.isEmpty else {
             centralManager?.cancelPeripheralConnection(peripheral)
             return
         }
-        peripheral.discoverCharacteristics([BitchatBleConstants.characteristicUUID], for: service)
+        guard let link = peripheralLinks[peripheral.identifier.uuidString] else { return }
+        // On a repeated discovery only the copies that are new need setting up.
+        let fresh = copies.filter { copy in !link.characteristics.contains { $0.service === copy } }
+        link.unsettledCopies.formUnion(fresh.map(ObjectIdentifier.init))
+        for service in fresh {
+            peripheral.discoverCharacteristics([BitchatBleConstants.characteristicUUID], for: service)
+        }
+    }
+
+    /// One copy of the service finished setup; `characteristic` is nil if it failed. Only the first
+    /// copy can fail the link, as before. The link is ready once every copy has settled, so the
+    /// first announce reaches all of them.
+    private func copySettledLocked(_ peripheral: CBPeripheral, service: CBService?, characteristic: CBCharacteristic?) {
+        let uuid = peripheral.identifier.uuidString
+        guard let link = peripheralLinks[uuid], let service else { return }
+        if characteristic == nil,
+           service === peripheral.services?.first(where: { $0.uuid == BitchatBleConstants.serviceUUID }) {
+            centralManager?.cancelPeripheralConnection(peripheral)
+            return
+        }
+        link.unsettledCopies.remove(ObjectIdentifier(service))
+        if let characteristic, !link.characteristics.contains(where: { $0 === characteristic }) {
+            link.characteristics.append(characteristic)
+        }
+        guard link.unsettledCopies.isEmpty, !link.isReady, !link.characteristics.isEmpty else { return }
+        link.isReady = true
+        updateCachedMetricsLocked()
+        let rssi = link.rssi
+        notifyListener { $0.onLinkReady(linkId: "p:\(uuid)", rssi: rssi) }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard isActive else { return }
-        if error != nil {
-            centralManager?.cancelPeripheralConnection(peripheral)
+        guard error == nil,
+              let char = service.characteristics?.first(where: { $0.uuid == BitchatBleConstants.characteristicUUID })
+        else {
+            copySettledLocked(peripheral, service: service, characteristic: nil)
             return
         }
-        guard let char = service.characteristics?.first(where: { $0.uuid == BitchatBleConstants.characteristicUUID }) else {
-            centralManager?.cancelPeripheralConnection(peripheral)
-            return
-        }
-        let uuid = peripheral.identifier.uuidString
-        guard let link = peripheralLinks[uuid] else { return }
-        link.characteristic = char
-
         if char.properties.contains(.notify) {
             peripheral.setNotifyValue(true, for: char)
         } else {
-            link.isReady = true
-            updateCachedMetricsLocked()
-            let rssi = link.rssi
-            notifyListener { $0.onLinkReady(linkId: "p:\(uuid)", rssi: rssi) }
+            copySettledLocked(peripheral, service: service, characteristic: char)
         }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         guard isActive else { return }
-        if error != nil || !characteristic.isNotifying {
-            centralManager?.cancelPeripheralConnection(peripheral)
-            return
-        }
-        let uuid = peripheral.identifier.uuidString
-        guard let link = peripheralLinks[uuid] else { return }
-        if !link.isReady {
-            link.isReady = true
-            updateCachedMetricsLocked()
-            let rssi = link.rssi
-            notifyListener { $0.onLinkReady(linkId: "p:\(uuid)", rssi: rssi) }
-        }
+        let usable = error == nil && characteristic.isNotifying
+        copySettledLocked(peripheral, service: characteristic.service, characteristic: usable ? characteristic : nil)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -748,14 +755,16 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
         let uuid = peripheral.identifier.uuidString
         guard let link = peripheralLinks[uuid] else { return }
 
+        // Each copy is its own stream: partial frames from two apps must not be mixed.
+        let copy = ObjectIdentifier(characteristic)
         // Fast path: complete packet in a single notification (most common case on BLE)
         if BitchatBinaryProtocol.decode(data) != nil {
-            link.assembler.reset()
+            link.assemblers[copy] = nil
             deliverFrame(data, linkId: "p:\(uuid)", rssi: link.rssi)
             return
         }
 
-        let frames = link.assembler.append(data)
+        let frames = link.assemblers[copy, default: BitchatNotificationStreamAssembler()].append(data)
         for frame in frames {
             deliverFrame(frame, linkId: "p:\(uuid)", rssi: link.rssi)
         }
@@ -773,11 +782,13 @@ extension CoreBluetoothMeshTransport: CBPeripheralDelegate {
         if invalidatedServices.contains(where: { $0.uuid == BitchatBleConstants.serviceUUID }) {
             let uuid = peripheral.identifier.uuidString
             if let link = peripheralLinks[uuid] {
-                link.characteristic = nil
+                link.resetCopies()
                 link.isReady = false
-                link.assembler.reset()
             }
             updateCachedMetricsLocked()
+            peripheral.discoverServices([BitchatBleConstants.serviceUUID])
+        } else if invalidatedServices.isEmpty {
+            // A service was added, perhaps another copy of ours: look again and keep the link up.
             peripheral.discoverServices([BitchatBleConstants.serviceUUID])
         }
     }
