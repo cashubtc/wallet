@@ -95,6 +95,7 @@ class BitchatEndToEndSessionTest {
         override fun sendToAll(data: ByteArray, excludeLinkId: String?): Boolean {
             if (!started) return false
             if (data.size > maxObservedFrameBytes) maxObservedFrameBytes = data.size
+            if (data.size > maxFrameLimitBytes) return false
             if (dropOutbound?.invoke(data) == true) return true
             var sent = false
             links.forEach { link ->
@@ -109,6 +110,7 @@ class BitchatEndToEndSessionTest {
         override fun sendToLink(linkId: String, data: ByteArray): Boolean {
             if (!started) return false
             if (data.size > maxObservedFrameBytes) maxObservedFrameBytes = data.size
+            if (data.size > maxFrameLimitBytes) return false
             if (dropOutbound?.invoke(data) == true) return true
             val link = links.firstOrNull { it.id == linkId } ?: return false
             link.peerTransport?.deliver(link.peerLinkId, data, link.rssi)
@@ -1082,6 +1084,72 @@ class BitchatEndToEndSessionTest {
 
         chatRouter.stop()
         receiveSession.stop()
+    }
+
+    @Test
+    fun `509B ATT limit never pads encrypted offers past link MTU and completes payment`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport(maxFrameLimitBytes = 509)
+        val senderTransport = FakeMeshTransport(maxFrameLimitBytes = 509)
+        receiverTransport.connectTo(senderTransport, rssi = -50)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult = TokenSettlementResult.Accepted(
+                    amountReceived = 100L,
+                    unit = "sat",
+                    sourceMint = "https://testnut.cashu.space",
+                    settlementMint = "https://testnut.cashu.space",
+                    transactionId = "tx-mtu-509",
+                )
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 40L,
+        )
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+            handshakeRetryIntervalMs = 150L,
+            tokenRetryIntervalMs = 200L,
+            controlRetryDelayMs = 40L,
+        )
+
+        val reqId = "req-mtu-509-offer-test"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 100L,
+            unit = "sat",
+            mints = listOf("https://mint.example.com/bitcoin"),
+            description = "Espresso and croissant",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        sendSession.startScanning("Bob")
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Cafe iOS")
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+
+        selectAndMatch(sendSession, reqId)
+        assertTrue(sendSession.deliverToken("cashuBo2F0_509_test", 100L, "sat", "https://mint.example.com/bitcoin"))
+        waitUntil(2_000) { receiveSession.state.value.phase == BitchatReceivePhase.Success }
+        assertTrue(
+            "Receiver frame ${receiverTransport.maxObservedFrameBytes} exceeded 509B ATT limit",
+            receiverTransport.maxObservedFrameBytes in 1..509,
+        )
+        assertTrue(
+            "Sender frame ${senderTransport.maxObservedFrameBytes} exceeded 509B ATT limit",
+            senderTransport.maxObservedFrameBytes in 1..509,
+        )
+        receiveSession.stop()
+        sendSession.stop()
     }
 
     private suspend fun waitUntil(timeoutMs: Long, predicate: () -> Boolean) {
