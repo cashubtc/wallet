@@ -26,12 +26,14 @@ final class AppRuntimeTests: XCTestCase {
             "CI_INTEGRATION_TEST": "1",
             "RESET_WALLET": "1",
             "UITEST_DISABLE_ANIMATIONS": "1",
+            "UITEST_AUTHENTICATION": "allow",
         ])
 
         XCTAssertFalse(runtime.animationsEnabled)
         XCTAssertFalse(runtime.runsPaymentServices)
         XCTAssertFalse(runtime.usesExternalServices)
         XCTAssertTrue(runtime.test.shouldResetWallet)
+        XCTAssertEqual(runtime.test.authenticationOutcome, "allow")
     }
 
     func testLivePaymentLaunchKeepsOnlyPaymentServices() {
@@ -82,12 +84,18 @@ final class AppRuntimeTests: XCTestCase {
 
     func testSeedAndCaptureValues() {
         let runtime = makeRuntime([
+            "UITEST_SEED_WALLET": "1",
+            "UITEST_SEED_MINT": "1",
             "NUTSHELL_MINT_URL": "http://localhost:3338",
             "UITEST_SEED_EXTRA_MINT_URLS": "https://a.example,https://b.example",
             "ASCII_FIELD_STATIC_TIME": "2.5",
             "SHOW_COMPONENT_CATALOG": "matrix",
         ])
 
+        XCTAssertTrue(runtime.test.shouldSeedWallet)
+        XCTAssertTrue(runtime.test.shouldSeedMint)
+        XCTAssertTrue(runtime.test.seedMnemonic.hasSuffix(" about"))
+        XCTAssertEqual(makeRuntime(["UITEST_SEED_MNEMONIC": "words"]).test.seedMnemonic, "words")
         XCTAssertEqual(runtime.test.seedMintURL, "http://localhost:3338")
         XCTAssertEqual(runtime.test.seedExtraMintURLs, ["https://a.example", "https://b.example"])
         XCTAssertEqual(runtime.asciiFieldStaticTime, 2.5)
@@ -98,8 +106,16 @@ final class AppRuntimeTests: XCTestCase {
         XCTAssertFalse(makeRuntime(["SHOW_COMPONENT_CATALOG": ""]).test.shouldShowComponentCatalog)
     }
 
+    func testCatalogVariants() {
+        let off = makeRuntime([:]).test
+        XCTAssertFalse(off.showsDetailsUpdates || off.showsReceiveQuote || off.allowsRequestCurrencyEdits)
+        XCTAssertTrue(makeRuntime(["UITEST_DETAILS_UPDATES": "1"]).test.showsDetailsUpdates)
+        XCTAssertTrue(makeRuntime(["UITEST_RECEIVE_QUOTE": "1"]).test.showsReceiveQuote)
+        XCTAssertTrue(makeRuntime(["UITEST_REQUEST_CURRENCY_EDITS": "1"]).test.allowsRequestCurrencyEdits)
+    }
+
     private func makeRuntime(_ environment: [String: String]) -> AppRuntime {
-        AppRuntime(test: IntegrationTestConfig(environment: environment))
+        AppRuntime(testLaunch: IntegrationTestConfig(environment: environment))
     }
     #endif
 

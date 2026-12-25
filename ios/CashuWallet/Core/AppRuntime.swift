@@ -7,7 +7,7 @@ import Foundation
 struct AppRuntime: Sendable {
     #if DEBUG
     static let current = AppRuntime(
-        test: IntegrationTestConfig(environment: ProcessInfo.processInfo.environment)
+        testLaunch: IntegrationTestConfig(environment: ProcessInfo.processInfo.environment)
     )
     #else
     static let current = AppRuntime()
@@ -37,7 +37,7 @@ extension AppRuntime {
     /// foreground reconciliation and animations make XCTest wait for unrelated
     /// work and depend on external networks. Live-payment tests keep the real
     /// recovery and listeners, independently of animations and telemetry.
-    init(test: IntegrationTestConfig) {
+    init(testLaunch test: IntegrationTestConfig) {
         self.init()
         self.test = test
         animationsEnabled = !test.shouldDisableAnimations

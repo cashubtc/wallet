@@ -96,5 +96,19 @@ struct IntegrationTestConfig: Sendable {
     var shouldShowComponentCatalog: Bool {
         componentCatalogPage != nil
     }
+
+    // Variants of the catalog's activity page.
+
+    var showsDetailsUpdates: Bool {
+        environment["UITEST_DETAILS_UPDATES"] == "1"
+    }
+
+    var showsReceiveQuote: Bool {
+        environment["UITEST_RECEIVE_QUOTE"] == "1"
+    }
+
+    var allowsRequestCurrencyEdits: Bool {
+        environment["UITEST_REQUEST_CURRENCY_EDITS"] == "1"
+    }
 }
 #endif
