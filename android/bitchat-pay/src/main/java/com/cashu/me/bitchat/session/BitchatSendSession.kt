@@ -310,17 +310,12 @@ class BitchatSendSession(
                 // Announce first, so the receiver can name who is connecting
                 // without waiting for the next periodic announcement.
                 router.broadcastAnnounce()
-                val canReuseNoise = selected.trustState is PeerTrustState.Remembered &&
-                    router.hasEstablishedNoise(selected.peerId)
-                val initialMsg1 = if (canReuseNoise) {
-                    sendSelectRequest(selected.peerId, selected.requestId)
-                    null
-                } else {
-                    if (router.hasEstablishedNoise(selected.peerId)) {
-                        router.resetNoiseSession(selected.peerId)
-                    }
-                    router.initiateNoiseHandshake(selected.peerId)
+                // Always a new handshake: the receiver accepts one commitment per session, so a
+                // second selection on an open session would get no OFFER.
+                if (router.hasEstablishedNoise(selected.peerId)) {
+                    router.resetNoiseSession(selected.peerId)
                 }
+                val initialMsg1 = router.initiateNoiseHandshake(selected.peerId)
 
                 val offer = withTimeoutOrNull(handshakeTimeoutMs) {
                     coroutineScope {

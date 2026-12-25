@@ -104,6 +104,8 @@ Unknown TLVs or statuses make the payload invalid (ignored). No text travels.
   request for 120 s after that payer's last `SELECT`, so a payer can take its
   time over the amount. Other quiet sessions are dropped after 15 s. When all
   slots are taken, an older quiet session can still be dropped to make room.
+- Choosing a receiver always runs a new handshake, also for a remembered phone
+  that is still connected: a session accepts one `sasCommit` only.
 - Before sending a TOKEN, a payer that has heard nothing from the receiver for
   10 s repeats its `SELECT` (same `sasCommit`) and waits for the `OFFER`. If
   none comes it runs a new handshake with the same receiver key. No TOKEN is

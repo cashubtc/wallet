@@ -1172,6 +1172,20 @@ class BitchatEndToEndSessionTest {
     /** Lets the receiver's housekeeping run once after the clock moved. */
     private suspend fun awaitReceiverHousekeeping() = delay(BitchatBleConstants.REQUEST_REBROADCAST_INTERVAL_MS + 500)
 
+    @Test
+    fun `going back and choosing the same receiver again connects without waiting for a retry`() = runBlocking {
+        val phones = twoPhones(handshakeRetryIntervalMs = 5_000L)
+        selectAndMatch(phones.sendSession, phones.requestId)
+
+        phones.sendSession.returnToNearbyList()
+        phones.sendSession.selectReceiver(phones.requestId)
+
+        waitUntil(2_000) { phones.sendSession.state.value.phase == BitchatSendPhase.ReadyToConfirm }
+        assertTrue(phones.sendSession.deliverToken("cashuBo2F0_again", amount = 21L, unit = "sat", mintUrl = null))
+        assertEquals(listOf("cashuBo2F0_again"), phones.receivedTokens.toList())
+        phones.stop()
+    }
+
     /** MATCHED is repeated a few times; those must not land after the clock moved and look like activity. */
     private suspend fun selectMatchAndSettle(phones: TwoPhones) {
         selectAndMatch(phones.sendSession, phones.requestId)

@@ -380,22 +380,12 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                 // Announce first, so the receiver can name who is connecting
                 // without waiting for the next periodic announcement.
                 self.router.broadcastAnnounce()
-                let initialMsg1: Data?
-                let isRemembered: Bool
-                if case .remembered = selected.trustState {
-                    isRemembered = true
-                } else {
-                    isRemembered = false
+                // Always a new handshake: the receiver accepts one commitment per session, so a
+                // second selection on an open session would get no OFFER.
+                if self.router.hasEstablishedNoise(selected.peerId) {
+                    self.router.resetNoiseSession(peerId: selected.peerId)
                 }
-                if isRemembered && self.router.hasEstablishedNoise(selected.peerId) {
-                    self.sendSelectRequest(peerId: selected.peerId, requestId: selected.requestId)
-                    initialMsg1 = nil
-                } else {
-                    if self.router.hasEstablishedNoise(selected.peerId) {
-                        self.router.resetNoiseSession(peerId: selected.peerId)
-                    }
-                    initialMsg1 = try self.router.initiateNoiseHandshake(peerId: selected.peerId)
-                }
+                let initialMsg1 = try self.router.initiateNoiseHandshake(peerId: selected.peerId)
 
                 let timeoutTask = Task.detached(priority: .utility) {
                     try? await Task.sleep(nanoseconds: timeoutNs)

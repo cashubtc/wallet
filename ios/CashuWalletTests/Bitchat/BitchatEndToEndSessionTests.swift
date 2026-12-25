@@ -1157,6 +1157,27 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         return pair
     }
 
+    func testChoosingTheSameReceiverAgainConnectsWithoutWaitingForARetry() async throws {
+        let pair = makePair(
+            requestId: "req-again",
+            receiverName: "Barista",
+            payerName: "Alice",
+            handshakeTimeoutMs: 12_000,
+            handshakeRetryIntervalMs: 8_000
+        )
+        defer { pair.stop() }
+        try await matchAndSettle(pair)
+
+        pair.send.returnToNearbyList()
+        pair.send.selectReceiver(requestId: pair.requestId)
+
+        // waitUntil allows 5 s, less than one retry interval.
+        try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .readyToConfirm }
+        let ok = try await pair.send.deliverToken(token: "cashuBagain", amount: 21, unit: "sat", mintUrl: nil)
+        XCTAssertTrue(ok)
+        XCTAssertEqual(pair.settlement.settleCallCount, 1)
+    }
+
     // MARK: - Waiting before paying
 
     /// The wall clock plus an offset a test can move.
