@@ -93,6 +93,37 @@ final class ScanRouterTests: XCTestCase {
         XCTAssertNil(send.explanation)
     }
 
+    /// A Cashu request the wallet pays with ecash, now or after adding and
+    /// funding a mint, opens the same payment steps as one pasted into Send.
+    func testCashuRequestOpensSendsPaymentSteps() throws {
+        let policies: [(String, (CashuPaymentRequestSummary) -> CashuRequestRoute)] = [
+            ("held mint", { .payWithEcash($0) }),
+            ("mint to add or fund", { .acquireThenPay($0) }),
+        ]
+        for amount in [UInt64(21), nil] {
+            let creq = try PaymentRequestBuilder.build(
+                id: "scanned-request", amount: amount, unit: "sat", mints: [],
+                description: nil, nostrPubkeyHex: String(repeating: "b", count: 64),
+                relays: ["wss://relay.example.com"]
+            )
+            for (name, policy) in policies {
+                let routed = ScanRouter.route(creq) { summary, _ in policy(summary) }
+                guard case .send(let destination, let explanation) = routed,
+                      case .cashuRequest(let summary, let fromScan) = destination else {
+                    XCTFail("expected .send(.cashuRequest) for \(name)")
+                    continue
+                }
+                XCTAssertEqual(summary.encoded, creq)
+                XCTAssertTrue(fromScan)
+                XCTAssertEqual(
+                    destination.carriesAmount, amount != nil,
+                    "a fixed amount opens on confirm, an open one on amount entry"
+                )
+                XCTAssertNil(explanation, "\(name): Send works out the route itself")
+            }
+        }
+    }
+
     func testCashuRequestBolt11FallbackRoutesToMeltWithExplanation() throws {
         // A NUT-18 creq the wallet can't pay with held ecash falls back to its
         // bundled bolt11 — the injected policy stands in for that decision.
@@ -200,10 +231,12 @@ final class HomeScanIntakeTests: XCTestCase {
         XCTAssertTrue(nav.isFlowSurfaceOpen)
 
         nav.sheetDidDismiss()
-        guard case .cashuRequestPay(let summary) = nav.activeWalletSheet else {
-            return XCTFail("Expected parked Cashu request sheet to present after scanner dismissal")
+        guard case .sendAmount(.cashuRequest(let summary, let fromScan), let explanation) = nav.activeWalletSheet else {
+            return XCTFail("Expected Send's payment sheet to present after scanner dismissal")
         }
         XCTAssertEqual(summary.encoded, creq)
+        XCTAssertTrue(fromScan)
+        XCTAssertNil(explanation)
     }
 
     func testMintURLCopiesAndReturnsNoticeWithoutParkingSurface() {
