@@ -52,6 +52,7 @@ struct UnifiedReceiveView: View {
     let onReceiveLightning: () -> Void
 
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var tokenInput = ""
@@ -214,8 +215,8 @@ struct UnifiedReceiveView: View {
                 subtitle: "Lightning or on-chain",
                 accessibilityLabel: "Bitcoin. Receive over Lightning or on-chain",
                 accessibilityIdentifier: "wallet-flow-receiveLightning",
-                enabled: walletManager.activeMint != nil,
-                status: walletManager.activeMint == nil ? "Mint needed" : nil
+                enabled: walletMints.active != nil,
+                status: walletMints.active == nil ? "Mint needed" : nil
             ) {
                 HapticFeedback.selection()
                 onReceiveLightning()
