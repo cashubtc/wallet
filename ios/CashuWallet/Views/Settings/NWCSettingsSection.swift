@@ -9,7 +9,7 @@ import SwiftUI
 /// (status dot + monospaced URI + QR sheet), inspector rows for the backing
 /// mint and per-payment limit, and a destructive reset row.
 struct NWCSettingsView: View {
-    @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject var nwc = NWCManager.shared
     @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,7 +44,7 @@ struct NWCSettingsView: View {
                     }
                     .padding(.horizontal, 4)
                     .padding(.vertical, 14)
-                    .disabled(nwc.isBusy || walletManager.mints.isEmpty)
+                    .disabled(nwc.isBusy || walletMints.all.isEmpty)
                 }
 
                 statusFooter
@@ -94,7 +94,7 @@ struct NWCSettingsView: View {
         .backdropSheet(isPresented: $showMintPicker) {
             MintPickerSheet(
                 title: "Mint",
-                mints: walletManager.mints,
+                mints: walletMints.all,
                 selectedMintUrl: Binding(
                     get: { nwc.selectedMintUrl },
                     set: { nwc.selectedMintUrl = $0 }
@@ -207,7 +207,7 @@ struct NWCSettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(walletManager.mints.isEmpty)
+        .disabled(walletMints.all.isEmpty)
         .accessibilityLabel("Mint: \(selectedMintName)")
         .accessibilityHint("Choose which mint pays Wallet Connect requests")
     }
@@ -247,7 +247,7 @@ struct NWCSettingsView: View {
 
     @ViewBuilder
     private var statusFooter: some View {
-        if walletManager.mints.isEmpty {
+        if walletMints.all.isEmpty {
             SettingsSectionFooter {
                 Text("Add a mint first to use Wallet Connect.")
             }
@@ -271,7 +271,7 @@ struct NWCSettingsView: View {
             get: { nwc.isEnabled },
             set: { newValue in
                 if newValue, nwc.selectedMintUrl == nil {
-                    nwc.selectedMintUrl = walletManager.activeMint?.url ?? walletManager.mints.first?.url
+                    nwc.selectedMintUrl = walletMints.active?.url ?? walletMints.all.first?.url
                 }
                 nwc.isEnabled = newValue
             }
@@ -287,7 +287,7 @@ struct NWCSettingsView: View {
 
     private var selectedMintName: String {
         guard let url = nwc.selectedMintUrl else { return "Select a mint" }
-        if let mint = walletManager.mints.first(where: { $0.url == url }) {
+        if let mint = walletMints.all.first(where: { $0.url == url }) {
             return mint.name
         }
         return url

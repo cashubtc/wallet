@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RecoverDepositView: View {
     @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @Environment(\.dismiss) private var dismiss
     @State private var mintURL = ""
     @State private var quoteID = ""
@@ -33,7 +34,7 @@ struct RecoverDepositView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 20) {
-                    field("Mint URL", verticalPadding: walletManager.mints.isEmpty ? 16 : 5) {
+                    field("Mint URL", verticalPadding: walletMints.all.isEmpty ? 16 : 5) {
                         HStack(spacing: 0) {
                             TextField("https://…", text: $mintURL)
                                 .accessibilityLabel("Mint URL")
@@ -43,7 +44,7 @@ struct RecoverDepositView: View {
                                 .keyboardType(.URL)
                                 .textContentType(.URL)
                                 .accessibilityIdentifier("depositRecoveryMintURL")
-                            if !walletManager.mints.isEmpty {
+                            if !walletMints.all.isEmpty {
                                 Button {
                                     focusedField = nil
                                     HapticFeedback.selection()
@@ -201,9 +202,9 @@ struct RecoverDepositView: View {
         .backdropSheet(isPresented: $showMintPicker) {
             MintPickerSheet(
                 title: "Choose mint",
-                mints: walletManager.mints,
+                mints: walletMints.all,
                 selectedMintUrl: Binding(
-                    get: { walletManager.mints.first { MintURLIdentity.normalized($0.url) == MintURLIdentity.normalized(mintURL) }?.url },
+                    get: { walletMints.all.first { MintURLIdentity.normalized($0.url) == MintURLIdentity.normalized(mintURL) }?.url },
                     set: { if let url = $0 { mintURL = url } }
                 ),
                 onSelect: { mintURL = $0 },

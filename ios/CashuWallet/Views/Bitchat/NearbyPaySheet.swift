@@ -6,7 +6,7 @@ import UIKit
 struct NearbyPaySheet: View {
     let onClose: () -> Void
 
-    @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var coordinator = BitchatPaymentCoordinator.shared
     @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -113,7 +113,7 @@ struct NearbyPaySheet: View {
                 case .status:
                     NearbyStatusView(
                         state: effectiveState,
-                        mints: walletManager.mints,
+                        mints: walletMints.all,
                         useBitcoinSymbol: settings.useBitcoinSymbol,
                         onDone: onClose,
                         onRetry: {

@@ -18,6 +18,7 @@ struct NearbyPayView: View {
     let onPay: (UInt64, String) -> Void
 
     @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,7 +30,7 @@ struct NearbyPayView: View {
     }
 
     private var compatibleMints: [MintInfo] {
-        MintSelection.matching(walletManager.mints, requestedURLs: summary.mints)
+        MintSelection.matching(walletMints.all, requestedURLs: summary.mints)
     }
 
     private var block: NearbyPayBlock? {
@@ -56,7 +57,7 @@ struct NearbyPayView: View {
            let match = compatibleMints.first(where: { MintURLIdentity.normalized($0.url) == MintURLIdentity.normalized(selectedMint.url) }) {
             return match
         }
-        if let activeURL = walletManager.activeMint?.url,
+        if let activeURL = walletMints.active?.url,
            let activeMatch = compatibleMints.first(where: { MintURLIdentity.normalized($0.url) == MintURLIdentity.normalized(activeURL) }) {
             return activeMatch
         }
@@ -70,7 +71,7 @@ struct NearbyPayView: View {
            match.balance >= amountSats {
             return match
         }
-        if let activeURL = walletManager.activeMint?.url,
+        if let activeURL = walletMints.active?.url,
            let activeMatch = compatibleMints.first(where: { MintURLIdentity.normalized($0.url) == MintURLIdentity.normalized(activeURL) }),
            activeMatch.balance >= amountSats {
             return activeMatch
