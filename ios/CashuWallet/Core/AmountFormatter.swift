@@ -4,10 +4,22 @@ struct AmountDisplayText {
     let primary: String
     let secondary: String?
     let effectivePrimary: AmountDisplayPrimary
-
     /// [primary] decomposed, so a hero can subordinate the unit rather than
     /// setting it at the same size, weight and ink as the digits.
-    var primaryParts: AmountParts { AmountParts.parse(primary) }
+    let primaryParts: AmountParts
+
+    /// - Parameter primaryParts: parsed from `primary` unless given.
+    init(
+        primary: String,
+        secondary: String?,
+        effectivePrimary: AmountDisplayPrimary,
+        primaryParts: AmountParts? = nil
+    ) {
+        self.primary = primary
+        self.secondary = secondary
+        self.effectivePrimary = effectivePrimary
+        self.primaryParts = primaryParts ?? AmountParts.parse(primary)
+    }
 }
 
 /// A money value decomposed into its numerals and its unit.
@@ -294,6 +306,110 @@ enum AmountFormatter {
                 effectivePrimary: .sats
             )
         }
+    }
+
+    /// One amount in its mint unit, on one line: "1,234 sat", "$1.23",
+    /// "4,200 PTS". The one place that knows sats are written apart from the
+    /// units a mint defines itself.
+    static func mintUnitText(_ amount: UInt64, unit: String, useBitcoinSymbol: Bool) -> String {
+        CurrencyRegistry.isSatoshiUnit(unit)
+            ? sats(amount, useBitcoinSymbol: useBitcoinSymbol)
+            : CurrencyAmount(value: amount, currency: CurrencyRegistry.currency(forMintUnit: unit)).formatted()
+    }
+
+    /// An amount with its conversion under it, in the order the user prefers.
+    /// Only sats have a price: an amount in a mint's own unit stands alone.
+    static func displayText(
+        amount: UInt64,
+        unit: String = "sat",
+        display: AmountDisplayContext
+    ) -> AmountDisplayText {
+        displayText(amount: amount, unit: unit, display: display, belowOneStep: nil)
+    }
+
+    /// One payment's amount, as `displayText`. A positive one worth less than
+    /// the currency's smallest step uses a "less than" label so a fiat
+    /// preference never silently flips an individual transaction to sats.
+    static func displayMintUnitAmount(
+        amount: UInt64,
+        unit: String,
+        display: AmountDisplayContext
+    ) -> AmountDisplayText {
+        let threshold = fiat(smallestFiatUnit(display.currencyCode), currencyCode: display.currencyCode)
+        return displayText(
+            amount: amount,
+            unit: unit,
+            display: display,
+            belowOneStep: amount > 0 ? "<\(threshold)" : nil
+        )
+    }
+
+    private static func displayText(
+        amount: UInt64,
+        unit: String,
+        display: AmountDisplayContext,
+        belowOneStep: String?
+    ) -> AmountDisplayText {
+        let ownText = mintUnitText(amount, unit: unit, useBitcoinSymbol: display.useBitcoinSymbol)
+        guard CurrencyRegistry.isSatoshiUnit(unit), display.btcPrice != nil,
+              let fiatText = fiatText(amount: amount, unit: unit, display: display) ?? belowOneStep else {
+            return AmountDisplayText(primary: ownText, secondary: nil, effectivePrimary: .sats)
+        }
+        switch display.preferredPrimary {
+        case .fiat: return AmountDisplayText(primary: fiatText, secondary: ownText, effectivePrimary: .fiat)
+        case .sats: return AmountDisplayText(primary: ownText, secondary: fiatText, effectivePrimary: .sats)
+        }
+    }
+
+    /// What an amount is worth in the user's currency, for a line of its own.
+    /// Nil with no price, for a mint's own unit, and for less than the currency
+    /// shows.
+    static func fiatText(amount: UInt64, unit: String = "sat", display: AmountDisplayContext) -> String? {
+        guard CurrencyRegistry.isSatoshiUnit(unit) else { return nil }
+        return fiat(sats: amount, btcPrice: display.btcPrice, currencyCode: display.currencyCode)
+    }
+
+    /// An amount being typed, with its conversion under it. The typed side
+    /// reads as typed; the other side is a settled amount, so it keeps its full
+    /// fraction and shows "$0.00" rather than going away while small values are
+    /// typed.
+    ///
+    /// - Parameter amount: the amount itself, where the text can only come
+    ///   close to it (a Max quoted in sats while fiat is typed).
+    static func displayEntry(_ entry: AmountEntry, amount: UInt64? = nil) -> AmountDisplayText {
+        let display = entry.display
+        let amount = amount ?? entry.baseUnits
+        let secondary: String?
+        if entry.isFiat {
+            secondary = sats(amount, useBitcoinSymbol: display.useBitcoinSymbol)
+        } else if entry.isSat, let value = display.fiatValue(sats: amount) {
+            secondary = fiat(value, currencyCode: display.currencyCode)
+        } else {
+            secondary = nil
+        }
+        let parts = entryParts(entry)
+        return AmountDisplayText(
+            primary: parts.joined,
+            secondary: secondary,
+            effectivePrimary: entry.primary,
+            primaryParts: parts
+        )
+    }
+
+    /// An amount being typed, decomposed for the entry hero. Fiat reads exactly
+    /// as typed, trailing separator and zeros included, so the hero doesn't
+    /// jump while the user is still keying.
+    static func entryParts(_ entry: AmountEntry) -> AmountParts {
+        if entry.isFiat {
+            return AmountParts(
+                value: partialFiatNumber(entry.raw),
+                affix: currencyAffix(currencyCode: entry.display.currencyCode)
+            )
+        }
+        if entry.isSat {
+            return satsParts(entry.baseUnits, useBitcoinSymbol: entry.display.useBitcoinSymbol)
+        }
+        return .parse(mintUnitText(entry.baseUnits, unit: entry.unit, useBitcoinSymbol: false))
     }
 
     // MARK: - Live amount entry (sats or fiat)
