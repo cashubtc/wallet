@@ -45,8 +45,6 @@ import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.Models.RestoreMintResult
 import com.cashu.me.Models.SendTokenResult
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
 import org.bouncycastle.crypto.digests.SHA512Digest
 import org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator
@@ -173,6 +171,8 @@ class WalletManager(
         issueMintQuote = mintQuotes::issueOwnMintQuote,
         melt = melts::melt,
     )
+
+    private val storedQuotes = StoredQuoteReader(mintQuotes = gateway, melts = gateway)
 
     // Foreground quote poll (started and stopped by `AppRuntime`). Re-checks pending
     // mint + melt quotes while the app is active so a payment lands without
@@ -606,59 +606,16 @@ class WalletManager(
         pendingQuotePollJob = null
     }
 
-    /**
-     * The receipt's Details sheet. Reads the stored quote behind the row from
-     * the CDK database only — no mint or explorer traffic — so it opens offline
-     * and never changes wallet state. Incoming rows carry a mint quote; outgoing
-     * Lightning and on-chain rows a melt quote (iOS parity).
-     */
-    suspend fun requestMintQuoteSnapshot(request: CashuRequest): MintQuoteInfo? =
-        request.quoteId?.let { storedMintQuoteSnapshot(it) }
+    // MARK: - Stored quotes
 
-    /** Reopen the stored request without creating a replacement or selecting another mint. */
-    suspend fun storedReceiveQuote(quoteID: String?): MintQuoteInfo? =
-        resolveStoredReceiveQuote(quoteID, ::storedMintQuoteSnapshot)
+    suspend fun requestMintQuoteSnapshot(request: CashuRequest): MintQuoteInfo? = storedQuotes.requestMintQuoteSnapshot(request)
 
-    private suspend fun storedMintQuoteSnapshot(quoteID: String): MintQuoteInfo? {
-        return try {
-            gateway.storedMintQuote(quoteID)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            AppLogger.wallet.error("Request details quote read failed", error)
-            null
-        }
-    }
+    suspend fun storedReceiveQuote(quoteID: String?): MintQuoteInfo? = storedQuotes.storedReceiveQuote(quoteID)
 
     suspend fun transactionTechnicalDetails(
         transaction: WalletTransaction,
         useBitcoinSymbol: Boolean = false,
-    ): List<TechnicalDetailSection> {
-        val quoteId = transaction.quoteId
-        if (quoteId == null || transaction.kind == TransactionKind.Ecash) {
-            return TransactionTechnicalDetails.sections(transaction, useBitcoinSymbol = useBitcoinSymbol)
-        }
-        return try {
-            if (transaction.type == TransactionType.Incoming) {
-                TransactionTechnicalDetails.sections(
-                    transaction,
-                    mintQuote = gateway.storedMintQuote(quoteId),
-                    useBitcoinSymbol = useBitcoinSymbol,
-                )
-            } else {
-                TransactionTechnicalDetails.sections(
-                    transaction,
-                    meltQuote = gateway.listMeltQuotes().firstOrNull { it.id == quoteId },
-                    useBitcoinSymbol = useBitcoinSymbol,
-                )
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            AppLogger.wallet.error("Transaction details quote read failed", error)
-            TransactionTechnicalDetails.sections(transaction, useBitcoinSymbol = useBitcoinSymbol)
-        }
-    }
+    ): List<TechnicalDetailSection> = storedQuotes.transactionTechnicalDetails(transaction, useBitcoinSymbol)
 
     // MARK: - Ecash tokens
 
