@@ -82,6 +82,8 @@ struct CashuWalletApp: App {
             SettingsStore.shared.amountDisplayPrimary = AmountDisplayPrimary.sats.rawValue
         }
         #endif
+        // Finishes a key removal that the last run did not get to complete.
+        _ = P2PKKeyStore.shared
         _walletManager = StateObject(wrappedValue: WalletManager())
         _navigationManager = StateObject(wrappedValue: NavigationManager())
         _appLockManager = StateObject(wrappedValue: AppLockManager.shared)

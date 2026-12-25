@@ -257,12 +257,16 @@ enum StorageKeys {
         Legacy.mintQuoteTimestamps
     ]
 
+    static let p2pkDataKeys = [
+        p2pkKeys,
+        p2pkPendingDeletionIDs,
+        Legacy.p2pkKeys
+    ]
+
     static let walletScopedSettingsKeys = [
         enablePaymentRequests,
         receivePaymentRequestsAutomatically,
         showP2PKButtonInDrawer,
-        p2pkKeys,
-        p2pkPendingDeletionIDs,
         nostrSignerType,
         nostrMintBackupEnabled,
         npcEnabled,
@@ -279,12 +283,11 @@ enum StorageKeys {
         Legacy.enablePaymentRequests,
         Legacy.receivePaymentRequestsAutomatically,
         Legacy.showP2PKButtonInDrawer,
-        Legacy.p2pkKeys,
         Legacy.nostrSignerType
     ]
 
     static var walletBoundaryKeys: [String] {
-        walletDataKeys + walletDataLegacyKeys + walletScopedSettingsKeys + walletScopedSettingsLegacyKeys
+        walletDataKeys + walletDataLegacyKeys + p2pkDataKeys + walletScopedSettingsKeys + walletScopedSettingsLegacyKeys
             + [onboardingCompleted, ICloudRestoreState.incompleteKey]
     }
     

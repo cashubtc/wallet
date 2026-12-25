@@ -197,6 +197,7 @@
 		DD00000000000021 /* ComponentCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD00000000000020 /* ComponentCatalogView.swift */; };
 		693D7F582CF45BC09A125F2E /* NearbyCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9763CB63538DE1CE87E26FA1 /* NearbyCatalogView.swift */; };
 		EE00000000000002 /* WalletStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000012 /* WalletStore.swift */; };
+		WS00000000000007 /* P2PKKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000017 /* P2PKKeyStore.swift */; };
 		EE00000000000003 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000013 /* SettingsStore.swift */; };
 		EE00000000000004 /* TokenParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000014 /* TokenParser.swift */; };
 		AE00000000000003 /* AmountDisplayContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE00000000000013 /* AmountDisplayContext.swift */; };
@@ -532,6 +533,7 @@
 		DD00000000000020 /* ComponentCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentCatalogView.swift; sourceTree = "<group>"; };
 		9763CB63538DE1CE87E26FA1 /* NearbyCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyCatalogView.swift; sourceTree = "<group>"; };
 		EE00000000000012 /* WalletStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletStore.swift; sourceTree = "<group>"; };
+		WS00000000000017 /* P2PKKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P2PKKeyStore.swift; sourceTree = "<group>"; };
 		EE00000000000013 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		EE00000000000014 /* TokenParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenParser.swift; sourceTree = "<group>"; };
 		AE00000000000013 /* AmountDisplayContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountDisplayContext.swift; sourceTree = "<group>"; };
@@ -853,6 +855,7 @@
 				AE00000000000014 /* AmountEntry.swift */,
 				EE00000000000015 /* AmountFormatter.swift */,
 				AV00000000000011 /* AppVersion.swift */,
+				WS00000000000017 /* P2PKKeyStore.swift */,
 				EE00000000000013 /* SettingsStore.swift */,
 				EE00000000000012 /* WalletStore.swift */,
 				DD00000000000011 /* AppLogger.swift */,
@@ -1796,6 +1799,7 @@
 				AE00000000000004 /* AmountEntry.swift in Sources */,
 				EE00000000000005 /* AmountFormatter.swift in Sources */,
 				AV00000000000001 /* AppVersion.swift in Sources */,
+				WS00000000000007 /* P2PKKeyStore.swift in Sources */,
 				EE00000000000003 /* SettingsStore.swift in Sources */,
 				EE00000000000002 /* WalletStore.swift in Sources */,
 				264054F18D12335595328FBC /* LiquidGlassModifiers.swift in Sources */,

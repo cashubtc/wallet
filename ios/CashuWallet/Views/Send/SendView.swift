@@ -541,7 +541,7 @@ struct SendView: View {
     /// Label for the locked-to chip: "Your key" when locking to the recoverable
     /// primary key, otherwise the recipient's npub-style short form.
     private func lockedKeyLabel(_ key: String) -> String {
-        if let primary = settings.primaryP2PKPublicKey,
+        if let primary = P2PKKeyStore.shared.primaryP2PKPublicKey,
            normalizeForCompare(primary) == normalizeForCompare(key) {
             return "Your key"
         }
@@ -848,7 +848,7 @@ struct SendView: View {
     private func lockQuickFills() -> [ScannerWrapperView.ScannerQuickFill] {
         Self.makeLockQuickFills(
             showQuickLockToMyKey: settings.showP2PKButtonInDrawer,
-            primaryPublicKey: settings.primaryP2PKPublicKey,
+            primaryPublicKey: P2PKKeyStore.shared.primaryP2PKPublicKey,
             hasClipboardStrings: UIPasteboard.general.hasStrings,
             readClipboard: { UIPasteboard.general.string }
         )

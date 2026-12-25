@@ -268,6 +268,10 @@ final class SettingsStore {
         remove(keys: [StorageKeys.cachedBTCPriceDate, StorageKeys.Legacy.cachedBTCPriceDate])
     }
 
+    func clearP2PKData() {
+        remove(keys: StorageKeys.p2pkDataKeys)
+    }
+
     func clearWalletScopedData() {
         remove(keys: StorageKeys.walletScopedSettingsKeys + StorageKeys.walletScopedSettingsLegacyKeys)
         remove(keys: storage.keys(withPrefix: StorageKeys.npcDataPrefix))
