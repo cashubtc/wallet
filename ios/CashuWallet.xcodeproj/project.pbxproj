@@ -402,6 +402,13 @@
 		6DD1A487724FA718BE226B39 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2674D36E98CDA161F0AE7053 /* MainTabView.swift */; };
 		58C95D54994C7F5A1B427DD5 /* AppLockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D65B563C7A6514476F91261 /* AppLockView.swift */; };
 		AD0CB6440C0BE4A1121C0552 /* AppLockManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F3390E989004C4DD0D411F5 /* AppLockManager.swift */; };
+		A5F66C6081362136D90AB35B /* SendAmountDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4FFBFD39F533CB93BC7042D /* SendAmountDestination.swift */; };
+		216B362E9409973B3CCAD962 /* MeltMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EFF7A0C8142AA7AAB5E74CA /* MeltMode.swift */; };
+		C2B88BAE19759F5D1E634B8A /* MintLogoCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCD791A2687FC69F88FCC94D /* MintLogoCache.swift */; };
+		A1C8F95A13484E6A01C00E83 /* CachedAsyncImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ADCBBF0C640A9686382F2D8 /* CachedAsyncImage.swift */; };
+		353C24525219AE46BA0659EB /* ReceiveMintSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 485F47FF2D546B552A96B793 /* ReceiveMintSelection.swift */; };
+		26FE5536C9F1C8B5E62250ED /* ReusableMintPaymentObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A10BA4A888D8834DC903B4E /* ReusableMintPaymentObservation.swift */; };
+		59F60220A74E81B0079FB445 /* PrivacyCoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBB1F4CB9EA2C9D0F33837C2 /* PrivacyCoverView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -817,6 +824,13 @@
 		2674D36E98CDA161F0AE7053 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		0D65B563C7A6514476F91261 /* AppLockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockView.swift; sourceTree = "<group>"; };
 		5F3390E989004C4DD0D411F5 /* AppLockManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockManager.swift; sourceTree = "<group>"; };
+		C4FFBFD39F533CB93BC7042D /* SendAmountDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendAmountDestination.swift; sourceTree = "<group>"; };
+		6EFF7A0C8142AA7AAB5E74CA /* MeltMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeltMode.swift; sourceTree = "<group>"; };
+		BCD791A2687FC69F88FCC94D /* MintLogoCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintLogoCache.swift; sourceTree = "<group>"; };
+		3ADCBBF0C640A9686382F2D8 /* CachedAsyncImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CachedAsyncImage.swift; sourceTree = "<group>"; };
+		485F47FF2D546B552A96B793 /* ReceiveMintSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveMintSelection.swift; sourceTree = "<group>"; };
+		8A10BA4A888D8834DC903B4E /* ReusableMintPaymentObservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReusableMintPaymentObservation.swift; sourceTree = "<group>"; };
+		BBB1F4CB9EA2C9D0F33837C2 /* PrivacyCoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyCoverView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -984,6 +998,7 @@
 				65B376BD104CC679F24FFE37 /* AppLockWindow.swift */,
 				2674D36E98CDA161F0AE7053 /* MainTabView.swift */,
 				0D65B563C7A6514476F91261 /* AppLockView.swift */,
+				BBB1F4CB9EA2C9D0F33837C2 /* PrivacyCoverView.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -1085,6 +1100,8 @@
 				2A3CAFA3E14C7D99D08937DD /* CashuRequestUnitPickerSheet.swift */,
 				2100000000000009 /* UnifiedReceiveView.swift */,
 				4C9088BF6C54237CDA02E213 /* LightningAddressReceiveView.swift */,
+				485F47FF2D546B552A96B793 /* ReceiveMintSelection.swift */,
+				8A10BA4A888D8834DC903B4E /* ReusableMintPaymentObservation.swift */,
 			);
 			path = Receive;
 			sourceTree = "<group>";
@@ -1101,6 +1118,8 @@
 				47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */,
 				DF9DF917C5DB5C1687CFF789 /* UnifiedSendView.swift */,
 				8E098C43CB617C4D9A9D3CEB /* AddMintToPaySheet.swift */,
+				C4FFBFD39F533CB93BC7042D /* SendAmountDestination.swift */,
+				6EFF7A0C8142AA7AAB5E74CA /* MeltMode.swift */,
 			);
 			path = Send;
 			sourceTree = "<group>";
@@ -1221,6 +1240,8 @@
 				4EF6A2DDF3E01D9AD046F6A6 /* ShareSheet.swift */,
 				58FE153F0288464D157E231D /* CashuTokenShareSheet.swift */,
 				FA98821A6113B8F0B9F1A370 /* P2PKKeyDisplay.swift */,
+				BCD791A2687FC69F88FCC94D /* MintLogoCache.swift */,
+				3ADCBBF0C640A9686382F2D8 /* CachedAsyncImage.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -1963,6 +1984,7 @@
 				1100000000000002 /* ContentView.swift in Sources */,
 				AD0CB6440C0BE4A1121C0552 /* AppLockManager.swift in Sources */,
 				58C95D54994C7F5A1B427DD5 /* AppLockView.swift in Sources */,
+				59F60220A74E81B0079FB445 /* PrivacyCoverView.swift in Sources */,
 				6DD1A487724FA718BE226B39 /* MainTabView.swift in Sources */,
 				6A8EC9362F244C8C0058C21B /* TransactionDetailView.swift in Sources */,
 				29E1D047C31D91038B5C04CB /* DescriptionDetailRow.swift in Sources */,
@@ -2036,6 +2058,8 @@
 				1100000000000009 /* UnifiedReceiveView.swift in Sources */,
 				6A8EC9322F2448B60058C21B /* MintDiscoveryManager.swift in Sources */,
 				5A2704C874514FB9DD64AB24 /* MintAvatarView.swift in Sources */,
+				A1C8F95A13484E6A01C00E83 /* CachedAsyncImage.swift in Sources */,
+				C2B88BAE19759F5D1E634B8A /* MintLogoCache.swift in Sources */,
 				02DB938F9892D09A4D10B909 /* RecommendedMint.swift in Sources */,
 				ED7A56A6612A903F832EB011 /* NativeEmptyState.swift in Sources */,
 				6AF1E1D02F310A010058C21B /* AsciiField.swift in Sources */,
@@ -2046,6 +2070,8 @@
 				C12000000000000000000002 /* RestoreFlowModel.swift in Sources */,
 				A50100000000000000000001 /* TransactionRowView.swift in Sources */,
 				110000000000000A /* ReceiveLightningView.swift in Sources */,
+				26FE5536C9F1C8B5E62250ED /* ReusableMintPaymentObservation.swift in Sources */,
+				353C24525219AE46BA0659EB /* ReceiveMintSelection.swift in Sources */,
 				8E86EDA948E17C19891EC685 /* OnchainDepositProgress.swift in Sources */,
 				C1F100000000000000000082 /* ReceiveRequestFlow.swift in Sources */,
 				110000000000000B /* SendView.swift in Sources */,
@@ -2056,6 +2082,8 @@
 				346D4BEC85E923F50B00C189 /* MintSelectorSheet.swift in Sources */,
 				74A45B35B8DFCCC1362129BA /* UnitSelectorSheet.swift in Sources */,
 				2AE43BA9D0CE43622F2702B3 /* UnifiedSendView.swift in Sources */,
+				216B362E9409973B3CCAD962 /* MeltMode.swift in Sources */,
+				A5F66C6081362136D90AB35B /* SendAmountDestination.swift in Sources */,
 				C1F100000000000000000032 /* SendEcashFlow.swift in Sources */,
 				C1F100000000000000000062 /* SendFlow.swift in Sources */,
 				C1F100000000000000000052 /* CashuRequestFeeEstimate.swift in Sources */,
