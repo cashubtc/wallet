@@ -28,7 +28,7 @@ enum SeedPasteOutcome: Equatable {
 
 /// The word-by-word seed-entry state machine, as a value type so the advance
 /// rule is testable without a view. Android twin:
-/// `android/app/src/main/java/com/cashu/me/Core/SeedPhraseEntry.kt`.
+/// `android/app/src/main/java/com/cashu/me/security/SeedPhraseEntry.kt`.
 ///
 /// `words` is the whole phrase, one slot per position, `""` for a slot not yet
 /// filled. The slot at `index` is *also* the live text in the field — there is

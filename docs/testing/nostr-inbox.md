@@ -53,7 +53,7 @@ HMAC-SHA256 from the standard library. Their fixed nonces and timestamps are for
 repeatable tests only and must never be used in production.
 
 Run Android JVM tests with `:app:testDebugUnitTest`; select
-`com.cashu.me.Core.CDKNostrInboxInteropTest` for connected instrumentation.
+`com.cashu.me.requests.CDKNostrInboxInteropTest` for connected instrumentation.
 Run the two named iOS classes plus `CashuRequestListenerClientSlotTests`,
 `CashuRequestListenerLifecycleSchedulerTests`, `CashuRequestListenerWorkGateTests`,
 and `ProcessedNIP17EventTrackerTests` with the CashuWallet test scheme.

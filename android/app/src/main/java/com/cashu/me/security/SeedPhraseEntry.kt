@@ -3,7 +3,7 @@ package com.cashu.me.security
 /**
  * The word-by-word seed-entry state machine, as an immutable value so the
  * advance rule is testable without a composition. The Compose holder wraps it;
- * the iOS twin is `SeedPhraseEntry` in `ios/CashuWallet/Core/SeedPhraseEntry.swift`.
+ * the iOS twin is `SeedPhraseEntry` in `ios/CashuWallet/Core/Security/SeedPhraseEntry.swift`.
  *
  * [words] is the whole phrase, one slot per position, `""` for a slot not yet
  * filled. The slot at [index] is *also* the live text in the field — there is no

@@ -324,7 +324,7 @@ Body, top-to-bottom:
 3. **Optional memo** — `OutlinedTextField`, single line, label "Memo (optional)".
 4. **P2PK lock toggle** — `IconButton(Icons.Outlined.Lock)` in `TopAppBar` trailing. Expanded state reveals an `OutlinedTextField` for recipient pubkey.
 5. **Error supporting text** — `error` color, slide-in/out.
-6. **Number pad** — custom `NumberPadAmountInput` (already exists in `Views/Send/Components/`). Keep that logic; re-skin to use M3 tokens.
+6. **Number pad** — custom `NumberPadAmountInput` (already exists in `ui/components/NumberPad.kt`). Keep that logic; re-skin to use M3 tokens.
 7. **Send `FilledTonalButton`** — bottom-pinned, full width, disabled if amount is 0.
 
 On tap Send: per iOS DESIGN.md and the memory file *No Send-confirm gate* — **fire immediately**, no confirm modal. Loading spinner replaces button text. On success, face swaps to B.
@@ -551,7 +551,7 @@ These pre-existing NotificationCenter events on iOS map to Kotlin `SharedFlow` o
 | Receive chooser (sheet from Home) | `home/sheets/ReceiveChooserSheet` | Cascade in. |
 | Send (unified, `.large` sheet) | `send/UnifiedSendScreen` (flow sheet, full height) | Multi-step faces; hosted by `WalletFlowSheetHost`. |
 | Send Ecash (full sheet) | `send/SendEcashScreen` (flow sheet, full height) | Two-face cross-fade; swaps in-sheet from Send. |
-| Contactless | `Views/Send/ContactlessPayView` (shell overlay) | |
+| Contactless | `send/ContactlessPayView` (shell overlay) | |
 | Receive Ecash (medium/large sheet) | `receive/ReceiveEcashScreen` (flow sheet, wrap-content) | Two-face. |
 | Receive Lightning (full sheet) | `receive/ReceiveLightningScreen` (flow sheet, full height) | Two-face. |
 | Cashu Request Detail (sheet/push) | `receive/CashuRequestDetailScreen` (pushed) | |

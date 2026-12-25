@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The advance rule is the subtle part of word-by-word seed entry, so it is
 /// pinned here rather than left to the view. Android twin:
-/// `android/app/src/test/java/com/cashu/me/Core/SeedPhraseEntryTest.kt`.
+/// `android/app/src/test/java/com/cashu/me/security/SeedPhraseEntryTest.kt`.
 final class SeedPhraseEntryTests: XCTestCase {
 
     private let vector = Array(repeating: "abandon", count: 11) + ["about"]

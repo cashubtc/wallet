@@ -52,14 +52,14 @@ Useful repository starting points:
 
 | Area | Android | iOS |
 |---|---|---|
-| App gate and shell | `App/MainActivity.kt`, `ui/shell/` | `CashuWalletApp.swift`, `ContentView.swift` |
+| App gate and shell | `App/MainActivity.kt`, `ui/shell/` | `App/CashuWalletApp.swift`, `App/ContentView.swift`, `App/MainTabView.swift`, `App/AppLockView.swift` |
 | Onboarding | `ui/onboarding/` | `Views/Main/Onboarding*.swift` |
 | Wallet/home | `ui/home/` | `Views/Main/MainWalletView.swift` |
 | History | `ui/history/` | `Views/History/` |
 | Mints | `ui/mints/` | `Views/Mints/` |
 | Send/receive | `ui/send/`, `ui/receive/` | `Views/Send/`, `Views/Receive/` |
 | Settings/security | `ui/settings/`, `ui/security/` | `Views/Settings/` |
-| Shared visual tokens | `ui/theme/`, `ui/components/` | `Views/Components/`, asset catalogs |
+| Shared visual tokens | `ui/theme/`, `ui/components/` | `DesignSystem/`, `Views/Components/`, asset catalogs |
 | UI fixtures/tests | `src/androidTest/`, `src/debug/` | `CashuWalletUITests/`, `IntegrationTestConfig.swift` |
 
 Files move. Re-establish the map with `rg --files` and symbol searches at both
