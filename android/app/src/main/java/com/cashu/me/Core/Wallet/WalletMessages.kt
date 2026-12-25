@@ -68,6 +68,14 @@ object WalletErrorMessages {
 
     fun classify(error: Throwable): WalletMessage {
         if (error is com.cashu.me.Core.CashuRequestDeliveryReturned) return WalletMessage(error.message.orEmpty())
+        if (error is com.cashu.me.Core.PaymentInProgress) {
+            return WalletMessage(
+                text = error.message.orEmpty(),
+                severity = WalletMessageSeverity.Caution,
+                isTerminal = true,
+                title = "Payment in progress",
+            )
+        }
         if (error is PendingSendRecovery) return WalletMessage(error.message.orEmpty(), WalletMessageSeverity.Caution, isTerminal = true)
         if (error is org.cashudevkit.FfiException.PaymentRequestDeliveryFailed) {
             return WalletMessage("The delivery outcome is uncertain. Check the pending send before paying again.", WalletMessageSeverity.Caution, isTerminal = true)

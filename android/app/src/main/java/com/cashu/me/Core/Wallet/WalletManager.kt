@@ -5,7 +5,10 @@ import java.net.URL
 import java.text.Normalizer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -111,6 +115,11 @@ class WalletManager(
     )
     val receivedPayments: SharedFlow<ReceivedPaymentEvent> = mutableReceivedPayments.asSharedFlow()
     private val initializationMutex = Mutex()
+    private val operationGate = WalletOperationGate()
+    // Money going out of the wallet at a screen's request. The operation
+    // outlives the screen, so the screen's own in-progress flag cannot stop a
+    // second payment once it has been reopened.
+    private val outgoingPaymentInFlight = AtomicBoolean(false)
     private val replacement = DurableWalletReplacement(secureStorage, databasePathManager.replacementBoundaryFiles())
     private val mintQuoteSyncService = WalletMintQuoteSyncService(gateway, walletStore)
     private val mintTransferService = WalletMintTransferService(
@@ -398,7 +407,7 @@ class WalletManager(
 
     suspend fun deleteWallet() {
         loggingFailures {
-            initializationMutex.withLock {
+            walletBoundary {
                 cashuRequestListener?.pauseForWalletBoundary()
                 nwcManager.stop()
                 gateway.closeWalletRepository()
@@ -1043,28 +1052,30 @@ class WalletManager(
         loggingFailures { gateway.createMeltQuote(request, amountSats, preferredMintURL) }
 
     suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltPaymentResult =
-        loggingFailures {
-            val confirmation = try {
-                gateway.meltTokens(quoteId, mintUrl)
-            } catch (failure: com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
-                throw failure
-            }
-            val result = confirmation.result
-            val pendingMelt = confirmation.pendingMelt
-            if (pendingMelt != null) {
-                // Mint accepted the payment for asynchronous NUT-05 settlement
-                // (the usual case for on-chain melts). CDK persists the melt as
-                // a Pending transaction backed by a durable saga, so no local
-                // bookkeeping is needed; the in-process waiter below completes
-                // the fast path and startup/foreground recovery the slow one.
-                watchPendingMelt(pendingMelt, quoteId)
-            }
+        outgoingPayment { melt(quoteId, mintUrl) }
+
+    private suspend fun melt(quoteId: String, mintUrl: String?): MeltPaymentResult {
+        val confirmation = try {
+            gateway.meltTokens(quoteId, mintUrl)
+        } catch (failure: com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
             refreshBalance()
             loadTransactions(includeRemoteObservations = false)
-            result
+            throw failure
         }
+        val result = confirmation.result
+        val pendingMelt = confirmation.pendingMelt
+        if (pendingMelt != null) {
+            // Mint accepted the payment for asynchronous NUT-05 settlement
+            // (the usual case for on-chain melts). CDK persists the melt as
+            // a Pending transaction backed by a durable saga, so no local
+            // bookkeeping is needed; the in-process waiter below completes
+            // the fast path and startup/foreground recovery the slow one.
+            watchPendingMelt(pendingMelt, quoteId)
+        }
+        refreshBalance()
+        loadTransactions(includeRemoteObservations = false)
+        return result
+    }
 
     // MARK: - Asynchronous melt settlement (NUT-05, iOS WalletManager+PendingMelts parity)
 
@@ -1100,11 +1111,12 @@ class WalletManager(
      * with their mints and flips the transactions to completed/failed when
      * settlement resolves. Cheap no-op when no saga is incomplete.
      */
-    suspend fun syncPendingMeltQuotes() {
-        if (!mutableState.value.isRuntimeReady) return
+    suspend fun syncPendingMeltQuotes() = walletOperation {
+        if (!mutableState.value.isRuntimeReady) return@walletOperation
 
         var settledAny = false
-        mutableState.value.mints.forEach { mint ->
+        for (mint in mutableState.value.mints) {
+            if (operationGate.isClosed) break
             runCatching { gateway.recoverIncompleteSagas(mint.url) }
                 .onSuccess { report ->
                     if (report.recovered > 0 || report.compensated > 0) settledAny = true
@@ -1861,7 +1873,7 @@ class WalletManager(
         mintUrl: String,
         selection: MeltProofSelection,
     ): MeltPaymentResult = when (selection) {
-        MeltProofSelection.Automatic -> meltTokens(quoteId, mintUrl)
+        MeltProofSelection.Automatic -> loggingFailures { melt(quoteId, mintUrl) }
         is MeltProofSelection.AllUnspentSkippingSwap -> loggingFailures {
             val confirmation = try {
                 gateway.meltAllUnspentSkippingSwap(quoteId, mintUrl, selection.expectedInputFee)
@@ -2028,7 +2040,7 @@ class WalletManager(
         )
     }
 
-    private suspend fun installCleanWallet(mnemonic: String, needsOnboarding: Boolean, restoring: Boolean = false) = initializationMutex.withLock {
+    private suspend fun installCleanWallet(mnemonic: String, needsOnboarding: Boolean, restoring: Boolean = false) = walletBoundary {
         // Finish any previous recovery before starting another replacement.
         recoverWalletReplacement()
         val previousMnemonic = secureStorage.loadString(StorageKeys.secureWalletMnemonic)
@@ -2044,7 +2056,7 @@ class WalletManager(
                 loadCachedState(needsOnboarding = needsOnboarding)
                 update { copy(isRuntimeReady = true) }
             }
-            return@withLock
+            return@walletBoundary
         }
         replacement.requireNoStagedRestore()
         cashuRequestListener?.pauseForWalletBoundary()
@@ -2259,6 +2271,48 @@ class WalletManager(
         AppLogger.wallet.info("Wallet DB recovery: moved corrupted database to ${backup.absolutePath}")
         gateway.openWalletRepository(mnemonic, databasePath)
     }
+
+    /**
+     * Runs a state-changing operation on the wallet's own scope, where nothing
+     * a screen does can interrupt it.
+     *
+     * The caller only awaits it. When the caller is cancelled, because its
+     * screen closed or the Activity was recreated, it stops waiting and the
+     * operation still runs to its end, once, with whatever refreshes the
+     * wallet state after it. A failure is logged here and thrown to the caller
+     * if one is left; it stays in the [Deferred], so it neither reaches the
+     * scope's exception handler nor disturbs other operations.
+     *
+     * The operation keeps the caller's dispatcher: a caller that stays off the
+     * main thread keeps its storage reads off it too. An operation called from
+     * another one is part of it. Deleting or replacing the wallet holds
+     * [initializationMutex] while it waits for running operations, so an
+     * operation must never wait for that mutex.
+     */
+    private suspend fun <T> walletOperation(block: suspend () -> T): T =
+        if (currentCoroutineContext()[OwnedWalletOperation] != null) block() else startWalletOperation(block).await()
+
+    /** [walletOperation] for a caller that has to know what became of it after leaving. */
+    private suspend fun <T> startWalletOperation(block: suspend () -> T): Deferred<T> {
+        operationGate.enter()
+        val callerDispatcher = currentCoroutineContext()[ContinuationInterceptor] ?: EmptyCoroutineContext
+        return scope.async(callerDispatcher + OwnedWalletOperation) { loggingFailures(block) }
+            .also { it.invokeOnCompletion { operationGate.leave() } }
+    }
+
+    /** A [walletOperation] that pays someone. Only one runs at a time; another is refused, not queued. */
+    private suspend fun <T> outgoingPayment(block: suspend () -> T): T = walletOperation {
+        if (!outgoingPaymentInFlight.compareAndSet(false, true)) throw PaymentInProgress()
+        try {
+            block()
+        } finally {
+            outgoingPaymentInFlight.set(false)
+        }
+    }
+
+    /** Deletes or replaces the wallet once no operation is running on it. */
+    private suspend fun <T> walletBoundary(block: suspend () -> T): T =
+        initializationMutex.withLock { operationGate.whileIdle(block) }
 
     /** Log a failed operation and hand the error to the caller, which decides what to show. */
     private suspend fun <T> loggingFailures(block: suspend () -> T): T =
