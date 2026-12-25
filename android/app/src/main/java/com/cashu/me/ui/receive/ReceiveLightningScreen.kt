@@ -1858,6 +1858,7 @@ internal fun GeneratedInvoiceAmount(
             style = MaterialTheme.typography.headlineMedium
                 .copy(fontWeight = FontWeight.SemiBold)
                 .withMonoDigits(),
+            rollDigits = true,
         )
     }
 }

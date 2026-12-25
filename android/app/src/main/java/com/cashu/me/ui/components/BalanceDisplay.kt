@@ -163,8 +163,6 @@ fun BalanceDisplay(
                 transitionSpec = {
                     if (initialState is BalanceStatusLine.Secondary && targetState is BalanceStatusLine.Secondary) {
                         // Same slot, new value: the line rolls its own digits.
-                        // No size transform either — it would clip the digits
-                        // leaving a narrower amount mid-roll.
                         return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     }
                     // Celebration spring only when the delta beat lands; everything
@@ -178,8 +176,13 @@ fun BalanceDisplay(
                     } else {
                         fadeIn(quietSpec())
                     }
-                    enter.togetherWith(fadeOut(quietSpec()))
+                    // No size transform. The amounts are as wide as the slot and
+                    // the empty line is a sliver, so animating between the two
+                    // widths dragged the amount sideways and cut it as the
+                    // balance was hidden or shown.
+                    enter.togetherWith(fadeOut(quietSpec())).using(null)
                 },
+                contentAlignment = Alignment.Center,
                 // Every fiat value shares one slot, so a new value reaches the
                 // same rolling text instead of fading in a fresh one.
                 contentKey = { line -> if (line is BalanceStatusLine.Secondary) BalanceStatusLine.Secondary::class else line },

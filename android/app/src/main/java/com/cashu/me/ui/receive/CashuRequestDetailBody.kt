@@ -359,6 +359,7 @@ private fun RequestRows(
                 label = "Amount",
                 value = model.amount ?: AnyAmountLabel,
                 valueMonospaced = model.amount != null,
+                rollsDigits = true,
                 editable = model.amountEditable,
                 onClick = actions.onEditAmount.takeIf { model.amountEditable },
                 unsetAction = SetAmountAction.takeIf { unset },
@@ -389,6 +390,7 @@ private fun RequestRows(
                 label = "Total received",
                 value = total.orEmpty(),
                 valueMonospaced = true,
+                rollsDigits = true,
             )
         }
         // One line at every text size, as on the other request pages: an
