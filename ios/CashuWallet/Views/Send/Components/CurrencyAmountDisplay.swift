@@ -112,7 +112,7 @@ struct CurrencyAmountDisplay: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(accessibilityPrefix ?? "Amount"): \(text.primary)")
+                    .accessibilityLabel("\(accessibilityPrefix ?? "Amount"): \(text.primaryParts.spoken)")
                     .accessibilityHint("Double tap to make \(secondary) primary")
                     .sensoryFeedback(.selection, trigger: primary)
                 } else {
