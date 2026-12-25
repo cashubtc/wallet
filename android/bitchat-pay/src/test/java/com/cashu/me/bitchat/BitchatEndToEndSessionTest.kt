@@ -13,12 +13,14 @@ import com.cashu.me.bitchat.protocol.MessageType
 import com.cashu.me.bitchat.protocol.NoisePayload
 import com.cashu.me.bitchat.protocol.NoisePayloadType
 import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
+import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.protocol.SpecialRecipients
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveSession
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendSession
 import com.cashu.me.bitchat.session.BitchatTokenSettlementHandler
+import com.cashu.me.bitchat.session.DeliveryReclaimOutcome
 import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.TokenSettlementResult
 import com.cashu.me.bitchat.store.InMemoryRememberedPeerPersistence
@@ -1159,5 +1161,79 @@ class BitchatEndToEndSessionTest {
             delay(25)
         }
         assertTrue("Condition timed out after ${timeoutMs}ms", predicate())
+    }
+
+    @Test
+    fun `deferRejection waits for wallet reclaim outcome and never surfaces peer rejection when already claimed`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val senderTransport = FakeMeshTransport()
+        receiverTransport.connectTo(senderTransport, rssi = -50)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult = TokenSettlementResult.Rejected(
+                    message = "Could not claim",
+                    reason = PaymentReceiptReason.NOT_CLAIMED,
+                )
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 40L,
+        )
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+            handshakeRetryIntervalMs = 150L,
+            tokenRetryIntervalMs = 200L,
+            controlRetryDelayMs = 40L,
+        )
+
+        val reqId = "req-defer-reclaim"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 50L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        sendSession.startScanning("Payer")
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Merchant")
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+        selectAndMatch(sendSession, reqId)
+
+        val accepted = sendSession.deliverToken(
+            token = "cashuB_claimed_then_rejected",
+            amount = 50L,
+            unit = "sat",
+            mintUrl = "https://mint.example",
+            deferRejection = true,
+        )
+        assertFalse(accepted)
+        assertEquals(BitchatSendPhase.WaitingReceipt, sendSession.state.value.phase)
+        assertNull(sendSession.state.value.rejection)
+
+        sendSession.finalizeRejectedDelivery(DeliveryReclaimOutcome.AlreadyClaimed)
+        assertEquals(BitchatSendPhase.Failure, sendSession.state.value.phase)
+        assertTrue(sendSession.state.value.fundsAlreadyClaimed)
+        assertFalse(sendSession.state.value.fundsReclaimed)
+        assertNull(sendSession.state.value.rejection)
+
+        sendSession.finalizeRejectedDelivery(DeliveryReclaimOutcome.Unconfirmed)
+        assertEquals(BitchatSendPhase.Failure, sendSession.state.value.phase)
+        assertTrue(sendSession.state.value.reclaimUnconfirmed)
+        assertFalse(sendSession.state.value.fundsAlreadyClaimed)
+        assertFalse(sendSession.state.value.fundsReclaimed)
+
+        receiveSession.stop()
+        sendSession.stop()
     }
 }

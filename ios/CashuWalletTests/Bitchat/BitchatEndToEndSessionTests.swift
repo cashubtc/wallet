@@ -1078,4 +1078,71 @@ final class BitchatEndToEndSessionTests: XCTestCase {
             try await Task.sleep(nanoseconds: 25_000_000)
         }
     }
+
+    func testDeferredRejectionRespectsReclaimOutcome() async throws {
+        let receiverId = BitchatIdentity.generateRandom()
+        let senderId = BitchatIdentity.generateRandom()
+        let receiverTransport = FakeMeshTransport(frameLimit: 509)
+        let senderTransport = FakeMeshTransport(frameLimit: 509)
+        FakeMeshTransport.connect(receiverTransport, senderTransport, rssi: -50)
+
+        let settlement = StubSettlementHandler(
+            result: .rejected(message: "Could not claim", reason: .notClaimed)
+        )
+        let receive = BitchatReceiveSession(
+            identity: receiverId,
+            transport: receiverTransport,
+            settlementHandler: settlement,
+            controlRetryDelayMs: 40
+        )
+        let send = BitchatSendSession(
+            identity: senderId,
+            transport: senderTransport,
+            rememberedPeers: RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence()),
+            handshakeTimeoutMs: 3_000,
+            handshakeRetryIntervalMs: 150,
+            receiptTimeoutMs: 3_000,
+            tokenRetryIntervalMs: 150,
+            controlRetryDelayMs: 40
+        )
+        defer {
+            receive.stop()
+            send.stop()
+        }
+
+        let reqId = "req-defer-reclaim"
+        let creq = Nut18BitchatCodec.buildRequest(
+            id: reqId,
+            amount: 50,
+            unit: "sat",
+            noisePublicKeyHex: receiverId.noisePublicKeyHex,
+            signingPublicKeyHex: receiverId.signingPublicKeyHex
+        )
+        XCTAssertTrue(send.startScanning(nickname: "Payer"))
+        XCTAssertTrue(receive.start(requestId: reqId, encodedRequest: creq, unit: "sat", nickname: "Merchant"))
+        try await waitUntil(timeoutSeconds: 3.0) { send.currentState.nearbyRequests.contains(where: { $0.requestId == reqId }) }
+        send.selectReceiver(requestId: reqId)
+        try await waitUntil(timeoutSeconds: 3.0) { send.currentState.phase == .verifying }
+        XCTAssertTrue(send.confirmEmojiMatch())
+        try await waitUntil(timeoutSeconds: 3.0) { send.currentState.phase == .readyToConfirm }
+
+        let ok = try await send.deliverToken(
+            token: "cashuB_claimed_then_rejected",
+            amount: 50,
+            unit: "sat",
+            mintUrl: "https://mint.example",
+            deferRejection: true
+        )
+        XCTAssertFalse(ok)
+        XCTAssertEqual(send.currentState.phase, .waitingReceipt)
+        XCTAssertNil(send.currentState.rejection)
+
+        send.finalizeRejectedDelivery(outcome: .alreadyClaimed)
+        XCTAssertEqual(send.currentState.phase, .failure)
+        XCTAssertTrue(send.currentState.fundsAlreadyClaimed)
+        XCTAssertFalse(send.currentState.fundsReclaimed)
+        XCTAssertNil(send.currentState.rejection)
+        XCTAssertEqual(NearbyPresentation.statusTitle(for: send.currentState), NearbyCopy.alreadyClaimed)
+        XCTAssertTrue(NearbyPresentation.isTerminalFailure(send.currentState))
+    }
 }
