@@ -324,11 +324,6 @@ class MintService: ObservableObject {
         }
     }
 
-    /// Update balance for a specific mint
-    func updateMintBalance(url: String, balance: UInt64) {
-        updateMintBalances([url: balance])
-    }
-
     func updateMintBalances(_ balancesByURL: [String: UInt64]) {
         var normalizedBalances: [String: UInt64] = [:]
         for (url, balance) in balancesByURL {

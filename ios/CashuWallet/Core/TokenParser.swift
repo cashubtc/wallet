@@ -15,10 +15,6 @@ enum TokenParser {
         return (try? Token.decode(encodedToken: normalized)) != nil
     }
 
-    static func isCashuToken(_ token: String) -> Bool {
-        normalizedToken(from: token) != nil
-    }
-
     static func isCashuDeepLinkToken(_ token: String) -> Bool {
         let lowercased = token.lowercased()
         return lowercased.hasPrefix("cashua") || lowercased.hasPrefix("cashub")

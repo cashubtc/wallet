@@ -130,23 +130,22 @@ final class AmountFormatterTests: XCTestCase {
         }
     }
 
-    /// The region decides the spacing between symbol and number ("CHF 60.00",
-    /// "60,00 €"), which the lockup sets with its own gap, so the split must
-    /// match the full string up to whitespace for every currency offered.
-    func testFiatPartsJoinMatchesFiat() {
+    /// Converted fiat reaches the lockup as one string and is split there, so
+    /// the split must find the symbol and join back to that string for every
+    /// currency offered.
+    func testParsedFiatJoinsBackToTheSameString() {
         for code in SettingsManager.supportedFiatCurrencies {
             for amount in [0.0, 0.01, 60.0, 1_234.56] {
-                XCTAssertEqual(
-                    AmountFormatter.fiatParts(amount, currencyCode: code).joined.filter { !$0.isWhitespace },
-                    AmountFormatter.fiat(amount, currencyCode: code).filter { !$0.isWhitespace },
-                    "split diverged from fiat(\(amount), currencyCode: \(code))"
-                )
+                let fiat = AmountFormatter.fiat(amount, currencyCode: code)
+                let parts = AmountParts.parse(fiat)
+                XCTAssertNotEqual(parts.affix, .none, "no symbol found in \(fiat)")
+                XCTAssertEqual(parts.joined, fiat)
             }
         }
     }
 
-    func testFiatPartsSeparatesSymbolFromNumerals() {
-        let parts = AmountFormatter.fiatParts(60, currencyCode: "USD")
+    func testParsedFiatSeparatesSymbolFromNumerals() {
+        let parts = AmountParts.parse(AmountFormatter.fiat(60, currencyCode: "USD"))
         XCTAssertEqual(parts.value, "60.00")
         XCTAssertEqual(parts.affix, .prefix("$"))
     }

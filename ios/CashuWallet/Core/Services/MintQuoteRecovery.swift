@@ -199,16 +199,6 @@ enum MintRestoreSafety {
         let usedByOperation: String?
     }
 
-    static func allows(sagas: [String], mintURL: String, hasProtectedProofs: Bool) -> Bool {
-        guard !hasProtectedProofs else { return false }
-        struct Identity: Decodable { let kind: String; let mint_url: String }
-        return sagas.allSatisfy { json in
-            guard let data = json.data(using: .utf8),
-                  let saga = try? JSONDecoder().decode(Identity.self, from: data) else { return false }
-            return !MintRemovalPolicy.matches(saga.mint_url, mintURL) || saga.kind == "mint"
-        }
-    }
-
     /// Why restoring `mintURL` is unsafe right now, or nil when it is safe.
     static func blocker(sagas: [String], proofs: [ProofSnapshot], mintURL: String) -> MintRestoreBlocked? {
         var pendingEcash: [PendingEcashReference] = []

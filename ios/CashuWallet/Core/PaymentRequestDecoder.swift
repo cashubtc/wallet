@@ -342,18 +342,6 @@ enum PaymentRequestDecoder {
         )
     }
 
-    static func lightningPaymentMethod(from raw: String) -> PaymentMethodKind? {
-        guard let normalized = normalizedLightningCandidate(from: raw) else { return nil }
-        let offer = PaymentRequestParser.bolt12OfferMetadata(from: normalized)
-        let lookupKey = offer?.normalizedRequest ?? normalized
-
-        if let decoded = invoiceCache.decode(lookupKey) {
-            return decoded.paymentMethod
-        }
-
-        return offer != nil ? .bolt12 : nil
-    }
-
     fileprivate static func lightningMetadata(from raw: String) -> LightningRequestMetadata? {
         guard let normalized = normalizedLightningCandidate(from: raw) else { return nil }
         let offer = PaymentRequestParser.bolt12OfferMetadata(from: normalized)
@@ -419,29 +407,6 @@ enum PaymentRequestDecoder {
         amountMsat / 1000 + (amountMsat % 1000 == 0 ? 0 : 1)
     }
 
-    /// SF Symbol for the result type. Used by chip + live feedback.
-    static func iconName(_ result: PaymentRequestDecodeResult) -> String {
-        switch result {
-        case .lightningAddress: return "at"
-        case .bolt11, .bolt12: return "bolt.fill"
-        case .onchain: return "bitcoinsign.circle"
-        case .cashuPaymentRequest: return "banknote"
-        case .unrecognized: return "questionmark.circle"
-        }
-    }
-
-    /// Short human label for the type.
-    static func typeLabel(_ result: PaymentRequestDecodeResult) -> String {
-        switch result {
-        case .lightningAddress: return "Lightning address"
-        case .bolt11: return "BOLT11 invoice"
-        case .bolt12: return "BOLT12 offer"
-        case .onchain: return "Bitcoin address"
-        case .cashuPaymentRequest: return "Cashu request"
-        case .unrecognized: return "Unrecognized"
-        }
-    }
-
     /// `prefix(8)…suffix(6)` middle-truncation for opaque destination blobs (invoices,
     /// on-chain addresses, encoded Cashu requests). Short strings are returned in full.
     static func middleTruncated(_ raw: String) -> String {
@@ -470,25 +435,6 @@ enum PaymentRequestDecoder {
             return middleTruncated(trimmed)
         }
     }
-
-    /// Short representation for invoices and addresses; human-readable addresses are
-    /// returned in full.
-    static func shortRepresentation(_ raw: String, result: PaymentRequestDecodeResult) -> String {
-        switch result {
-        case .lightningAddress(let address):
-            return address
-        case .cashuPaymentRequest(let summary):
-            return summary.description ?? amountLabel(for: summary) ?? "Cashu payment request"
-        case .bolt11, .bolt12, .onchain, .unrecognized:
-            return middleTruncated(raw)
-        }
-    }
-
-    static func amountLabel(for summary: CashuPaymentRequestSummary) -> String? {
-        guard let amount = summary.amount else { return nil }
-        return "\(amount) \(summary.unit ?? "sat")"
-    }
-
 
     static func unitDescription(_ unit: Cdk.CurrencyUnit) -> String {
         switch unit {

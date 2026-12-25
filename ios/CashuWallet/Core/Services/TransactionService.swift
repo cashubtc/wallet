@@ -305,11 +305,6 @@ class TransactionService: ObservableObject {
         walletStore.saveSavedTokens(tokens)
     }
 
-    /// Get a stored token by transaction ID
-    func getToken(txId: String) -> String? {
-        walletStore.loadSavedTokens()[txId]
-    }
-
     /// Look up the transaction id under which a token string was stored.
     func transactionId(forToken token: String) -> String? {
         walletStore.loadSavedTokens().first(where: { $0.value == token })?.key

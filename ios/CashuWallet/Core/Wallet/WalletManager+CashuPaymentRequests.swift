@@ -156,12 +156,6 @@ enum CashuRequestTopUp {
         let needed = sum.overflow ? UInt64.max : sum.partialValue
         return needed > heldBalance ? needed - heldBalance : 0
     }
-
-    static func mintAmount(requested: UInt64, inputFeePpk: UInt64, heldBalance: UInt64) -> UInt64 {
-        // A mint can't issue zero, and the route only funds a mint whose
-        // balance falls short, so at least one sat is always minted.
-        return max(1, shortfall(requested: requested, inputFeePpk: inputFeePpk, heldBalance: heldBalance))
-    }
 }
 
 extension WalletManager {

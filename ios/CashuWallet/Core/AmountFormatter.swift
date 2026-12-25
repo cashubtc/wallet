@@ -156,26 +156,6 @@ enum AmountFormatter {
         )
     }
 
-    /// Fiat decomposed for typesetting.
-    ///
-    /// Kept alongside `fiat(_:currencyCode:)` rather than replacing it: the
-    /// region decides the spacing between symbol and number ("1.234,50 €",
-    /// "CHF 60.00"), which the lockup sets with its own gap, so the joined
-    /// parts match the full string up to that space.
-    /// `testFiatPartsMatchFiatForEveryCurrency` holds the two together.
-    static func fiatParts(
-        _ amount: Double,
-        currencyCode: String,
-        locale: Locale = .current
-    ) -> AmountParts {
-        formatterCache.formatCurrencyParts(
-            amount,
-            currencyCode: currencyCode,
-            locale: locale,
-            fractionDigits: fiatDecimals(for: currencyCode)
-        )
-    }
-
     /// Where this currency's symbol sits in the device's region, and what it is.
     static func currencyAffix(currencyCode: String, locale: Locale = .current) -> AmountParts.Affix {
         formatterCache.currencyAffix(
@@ -609,7 +589,6 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
 
     private struct CurrencyEntry {
         let fullFormatter: NumberFormatter
-        let bareFormatter: NumberFormatter
         let affix: AmountParts.Affix
     }
 
@@ -672,25 +651,6 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
         }
     }
 
-    func formatCurrencyParts(
-        _ amount: Double,
-        currencyCode: String,
-        locale: Locale,
-        fractionDigits: Int
-    ) -> AmountParts {
-        let key = CurrencyKey(
-            currencyCode: currencyCode.uppercased(),
-            localeIdentifier: locale.identifier,
-            fractionDigits: fractionDigits
-        )
-        return lock.withLock {
-            let entry = currencyEntry(for: key, locale: locale)
-            let number = entry.bareFormatter.string(from: NSNumber(value: amount))
-                ?? String(format: "%.\(fractionDigits)f", amount)
-            return AmountParts(value: number, affix: entry.affix)
-        }
-    }
-
     func currencyAffix(
         currencyCode: String,
         locale: Locale,
@@ -730,17 +690,8 @@ private final class AmountNumberFormatterCache: @unchecked Sendable {
             affix = .none
         }
 
-        let bareFormatter = makeCurrencyFormatter(
-            currencyCode: key.currencyCode,
-            locale: locale,
-            fractionDigits: key.fractionDigits
-        )
-        bareFormatter.positivePrefix = ""
-        bareFormatter.positiveSuffix = ""
-
         let entry = CurrencyEntry(
             fullFormatter: fullFormatter,
-            bareFormatter: bareFormatter,
             affix: affix
         )
         currencyEntries[key] = entry

@@ -113,12 +113,6 @@ enum NearbyPresentation {
         }
     }
 
-    /// A remembered receiver skips the emoji check; any other must pass it.
-    static func requiresEmojiCheck(for trust: PeerTrustState) -> Bool {
-        if case .remembered = trust { return false }
-        return true
-    }
-
     /// The trust word on the single-phone card: "New", "Remembered", or the
     /// caution in words.
     static func cardTrustWords(for trust: PeerTrustState) -> String {
@@ -187,15 +181,6 @@ enum NearbyPresentation {
     /// radius × √2 apart, with radius = (side − extent) / 2.
     static func emojiOrbitMinimumSide(tileExtent: Double) -> Double {
         tileExtent * (1 + 2.0.squareRoot())
-    }
-
-    /// Whether the emojis may orbit on a `side` (already capped by the caller
-    /// or not) with tiles of `tileExtent`. Never under Reduce Motion.
-    static func emojiOrbitFits(side: Double, tileExtent: Double, reduceMotion: Bool) -> Bool {
-        guard !reduceMotion, tileExtent > 0 else { return false }
-        let usable = min(side, emojiOrbitMaxSide)
-        let radius = max((usable - tileExtent) / 2, 0)
-        return radius * 2.0.squareRoot() >= tileExtent - 0.001
     }
 
     /// Columns of the still grid: two when every tile, down to its label's
