@@ -75,6 +75,8 @@ class FakeWalletGateway(
     var beforeMintTokens: suspend () -> Unit = {}
     var beforeDepositRecovery: suspend () -> Unit = {}
     var beforePayRequest: suspend () -> Unit = {}
+    var beforeRemoveWallets: suspend () -> Unit = {}
+    var beforeMintInfo: suspend () -> Unit = {}
     var pendingSendClaimed = false
     private val transactions = initialTransactions.toMutableList()
     private val mintQuotes = linkedMapOf<String, MutableStateFlow<MintQuoteInfo>>()
@@ -177,6 +179,7 @@ class FakeWalletGateway(
     }
 
     override suspend fun removeWallets(mintUrl: String): Boolean {
+        beforeRemoveWallets()
         removeWalletFailure?.let { throw it }
         failIfRequested()
         val normalized = normalize(mintUrl)
@@ -189,6 +192,7 @@ class FakeWalletGateway(
     }
 
     override suspend fun fetchMintInfo(mintUrl: String): MintInfo? {
+        beforeMintInfo()
         metadataFetches++
         onMetadataFetch?.invoke()
         metadataFailure?.let { throw it }

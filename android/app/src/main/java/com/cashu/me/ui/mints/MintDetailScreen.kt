@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
@@ -100,6 +101,7 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.cashu.me.ui.components.rememberCopyAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.heightIn
@@ -118,6 +120,7 @@ fun MintDetailScreen(
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
+    val scope = rememberCoroutineScope()
     val mint = walletState.mints.firstOrNull { it.url == mintUrl }
     val isActive = walletState.activeMint?.url == mintUrl
     var confirmingRemove by remember { mutableStateOf(false) }
@@ -457,7 +460,7 @@ fun MintDetailScreen(
                             if (settingDefault) return@PrimaryButton
                             settingDefault = true
                             setDefaultError = null
-                            walletManager.launch {
+                            scope.launch {
                                 runCatching { walletManager.setActiveMint(mint) }
                                     .onFailure { setDefaultError = it.userFacingWalletMessage }
                                 settingDefault = false
@@ -508,7 +511,7 @@ fun MintDetailScreen(
                 val target = mint ?: return@ActionConfirmationSheet
                 removingMint = true
                 removalError = null
-                walletManager.launch {
+                scope.launch {
                     try {
                         walletManager.removeMint(target)
                         onClose()

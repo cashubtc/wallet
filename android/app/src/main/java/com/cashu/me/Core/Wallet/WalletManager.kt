@@ -441,74 +441,69 @@ class WalletManager(
     }
 
     /**
-     * Runs on the manager's scope: the sheet that asked can be swiped away
-     * mid-add, and the mint still joins the list. That caller is cancelled
-     * as it goes, so nothing it would do with the result runs.
+     * The sheet that asked can be swiped away mid-add, and the mint still
+     * joins the list. That caller is cancelled as it goes, so nothing it
+     * would do with the result runs.
      */
-    suspend fun addMint(url: String) {
-        scope.async {
-            var addedMintUrl: String? = null
-            loggingFailures {
-                val normalized = MintUrlIdentity.withDefaultScheme(url)
-                MintUrlIdentity.validationError(normalized, allowCleartextLocalTestMints)?.let { throw IllegalArgumentException(it) }
-                if (mutableState.value.mints.any { it.url == normalized }) {
-                    throw IllegalArgumentException("Mint already exists.")
-                }
-                // Connect and commit first so the Mints view responds promptly.
-                // NUT-09 recovery starts below on the app-lifetime scope and
-                // refreshes balances/history after it completes.
-                gateway.ensureWallet(normalized)
-                val fetched = gateway.fetchMintInfo(normalized)
-                    ?: throw IllegalStateException("Mint did not return info via CDK.")
-                // An add outlives its sheet, so a second add of the same mint
-                // can start while this one is still connecting, and both pass
-                // the check above. Whichever commits second finds the mint
-                // already there and has nothing left to do: the mint the user
-                // asked for is in the list. Nothing suspends between this
-                // check and the save, so the two cannot interleave here.
-                if (mutableState.value.mints.any { it.url == normalized || it.url == fetched.url }) {
-                    return@loggingFailures
-                }
-                val updated = mutableState.value.mints + fetched
-                walletStore.setMintRemoved(normalized, removed = false)
-                mintInfoRefresher.recordChecked(fetched.url)
-                walletStore.saveMints(updated)
-                if (mutableState.value.activeMint == null) walletStore.activeMintURL = fetched.url
-                // Adding a mint never ends onboarding by itself: the first-mint
-                // step hands off through the ASCII curtain, which calls
-                // completeOnboarding() once it has full cover. Flipping the gate
-                // here let the wallet show through for the curtain's first frames.
-                loadCachedState(needsOnboarding = mutableState.value.needsOnboarding)
-                addedMintUrl = fetched.url
-            }
+    suspend fun addMint(url: String) = walletOperation {
+        val normalized = MintUrlIdentity.withDefaultScheme(url)
+        MintUrlIdentity.validationError(normalized, allowCleartextLocalTestMints)?.let { throw IllegalArgumentException(it) }
+        if (mutableState.value.mints.any { it.url == normalized }) {
+            throw IllegalArgumentException("Mint already exists.")
+        }
+        // Connect and commit first so the Mints view responds promptly.
+        // NUT-09 recovery starts below on the app-lifetime scope and
+        // refreshes balances/history after it completes.
+        gateway.ensureWallet(normalized)
+        val fetched = gateway.fetchMintInfo(normalized)
+            ?: throw IllegalStateException("Mint did not return info via CDK.")
+        // An add outlives its sheet, so a second add of the same mint
+        // can start while this one is still connecting, and both pass
+        // the check above. Whichever commits second finds the mint
+        // already there and has nothing left to do: the mint the user
+        // asked for is in the list. Mints are added from the main
+        // thread and nothing suspends between this check and the
+        // save, so the two cannot interleave here.
+        if (mutableState.value.mints.any { it.url == normalized || it.url == fetched.url }) {
+            return@walletOperation
+        }
+        val updated = mutableState.value.mints + fetched
+        walletStore.setMintRemoved(normalized, removed = false)
+        mintInfoRefresher.recordChecked(fetched.url)
+        walletStore.saveMints(updated)
+        if (mutableState.value.activeMint == null) walletStore.activeMintURL = fetched.url
+        // Adding a mint never ends onboarding by itself: the first-mint
+        // step hands off through the ASCII curtain, which calls
+        // completeOnboarding() once it has full cover. Flipping the gate
+        // here let the wallet show through for the curtain's first frames.
+        loadCachedState(needsOnboarding = mutableState.value.needsOnboarding)
 
-            addedMintUrl?.let { mintUrl ->
-                scope.launch {
-                    if (mutableState.value.mints.none { it.url == mintUrl }) return@launch
-
-                    runCatching {
-                        restoreProofsForAddedMint(
-                            mintUrl = mintUrl,
-                            restoreMint = { withContext(Dispatchers.IO) { gateway.restoreMint(it) } },
-                        )
-                        if (mutableState.value.mints.none { it.url == mintUrl }) return@runCatching
-                        refreshBalance()
-                        loadTransactions(includeRemoteObservations = false)
-                    }.onSuccess {
-                        AppLogger.wallet.info("Background restore completed for added mint $mintUrl")
-                    }.onFailure { error ->
-                        AppLogger.wallet.error("Background restore failed for added mint $mintUrl", error)
-                    }
+        val mintUrl = fetched.url
+        scope.launch {
+            runCatching {
+                walletOperation {
+                    if (mutableState.value.mints.none { it.url == mintUrl }) return@walletOperation
+                    restoreProofsForAddedMint(
+                        mintUrl = mintUrl,
+                        restoreMint = { withContext(Dispatchers.IO) { gateway.restoreMint(it) } },
+                    )
+                    if (mutableState.value.mints.none { it.url == mintUrl }) return@walletOperation
+                    refreshBalance()
+                    loadTransactions(includeRemoteObservations = false)
                 }
+            }.onSuccess {
+                AppLogger.wallet.info("Background restore completed for added mint $mintUrl")
+            }.onFailure { error ->
+                AppLogger.wallet.error("Background restore failed for added mint $mintUrl", error)
             }
-            if (externalServicesEnabled) {
-                scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
-            }
-        }.await()
+        }
+        if (externalServicesEnabled) {
+            scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
+        }
     }
 
     suspend fun removeMint(mint: MintInfo) {
-        loggingFailures {
+        walletOperation {
             val trackedMint = mutableState.value.mints.firstOrNull { it.url == mint.url }
                 ?: throw IllegalArgumentException("Mint is no longer tracked.")
             // An unfinished transfer stays recorded and resumes when the mint
@@ -533,6 +528,15 @@ class WalletManager(
         if (externalServicesEnabled) {
             scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
         }
+    }
+
+    /**
+     * Change a Wallet Connect setting. That restarts a service on this wallet,
+     * so it is finished even if Settings has closed; progress and problems
+     * show in [NwcManager.state].
+     */
+    fun updateWalletConnect(change: suspend NwcManager.() -> Unit) {
+        scope.launch { runCatching { walletOperation { nwcManager.change() } } }
     }
 
     /** A transfer into or out of the mint has been paid for and not finished. */
@@ -1851,49 +1855,43 @@ class WalletManager(
     suspend fun executeMintTransfer(
         plan: MintTransferPlan,
         onStage: (MintTransferStage) -> Unit = {},
-    ): MintTransferOutcome =
-        // On the manager's scope: a caller that goes away (the screen closing)
-        // must not cancel a transfer between its legs.
-        scope.async {
-            mintTransfersInFlight += plan.id
-            try {
-                mintTransferService.execute(plan, onStage).also {
-                    AppLogger.wallet.info("Mint transfer ${it.logLabel}")
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                // A failed transfer may have removed its quotes or changed its row.
-                runCatching { loadTransactions(includeRemoteObservations = false) }
-                throw error
-            } finally {
-                mintTransfersInFlight -= plan.id
+    ): MintTransferOutcome = walletOperation {
+        mintTransfersInFlight += plan.id
+        try {
+            mintTransferService.execute(plan, onStage).also {
+                AppLogger.wallet.info("Mint transfer ${it.logLabel}")
             }
-        }.await()
-
-    /**
-     * Forget a plan the user backed out of. Safe to call at any point: once
-     * the melt has started it removes nothing.
-     */
-    suspend fun discardMintTransferPlan(plan: MintTransferPlan) {
-        // On the manager's scope: backing out usually tears the caller down.
-        scope.launch { mintTransferService.discard(plan) }.join()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            // A failed transfer may have removed its quotes or changed its row.
+            runCatching { loadTransactions(includeRemoteObservations = false) }
+            throw error
+        } finally {
+            mintTransfersInFlight -= plan.id
+        }
     }
 
     /**
-     * Quoting creates state at both mints, so it runs on the manager's scope
-     * and always reaches the draft record. A caller that left meanwhile has
-     * nobody to hand the plan to, so the plan is discarded here.
+     * Forget a plan the user backed out of. Safe to call at any point: once
+     * the melt has started it removes nothing. Nobody waits for it, because
+     * backing out usually tears the caller down.
+     */
+    fun discardMintTransferPlan(plan: MintTransferPlan) {
+        scope.launch { runCatching { walletOperation { mintTransferService.discard(plan) } } }
+    }
+
+    /**
+     * Quoting creates state at both mints and always reaches the draft
+     * record. A caller that left meanwhile has nobody to hand the plan to, so
+     * the plan is discarded here.
      */
     private suspend fun prepareMintTransferPlan(prepare: suspend () -> MintTransferPlan): MintTransferPlan {
-        val preparation = scope.async { prepare() }
+        val preparation = startWalletOperation(prepare)
         try {
             return preparation.await()
         } catch (cancellation: CancellationException) {
-            scope.launch {
-                val orphaned = runCatching { preparation.await() }.getOrNull() ?: return@launch
-                mintTransferService.discard(orphaned)
-            }
+            scope.launch { runCatching { preparation.await() }.onSuccess(::discardMintTransferPlan) }
             throw cancellation
         }
     }
@@ -1903,8 +1901,8 @@ class WalletManager(
         mintUrl: String,
         selection: MeltProofSelection,
     ): MeltPaymentResult = when (selection) {
-        MeltProofSelection.Automatic -> loggingFailures { melt(quoteId, mintUrl) }
-        is MeltProofSelection.AllUnspentSkippingSwap -> loggingFailures {
+        MeltProofSelection.Automatic -> melt(quoteId, mintUrl)
+        is MeltProofSelection.AllUnspentSkippingSwap -> {
             val confirmation = try {
                 gateway.meltAllUnspentSkippingSwap(quoteId, mintUrl, selection.expectedInputFee)
             } catch (failure: com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
@@ -2387,11 +2385,7 @@ class WalletManager(
         quoteId in walletStore.loadMintTransfers().ownedMintQuoteIds
 
     internal val deletionAction by lazy {
-        WalletDeletionAction(::launch, ::deleteWallet)
-    }
-
-    fun launch(block: suspend CoroutineScope.() -> Unit) {
-        scope.launch { block() }
+        WalletDeletionAction({ block -> scope.launch(block = block) }, ::deleteWallet)
     }
 
     private companion object {
