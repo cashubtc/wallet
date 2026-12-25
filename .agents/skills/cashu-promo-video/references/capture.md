@@ -44,7 +44,9 @@ defaults write com.apple.iphonesimulator PasteboardAutomaticSync -bool false   #
   editing `PromoTakes.swift`, and again after the app changes.
 - **`build.sh`:** signs ad hoc (`CODE_SIGN_IDENTITY=-`). With
   `CODE_SIGNING_ALLOWED=NO` the keychain entitlement is missing and the wallet
-  fails with -34018.
+  fails with -34018. It sets the `DEBUG` compilation condition on the
+  Release build, because `ASCII_FIELD_STATIC_TIME` is read only by code
+  compiled for debugging.
 
 `capture/prep-sim.sh` erases the simulator back to factory state (Apple's
 empty demo Messages threads, no wallet, no keychain). It then applies what

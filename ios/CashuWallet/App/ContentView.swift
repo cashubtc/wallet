@@ -289,8 +289,7 @@ final class AppLockManager: ObservableObject {
 
     #if DEBUG
     private static var authenticationFixture: String? {
-        guard IntegrationTestConfig.shouldUseDeterministicUIRuntime else { return nil }
-        return ProcessInfo.processInfo.environment["UITEST_AUTHENTICATION"]
+        AppRuntime.current.test.authenticationOutcome
     }
     #endif
 

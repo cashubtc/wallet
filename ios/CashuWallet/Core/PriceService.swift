@@ -6,7 +6,7 @@ import SwiftUI
 class PriceService: ObservableObject {
     static let shared: PriceService = {
         #if DEBUG
-        if IntegrationTestConfig.shouldUseDeterministicUIRuntime {
+        if AppRuntime.current.test.isEnabled {
             return PriceService(
                 priceFetcher: { $0 == "EUR" ? 80_000 : 100_000 },
                 enableAutoRefresh: false

@@ -42,7 +42,7 @@ struct NPCPaymentClaim: Equatable {
 class NPCService: ObservableObject {
     static let shared: NPCService = {
         #if DEBUG
-        if IntegrationTestConfig.shouldUseDeterministicUIRuntime {
+        if AppRuntime.current.test.isEnabled {
             return NPCService(makeClient: { _, _ in UITestNPCClient() })
         }
         #endif

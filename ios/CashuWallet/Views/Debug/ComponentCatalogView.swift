@@ -587,7 +587,7 @@ private struct ActivityDetailCatalog: View {
         NavigationStack {
             VStack(spacing: 16) {
                 Text("Activity details").font(.title)
-                if ProcessInfo.processInfo.environment["UITEST_DETAILS_UPDATES"] == "1" {
+                if AppRuntime.current.test.showsDetailsUpdates {
                     Button("Updating payment") { showUpdatingDetails = true }
                         .accessibilityIdentifier("updating-payment")
                 }
@@ -615,7 +615,7 @@ private struct ActivityDetailCatalog: View {
             .sheet(isPresented: $showUpdatingDetails) { TechnicalDetailsUpdateCatalog() }
             .navigationDestination(item: $selectedTransaction.pushed()) { pushed in
                 let transaction = pushed.value
-                if ProcessInfo.processInfo.environment["UITEST_RECEIVE_QUOTE"] == "1", transaction.isUnfundedAddress {
+                if AppRuntime.current.test.showsReceiveQuote, transaction.isUnfundedAddress {
                     ReceiveLightningView(quote: MintQuoteInfo(
                         id: transaction.id, request: transaction.invoice ?? "", amount: nil, isAmountless: true,
                         paymentMethod: .onchain, state: .pending, expiry: nil, createdAt: date,
@@ -627,11 +627,11 @@ private struct ActivityDetailCatalog: View {
             }
             .navigationDestination(item: $selectedRequest) { CashuRequestReceiptView(request: $0) }
             .onAppear {
-                if IntegrationTestConfig.isEnabled {
+                if AppRuntime.current.test.isEnabled {
                     SettingsManager.shared.useBitcoinSymbol = true
-                    if ProcessInfo.processInfo.environment["UITEST_REQUEST_CURRENCY_EDITS"] == "1" {
+                    if AppRuntime.current.test.allowsRequestCurrencyEdits {
                         SettingsManager.shared.enablePaymentRequests = true
-                        walletManager.initializeNostrKeypairLocally(mnemonic: IntegrationTestConfig.seedMnemonic)
+                        walletManager.initializeNostrKeypairLocally(mnemonic: AppRuntime.current.test.seedMnemonic)
                         walletManager.mints = [
                             MintInfo(url: "https://mint.example", name: "Multi-unit mint", isActive: true,
                                      balance: 0, units: ["sat", "usd"], mintUnits: ["sat", "usd"]),
