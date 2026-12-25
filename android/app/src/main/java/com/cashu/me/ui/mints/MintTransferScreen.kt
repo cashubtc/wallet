@@ -55,6 +55,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.Core.AmountDisplayPrimary
+import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.MintTransferEligibility
 import com.cashu.me.Core.MintTransferEntry
@@ -76,8 +79,9 @@ import com.cashu.me.Models.MintTransferException
 import com.cashu.me.Models.MintTransferOutcome
 import com.cashu.me.Models.MintTransferPlan
 import com.cashu.me.Models.MintTransferStage
+import com.cashu.me.ui.components.AmountEntryHero
+import com.cashu.me.ui.components.rememberAmountEntry
 import com.cashu.me.ui.components.settlesBeforePresses
-import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.AmountNoteStyle
@@ -105,7 +109,6 @@ import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.send.ConfirmGlyphSize
 import com.cashu.me.ui.send.ConfirmHeroMinHeight
 import com.cashu.me.ui.send.PaymentConfirmationAmount
-import com.cashu.me.ui.send.UnifiedSendAmountEntry
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuMotion
@@ -119,7 +122,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.FiatDecimals
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.cashu.me.ui.components.PayFlowTopSpacer
@@ -197,7 +199,6 @@ fun MintTransferScreen(
 
     var step by remember { mutableStateOf(TransferStep.Entry) }
     var route by remember { mutableStateOf<MintTransferRoute?>(null) }
-    var amount by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Slot?>(null) }
 
     // The quote pair a Max tap produced. While it is held the amount field
@@ -252,25 +253,14 @@ fun MintTransferScreen(
         }
     }
 
-    val entryFiatPrice = priceState.btcPrice.takeIf { settings.showFiatBalance && it > 0 }
-    val entryContext = UnifiedSendAmountEntry.context(
-        preferredPrimary = settings.amountDisplayPrimary,
-        btcPrice = entryFiatPrice ?: 0.0,
-        fiatCurrencyCode = priceState.currencyCode,
-    )
-    var previousEntryContext by remember { mutableStateOf(entryContext) }
-    LaunchedEffect(entryContext.primary, entryContext.btcPrice) {
-        if (previousEntryContext.primary != entryContext.primary) {
-            amount = UnifiedSendAmountEntry.convert(amount, previousEntryContext, entryContext)
-        }
-        previousEntryContext = entryContext
-    }
+    val amountDisplay = AmountDisplayContext.of(settings, priceState)
+    var amount by rememberAmountEntry("sat", amountDisplay)
 
     val sourceMint = route?.let { mint(it.sourceMintUrl) }
     val destinationMint = route?.let { mint(it.destinationMintUrl) }
     // A Max amount is the quote's, exactly. Fiat entry is too coarse to carry
     // it through the keypad string.
-    val amountSats = maxPlan?.amount ?: UnifiedSendAmountEntry.amountSats(amount, entryContext)
+    val amountSats = maxPlan?.amount ?: amount.baseUnits
     val entryState = if (sourceMint != null && destinationMint != null) {
         MintTransferEntry.validation(amountSats, sourceMint, destinationMint)
     } else {
@@ -335,7 +325,7 @@ fun MintTransferScreen(
         // A Max quote was sized for the old pair; a typed amount is kept.
         if (maxPlan != null) {
             dropMaxPlan()
-            amount = ""
+            amount = amount.withRaw("")
         }
         entryNotice = null
         route = newRoute
@@ -373,7 +363,7 @@ fun MintTransferScreen(
                 // Max then reads "Using Max" until the amount changes, which
                 // says why it came out under the balance.
                 maxPlan = quoted
-                amount = UnifiedSendAmountEntry.rawForSats(quoted.amount, entryContext)
+                amount = amount.filled(quoted.amount)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (shortfall: MintTransferException.NothingToTransfer) {
@@ -548,7 +538,7 @@ fun MintTransferScreen(
         requoted = false
         status = null
         if (failed.mode == MintTransferPlan.Mode.Max) {
-            amount = ""
+            amount = amount.withRaw("")
             step = TransferStep.Entry
         } else {
             backProgress = 0f
@@ -614,7 +604,7 @@ fun MintTransferScreen(
                         plan = shownPlan,
                         mintName = ::mintName,
                         formatter = formatter,
-                        useBitcoinSymbol = settings.useBitcoinSymbol,
+                        display = amountDisplay,
                         onDone = onClose,
                         onRetry = ::retryTransfer,
                         onPayInvoice = onPayInvoice,
@@ -660,16 +650,12 @@ fun MintTransferScreen(
                                     destination = destinationMint,
                                     amount = amount,
                                     onAmountChange = {
-                                        amount = it
+                                        amount = amount.withRaw(it)
                                         dropMaxPlan()
                                         entryNotice = null
                                     },
                                     amountSats = amountSats,
-                                    entryPrimary = entryContext.primary,
                                     onFlipEntryPrimary = { settingsManager.setAmountDisplayPrimary(it.rawValue) },
-                                    btcPrice = entryFiatPrice,
-                                    fiatCurrencyCode = priceState.currencyCode,
-                                    useBitcoinSymbol = settings.useBitcoinSymbol,
                                     entryState = entryState,
                                     notice = entryNotice,
                                     // "Use Max" would be wrong advice for a mint with no
@@ -722,11 +708,7 @@ fun MintTransferScreen(
                                     content = if (leaving) lastShown.value else live,
                                     mintName = ::mintName,
                                     formatter = formatter,
-                                    useBitcoinSymbol = settings.useBitcoinSymbol,
-                                    preferredPrimary = settings.amountDisplayPrimary,
-                                    showFiat = settings.showFiatBalance,
-                                    btcPrice = priceState.btcPrice,
-                                    currencyCode = priceState.currencyCode,
+                                    display = amountDisplay,
                                     onChangeAmount = ::backToEntry,
                                     onRetryQuote = ::retryQuote,
                                     onTransfer = ::transfer,
@@ -784,14 +766,11 @@ private fun WalletMessageSeverity.toNoticeSeverity(): NoticeSeverity = when (thi
 internal fun EntryFace(
     source: MintInfo,
     destination: MintInfo,
-    amount: String,
+    amount: AmountEntry,
     onAmountChange: (String) -> Unit,
+    // What will move: the Max quote's amount while one is held, else what is typed.
     amountSats: Long,
-    entryPrimary: com.cashu.me.Core.AmountDisplayPrimary,
-    onFlipEntryPrimary: (com.cashu.me.Core.AmountDisplayPrimary) -> Unit,
-    btcPrice: Double?,
-    fiatCurrencyCode: String,
-    useBitcoinSymbol: Boolean,
+    onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit,
     entryState: MintTransferEntry,
     notice: AmountNote?,
     isWholeBalance: Boolean,
@@ -832,17 +811,13 @@ internal fun EntryFace(
     )
     // A note takes the conversion line under the amount.
     val amountDisplay: @Composable (AmountScale, Modifier) -> Unit = { scale, displayModifier ->
-        AmountFlipDisplay(
-            amountSats = amountSats,
-            primary = entryPrimary,
+        AmountEntryHero(
+            entry = amount,
+            amount = amountSats,
             onFlip = onFlipEntryPrimary,
-            btcPrice = btcPrice,
-            currencyCode = fiatCurrencyCode,
-            useBitcoinSymbol = useBitcoinSymbol,
             modifier = displayModifier,
-            entryRaw = amount,
-            entryScale = scale,
-            primaryAccessibilityPrefix = "Transfer amount",
+            scale = scale,
+            accessibilityPrefix = "Transfer amount",
             color = amountColor,
             note = note,
             holdsNoteLine = true,
@@ -963,11 +938,11 @@ internal fun EntryFace(
             }
             Spacer(Modifier.height(CashuTheme.spacing.snug))
             NumberPadFooter(
-                amount = amount,
+                amount = amount.raw,
                 onAmountChange = onAmountChange,
                 buttonText = "Continue",
                 onButtonClick = onContinue,
-                decimals = if (entryPrimary == com.cashu.me.Core.AmountDisplayPrimary.Fiat) FiatDecimals.of(fiatCurrencyCode) else 0,
+                decimals = amount.decimals,
                 buttonEnabled = entryState == MintTransferEntry.Ready && !isFindingMax,
                 modifier = if (scrolls) Modifier else footerModifier,
                 // Arrives where Change Amount was tapped on the review face.
@@ -982,11 +957,7 @@ private fun ReviewFace(
     content: ReviewContent,
     mintName: (String) -> String,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
-    preferredPrimary: String,
-    showFiat: Boolean,
-    btcPrice: Double,
-    currencyCode: String,
+    display: AmountDisplayContext,
     onChangeAmount: () -> Unit,
     onRetryQuote: () -> Unit,
     onTransfer: () -> Unit,
@@ -1054,11 +1025,7 @@ private fun ReviewFace(
                                 shownPlan != null -> PaymentConfirmationAmount(
                                     amount = shownPlan.amount,
                                     unit = "sat",
-                                    preferredPrimary = preferredPrimary,
-                                    showFiat = showFiat,
-                                    btcPrice = btcPrice,
-                                    currencyCode = currencyCode,
-                                    useBitcoinSymbol = useBitcoinSymbol,
+                                    display = display,
                                     formatter = formatter,
                                 )
                                 else -> SpinnerRing(
@@ -1080,13 +1047,13 @@ private fun ReviewFace(
                                     // the new values fade in where these were.
                                     TransferDetailRow(
                                         label = "Network fee",
-                                        value = formatter.formatWalletSats(shownPlan.feeUpperBound, useBitcoinSymbol),
+                                        value = formatter.formatWalletSats(shownPlan.feeUpperBound, display.useBitcoinSymbol),
                                         valueMonospaced = true,
                                         loading = shown.pending,
                                     )
                                     TransferDetailRow(
                                         label = "Total",
-                                        value = formatter.formatWalletSats(shownPlan.total, useBitcoinSymbol),
+                                        value = formatter.formatWalletSats(shownPlan.total, display.useBitcoinSymbol),
                                         valueMonospaced = true,
                                         loading = shown.pending,
                                     )
@@ -1146,7 +1113,7 @@ private fun ReviewFace(
                     // between your own mints is no payment (iOS parity). Held
                     // off, as it was, while a lapsed quote is replaced.
                     shownPlan != null -> SecondaryButton(
-                        text = "Transfer ${formatter.formatWalletSats(shownPlan.amount, useBitcoinSymbol)}",
+                        text = "Transfer ${formatter.formatWalletSats(shownPlan.amount, display.useBitcoinSymbol)}",
                         onClick = onTransfer,
                         enabled = !shown.pending,
                         modifier = Modifier.testTag(UiTestTags.MintTransferSubmit).settlesBeforePresses(),
@@ -1174,7 +1141,7 @@ private fun StatusFace(
     plan: MintTransferPlan?,
     mintName: (String) -> String,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     onDone: () -> Unit,
     onRetry: () -> Unit,
     onPayInvoice: (() -> Unit)?,
@@ -1199,7 +1166,7 @@ private fun StatusFace(
         is TransferStatus.Failed -> status.text
     }
     val successAmount = if (outcome is MintTransferOutcome.Completed) {
-        formatter.formatWalletSats(outcome.amount, useBitcoinSymbol)
+        formatter.formatWalletSats(outcome.amount, display.useBitcoinSymbol)
     } else {
         null
     }
@@ -1249,10 +1216,10 @@ private fun StatusFace(
                     when {
                         fee == null -> "Unavailable"
                         fee == 0L -> null
-                        else -> formatter.formatWalletSats(fee, useBitcoinSymbol)
+                        else -> formatter.formatWalletSats(fee, display.useBitcoinSymbol)
                     }
                 } else {
-                    formatter.formatWalletSats(shown.feeUpperBound, useBitcoinSymbol)
+                    formatter.formatWalletSats(shown.feeUpperBound, display.useBitcoinSymbol)
                 }
                 // The reserve gives way to the fee paid with a fade, not a cut.
                 AnimatedContent(
@@ -1272,7 +1239,7 @@ private fun StatusFace(
                 ) {
                     TransferDetailRow(
                         label = "Total",
-                        value = formatter.formatWalletSats(shown.total, useBitcoinSymbol),
+                        value = formatter.formatWalletSats(shown.total, display.useBitcoinSymbol),
                         valueMonospaced = true,
                     )
                 }

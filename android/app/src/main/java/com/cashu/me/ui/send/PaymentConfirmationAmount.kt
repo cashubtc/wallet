@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountParts
 import com.cashu.me.Core.displayMintUnitAmount
@@ -62,32 +61,6 @@ internal fun PaymentConfirmationAmount(
 ) {
     PaymentConfirmationAmount(
         presentation = paymentConfirmationAmountPresentation(amount, unit, display, formatter),
-        modifier = modifier,
-    )
-}
-
-@Composable
-internal fun PaymentConfirmationAmount(
-    amount: Long,
-    unit: String,
-    preferredPrimary: String,
-    showFiat: Boolean,
-    btcPrice: Double?,
-    currencyCode: String,
-    useBitcoinSymbol: Boolean,
-    formatter: AmountFormatter,
-    modifier: Modifier = Modifier,
-) {
-    PaymentConfirmationAmount(
-        amount = amount,
-        unit = unit,
-        display = AmountDisplayContext(
-            preferredPrimary = AmountDisplayPrimary.fromRaw(preferredPrimary),
-            useBitcoinSymbol = useBitcoinSymbol,
-            btcPrice = btcPrice?.takeIf { showFiat && it.isFinite() && it > 0.0 },
-            currencyCode = currencyCode,
-        ),
-        formatter = formatter,
         modifier = modifier,
     )
 }
