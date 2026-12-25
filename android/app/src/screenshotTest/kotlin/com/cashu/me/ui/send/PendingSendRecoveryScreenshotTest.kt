@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.PendingSend
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.SendRecoveryOutcome
@@ -94,9 +95,6 @@ fun pendingEcashSatFiatScreenshot() = RecoveryPreview(
     OneSend.map { it.copy(amount = 2_100) },
     amounts = SendRecoveryAmounts(
         unit = "sat",
-        useBitcoinSymbol = false,
-        showFiat = true,
-        btcPrice = 100_000.0,
-        currencyCode = "USD",
+        display = AmountDisplayContext(btcPrice = 100_000.0),
     ),
 )

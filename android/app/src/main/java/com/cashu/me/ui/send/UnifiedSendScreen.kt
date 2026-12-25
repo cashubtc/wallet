@@ -1,7 +1,9 @@
 package com.cashu.me.ui.send
 
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.ui.bitchat.BitchatCopy
 import com.cashu.me.ui.bitchat.NearbyIcon
+import com.cashu.me.ui.components.rememberAmountEntry
 import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.Core.PendingSendRecovery
 import androidx.activity.compose.BackHandler
@@ -261,7 +263,6 @@ fun UnifiedSendScreen(
     var inputHint by remember { mutableStateOf<String?>(null) }
     // A recipient the user backed out of: still valid, must not auto-advance.
     var suppressedValue by remember { mutableStateOf<String?>(null) }
-    var amount by remember { mutableStateOf("") }
     var cameFromAmount by remember { mutableStateOf(false) }
     // Fee-aware Max for melts quotes the mint before filling the keypad.
     var maxJob by remember { mutableStateOf<Job?>(null) }
@@ -288,16 +289,9 @@ fun UnifiedSendScreen(
         mutableStateOf<CashuRequestFeeEstimate>(CashuRequestFeeEstimate.Unrequested)
     }
 
-    val entryFiatPrice = priceState.btcPrice.takeIf {
-        settings.showFiatBalance && it > 0
-    }
-    val entryContext = UnifiedSendAmountEntry.context(
-        preferredPrimary = settings.amountDisplayPrimary,
-        btcPrice = entryFiatPrice ?: 0.0,
-        fiatCurrencyCode = priceState.currencyCode,
-    )
-    var previousEntryContext by remember { mutableStateOf(entryContext) }
-    val enteredAmount = UnifiedSendAmountEntry.amountSats(amount, entryContext)
+    val amountDisplay = AmountDisplayContext.of(settings, priceState)
+    var amount by rememberAmountEntry("sat", amountDisplay)
+    val enteredAmount = amount.baseUnits
     // A melt can only go to a mint that pays its rail — an amountless BOLT11
     // also needs NUT-05 `amountless` (iOS activeMeltMint parity). Cashu
     // Requests keep the chosen mint; their route picks the payer.
@@ -393,7 +387,7 @@ fun UnifiedSendScreen(
         cancelMax()
         cachedMaxMeltQuote = null
         locked = null
-        amount = ""
+        amount = amount.withRaw("")
         meltQuote = null
         topUpContext = null
         cashuTargetPickerOpen = false
@@ -667,19 +661,6 @@ fun UnifiedSendScreen(
         onPrefilledConsumed()
     }
 
-    // Re-express an in-progress amount when fiat entry becomes available (or
-    // the saved primary changes), preserving the economic amount through sats.
-    LaunchedEffect(entryContext.primary, entryContext.btcPrice) {
-        if (previousEntryContext.primary != entryContext.primary) {
-            amount = UnifiedSendAmountEntry.convert(
-                raw = amount,
-                from = previousEntryContext,
-                to = entryContext,
-            )
-        }
-        previousEntryContext = entryContext
-    }
-
     // Confirm entry prefetches the melt quote (iOS shows fee/total skeleton).
     LaunchedEffect(step, activeMintUrl, amountlessBlock) {
         cancelMax()
@@ -934,7 +915,7 @@ fun UnifiedSendScreen(
                     } else SendStatusTerminal(
                         status = current,
                         formatter = formatter,
-                        useBitcoinSymbol = settings.useBitcoinSymbol,
+                        display = amountDisplay,
                         onClose = onClose,
                         onRetry = {
                             val needsFreshQuote = (status as? SendStatus.Failed)
@@ -1038,7 +1019,7 @@ fun UnifiedSendScreen(
                                             onAmountChange = {
                                                 cancelMax()
                                                 cachedMaxMeltQuote = null
-                                                amount = it
+                                                amount = amount.withRaw(it)
                                             },
                                             mint = activeMint,
                                             balanceText = activeMint?.let {
@@ -1059,10 +1040,10 @@ fun UnifiedSendScreen(
                                                 val generation = maxGeneration
                                                 val rail = locked as? LockedRail.Melt
                                                 if (rail == null) {
-                                                    amount = UnifiedSendAmountEntry.maxRawForBalance(mint.balance, entryContext)
+                                                    amount = amount.filledMax(mint.balance)
                                                     return@onUseMax
                                                 }
-                                                val entryBeforeMax = amount
+                                                val entryBeforeMax = amount.raw
                                                 // State reads, not the composition's captured values:
                                                 // the coroutine must see a later edit or mint switch.
                                                 val selectionBeforeMax = selectedMintUrl
@@ -1077,11 +1058,11 @@ fun UnifiedSendScreen(
                                                             )
                                                         }
                                                         // Typing or switching mints meanwhile wins over a late result.
-                                                        if (generation == maxGeneration && step == SendStep.Amount && amount == entryBeforeMax &&
+                                                        if (generation == maxGeneration && step == SendStep.Amount && amount.raw == entryBeforeMax &&
                                                             selectedMintUrl == selectionBeforeMax
                                                         ) {
                                                             if (payable != null) {
-                                                                amount = UnifiedSendAmountEntry.maxRawForBalance(payable.amount, entryContext)
+                                                                amount = amount.filledMax(payable.amount)
                                                                 cachedMaxMeltQuote = CachedMaxMeltQuote(
                                                                     request = rail.raw,
                                                                     amount = payable.amount,
@@ -1100,7 +1081,7 @@ fun UnifiedSendScreen(
                                                         throw cancellation
                                                     } catch (failure: Throwable) {
                                                         if (generation == maxGeneration && step == SendStep.Amount &&
-                                                            amount == entryBeforeMax && selectedMintUrl == selectionBeforeMax
+                                                            amount.raw == entryBeforeMax && selectedMintUrl == selectionBeforeMax
                                                         ) maxNotice = failure.userFacingWalletMessage
                                                     } finally {
                                                         if (generation == maxGeneration) findingMax = false
@@ -1110,16 +1091,10 @@ fun UnifiedSendScreen(
                                             isFindingMax = findingMax,
                                             notice = maxNotice,
                                             maxFeedback = maxFeedback,
-                                            amountSats = enteredAmount,
-                                            entryPrimary = entryContext.primary,
                                             onFlipEntryPrimary = {
                                                 cancelMax()
                                                 settingsManager.setAmountDisplayPrimary(it.rawValue)
                                             },
-                                            btcPrice = entryFiatPrice,
-                                            fiatCurrencyCode = priceState.currencyCode,
-                                            useBitcoinSymbol = settings.useBitcoinSymbol,
-                                            formatter = formatter,
                                             cashuRequestFeePresentation = (locked as? LockedRail.Creq)?.let {
                                                 displayedCashuRequestFeeEstimate.amountEntryPresentation(
                                                     usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay ||
@@ -1180,11 +1155,7 @@ fun UnifiedSendScreen(
                                 confirmError = confirmError,
                                 mintBalance = activeMint?.balance ?: 0L,
                                 formatter = formatter,
-                                useBitcoinSymbol = settings.useBitcoinSymbol,
-                                preferredPrimary = settings.amountDisplayPrimary,
-                                showFiat = settings.showFiatBalance,
-                                btcPrice = priceState.btcPrice,
-                                currencyCode = priceState.currencyCode,
+                                display = amountDisplay,
                                 onPay = { pay() },
                                 heldMints = walletState.mints,
                             )
@@ -1232,7 +1203,7 @@ fun UnifiedSendScreen(
             context = context,
             walletManager = walletManager,
             formatter = formatter,
-            useBitcoinSymbol = settings.useBitcoinSymbol,
+            display = amountDisplay,
             // The receipt takes the Send body as soon as the request is paid,
             // so the top-up sheet slides down onto it.
             onComplete = {
@@ -1253,7 +1224,7 @@ fun UnifiedSendScreen(
 private fun SendStatusTerminal(
     status: SendStatus,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     onClose: () -> Unit,
     onRetry: () -> Unit,
     onViewHistory: (() -> Unit)?,
@@ -1277,7 +1248,7 @@ private fun SendStatusTerminal(
     val successAmount = if (amountInSlot) {
         status.details.rows.firstOrNull { it.key == SendPaymentDetailKey.Amount }
             ?.takeIf { it.value is SendPaymentDetailValue.Sats || it.value is SendPaymentDetailValue.Text }
-            ?.let { formatPaymentDetail(it, formatter, useBitcoinSymbol) }
+            ?.let { formatPaymentDetail(it, formatter, display) }
     } else null
     PaymentStatusScreen(
         modifier = modifier,
@@ -1313,7 +1284,7 @@ private fun SendStatusTerminal(
                 if (status.message.isTerminal) onClose() else onRetry()
             }
         },
-        rows = { SendPaymentDetailRows(status.details, formatter, useBitcoinSymbol, showAmount = successAmount == null) },
+        rows = { SendPaymentDetailRows(status.details, formatter, display, showAmount = successAmount == null) },
         // A payment the mint refunded can be tried again on a fresh quote or
         // left alone, so it offers both: Try Again above, Done under it.
         failureAlternativeLabel = "Done",
@@ -1325,7 +1296,7 @@ private fun SendStatusTerminal(
 internal fun SendPaymentDetailRows(
     details: SendPaymentDetails,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     showAmount: Boolean = true,
 ) {
     details.rows.filter { showAmount || it.key != SendPaymentDetailKey.Amount }.forEach { row ->
@@ -1336,10 +1307,10 @@ internal fun SendPaymentDetailRows(
                 val charged = !row.isZeroFee
                 val shown = rememberLastNonNull(row.takeIf { charged })
                 QuietReveal(visible = charged) {
-                    shown?.let { SendPaymentDetailInspectorRow(it, formatter, useBitcoinSymbol) }
+                    shown?.let { SendPaymentDetailInspectorRow(it, formatter, display) }
                 }
             } else {
-                SendPaymentDetailInspectorRow(row, formatter, useBitcoinSymbol)
+                SendPaymentDetailInspectorRow(row, formatter, display)
             }
         }
     }
@@ -1349,12 +1320,12 @@ internal fun SendPaymentDetailRows(
 private fun SendPaymentDetailInspectorRow(
     row: SendPaymentDetailRow,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
 ) {
     val loading = row.value == SendPaymentDetailValue.Pending
     InspectorRow(
         label = row.label,
-        value = formatPaymentDetail(row, formatter, useBitcoinSymbol),
+        value = formatPaymentDetail(row, formatter, display),
         modifier = if (loading) {
             Modifier.semantics { stateDescription = "Loading" }
         } else {
@@ -1368,13 +1339,13 @@ private fun SendPaymentDetailInspectorRow(
 private fun formatPaymentDetail(
     row: SendPaymentDetailRow,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
 ): String = when (val detailValue = row.value) {
     SendPaymentDetailValue.Pending -> ""
     SendPaymentDetailValue.Unavailable -> "Unavailable"
     is SendPaymentDetailValue.Text -> detailValue.text
     is SendPaymentDetailValue.Sats -> {
-        val formatted = formatter.formatWalletSats(detailValue.amount, useBitcoinSymbol)
+        val formatted = formatter.formatWalletSats(detailValue.amount, display.useBitcoinSymbol)
         when {
             detailValue.excludesMintFees -> "$formatted + mint fees"
             detailValue.isUpperBound -> "Up to $formatted"
@@ -1571,11 +1542,7 @@ private fun ConfirmFace(
     confirmError: String?,
     mintBalance: Long,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
-    preferredPrimary: String,
-    showFiat: Boolean,
-    btcPrice: Double?,
-    currencyCode: String,
+    display: AmountDisplayContext,
     onPay: () -> Unit,
     heldMints: List<MintInfo> = emptyList(),
 ) {
@@ -1619,7 +1586,7 @@ private fun ConfirmFace(
                 quoteFailed -> ConfirmCautionFace(
                     message = quoteError.orEmpty(),
                     detail = if (quoteErrorInsufficient && mint != null) {
-                        "You have ${formatter.formatWalletSats(mintBalance, useBitcoinSymbol)} in ${mint.name}."
+                        "You have ${formatter.formatWalletSats(mintBalance, display.useBitcoinSymbol)} in ${mint.name}."
                     } else {
                         null
                     },
@@ -1629,17 +1596,13 @@ private fun ConfirmFace(
                 // (iOS renders the identical treatment).
                 insufficient -> ConfirmCautionFace(
                     message = "Not enough balance.",
-                    detail = "This mint holds ${formatter.formatWalletSats(mintBalance, useBitcoinSymbol)}; " +
-                        "the payment reserves up to ${formatter.formatWalletSats(total, useBitcoinSymbol)}.",
+                    detail = "This mint holds ${formatter.formatWalletSats(mintBalance, display.useBitcoinSymbol)}; " +
+                        "the payment reserves up to ${formatter.formatWalletSats(total, display.useBitcoinSymbol)}.",
                 )
                 else -> PaymentConfirmationAmount(
                     amount = amountSats,
                     unit = amountUnit,
-                    preferredPrimary = preferredPrimary,
-                    showFiat = showFiat,
-                    btcPrice = btcPrice,
-                    currencyCode = currencyCode,
-                    useBitcoinSymbol = useBitcoinSymbol,
+                    display = display,
                     formatter = formatter,
                 )
             }
@@ -1662,13 +1625,13 @@ private fun ConfirmFace(
                             val summary = MeltPaymentSummary(it)
                             InspectorRow(
                                 label = "Network fee",
-                                value = "Up to ${formatter.formatWalletSats(it.feeReserve, useBitcoinSymbol)}",
+                                value = "Up to ${formatter.formatWalletSats(it.feeReserve, display.useBitcoinSymbol)}",
                                 valueMonospaced = true,
                             )
                             InspectorRow(
                                 label = summary.totalLabel,
                                 value = summary.total?.let { total ->
-                                    "${formatter.formatWalletSats(total, useBitcoinSymbol)} + mint fees"
+                                    "${formatter.formatWalletSats(total, display.useBitcoinSymbol)} + mint fees"
                                 } ?: "Unavailable",
                                 valueMonospaced = true,
                             )
@@ -1677,7 +1640,7 @@ private fun ConfirmFace(
                         InspectorRow(
                             label = "Amount",
                             value = cashuAmountLabel
-                                ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol),
+                                ?: formatter.formatWalletSats(amountSats, display.useBitcoinSymbol),
                             valueMonospaced = true,
                         )
                         if (mint != null) {
@@ -1693,7 +1656,7 @@ private fun ConfirmFace(
                             usesNetworkRoute = cashuRoute is CashuPaymentRequestRoute.AcquireThenPay ||
                                 cashuRoute is CashuPaymentRequestRoute.PayBolt11Fallback,
                         ) { fee ->
-                            formatter.formatWalletSats(fee, useBitcoinSymbol)
+                            formatter.formatWalletSats(fee, display.useBitcoinSymbol)
                         }
                         // The skeleton while the estimate loads; a fee known to
                         // be zero closes the row, keeping its last words as it goes.
@@ -1815,7 +1778,7 @@ private fun ConfirmFace(
                 !isMelt -> SecondaryButton(
                     text = cashuRequestPayButtonText(
                         route = cashuRoute,
-                        fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol)}",
+                        fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, display.useBitcoinSymbol)}",
                         heldMints = heldMints,
                     ),
                     onClick = onPay,
@@ -1825,7 +1788,7 @@ private fun ConfirmFace(
                 else -> PrimaryButton(
                     text = cashuRequestPayButtonText(
                         route = cashuRoute,
-                        fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, useBitcoinSymbol)}",
+                        fallback = "Pay ${cashuAmountLabel ?: formatter.formatWalletSats(amountSats, display.useBitcoinSymbol)}",
                         heldMints = heldMints,
                     ),
                     onClick = onPay,
@@ -1868,7 +1831,7 @@ private fun TopUpQuoteSheet(
     context: CashuRequestTopUpContext,
     walletManager: WalletManager,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     onComplete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1977,7 +1940,7 @@ private fun TopUpQuoteSheet(
             )
             liveQuote.amount?.let { amount ->
                 AmountText(
-                    text = formatter.formatWalletSats(amount, useBitcoinSymbol),
+                    text = formatter.formatWalletSats(amount, display.useBitcoinSymbol),
                     style = MaterialTheme.typography.headlineSmall.withMonoDigits(),
                 )
             }

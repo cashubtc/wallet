@@ -63,12 +63,9 @@ struct HomeReceipt: Equatable {
             }
         }
         let amounts = totals.map { total in
-            total.unit == "sat"
-                ? AmountFormatter.satsParts(total.amount, useBitcoinSymbol: false).spoken
-                : AmountParts.parse(CurrencyAmount(
-                    value: total.amount,
-                    currency: CurrencyRegistry.currency(forMintUnit: total.unit)
-                ).formatted()).spoken
+            AmountParts.parse(
+                AmountFormatter.mintUnitText(total.amount, unit: total.unit, useBitcoinSymbol: false)
+            ).spoken
         }
         return "Received " + amounts.joined(separator: " and ")
     }

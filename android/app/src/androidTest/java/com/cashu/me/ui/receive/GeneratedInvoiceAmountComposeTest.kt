@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.ui.setCashuContent
@@ -25,11 +26,8 @@ class GeneratedInvoiceAmountComposeTest {
                 amountLabel = "100,000,000 sat",
                 unit = "sat",
                 paymentMethod = PaymentMethodKind.Bolt11,
-                primary = AmountDisplayPrimary.Sats,
+                display = AmountDisplayContext(AmountDisplayPrimary.Sats, btcPrice = 20_000.0),
                 onFlipPrimary = {},
-                btcPrice = 20_000.0,
-                currencyCode = "USD",
-                useBitcoinSymbol = false,
             )
         }
 
@@ -48,11 +46,8 @@ class GeneratedInvoiceAmountComposeTest {
                 amountLabel = "100,000,000 sat",
                 unit = "sat",
                 paymentMethod = PaymentMethodKind.Bolt12,
-                primary = AmountDisplayPrimary.Fiat,
+                display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 20_000.0),
                 onFlipPrimary = {},
-                btcPrice = 20_000.0,
-                currencyCode = "USD",
-                useBitcoinSymbol = false,
             )
         }
 

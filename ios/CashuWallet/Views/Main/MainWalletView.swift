@@ -260,7 +260,7 @@ struct MainWalletView: View {
         VStack(spacing: balanceLineSpacing) {
             if unit.lowercased() == "sat" {
                 let sats = shownBalancesByUnit["sat"] ?? shownSatBalance
-                let display = balanceDisplay(sats)
+                let display = AmountFormatter.displayText(amount: sats, display: balanceContext)
                 let primaryValue = balanceNumericValue(sats, primary: display.effectivePrimary)
                 let step = HomeBalanceCycle.current(
                     isHidden: settings.hideBalances,
@@ -293,7 +293,9 @@ struct MainWalletView: View {
             } else {
                 let amount = shownBalancesByUnit[unit] ?? 0
                 let currency = CurrencyRegistry.currency(forMintUnit: unit)
-                let formatted = CurrencyAmount(value: amount, currency: currency).formatted()
+                let formatted = AmountFormatter.mintUnitText(
+                    amount, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol
+                )
                 let parts = AmountParts.parse(formatted)
                 let step = HomeBalanceCycle.current(
                     isHidden: settings.hideBalances,
@@ -759,24 +761,17 @@ struct MainWalletView: View {
 
     // MARK: - Helpers
 
-    private func balanceDisplay(_ sats: UInt64) -> AmountDisplayText {
-        AmountFormatter.displayText(
-            amountSats: sats,
-            preferredPrimary: settings.homeBalancePrimary,
-            showFiat: settings.showFiatBalance,
-            btcPrice: priceService.btcPriceUSD,
-            currencyCode: settings.bitcoinPriceCurrency,
-            useBitcoinSymbol: settings.useBitcoinSymbol
-        )
+    private var balanceContext: AmountDisplayContext {
+        AmountDisplayContext(settings: settings, price: priceService, preferredPrimary: settings.homeBalancePrimary)
     }
 
     private func balanceNumericValue(_ sats: UInt64, primary: AmountDisplayPrimary) -> Double {
-        primary == .fiat ? priceService.satsToFiat(sats) : Double(sats)
+        primary == .fiat ? balanceContext.fiatValue(sats: sats) ?? 0 : Double(sats)
     }
 
     private func balanceSecondaryNumericValue(_ sats: UInt64, display: AmountDisplayText) -> Double? {
         guard display.secondary != nil else { return nil }
-        return display.effectivePrimary == .fiat ? Double(sats) : priceService.satsToFiat(sats)
+        return display.effectivePrimary == .fiat ? Double(sats) : balanceContext.fiatValue(sats: sats)
     }
 }
 

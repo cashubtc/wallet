@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.displayMintUnitAmount
@@ -121,6 +122,7 @@ fun HistoryScreen(
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
+    val display = AmountDisplayContext.of(settings, priceState, settings.homeBalancePrimary)
     val requestState by cashuRequestStore.state.collectAsState()
     val formatter = remember { AmountFormatter() }
     val scope = rememberCoroutineScope()
@@ -389,15 +391,7 @@ fun HistoryScreen(
                                 when (item) {
                                     is HistoryItem.Tx -> {
                                         val tx = item.transaction
-                                        val amountDisplay = formatter.displayMintUnitAmount(
-                                            amount = tx.amount,
-                                            unit = tx.unit,
-                                            preferredPrimary = settings.homeBalancePrimary,
-                                            showFiat = settings.showFiatBalance,
-                                            btcPrice = priceState.btcPrice,
-                                            currencyCode = settings.bitcoinPriceCurrency,
-                                            useBitcoinSymbol = settings.useBitcoinSymbol,
-                                        )
+                                        val amountDisplay = formatter.displayMintUnitAmount(tx.amount, tx.unit, display)
                                         TransactionRow(
                                             model = TransactionRowModel(
                                                 transaction = tx,
@@ -427,15 +421,7 @@ fun HistoryScreen(
                                         )
                                     }
                                     is HistoryItem.Req -> {
-                                        val amountDisplay = requestRowDisplay(
-                                            request = item.request,
-                                            formatter = formatter,
-                                            preferredPrimary = settings.homeBalancePrimary,
-                                            showFiat = settings.showFiatBalance,
-                                            btcPrice = priceState.btcPrice,
-                                            currencyCode = settings.bitcoinPriceCurrency,
-                                            useBitcoinSymbol = settings.useBitcoinSymbol,
-                                        )
+                                        val amountDisplay = requestRowDisplay(item.request, formatter, display)
                                         SwipeToRemoveRow(
                                             onRemove = { requestPendingDelete = item.request },
                                         ) {

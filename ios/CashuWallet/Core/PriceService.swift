@@ -152,37 +152,6 @@ class PriceService: ObservableObject {
         lastUpdated = settingsStore.cachedPriceDate(currency: currencyCode)
     }
     
-    /// The unit amount entry types in. Fiat only while a currency is on and
-    /// priced; a saved preference for fiat otherwise falls back to sats, so
-    /// the keypad can't be in fiat with the currency Off.
-    func entryUnit(preferred: AmountDisplayPrimary) -> AmountDisplayPrimary {
-        preferred == .fiat && isEnabled && btcPriceUSD > 0 ? .fiat : .sats
-    }
-
-    /// Convert satoshis to selected fiat currency
-    func satsToFiat(_ sats: UInt64) -> Double {
-        guard btcPriceUSD > 0 else { return 0 }
-        let btc = Double(sats) / 100_000_000.0
-        return btc * btcPriceUSD
-    }
-
-    /// Convert a fiat amount (major units, e.g. dollars) to satoshis at the
-    /// current price, rounded to the nearest sat. Returns 0 when no price is
-    /// loaded, so fiat entry never fabricates an amount.
-    func fiatToSats(_ fiat: Double) -> UInt64 {
-        guard btcPriceUSD > 0, fiat > 0 else { return 0 }
-        let sats = (fiat / btcPriceUSD * 100_000_000.0).rounded()
-        guard sats.isFinite, sats >= 0, sats < Double(UInt64.max) else { return 0 }
-        return UInt64(sats)
-    }
-    
-    /// Format satoshis as selected fiat currency string. Nil when no price is
-    /// loaded or the amount converts to under one cent (sub-cent fiat is never
-    /// displayed).
-    func formatSatsAsFiat(_ sats: UInt64) -> String? {
-        AmountFormatter.fiat(sats: sats, btcPrice: btcPriceUSD, currencyCode: currencyCode)
-    }
-    
     /// Start auto-refresh timer
     func startAutoRefresh() {
         stopAutoRefresh()

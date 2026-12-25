@@ -60,20 +60,9 @@ enum NearbyPresentation {
         unit.caseInsensitiveCompare("sat") == .orderedSame
     }
 
-    static func formatAmount(_ amount: Int64, unit: String, useBitcoinSymbol: Bool) -> String {
-        let unsigned = UInt64(max(amount, 0))
-        if isSat(unit) {
-            return AmountFormatter.sats(unsigned, useBitcoinSymbol: useBitcoinSymbol)
-        }
-        return CurrencyAmount(
-            value: unsigned,
-            currency: CurrencyRegistry.currency(forMintUnit: unit)
-        ).formatted()
-    }
-
     static func amountLabel(for request: NearbyPaymentRequest, useBitcoinSymbol: Bool) -> String? {
         guard let amount = request.amount, amount > 0 else { return nil }
-        return formatAmount(amount, unit: request.unit, useBitcoinSymbol: useBitcoinSymbol)
+        return AmountFormatter.mintUnitText(UInt64(amount), unit: request.unit, useBitcoinSymbol: useBitcoinSymbol)
     }
 
     static func face(for phase: BitchatSendPhase, submitting: Bool = false) -> NearbyFace {

@@ -1,8 +1,6 @@
 package com.cashu.me.ui.send
 
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.shortenMintUrl
 
 internal data class SendEcashReceiptDetails(
@@ -23,13 +21,4 @@ internal fun buildSendEcashReceiptDetails(
 )
 
 internal fun formatSendEcashFee(fee: Long, unit: String): String? =
-    fee.takeIf { it > 0L }?.let { nonzeroFee ->
-        if (unit.equals("sat", ignoreCase = true)) {
-            AmountFormatter().formatSats(nonzeroFee, includeUnit = true, useBitcoinSymbol = false)
-        } else {
-            CurrencyAmount(
-                nonzeroFee,
-                CurrencyRegistry.currencyForMintUnit(unit),
-            ).formatted()
-        }
-    }
+    fee.takeIf { it > 0L }?.let { AmountFormatter().mintUnitText(it, unit, useBitcoinSymbol = false) }

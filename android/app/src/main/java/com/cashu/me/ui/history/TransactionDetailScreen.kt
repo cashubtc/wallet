@@ -1,5 +1,6 @@
 package com.cashu.me.ui.history
 
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Models.MintUrlIdentity
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.ui.send.PendingSendRecoveryContent
@@ -45,7 +46,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.PendingTokenClaimCheckResult
 import com.cashu.me.Core.PriceService
@@ -233,11 +233,7 @@ fun TransactionReceiptPage(
                 HeroAmount(
                     transaction = current,
                     formatter = formatter,
-                    preferredPrimary = settings.homeBalancePrimary,
-                    useBitcoinSymbol = settings.useBitcoinSymbol,
-                    showFiat = settings.showFiatBalance,
-                    btcPrice = priceState.btcPrice,
-                    currencyCode = priceState.currencyCode,
+                    display = AmountDisplayContext.of(settings, priceState, settings.homeBalancePrimary),
                     compact = showsQr,
                 )
                 if (pendingDeposit != null) {
@@ -483,33 +479,21 @@ private fun copyConfirmationMessage(label: String): String = when (label) {
 private fun HeroAmount(
     transaction: WalletTransaction,
     formatter: AmountFormatter,
-    preferredPrimary: String,
-    useBitcoinSymbol: Boolean,
-    showFiat: Boolean,
-    btcPrice: Double,
-    currencyCode: String,
+    display: AmountDisplayContext,
     compact: Boolean,
 ) {
-    val display = transactionReceiptAmountDisplay(
-        transaction = transaction,
-        formatter = formatter,
-        preferredPrimary = preferredPrimary,
-        showFiat = showFiat,
-        btcPrice = btcPrice,
-        currencyCode = currencyCode,
-        useBitcoinSymbol = useBitcoinSymbol,
-    )
+    val amount = formatter.displayMintUnitAmount(transaction.amount, transaction.unit, display)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         AmountHero(
-            parts = display.primaryParts,
+            parts = amount.primaryParts,
             scale = if (compact) AmountScale.Compact else AmountScale.Confirm,
             rollDigits = true,
             accessibilityPrefix = "Amount",
         )
-        display.secondary?.let { secondary ->
+        amount.secondary?.let { secondary ->
             AmountText(
                 text = secondary,
                 // iOS `.bodyEmphasis`: 17pt semibold.
@@ -520,24 +504,6 @@ private fun HeroAmount(
         }
     }
 }
-
-internal fun transactionReceiptAmountDisplay(
-    transaction: WalletTransaction,
-    formatter: AmountFormatter,
-    preferredPrimary: String,
-    showFiat: Boolean,
-    btcPrice: Double?,
-    currencyCode: String,
-    useBitcoinSymbol: Boolean,
-): AmountDisplayText = formatter.displayMintUnitAmount(
-    amount = transaction.amount,
-    unit = transaction.unit,
-    preferredPrimary = preferredPrimary,
-    showFiat = showFiat,
-    btcPrice = btcPrice,
-    currencyCode = currencyCode,
-    useBitcoinSymbol = useBitcoinSymbol,
-)
 
 internal fun WalletTransaction.explorerUrl(): String? {
     if (kind != TransactionKind.Onchain) return null

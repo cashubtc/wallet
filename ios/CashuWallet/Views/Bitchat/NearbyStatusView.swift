@@ -12,7 +12,9 @@ struct NearbyStatusView: View {
     var body: some View {
         let receiver = state.confirmedOffer ?? state.selectedRequest
         let amountLabel: String? = state.paidAmount.flatMap { amt in
-            amt > 0 ? NearbyPresentation.formatAmount(amt, unit: state.paidUnit, useBitcoinSymbol: useBitcoinSymbol) : nil
+            amt > 0
+                ? AmountFormatter.mintUnitText(UInt64(amt), unit: state.paidUnit, useBitcoinSymbol: useBitcoinSymbol)
+                : nil
         }
         let mintName = state.paidMintUrl.map { MintInfo.displayName(for: $0, in: mints) }
 

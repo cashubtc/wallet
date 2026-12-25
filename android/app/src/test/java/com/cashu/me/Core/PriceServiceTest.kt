@@ -90,7 +90,10 @@ class PriceServiceTest {
         // A fiat keypad preference falls back to sats once no price is published.
         assertEquals(
             AmountDisplayPrimary.Sats,
-            BitcoinAmountEntry.context("fiat", service.state.value.btcPrice, "USD").primary,
+            AmountDisplayContext.of(
+                SettingsState(showFiatBalance = true, amountDisplayPrimary = "fiat"),
+                service.state.value,
+            ).primary,
         )
 
         // A relaunch with fiat off starts without the cached price too.

@@ -280,11 +280,7 @@ struct TransactionTechnicalDetails: Equatable {
     private static func nativeAmount(_ amount: UInt64, unit: String, useBitcoinSymbol: Bool) -> String {
         // Grouped, and with the ₿ or sat the user chose, like every other sat
         // amount in the app, so a deposit reads the same here as on its History row.
-        if CurrencyRegistry.isSatoshiUnit(unit) { return AmountFormatter.sats(amount, useBitcoinSymbol: useBitcoinSymbol) }
-        return CurrencyAmount(
-            value: amount,
-            currency: CurrencyRegistry.currency(forMintUnit: unit)
-        ).formatted()
+        AmountFormatter.mintUnitText(amount, unit: unit, useBitcoinSymbol: useBitcoinSymbol)
     }
 }
 
