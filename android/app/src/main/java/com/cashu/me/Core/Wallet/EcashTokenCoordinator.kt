@@ -372,15 +372,26 @@ internal class EcashTokenCoordinator(
         walletStore.saveProcessedCashuRequests((walletStore.loadProcessedCashuRequests() + id).distinct().sorted())
     }
 
-    fun savePendingReceiveToken(token: PendingReceiveToken) = lane.change {
-        val current = walletStore.loadPendingReceiveTokens()
-        val updated = PendingReceiveToken.upsert(current, token)
-        walletStore.savePendingReceiveTokens(updated)
-        lane.update { copy(pendingReceiveTokens = updated) }
+    /** Returns once the token is on disk. If that fails, the list is as it was before. */
+    suspend fun savePendingReceiveToken(token: PendingReceiveToken) {
+        var replaced = emptyList<PendingReceiveToken>()
+        changePendingReceiveTokens { current ->
+            replaced = current.filter { it.token == token.token }
+            PendingReceiveToken.upsert(current, token)
+        }
+        try {
+            walletStore.awaitSaved()
+        } catch (error: Exception) {
+            changePendingReceiveTokens { current -> current.filterNot { it.token == token.token } + replaced }
+            throw error
+        }
     }
 
-    fun removePendingReceiveToken(tokenId: String) = lane.change {
-        val updated = walletStore.loadPendingReceiveTokens().filterNot { it.tokenId == tokenId }
+    fun removePendingReceiveToken(tokenId: String) =
+        changePendingReceiveTokens { current -> current.filterNot { it.tokenId == tokenId } }
+
+    private fun changePendingReceiveTokens(change: (List<PendingReceiveToken>) -> List<PendingReceiveToken>) = lane.change {
+        val updated = change(walletStore.loadPendingReceiveTokens())
         walletStore.savePendingReceiveTokens(updated)
         lane.update { copy(pendingReceiveTokens = updated) }
     }

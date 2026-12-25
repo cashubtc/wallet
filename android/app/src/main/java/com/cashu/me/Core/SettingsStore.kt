@@ -110,6 +110,9 @@ private class Pref<T>(private val read: () -> T, private val write: (T) -> Unit)
 
 interface NostrSignerSettings {
     var nostrSignerType: String
+
+    /** Returns once the signer is on disk, and throws when that fails. Not for the main thread. */
+    fun commitNostrSignerType(value: String) { nostrSignerType = value }
 }
 
 class SettingsStore(
@@ -167,6 +170,9 @@ class SettingsStore(
     override var nostrSignerType: String
         get() = settings.nostrSignerType
         set(value) = store.putString(StorageKeys.settingsNostrSignerType, value)
+
+    override fun commitNostrSignerType(value: String) =
+        store.commit { putString(StorageKeys.settingsNostrSignerType, value) }
 
     override val showFiatBalance: Boolean get() = settings.showFiatBalance
     override val bitcoinPriceCurrency: String get() = settings.bitcoinPriceCurrency

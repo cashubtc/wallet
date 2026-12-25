@@ -356,7 +356,7 @@ class WalletManager(
     suspend fun settleForeignNfcToken(tokenString: String, settlementMintUrl: String, processedId: String): ForeignNfcSettlement =
         ecash.settleForeignNfcToken(tokenString, settlementMintUrl, processedId)
 
-    fun savePendingReceiveToken(token: PendingReceiveToken) = ecash.savePendingReceiveToken(token)
+    suspend fun savePendingReceiveToken(token: PendingReceiveToken) = ecash.savePendingReceiveToken(token)
 
     fun removePendingReceiveToken(tokenId: String) = ecash.removePendingReceiveToken(tokenId)
 
