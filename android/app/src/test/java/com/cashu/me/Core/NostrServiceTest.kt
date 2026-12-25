@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
 import java.security.MessageDigest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,11 +9,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
 
 class NostrServiceTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
     @Test
     fun selectingMissingCustomKeyRequestsAChoiceWithoutSwitching() {
         assertEquals(
@@ -105,6 +111,26 @@ class NostrServiceTest {
         assertEquals(initial, service.state.value)
         assertEquals(NostrSignerType.Seed.rawValue, settings.nostrSignerType)
         assertEquals(privateKey(2).toHexString(), storage.loadString(StorageKeys.secureNostrPrivateKey))
+    }
+
+    @Test
+    fun aNewIdentityIsUsedOnlyOnceTheSignerIsOnDisk() {
+        val context = TestContext(temporaryFolder.root)
+        val storage = FailingSecureStorage()
+        val settings = SettingsStore(context)
+        val service = NostrService(storage, settings, FakeNostrKeys())
+        val initial = service.deriveKeypairFromSeed(privateKey(1))
+        runBlocking { settings.awaitSaved() }
+
+        context.breakDisk("settings_store")
+        assertTrue(runCatching { service.generateRandomKeypair() }.isFailure)
+        assertEquals(initial, service.state.value)
+        assertNull(storage.loadString(StorageKeys.secureNostrPrivateKey))
+
+        context.repairDisk("settings_store")
+        service.generateRandomKeypair()
+        assertEquals(NostrSignerType.PrivateKey, service.state.value.signerType)
+        assertEquals(NostrSignerType.PrivateKey.rawValue, SettingsStore(context.killed()).nostrSignerType)
     }
 
     @Test

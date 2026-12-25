@@ -122,10 +122,34 @@ class P2PKStorageTransactionInstrumentedTest {
         assertTrue(manager.state.value.p2pkKeys.isEmpty())
     }
 
+    @Test
+    fun aPrivateKeyThatIsStillInTheMetadataSurvivesARolledBackReplacement() {
+        val key = storedKey()
+        val settings = SettingsStore(context, "p2pk-test.${UUID.randomUUID()}")
+        settings.saveP2PKKeys(listOf(key), preservingLegacySecrets = mapOf(key.id to privateKeyHex))
+        val secureStorage = FakeP2PKSecureStorage().apply { failSaves = true }
+        val keyStore = P2PKKeyStore(settings, secureStorage)
+        val beforeReplacement = settings.snapshotWalletScopedData()
+
+        keyStore.clearMetadata()
+        settings.restoreWalletScopedData(beforeReplacement)
+        keyStore.reload()
+        // Writes the metadata again, while the key still cannot be moved out of it.
+        keyStore.setP2PKKeyNickname(key.id, "Renamed")
+
+        assertEquals(privateKeyHex, keyStore.p2pkPrivateKeyHex(key.id))
+        assertEquals(privateKeyHex, settings.loadP2PKKeysWithLegacySecrets().single().privateKey)
+
+        secureStorage.failSaves = false
+        keyStore.setP2PKKeyNickname(key.id, "Moved")
+        assertEquals(privateKeyHex, secureStorage.values[primaryStorageKey(key.id)])
+        assertEquals("", settings.loadP2PKKeysWithLegacySecrets().single().privateKey)
+    }
+
     private fun manager(
         metadata: FakeP2PKMetadataStore,
         secureStorage: FakeP2PKSecureStorage,
-    ): SettingsManager = SettingsManager(
+    ): P2PKKeyStore = P2PKKeyStore(
         settingsStore = SettingsStore(context, "p2pk-test.${UUID.randomUUID()}"),
         secureStorage = secureStorage,
         p2pkStore = metadata,

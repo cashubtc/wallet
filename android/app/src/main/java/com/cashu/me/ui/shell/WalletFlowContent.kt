@@ -102,6 +102,7 @@ internal fun WalletFlowContent(
         WalletFlow.SendEcash -> SendEcashScreen(
             walletManager = container.walletManager,
             settingsManager = container.settingsManager,
+            p2pkKeyStore = container.p2pkKeyStore,
             priceService = container.priceService,
             onClose = close,
             onScanP2pk = { draft -> presenter.scanP2pkKey(draft, close) },

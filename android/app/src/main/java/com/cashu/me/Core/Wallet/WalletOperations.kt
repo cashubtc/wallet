@@ -11,8 +11,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Runs everything that changes the wallet, on the wallet's own [scope] and through its gate. */
-internal class WalletOperations(val scope: CoroutineScope) {
+/**
+ * Runs everything that changes the wallet, on the wallet's own [scope] and through its gate.
+ * [awaitSaved] waits until what the wallet has stored is on disk.
+ */
+internal class WalletOperations(val scope: CoroutineScope, private val awaitSaved: suspend () -> Unit) {
     /**
      * Held while the wallet is opened, restored, deleted or replaced. An
      * operation must never wait for it: see [walletOperation].
@@ -42,6 +45,8 @@ internal class WalletOperations(val scope: CoroutineScope) {
      * [initializationMutex] while it waits for running operations, so an
      * operation must never wait for that mutex. One that arrives meanwhile is
      * held back, and ends in [WalletReplaced] if this wallet is gone after.
+     *
+     * What the operation stored is on disk before its caller hears of the end.
      */
     suspend fun <T> walletOperation(block: suspend () -> T): T =
         if (currentCoroutineContext()[OwnedWalletOperation] != null) block() else startWalletOperation(block).await()
@@ -50,8 +55,22 @@ internal class WalletOperations(val scope: CoroutineScope) {
     suspend fun <T> startWalletOperation(block: suspend () -> T): Deferred<T> {
         gate.enter()
         val callerDispatcher = currentCoroutineContext()[ContinuationInterceptor] ?: EmptyCoroutineContext
-        return scope.async(callerDispatcher + OwnedWalletOperation) { loggingFailures(block) }
-            .also { it.invokeOnCompletion { gate.leave() } }
+        return scope.async(callerDispatcher + OwnedWalletOperation) {
+            try {
+                loggingFailures(block)
+            } finally {
+                settleStorage()
+            }
+        }.also { it.invokeOnCompletion { gate.leave() } }
+    }
+
+    /**
+     * Waits for the disk at the end of an operation. A failure cannot undo what
+     * was paid or received, so it is not the operation's: the store logs it, and
+     * saves again with the next write.
+     */
+    suspend fun settleStorage() {
+        runCatching { awaitSaved() }
     }
 
     /** A [walletOperation] that pays someone. Only one runs at a time; another is refused, not queued. */

@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.WalletManager.WalletReplacementSnapshot
+import com.cashu.me.Models.P2PKKeyInfo
 
 /** One place the app keeps data between launches. */
 internal data class PersistentStore(
@@ -43,11 +44,20 @@ internal data class PersistentStore(
 internal class WalletReplacementDraft(private val mnemonic: String?) {
     var nostrPrivateKey: String? = null
     lateinit var wallet: PreferenceSnapshot
-    lateinit var settings: SettingsWalletScopedSnapshot
+    lateinit var settings: PreferenceSnapshot
+    lateinit var p2pkKeys: List<P2PKKeyInfo>
+    lateinit var pendingP2PKDeletionIds: Set<String>
     lateinit var nwc: NwcWalletScopedSnapshot
     lateinit var npc: PreferenceSnapshot
 
-    fun build() = WalletReplacementSnapshot(mnemonic, nostrPrivateKey, wallet, settings, nwc, npc)
+    fun build() = WalletReplacementSnapshot(
+        mnemonic,
+        nostrPrivateKey,
+        wallet,
+        SettingsWalletScopedSnapshot(settings, p2pkKeys, pendingP2PKDeletionIds),
+        nwc,
+        npc,
+    )
 }
 
 internal enum class WalletBoundary { Delete, Replace }

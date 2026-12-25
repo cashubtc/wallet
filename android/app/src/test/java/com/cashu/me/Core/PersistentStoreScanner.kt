@@ -46,10 +46,28 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
             return
         }
         val preferenceFiles = opened.flatMap { (offset, name) -> names(name, file, offset) }
-        val keys = writes.flatMap { names(arguments(file.text, it.range.last + 1).first(), file, it.range.first) }
+        val keys = writes.flatMap { names(arguments(file.text, it.range.last + 1).first(), file, it.range.first) } +
+            calls("putChanges", file).flatMap { (offset, args) -> propertyKeys(args.first(), file, offset) }
         preferenceFiles.forEach { preferenceFile ->
             stores += PersistentStore.preferenceFile(preferenceFile.text)
             keys.forEach { stores += PersistentStore.key(preferenceFile.text, it.text).copy(isPrefix = it.isPrefix) }
+        }
+    }
+
+    /** An object that is stored one key for each property names the keys in its class. */
+    private fun propertyKeys(serializer: String, file: Source, offset: Int): List<Name> {
+        val type = SERIALIZER.matchEntire(serializer)?.groupValues?.get(1)
+        val source = type?.let(::declaring)?.singleOrNull()
+        val constructor = source?.let { Regex("""\bclass\s+$type\(""").find(it.text) }
+        if (constructor == null) {
+            problem(file, offset, "cannot find the class behind `$serializer`")
+            return emptyList()
+        }
+        val at = constructor.range.last + 1
+        return arguments(source.text, at, declaration = true).flatMap { property ->
+            val key = SERIAL_NAME.find(property)?.groupValues?.get(1)
+            if (key == null) problem(source, at, "stores `$property` without a key")
+            key?.let { names(it, source, at) }.orEmpty()
         }
     }
 
@@ -226,6 +244,8 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
         val STORAGE_HELPERS = setOf("DataStorePreferenceStore.kt", "PreferenceSnapshot.kt")
 
         val PREFERENCE_WRITE = Regex("""\bput(?:String|Boolean|Int|Long|Float|StringSet)\(""")
+        val SERIALIZER = Regex("""([A-Z]\w*)\.serializer\(\)""")
+        val SERIAL_NAME = Regex("""@SerialName\(([^()]+)\)""")
         val PREFERENCE_EDIT = Regex("""\.edit\b\s*[({]""")
         val PREFERENCE_TYPE = Regex("""\b(?:SharedPreferences|DataStorePreferenceStore)\b""")
         val UNKNOWN_API = Regex(

@@ -34,7 +34,7 @@ internal class WalletScopedFixture(private val directory: File) {
     val registry: WalletScopedRegistry by lazy {
         val walletStore = WalletStore(context)
         val settingsStore = SettingsStore(context)
-        val settingsManager = SettingsManager(settingsStore, secrets)
+        val settingsManager = SettingsManager(settingsStore)
         walletScopedRegistry(
             closeRepository = { events += "close repository" },
             nwcManager = NwcManager(settingsStore, secrets, unusedGateway<NwcServiceGateway>(), { null }, { emptyList() }),
@@ -44,6 +44,7 @@ internal class WalletScopedFixture(private val directory: File) {
             cashuRequestStore = CashuRequestStore(walletStore),
             walletStore = walletStore,
             settingsManager = settingsManager,
+            p2pkKeyStore = P2PKKeyStore(settingsStore, secrets),
             nostrService = NostrService(secrets, settingsStore),
             npcService = NPCService(
                 prefs = context.getSharedPreferences("npc_store", Context.MODE_PRIVATE),

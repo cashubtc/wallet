@@ -147,7 +147,7 @@ final class NostrKeysTests: XCTestCase {
         let storage = InMemoryStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = MemoryNostrSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )

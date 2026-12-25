@@ -10,7 +10,7 @@ internal class LightningAddressClaims(
     private val ledger: LedgerProjection,
     private val operations: WalletOperations,
     private val walletStore: WalletStore,
-    private val settingsManager: SettingsManager,
+    private val p2pkKeyStore: P2PKKeyStore,
     private val npcService: NPCService,
     private val receivedPayments: ReceivedPayments,
     private val gateway: MintQuoteGateway,
@@ -31,7 +31,7 @@ internal class LightningAddressClaims(
             val normalizedMintUrl = mints.ensureMintTracked(mintUrl)
             val amount = gateway.mintNPCQuote(quote.copy(mintUrl = normalizedMintUrl), p2pkPubkey)
             markNPCQuoteProcessed(quote.id)
-            p2pkPubkey?.let(settingsManager::markP2PKKeyUsed)
+            p2pkKeyStore.markP2PKKeysUsed(listOfNotNull(p2pkPubkey))
             ledger.ledgerChanged()
             val confirmationOwner = npcService.publishReceivedPayment(NPCPaymentReceipt(
                 quoteId = quote.id,

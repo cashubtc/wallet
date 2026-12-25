@@ -309,7 +309,7 @@ struct NostrRelaysSettingsSection: View {
                     HapticFeedback.selection()
                     relayError = nil
                     if settings.nostrRelays.contains(where: { relay in
-                        !SettingsManager.defaultNostrRelays.contains { $0.caseInsensitiveCompare(relay) == .orderedSame }
+                        !SettingsStore.defaultNostrRelays.contains { $0.caseInsensitiveCompare(relay) == .orderedSame }
                     }) {
                         showRelayResetConfirm = true
                     } else {
@@ -324,7 +324,7 @@ struct NostrRelaysSettingsSection: View {
         .backdropSheet(isPresented: $showRelayResetConfirm) {
             ActionConfirmationSheet(
                 title: "Reset to default relays?",
-                message: "This replaces your relay list with " + SettingsManager.defaultNostrRelays.joined(separator: ", ") + ".",
+                message: "This replaces your relay list with " + SettingsStore.defaultNostrRelays.joined(separator: ", ") + ".",
                 actionLabel: "Reset",
                 destructive: true
             ) {

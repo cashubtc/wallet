@@ -35,6 +35,7 @@ class WalletManager(
     private val walletStore: WalletStore,
     private val cashuRequestStore: CashuRequestStore,
     private val settingsManager: SettingsManager,
+    private val p2pkKeyStore: P2PKKeyStore,
     private val nostrService: NostrService,
     private val npcService: NPCService,
     private val nwcManager: NwcManager,
@@ -63,7 +64,7 @@ class WalletManager(
         AppLogger.wallet.error("Unhandled wallet coroutine error", error)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + exceptionHandler)
-    private val operations = WalletOperations(scope)
+    private val operations = WalletOperations(scope, walletStore::awaitSaved)
     private val lane = WalletStateLane(walletStore)
     val state: StateFlow<WalletState> = lane.state
     private val receivedPaymentEvents = ReceivedPayments()
@@ -90,7 +91,7 @@ class WalletManager(
         operations = operations,
         walletStore = walletStore,
         cashuRequestStore = cashuRequestStore,
-        settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         receivedPayments = receivedPaymentEvents,
         gateway = gateway,
         mints = mintRegistry,
@@ -132,7 +133,7 @@ class WalletManager(
         ledger = ledger,
         operations = operations,
         walletStore = walletStore,
-        settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         npcService = npcService,
         receivedPayments = receivedPaymentEvents,
         gateway = gateway,
@@ -355,7 +356,7 @@ class WalletManager(
     suspend fun settleForeignNfcToken(tokenString: String, settlementMintUrl: String, processedId: String): ForeignNfcSettlement =
         ecash.settleForeignNfcToken(tokenString, settlementMintUrl, processedId)
 
-    fun savePendingReceiveToken(token: PendingReceiveToken) = ecash.savePendingReceiveToken(token)
+    suspend fun savePendingReceiveToken(token: PendingReceiveToken) = ecash.savePendingReceiveToken(token)
 
     fun removePendingReceiveToken(tokenId: String) = ecash.removePendingReceiveToken(tokenId)
 
@@ -421,6 +422,7 @@ class WalletManager(
         cashuRequestStore = cashuRequestStore,
         walletStore = walletStore,
         settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         nostrService = nostrService,
         npcService = npcService,
         nostrMintBackupService = nostrMintBackupService,

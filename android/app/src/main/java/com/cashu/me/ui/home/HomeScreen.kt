@@ -248,7 +248,7 @@ fun HomeScreen(
                         satAmount = balanceDisplay,
                         hidden = settings.hideBalances,
                         persistedUnit = settings.homeBalanceUnit,
-                        onUnitSelected = settingsManager::setHomeBalanceUnit,
+                        onUnitSelected = { value -> settingsManager.update { copy(homeBalanceUnit = value) } },
                         onCycle = onBalanceCycle,
                         receivedDeltas = arrival.receivedDeltas,
                         formatter = formatter,

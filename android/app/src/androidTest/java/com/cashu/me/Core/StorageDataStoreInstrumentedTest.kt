@@ -238,11 +238,11 @@ class StorageDataStoreInstrumentedTest {
 
         val store = SettingsStore(context, storeName)
 
-        assertEquals(true, store.useBitcoinSymbol)
-        assertFalse(store.enablePaymentRequests)
-        assertFalse(store.receivePaymentRequestsAutomatically)
+        assertEquals(true, store.settings.useBitcoinSymbol)
+        assertFalse(store.settings.enablePaymentRequests)
+        assertFalse(store.settings.receivePaymentRequestsAutomatically)
         assertEquals("EUR", store.bitcoinPriceCurrency)
-        assertEquals(listOf("wss://relay.example"), store.nostrRelays)
+        assertEquals(listOf("wss://relay.example"), store.settings.nostrRelays)
         assertEquals(1, store.p2pkKeys.size)
         assertEquals(
             """["event-1"]""",
@@ -252,9 +252,9 @@ class StorageDataStoreInstrumentedTest {
 
         store.clearWalletScopedData()
 
-        assertEquals(true, store.useBitcoinSymbol)
-        assertTrue(store.enablePaymentRequests)
-        assertTrue(store.receivePaymentRequestsAutomatically)
+        assertEquals(true, store.settings.useBitcoinSymbol)
+        assertTrue(store.settings.enablePaymentRequests)
+        assertTrue(store.settings.receivePaymentRequestsAutomatically)
         assertEquals("EUR", store.bitcoinPriceCurrency)
         assertEquals(emptyList<Any>(), store.p2pkKeys)
         assertNull(
@@ -267,23 +267,23 @@ class StorageDataStoreInstrumentedTest {
     fun cashuRequestPrivacyDefaultsMatchIos() {
         val store = SettingsStore(context, uniqueStoreName("settings_store"))
 
-        assertTrue(store.enablePaymentRequests)
-        assertTrue(store.receivePaymentRequestsAutomatically)
+        assertTrue(store.settings.enablePaymentRequests)
+        assertTrue(store.settings.receivePaymentRequestsAutomatically)
     }
 
     @Test
     fun hiddenBalancesPersistAndSurviveWalletScopedClears() {
         val storeName = uniqueStoreName("settings_store")
         val store = SettingsStore(context, storeName)
-        assertFalse(store.hideBalances)
+        assertFalse(store.settings.hideBalances)
 
-        store.hideBalances = true
-        assertTrue(SettingsStore(context, storeName).hideBalances)
+        store.update { copy(hideBalances = true) }
+        assertTrue(SettingsStore(context, storeName).settings.hideBalances)
 
         // A device preference, like the home balance primary: deleting or
         // restoring a wallet keeps it.
         store.clearWalletScopedData()
-        assertTrue(SettingsStore(context, storeName).hideBalances)
+        assertTrue(SettingsStore(context, storeName).settings.hideBalances)
     }
 
     @Test
@@ -318,8 +318,8 @@ class StorageDataStoreInstrumentedTest {
     @Test
     fun enablingAutomaticCashuRequestClaimsDrainsEligibleHeldPaymentsOnce() {
         val store = SettingsStore(context, uniqueStoreName("settings_store"))
-        store.receivePaymentRequestsAutomatically = false
-        val manager = SettingsManager(store, AndroidSecureStorage(context))
+        store.update { copy(receivePaymentRequestsAutomatically = false) }
+        val manager = SettingsManager(store)
         var drainCount = 0
         manager.claimEligibleHeldPayments = { drainCount += 1 }
 

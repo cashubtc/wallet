@@ -33,9 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Models.P2PKKeyInfo
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNotice
@@ -56,6 +57,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import com.cashu.me.ui.components.IncognitoKeyboard
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 
 /**
  * Disposable device-only keys: generate, import, and browse. Each key opens its
@@ -65,11 +67,12 @@ import androidx.compose.runtime.setValue
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdvancedKeysScreen(
-    settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     onOpenKey: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    val settings by settingsManager.state.collectAsState()
+    val keyState by p2pkKeyStore.state.collectAsState()
+    val scope = rememberCoroutineScope()
     var showImport by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
     val reduceMotion = rememberReducedMotion()
@@ -102,10 +105,12 @@ fun AdvancedKeysScreen(
                 showChevron = false,
                 onClick = {
                     actionError = null
-                    runCatching { settingsManager.generateP2PKKey() }
-                        .onFailure {
+                    val generated = p2pkKeyStore.change { generateP2PKKey() }
+                    scope.launch {
+                        generated.await().onFailure {
                             actionError = ActionErrorMessages.message(it, ActionErrorMessages.Context.KeyGenerate)
                         }
+                    }
                 },
             )
             NavRow(
@@ -129,7 +134,7 @@ fun AdvancedKeysScreen(
                 )
             }
 
-            if (settings.p2pkKeys.isEmpty()) {
+            if (keyState.p2pkKeys.isEmpty()) {
                 SettingsFooterText(
                     "Device-only keys are stored on this device, not in your seed backup. " +
                         "If you lose this device, ecash locked to them is gone — keep amounts small.",
@@ -138,7 +143,7 @@ fun AdvancedKeysScreen(
                 Spacer(Modifier.height(CashuTheme.spacing.default))
                 SectionHeader("Device keys")
                 // Key generation/import/removal animates the list resize (iOS
-                // .animation(value: settings.p2pkKeys) parity).
+                // .animation(value: keyStore.p2pkKeys) parity).
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -150,10 +155,10 @@ fun AdvancedKeysScreen(
                             },
                         ),
                 ) {
-                    settings.p2pkKeys.forEachIndexed { index, key ->
+                    keyState.p2pkKeys.forEachIndexed { index, key ->
                         DeviceKeyRow(
                             key = key,
-                            isUsable = key.id !in settings.p2pkUnavailableKeyIds,
+                            isUsable = key.id !in keyState.p2pkUnavailableKeyIds,
                             onClick = { onOpenKey(key.id) },
                         )
                     }
@@ -168,9 +173,7 @@ fun AdvancedKeysScreen(
 
     if (showImport) {
         ImportP2PKSheet(
-            onImport = { nsec ->
-                runCatching { settingsManager.importP2PKNsec(nsec) }
-            },
+            onImport = { nsec -> p2pkKeyStore.change { importP2PKNsec(nsec) }.await() },
             onDismiss = { showImport = false },
         )
     }
@@ -196,11 +199,13 @@ private fun DeviceKeyRow(key: P2PKKeyInfo, isUsable: Boolean, onClick: () -> Uni
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ImportP2PKSheet(
-    onImport: (String) -> Result<Unit>,
+    onImport: suspend (String) -> Result<Unit>,
     onDismiss: () -> Unit,
 ) {
     var input by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
+    var isImporting by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         scrimColor = CashuTheme.colors.sheetScrim,
@@ -226,14 +231,19 @@ internal fun ImportP2PKSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             fun importKey() {
+                if (isImporting) return
                 val trimmed = input.trim()
                 if (!trimmed.startsWith("nsec1", ignoreCase = true)) {
                     inputError = "That doesn't look like an nsec key. It should start with “nsec1”."
                     return
                 }
-                onImport(trimmed)
-                    .onSuccess { onDismiss() }
-                    .onFailure { inputError = ActionErrorMessages.message(it, ActionErrorMessages.Context.KeyImport) }
+                isImporting = true
+                scope.launch {
+                    onImport(trimmed)
+                        .onSuccess { onDismiss() }
+                        .onFailure { inputError = ActionErrorMessages.message(it, ActionErrorMessages.Context.KeyImport) }
+                    isImporting = false
+                }
             }
             // Incognito: the keyboard must not learn a private key.
             IncognitoKeyboard {

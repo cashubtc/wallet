@@ -4,6 +4,8 @@ import com.cashu.me.Core.Platform.WalletDatabasePathManager
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
 import com.cashu.me.Core.WalletManager.WalletReplacementSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Everything that belongs to the current wallet, in the order it is reset.
@@ -24,6 +26,7 @@ internal fun walletScopedRegistry(
     cashuRequestStore: CashuRequestStore,
     walletStore: WalletStore,
     settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     nostrService: NostrService,
     npcService: NPCService,
     nostrMintBackupService: NostrMintBackupService,
@@ -37,6 +40,7 @@ internal fun walletScopedRegistry(
         WalletDatabaseComponent(databasePathManager),
         CashuRequestsComponent(cashuRequestStore),
         WalletStoreComponent(walletStore),
+        P2PKKeysComponent(p2pkKeyStore),
         SettingsComponent(settingsManager),
         NostrIdentityComponent(nostrService, secureStorage),
         NpcComponent(npcService),
@@ -64,6 +68,7 @@ internal val deviceScopedStores: List<DeviceScopedStore> = listOf(
         setting(StorageKeys.settingsCheckIncomingInvoices),
         setting(StorageKeys.settingsPeriodicallyCheckIncomingInvoices),
         setting(StorageKeys.settingsUseWebsockets),
+        setting(StorageKeys.settingsCheckPendingOnStartup),
         setting(StorageKeys.settingsNostrRelays),
         setting(StorageKeys.priceEnabled),
         setting(StorageKeys.priceCurrencyCode),
@@ -163,32 +168,57 @@ private class WalletStoreComponent(private val walletStore: WalletStore) : Walle
     override val stores = StorageKeys.walletBoundaryKeys.map { PersistentStore.key(WALLET_FILE, it) } +
         PersistentStore.keyPrefix(WALLET_FILE, StorageKeys.walletDataPrefix)
 
-    override suspend fun delete() = walletStore.removeAllWalletData()
+    override suspend fun delete() {
+        walletStore.removeAllWalletData()
+        walletStore.awaitSaved()
+    }
     override fun snapshot(draft: WalletReplacementDraft) {
         draft.wallet = walletStore.snapshotWalletScopedData()
     }
-    override suspend fun clearBeforeInstall(restoring: Boolean) = walletStore.removeAllWalletData()
-    override suspend fun restoreStorage(snapshot: WalletReplacementSnapshot) =
+    override suspend fun clearBeforeInstall(restoring: Boolean) = delete()
+    override suspend fun restoreStorage(snapshot: WalletReplacementSnapshot) {
         walletStore.restoreWalletScopedData(snapshot.wallet)
+        walletStore.awaitSaved()
+    }
+}
+
+/** What a screen shows of the keys is in the settings store, whose snapshot puts it back. */
+private class P2PKKeysComponent(private val keyStore: P2PKKeyStore) : WalletScopedComponent {
+    override val stores = SettingsStore.p2pkDataKeys.map(::setting) + PersistentStore.secretPrefix("settings.p2pk.")
+
+    override suspend fun delete() = withContext(Dispatchers.IO) { keyStore.resetForWalletBoundary() }
+    override fun snapshot(draft: WalletReplacementDraft) {
+        draft.p2pkKeys = keyStore.storedKeys
+        draft.pendingP2PKDeletionIds = keyStore.pendingDeletionIds
+    }
+    override suspend fun clearBeforeInstall(restoring: Boolean) =
+        withContext(Dispatchers.IO) { keyStore.clearMetadata() }
+    override suspend fun reload() = withContext(Dispatchers.IO) { keyStore.reload() }
+    override suspend fun discard(snapshot: WalletReplacementSnapshot) = withContext(Dispatchers.IO) {
+        keyStore.deleteSecrets(snapshot.settings.p2pkKeys, snapshot.settings.pendingP2PKDeletionIds)
+    }
 }
 
 private class SettingsComponent(private val settingsManager: SettingsManager) : WalletScopedComponent {
-    override val stores = SettingsStore.walletScopedKeys.map(::setting) +
-        PersistentStore.keyPrefix(SETTINGS_FILE, StorageKeys.nwcDataPrefix) +
-        PersistentStore.secretPrefix("settings.p2pk.")
+    override val stores = (SettingsStore.walletScopedKeys - SettingsStore.p2pkDataKeys).map(::setting) +
+        PersistentStore.keyPrefix(SETTINGS_FILE, StorageKeys.nwcDataPrefix)
 
-    override suspend fun delete() = settingsManager.resetWalletScopedData()
+    override suspend fun delete() {
+        settingsManager.resetWalletScopedData()
+        settingsManager.awaitSaved()
+    }
     override fun snapshot(draft: WalletReplacementDraft) {
         draft.settings = settingsManager.snapshotWalletScopedData()
     }
     override suspend fun clearBeforeInstall(restoring: Boolean) {
         settingsManager.prepareForWalletReplacement()
         settingsManager.walletRestoreIncomplete = restoring
+        settingsManager.awaitSaved()
     }
-    override suspend fun restoreStorage(snapshot: WalletReplacementSnapshot) =
-        settingsManager.restoreWalletScopedData(snapshot.settings)
-    override suspend fun discard(snapshot: WalletReplacementSnapshot) =
-        settingsManager.deleteWalletScopedSecrets(snapshot.settings, deleteNostrPrivateKey = false)
+    override suspend fun restoreStorage(snapshot: WalletReplacementSnapshot) {
+        settingsManager.restoreWalletScopedData(snapshot.settings.preferences)
+        settingsManager.awaitSaved()
+    }
 }
 
 /** On delete, the imported signer key goes together with the seed. */
