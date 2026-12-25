@@ -1,5 +1,6 @@
 package com.cashu.me.ui.history
 
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.CashuRequestPayment
@@ -45,11 +46,7 @@ class NfcRequestHistoryTest {
         val amount = requestRowDisplay(
             request = request,
             formatter = AmountFormatter(),
-            preferredPrimary = "sats",
-            showFiat = false,
-            btcPrice = null,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
+            display = AmountDisplayContext(),
         )
         assertEquals("96 sat", amount?.primary)
     }

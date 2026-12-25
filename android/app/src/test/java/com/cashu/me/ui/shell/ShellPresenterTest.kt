@@ -1,5 +1,6 @@
 package com.cashu.me.ui.shell
 
+import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Core.Navigation.CashuRoute
 import com.cashu.me.Core.Navigation.DeepLinkResult
 import com.cashu.me.Models.PendingReceiveToken
@@ -439,6 +440,6 @@ class ShellPresenterTest {
             mintUrl = "https://mint.example",
             processedId = "event",
         )
-        val Draft = SendEcashDraft(amount = "21", mintUrl = null, unit = null, p2pkOn = true, p2pkInput = "")
+        val Draft = SendEcashDraft(amount = AmountEntry("21"), mintUrl = null, unit = null, p2pkOn = true, p2pkInput = "")
     }
 }
