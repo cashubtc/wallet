@@ -70,24 +70,41 @@ final class PersistentStoreScanner {
             guard let key = argument("forKey", in: arguments) else { continue }
             insert(names(key, in: file, at: offset), kind: .secret)
         }
-        guard file.name != Self.keychainFile else { return }
         for match in Self.matches(#"\bSecItem(?:Add|Update)\b"#, in: file) {
-            problem(file, match.range.lowerBound, "writes the Keychain outside \(Self.keychainFile)")
+            let function = Self.matches(#"\bfunc\s+(\w+)"#, in: file).last { $0.range.lowerBound < match.range.lowerBound }
+            if file.name == Self.keychainFile, function?.groups[0] == "saveSecret" { continue }
+            problem(file, match.range.lowerBound, "writes the Keychain past `saveSecret`")
         }
     }
 
     private func scanFiles(_ file: Source) {
         for (offset, arguments) in calls("appendingPathComponent", in: file) {
             let directory = receiver(before: offset, in: file)
+            if directory.hasSuffix(".deletingLastPathComponent()") {
+                if let suffix = Self.wholeMatch(Self.nameAndSuffix, arguments[0]) {
+                    insert(names("\"\(suffix[0]!)\"", in: file, at: offset), kind: .derivedFile)
+                } else {
+                    insert(names(arguments[0], in: file, at: offset), kind: .file)
+                }
+                continue
+            }
+            // A mint's API, such as `v1/info`.
+            if arguments[0].hasPrefix("\"v1/") { continue }
             switch place(of: directory, in: file, before: offset) {
             case .standardDirectory:
                 insert(names(arguments[0], in: file, at: offset), kind: .file)
             case .insideAnother:
                 continue
-            case nil where file.text.range(of: Self.standardDirectory, options: .regularExpression) != nil:
-                problem(file, offset, "cannot place the file in `\(directory)`")
             case nil:
-                continue
+                problem(file, offset, "cannot place the file in `\(directory)`")
+            }
+        }
+        for (offset, arguments) in calls("URL", in: file) {
+            guard let path = argument("fileURLWithPath", in: arguments) else { continue }
+            if let suffix = Self.wholeMatch(#"[\w.$]+\.path\s*\+\s*([\s\S]+)"#, path) {
+                insert(names(suffix[0]!, in: file, at: offset), kind: .derivedFile)
+            } else {
+                problem(file, offset, "cannot place the file `\(path)`")
             }
         }
     }
@@ -96,7 +113,7 @@ final class PersistentStoreScanner {
 
     private func place(of directory: String, in file: Source, before offset: Int, depth: Int = 0) -> Place? {
         guard depth < Self.maxDepth else { return nil }
-        if directory.contains("appendingPathComponent(") || directory.contains("deletingLastPathComponent()") { return .insideAnother }
+        if directory.contains("appendingPathComponent(") { return .insideAnother }
         if directory.range(of: Self.standardDirectory, options: .regularExpression) != nil { return .standardDirectory }
         if let call = Self.wholeMatch(#"(\w+)\([\s\S]*\)"#, directory), let body = functionBody(call[0]!, in: file) {
             return place(of: body, in: file, before: offset, depth: depth + 1)
@@ -144,11 +161,27 @@ final class PersistentStoreScanner {
                 Self.firstMatch(#"\bfunc\s+\#(function)\("#, in: source).map { ($0, self.body(of: $0, in: source)) }
             }.flatMap { resolve($0.1, in: $0.0, at: $0.0.units.count, depth: depth + 1) }
         }
+        if let list = Self.wholeMatch(#"\[([^\[\]]*)\]"#, expression) {
+            var found: Set<Name> = []
+            for element in Self.arguments(in: Array(list[0]!.utf16), from: 0) {
+                guard let names = resolve(element, in: file, at: offset, depth: depth + 1) else { return nil }
+                found.formUnion(names)
+            }
+            return found
+        }
+        if expression == "$0" {
+            return Self.matches(#"(\[[^\[\]]*\])\.\w+\s*\{"#, in: file).last {
+                $0.range.upperBound <= offset && Self.closing(file.units, from: $0.range.upperBound) >= offset
+            }.flatMap { resolve($0.groups[0]!, in: file, at: offset, depth: depth + 1) }
+        }
         guard Self.wholeMatch(#"\w+"#, expression) != nil else { return nil }
 
         let parameter = parameter(expression, in: file, before: offset)
         let local = declaration(expression, in: file, before: offset)
         if let local, parameter.map({ $0.offset < local.offset && local.offset < offset }) ?? true {
+            if local.isLoop, let list = Self.firstGroups(#"^(\[[^\[\]]*\])"#, local.value)?[0] {
+                return resolve(list, in: file, at: local.offset, depth: depth + 1)
+            }
             // The journal puts back names that were found where they are written.
             if local.isLoop { return file.name == Self.replayFile ? [] : nil }
             return resolve(local.value, in: file, at: local.offset, depth: depth + 1)
@@ -251,20 +284,20 @@ final class PersistentStoreScanner {
 
     /// The nearest value given to `name` above, or else the first one in the file.
     private func declaration(_ name: String, in file: Source, before offset: Int) -> Declaration? {
-        let pattern = #"(?:(\bfor\s+[^{}\n]*?)\b\#(name)\b[^{}\n]*?\bin\b)|(?<![\w.])\#(name)\b(?::\s*[\w.\[\]?]+)?\s*=(?!=)\s*"#
+        let pattern = #"(?:(\bfor\s+[^{}\n]*?)\b\#(name)\b[^{}\n]*?\bin\b\s*)|(?<![\w.])\#(name)\b(?::\s*[\w.\[\]?]+)?\s*=(?!=)\s*"#
         let all = Self.matches(pattern, in: file)
         guard let match = all.last(where: { $0.range.lowerBound < offset }) ?? all.first else { return nil }
         let isLoop = match.groups[0] != nil
         return Declaration(
             offset: match.range.lowerBound,
-            value: isLoop ? "" : Self.expression(in: file, from: match.range.upperBound),
+            value: Self.expression(in: file, from: match.range.upperBound),
             isLoop: isLoop
         )
     }
 
     private func value(of name: String, in file: Source, before offset: Int) -> String {
         guard Self.wholeMatch(#"\w+"#, name) != nil else { return name }
-        return declaration(name, in: file, before: offset)?.value ?? ""
+        return declaration(name, in: file, before: offset).flatMap { $0.isLoop ? nil : $0.value } ?? ""
     }
 
     /// Finds `name` declared directly in type `owner`, not in a type nested in it.
@@ -355,6 +388,8 @@ final class PersistentStoreScanner {
     private static let keychainFile = "KeychainService.swift"
     /// Copies the journal's values back; the names come from their own write sites.
     private static let replayFile = "WalletManager+Lifecycle.swift"
+    /// `"\(url.lastPathComponent).suffix"`.
+    private static let nameAndSuffix = #""\\\([^()"]*\)((?:[^"\\]|\\\([^"]*\))+)""#
     private static let standardDirectory = #"\.(?:cachesDirectory|applicationSupportDirectory|documentDirectory|libraryDirectory|sharedPublicDirectory)\b"#
     private static let unknownAPI = [
         #"\bUserDefaults\(suiteName"#, #"\bcontainerURL\("#, #"@SceneStorage\b"#, #"\bModelContainer\b"#,
@@ -362,7 +397,9 @@ final class PersistentStoreScanner {
         #"\bNSHomeDirectory\b"#, #"\bNSSearchPathForDirectoriesInDomains\b"#,
         #"\bURL\.(?:documents|caches|applicationSupport|library|home|temporary)Directory\b"#,
         #"\.appending\((?:path|component)"#, #"\bURLCache\("#, #"\bNSKeyedArchiver\b"#,
-        #"\.createFile\("#, #"\bFileHandle\(forWriting"#, #"\bkSecAttrAccessGroup\b"#,
+        #"\bset(?:Persistent|Volatile)Domain\("#, #"\bsetValuesForKeys\("#, #"\bURL\(filePath:"#,
+        #"\.set(?:Value|String|Array|Dictionary|Data|Double|Bool|LongLong)\([^\n]*\bforKey:"#,
+        #"\.write\(toFile:"#, #"\.createFile\("#, #"\bFileHandle\(forWriting"#, #"\bkSecAttrAccessGroup\b"#,
     ].joined(separator: "|")
 
     private static let newline = unit("\n")

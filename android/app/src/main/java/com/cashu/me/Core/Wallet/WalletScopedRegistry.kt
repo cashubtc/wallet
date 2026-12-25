@@ -11,7 +11,12 @@ internal data class PersistentStore(
     /** Whether [name] is the start of a name that is completed at run time. */
     val isPrefix: Boolean = false,
 ) {
-    enum class Kind { Key, PreferenceFile, File, KeystoreKey }
+    enum class Kind {
+        Key, PreferenceFile, File, KeystoreKey,
+
+        /** A file named after another one; the name is what is appended to it. */
+        DerivedFile,
+    }
 
     fun covers(other: PersistentStore): Boolean =
         kind == other.kind && preferenceFile == other.preferenceFile &&
@@ -28,6 +33,8 @@ internal data class PersistentStore(
         fun secretPrefix(prefix: String) = keyPrefix(SECURE_FILE, prefix)
         fun preferenceFile(name: String) = PersistentStore(Kind.PreferenceFile, name)
         fun file(name: String) = PersistentStore(Kind.File, name)
+        fun derivedFile(suffix: String) = PersistentStore(Kind.DerivedFile, suffix)
+        fun derivedFilePrefix(suffix: String) = PersistentStore(Kind.DerivedFile, suffix, isPrefix = true)
         fun keystoreKey(alias: String) = PersistentStore(Kind.KeystoreKey, alias)
     }
 }

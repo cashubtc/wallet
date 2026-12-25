@@ -79,6 +79,8 @@ final class WalletScopedStoresTests: XCTestCase {
             .secretPrefix("settings.p2pk."),
             .cloudKey("cashu.icloud.mintURLs"),
             .file("cashu-swift"),
+            .derivedFile(".replacement-backup-v1"),
+            .derivedFile("-wal"),
             .file("cashu_wallet.db"),
             .file("MintLogos"),
         ]
@@ -100,6 +102,23 @@ final class WalletScopedStoresTests: XCTestCase {
                 }
                 """,
                 .file("new.json")
+            ),
+            (#"func save(url: URL) { let new = url.deletingLastPathComponent().appendingPathComponent("new.json") }"#, .file("new.json")),
+            (
+                #"func save(url: URL) { let new = url.deletingLastPathComponent().appendingPathComponent("\(url.lastPathComponent).new.\(UUID())") }"#,
+                .derivedFilePrefix(".new.")
+            ),
+            (#"func save(url: URL) { let new = URL(fileURLWithPath: url.path + ".new") }"#, .derivedFile(".new")),
+            (#"func save(url: URL) { let new = [".new"].map { URL(fileURLWithPath: url.path + $0) } }"#, .derivedFile(".new")),
+            (
+                """
+                func save(url: URL) {
+                    for suffix in [".new"] {
+                        let new = URL(fileURLWithPath: url.path + suffix)
+                    }
+                }
+                """,
+                .derivedFile(".new")
             ),
         ]
         for snippet in snippets {
@@ -149,9 +168,14 @@ final class WalletScopedStoresTests: XCTestCase {
             #"let new = UserDefaults(suiteName: "new")"#,
             #"let new = URL.documentsDirectory.appendingPathComponent("new.json")"#,
             "func save(query: CFDictionary) { SecItemAdd(query, nil) }",
+            #"func save() { UserDefaults.standard.setValue(1, forKey: "new") }"#,
+            #"func save() { Files.shared.directory.appendingPathComponent("new.json") }"#,
+            "func save(path: String) { let new = URL(fileURLWithPath: path) }",
             "let new = FileManager.default.temporaryDirectory",
         ] {
             XCTAssertFalse(PersistentStoreScanner(sources: ["New.swift": "struct New { \(code) }"]).problems.isEmpty, code)
         }
+        let keychain = ["KeychainService.swift": "class KeychainService { func saveOther(query: CFDictionary) { SecItemAdd(query, nil) } }"]
+        XCTAssertFalse(PersistentStoreScanner(sources: keychain).problems.isEmpty)
     }
 }

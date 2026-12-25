@@ -64,6 +64,8 @@ class WalletScopedStoresTest {
             PersistentStore.secret("wallet_mnemonic"),
             PersistentStore.secretPrefix("settings.p2pk."),
             PersistentStore.file("cashu-kotlin"),
+            PersistentStore.derivedFile(".replacement-backup-v1"),
+            PersistentStore.derivedFile("-wal"),
             PersistentStore.keystoreKey("cashu_wallet_secure_storage"),
             PersistentStore.preferenceFile("contactless_spend_policy"),
         )
@@ -76,6 +78,10 @@ class WalletScopedStoresTest {
             "context.getSharedPreferences(\"new_prefs\", 0)" to PersistentStore.preferenceFile("new_prefs"),
             "DataStorePreferenceStore(context, \"new_store\")" to PersistentStore.preferenceFile("new_store"),
             "File(context.filesDir, \"new.json\")" to PersistentStore.file("new.json"),
+            "File(database.path + \".new\")" to PersistentStore.derivedFile(".new"),
+            "listOf(\".new\").map { File(database.absolutePath + it) }" to PersistentStore.derivedFile(".new"),
+            "File(database.parentFile, \"${'$'}{database.name}.new.${'$'}{id()}\")" to PersistentStore.derivedFilePrefix(".new."),
+            "File(database.parentFile, \"new.json\")" to PersistentStore.file("new.json"),
             "KeyGenParameterSpec.Builder(\"new_alias\", 0)" to PersistentStore.keystoreKey("new_alias"),
         )
         snippets.forEach { (code, store) ->
@@ -96,6 +102,7 @@ class WalletScopedStoresTest {
                         fun direct() = store.putString(StorageKeys.direct, "")
                         fun local(id: String) { val key = StorageKeys.perId(id); store.putLong(key, 1) }
                         fun helped() = save(StorageKeys.helped, "")
+                        fun edited() = store.edit { putString(StorageKeys.edited, "") }
                         private fun save(key: String, value: String) = store.putString(key, value)
                     }
                 """,
@@ -103,6 +110,7 @@ class WalletScopedStoresTest {
                     object StorageKeys {
                         const val direct = "settings.direct"
                         const val helped = "settings.helped"
+                        const val edited = "settings.edited"
                         fun perId(id: String) = "${'$'}direct.${'$'}{id.lowercase()}"
                     }
                 """,
@@ -120,6 +128,7 @@ class WalletScopedStoresTest {
             setOf(
                 PersistentStore.key("settings_store", "settings.direct"),
                 PersistentStore.key("settings_store", "settings.helped"),
+                PersistentStore.key("settings_store", "settings.edited"),
                 PersistentStore.keyPrefix("settings_store", "settings.direct."),
                 PersistentStore.secret("new_secret"),
             ),
@@ -134,7 +143,12 @@ class WalletScopedStoresTest {
             "class New(context: Context) { val new = File(context.cacheDir, \"new.json\") }",
             "class New(context: Context) { val new = context.filesDir.resolve(\"new.json\") }",
             "class New(context: Context) { val new = Room.databaseBuilder(context) }",
+            "class New(context: Context) { val new = File(context.getFileStreamPath(\"new.json\"), \"new\") }",
+            "class New(directory: File) { val new = File(directory, \"new.json\") }",
+            "class New(path: String) { val new = File(path) }",
             "class New(prefs: SharedPreferences) { init { prefs.edit().putString(\"new\", \"\").apply() } }",
+            "class New(prefs: SharedPreferences) { init { prefs.edit { putString(\"new\", \"\") } } }",
+            "class New(store: DataStorePreferenceStore) { init { store.putString(\"new\", \"\") } }",
         ).forEach { code ->
             assertTrue(code, PersistentStoreScanner(mapOf("New.kt" to code)).problems.isNotEmpty())
         }

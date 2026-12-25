@@ -39,7 +39,10 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
             calls("DataStorePreferenceStore", file).map { (offset, args) -> offset to args[1] }
         val writes = PREFERENCE_WRITE.findAll(file.text).toList()
         if (opened.isEmpty()) {
-            Regex("""\.edit\(\)""").find(file.text)?.let { problem(file, it.range.first, "writes preferences it did not open") }
+            val received = if (PREFERENCE_TYPE.containsMatchIn(file.text)) writes.firstOrNull() else null
+            (PREFERENCE_EDIT.find(file.text) ?: received)?.let {
+                problem(file, it.range.first, "writes preferences it did not open")
+            }
             return
         }
         val preferenceFiles = opened.flatMap { (offset, name) -> names(name, file, offset) }
@@ -52,12 +55,16 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
 
     private fun scanFiles(file: Source) {
         calls("File", file).forEach { (offset, args) ->
-            if (args.size < 2) return@forEach
-            val isNextToAnother = args[0].endsWith("parentFile")
-            // "${file.name}.tmp" belongs with the file it is named after.
-            if (isNextToAnother && args[1].startsWith("\"\$")) return@forEach
-            if (isNextToAnother || args[0].endsWith("filesDir")) {
-                names(args[1], file, offset).forEach { stores += PersistentStore.file(it.text).copy(isPrefix = it.isPrefix) }
+            val derived = if (args.size == 1) PATH_AND_SUFFIX.matchEntire(args[0])?.groupValues?.get(1)
+            else args[1].takeIf { args[0].endsWith("parentFile") }?.let(NAME_AND_SUFFIX::matchEntire)?.let { "\"${it.groupValues[1]}" }
+            when {
+                derived != null -> names(derived, file, offset).forEach {
+                    stores += PersistentStore.derivedFile(it.text).copy(isPrefix = it.isPrefix)
+                }
+                args.size == 2 && (args[0].endsWith("parentFile") || args[0].endsWith("filesDir")) ->
+                    names(args[1], file, offset).forEach { stores += PersistentStore.file(it.text).copy(isPrefix = it.isPrefix) }
+                args.size == 2 && (isInsideAnother(args[0], file, offset) || args[1].matches(COPIED_NAME)) -> Unit
+                else -> problem(file, offset, "cannot place the file `$args`")
             }
         }
         Regex("""\bfilesDir\b""").findAll(file.text).forEach { match ->
@@ -66,6 +73,12 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
                 problem(file, match.range.first, "unknown use of filesDir")
             }
         }
+    }
+
+    private fun isInsideAnother(directory: String, file: Source, offset: Int, depth: Int = 0): Boolean {
+        val value = value(directory, file, offset)?.second ?: return false
+        return value.startsWith("File(") ||
+            depth < MAX_DEPTH && isInsideAnother(value.takeWhile { it.isLetterOrDigit() }, file, offset, depth + 1)
     }
 
     private fun names(expression: String, file: Source, offset: Int): Set<Name> {
@@ -91,6 +104,9 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
                 value(name, source, source.text.length)?.let { (at, text) -> next(text, source, at) }
             }
         }
+        LIST.matchEntire(expression)?.let { list ->
+            return arguments(list.groupValues[1], 0).flatMapTo(mutableSetOf()) { next(it, file, offset) ?: return null }
+        }
         CALL.matchEntire(expression)?.let { match ->
             val (owner, name) = match.destructured
             return (if (owner.isEmpty()) listOf(file) else declaring(owner)).firstNotNullOfOrNull { source ->
@@ -98,6 +114,7 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
             }
         }
         if (!expression.matches(Regex("""\w+"""))) return null
+        iterated(expression, file, offset)?.let { return next(it, file, offset) }
 
         val parameter = parameter(expression, file, offset)
         val value = value(expression, file, offset)
@@ -119,6 +136,12 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
             rest = rest.substring(template.range.last + 1)
         }
     }
+
+    /** What the lambda around [offset] runs over, when [name] is its parameter. */
+    private fun iterated(name: String, file: Source, offset: Int): String? =
+        LAMBDA.findAll(file.text.substring(0, offset)).lastOrNull {
+            it.groupValues[2].ifEmpty { "it" } == name && closing(file.text, it.range.last + 1) >= offset
+        }?.groupValues?.get(1)
 
     /** Where a parameter gets its value: its default, and every caller. */
     private inner class Parameter(
@@ -171,7 +194,7 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
 
     /** The nearest `val name = …` above, or else the first one in the file. */
     private fun value(name: String, file: Source, before: Int): Pair<Int, String>? {
-        val all = Regex("""\bva[lr]\s+$name\b(?::\s*[\w.<>?]+)?\s*=\s*""").findAll(file.text).toList()
+        val all = Regex("""\bva[lr]\s+$name\b(?::\s*[\w.<>?]+)?\s*(?:get\(\)\s*)?=\s*""").findAll(file.text).toList()
         val match = all.lastOrNull { it.range.first < before } ?: all.firstOrNull() ?: return null
         return match.range.first to expressionAt(file.text, match.range.last + 1)
     }
@@ -202,15 +225,26 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
         /** Move whole snapshots or wrap DataStore; their callers name the store. */
         val STORAGE_HELPERS = setOf("DataStorePreferenceStore.kt", "PreferenceSnapshot.kt")
 
-        val PREFERENCE_WRITE = Regex("""\.put(?:String|Boolean|Int|Long|Float|StringSet)\(""")
+        val PREFERENCE_WRITE = Regex("""\bput(?:String|Boolean|Int|Long|Float|StringSet)\(""")
+        val PREFERENCE_EDIT = Regex("""\.edit\b\s*[({]""")
+        val PREFERENCE_TYPE = Regex("""\b(?:SharedPreferences|DataStorePreferenceStore)\b""")
         val UNKNOWN_API = Regex(
-            """\b(?:cacheDir|codeCacheDir|externalCacheDir|noBackupFilesDir|dataDir|obbDir|getDir|getExternalFilesDir|""" +
+            """\b(?:cacheDir|codeCacheDir|externalCacheDirs?|noBackupFilesDir|dataDir|obbDirs?|getDir|getExternalFilesDirs?|""" +
+                """externalMediaDirs|getFileStreamPath|getExternalStorage\w*|kotlin\.io\.path|java\.nio\.file|""" +
                 """openFileOutput|createTempFile|getDatabasePath|openOrCreateDatabase|SQLiteOpenHelper|Room|""" +
                 """preferencesDataStore|dataStoreFile|preferencesDataStoreFile|\w*DataStoreFactory|""" +
                 """EncryptedSharedPreferences|EncryptedFile|getDefaultSharedPreferences|getPreferences|""" +
                 """MediaStore|AccountManager|BlockStore|CredentialManager)\b""",
         )
 
+        val PATH_AND_SUFFIX = Regex("""[\w.]+\.(?:absolutePath|path)\s*\+\s*([\s\S]+)""")
+        val NAME_AND_SUFFIX = Regex(""""\$(?:\w+|\{\w+\.name\})([\s\S]+)""")
+
+        /** Copying a directory keeps the names in it. */
+        val COPIED_NAME = Regex("""it\.name""")
+
+        val LIST = Regex("""listOf\(([\s\S]*)\)""")
+        val LAMBDA = Regex("""([\w.]+|listOf\([^()]*\))\.\w+\s*\{(?:\s*(\w+)\s*->)?""")
         val LITERAL = Regex(""""((?:[^"\\]|\\.)*)"""")
         val TEMPLATE = Regex("""\$(\w+)|\$\{([^{}]*)\}""")
         val CONSTANT = Regex("""([A-Z]\w*)\.(\w+)""")

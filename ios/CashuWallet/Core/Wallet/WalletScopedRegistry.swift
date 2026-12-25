@@ -2,7 +2,11 @@ import Foundation
 
 /// One place the app keeps data between launches.
 struct PersistentStore: Hashable {
-    enum Kind { case defaultsKey, secret, cloudKey, file }
+    enum Kind {
+        case defaultsKey, secret, cloudKey, file
+        /// A file named after another one; the name is what is appended to it.
+        case derivedFile
+    }
 
     let kind: Kind
     let name: String
@@ -20,6 +24,8 @@ struct PersistentStore: Hashable {
     static func cloudKey(_ name: String) -> Self { Self(kind: .cloudKey, name: name) }
     static func file(_ name: String) -> Self { Self(kind: .file, name: name) }
     static func filePrefix(_ prefix: String) -> Self { Self(kind: .file, name: prefix, isPrefix: true) }
+    static func derivedFile(_ suffix: String) -> Self { Self(kind: .derivedFile, name: suffix) }
+    static func derivedFilePrefix(_ suffix: String) -> Self { Self(kind: .derivedFile, name: suffix, isPrefix: true) }
 }
 
 /// Something that belongs to one wallet, and its part in deleting or replacing

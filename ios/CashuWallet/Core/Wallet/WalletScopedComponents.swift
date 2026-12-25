@@ -71,6 +71,7 @@ let deviceScopedStores: [DeviceScopedStore] = [
     ]),
     deviceScoped("the replacement journal itself", [
         .secret(DurableWalletReplacement.key),
+        .derivedFile(".replacement-backup-v1"),
     ]),
     deviceScoped("removed by the check that creates it", [
         .filePrefix("cashu-swift.restore."),
@@ -111,7 +112,12 @@ private struct WalletDatabaseComponent: WalletScopedComponent {
     let fileNames: [String]
     let remove: () throws -> Void
 
-    var stores: [PersistentStore] { fileNames.map(PersistentStore.file) }
+    /// The last two stay next to the database, in the directory that is deleted.
+    var stores: [PersistentStore] {
+        fileNames.map(PersistentStore.file)
+            + ["-wal", "-shm", "-journal"].map(PersistentStore.derivedFile)
+            + [".corrupt.", ".move-displaced."].map(PersistentStore.derivedFilePrefix)
+    }
 
     func delete(holding lease: borrowing WalletLease) throws { try remove() }
 }

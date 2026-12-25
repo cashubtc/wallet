@@ -78,6 +78,7 @@ internal val deviceScopedStores: List<DeviceScopedStore> = listOf(
         "device-scoped",
         PersistentStore.preferenceFile("cashu_bitchat_prefs"),
         PersistentStore.file("bitchat_remembered_peers.json"),
+        PersistentStore.derivedFile(".tmp"),
         PersistentStore.preferenceFile("sensitive_clipboard"),
     ),
     deviceScoped(
@@ -87,6 +88,12 @@ internal val deviceScopedStores: List<DeviceScopedStore> = listOf(
     deviceScoped(
         "the replacement journal itself",
         PersistentStore.secret(DurableWalletReplacement.KEY),
+        PersistentStore.derivedFile(".replacement-backup-v1"),
+    ),
+    deviceScoped(
+        "removed by the step that creates it",
+        PersistentStore.derivedFilePrefix(".replacing."),
+        PersistentStore.derivedFilePrefix(".rollback."),
     ),
 ).flatten()
 
@@ -143,7 +150,10 @@ private class SeedComponent(private val secureStorage: SecureStorage) : WalletSc
 private class WalletDatabaseComponent(
     private val databasePathManager: WalletDatabasePathManager,
 ) : WalletScopedComponent {
-    override val stores = databasePathManager.replacementBoundaryFiles().map { PersistentStore.file(it.name) }
+    // The last two stay next to the database, in the directory that is deleted.
+    override val stores = databasePathManager.replacementBoundaryFiles().map { PersistentStore.file(it.name) } +
+        listOf("-wal", "-shm", "-journal").map(PersistentStore::derivedFile) +
+        listOf(".corrupt.", ".move-displaced.").map(PersistentStore::derivedFilePrefix)
 
     override suspend fun delete() = databasePathManager.removeWalletDatabaseFiles()
 }

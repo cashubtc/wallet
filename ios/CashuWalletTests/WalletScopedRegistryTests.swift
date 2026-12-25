@@ -26,17 +26,24 @@ final class WalletScopedRegistryTests: XCTestCase {
         guard try keychain.loadMnemonic() == nil else {
             throw XCTSkip("This integration test requires an empty test wallet container.")
         }
-        walletScoped = manager.walletScopedRegistry.components.flatMap(\.stores)
+        walletScoped = manager.walletScopedRegistry.components.flatMap(\.stores).filter { $0.kind != .derivedFile }
         stores = Stores(keychain: keychain)
         stores.remember(deviceScoped)
         try await manager.initializeRestoredWallet(mnemonic: phrase)
-        let completed = await manager.completeRestore()
-        XCTAssertTrue(completed)
+        // `completeRestore()` would start the payment services too.
+        try replacement.finishRestore()
+        try replacement.recover { _ in XCTFail("The restored wallet is committed") }
+    }
+
+    private var replacement: DurableWalletReplacement {
+        DurableWalletReplacement(
+            storage: keychain,
+            urls: walletScoped.filter { $0.kind == .file && $0 != mintLogos }.map(Stores.url)
+        )
     }
 
     override func tearDown() async throws {
         guard let stores else { return }
-        _ = await manager.completeRestore()
         try await manager.deleteWallet()
         for store in walletScoped { stores.write(nil, to: store) }
         stores.putBackRemembered()
@@ -65,6 +72,7 @@ final class WalletScopedRegistryTests: XCTestCase {
         NWCManager.shared.reloadWalletScopedData()
         XCTAssertEqual(SettingsManager.shared.p2pkKeys, [Stores.key])
         XCTAssertEqual(Set(stores.values(walletScoped).keys), Set(walletScoped))
+        XCTAssertEqual(Set(stores.values(deviceScoped).keys), Set(deviceScoped.filter(Stores.isReadable)))
     }
 
     func testDeletingClearsEveryWalletScopedStoreAndNoOther() async throws {
@@ -98,10 +106,10 @@ final class WalletScopedRegistryTests: XCTestCase {
         let recorded = walletScoped.filter { $0 != .defaultsPrefix(StorageKeys.nwcDataPrefix) } + deviceScoped
         let before = stores.values(recorded)
 
+        // Closes the database that the journal moves.
+        manager = WalletManager()
         let registry = manager.walletScopedRegistry
-        let urls = walletScoped.filter { $0.kind == .file && $0 != mintLogos }.map(Stores.url)
-        try DurableWalletReplacement(storage: keychain, urls: urls)
-            .begin(state: try journalState(secrets: registry.secretsToJournal))
+        try replacement.begin(state: try journalState(secrets: registry.secretsToJournal))
         try await WalletOperationCoordinator().perform(kind: .recovery, priority: .recovery) { lease in
             registry.clearBeforeInstall(restoring: true, holding: lease)
             registry.clearAfterInstall(holding: lease)
@@ -119,6 +127,37 @@ final class WalletScopedRegistryTests: XCTestCase {
         XCTAssertEqual(NPCService.shared.selectedMintUrl, Stores.mint.url)
         XCTAssertEqual(NWCManager.shared.selectedMintUrl, Stores.mint.url)
         XCTAssertEqual(NWCManager.shared.connectionUri, "before")
+    }
+
+    func testADatabaseThatCannotBeRemovedStopsTheDeletionAfterTheSeed() async throws {
+        struct Failure: Error {}
+        try fill()
+        var before = stores.values(walletScoped + deviceScoped)
+        let keychain = keychain
+        var seedWhenRemoving: String?
+        let registry = walletScopedRegistry(
+            keychainService: keychain,
+            databaseFileNames: [],
+            removeDatabaseFiles: {
+                seedWhenRemoving = try keychain.loadMnemonic()
+                throw Failure()
+            },
+            walletStore: manager.walletStore,
+            setRestoreIncomplete: { _ in XCTFail("Only replacing sets this") },
+            resumeCashuRequestListener: {}
+        )
+
+        do {
+            try await WalletOperationCoordinator().perform(kind: .recovery, priority: .recovery) { lease in
+                seedWhenRemoving = "not removed yet"
+                try registry.delete(holding: lease)
+            }
+            XCTFail("The failure must reach the caller")
+        } catch is Failure {}
+
+        XCTAssertNil(seedWhenRemoving)
+        for store in [seed, .secret(StorageKeys.Secure.nostrPrivateKey), onboardingMarker] { before[store] = nil }
+        XCTAssertEqual(stores.values(walletScoped + deviceScoped), before)
     }
 
     func testEveryStepRunsInOrderAndStopsAtTheFirstFailure() async throws {
@@ -217,10 +256,15 @@ private final class Stores {
         return FileManager.default.urls(for: directory, in: .userDomainMask)[0].appendingPathComponent(concreteName(store))
     }
 
-    /// Nothing here can read iCloud. The journal is on disk only during a replacement.
-    private static func isReadable(_ store: PersistentStore) -> Bool {
-        store.kind != .cloudKey && store != .secret(DurableWalletReplacement.key) && store != .file("cdk.log")
+    /// A simulator has no iCloud. The journal exists only during a replacement,
+    /// and some files are named only at run time.
+    static func isReadable(_ store: PersistentStore) -> Bool {
+        store.kind != .cloudKey && store.kind != .derivedFile
+            && store != .secret(DurableWalletReplacement.key) && store != .file("cdk.log")
     }
+
+    /// Kept as a synchronizable item, which the other reads do not see.
+    private static let iCloudSeed = PersistentStore.secret("wallet_mnemonic_icloud")
 
     func values(_ stores: [PersistentStore]) -> [PersistentStore: String] {
         var values: [PersistentStore: String] = [:]
@@ -240,8 +284,9 @@ private final class Stores {
         let name = Self.concreteName(store)
         switch store.kind {
         case .defaultsKey: return UserDefaults.standard.object(forKey: name)
+        case .secret where store == Self.iCloudSeed: return try? keychain.loadSynchronizableMnemonic()
         case .secret: return try? keychain.loadSecret(forKey: name)
-        case .cloudKey: return nil
+        case .cloudKey, .derivedFile: return nil
         case .file:
             let path = Self.url(store).path
             // An emptied directory holds nothing.
@@ -257,9 +302,11 @@ private final class Stores {
         let name = Self.concreteName(store)
         switch store.kind {
         case .defaultsKey: UserDefaults.standard.set(value, forKey: name)
+        case .secret where store == Self.iCloudSeed:
+            if let value { try? keychain.saveSynchronizableMnemonic("\(value)") } else { try? keychain.deleteSynchronizableMnemonic() }
         case .secret:
             if let value { try? keychain.saveSecret("\(value)", forKey: name) } else { try? keychain.deleteSecret(forKey: name) }
-        case .cloudKey: break
+        case .cloudKey, .derivedFile: break
         case .file:
             var url = Self.url(store)
             guard let value else {

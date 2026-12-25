@@ -74,7 +74,7 @@ internal class WalletScopedFixture(private val directory: File) {
                     PreferenceSnapshot(setOf(store.concreteName), mapOf(store.concreteName to value)),
                 )
             }
-            PersistentStore.Kind.KeystoreKey -> Unit
+            PersistentStore.Kind.DerivedFile, PersistentStore.Kind.KeystoreKey -> Unit
         }
     }
 
@@ -86,7 +86,7 @@ internal class WalletScopedFixture(private val directory: File) {
             in dataStores -> dataStores.getValue(file!!).all()[store.concreteName]
             else -> preferences(file!!).all[store.concreteName]
         }
-        PersistentStore.Kind.KeystoreKey -> null
+        PersistentStore.Kind.DerivedFile, PersistentStore.Kind.KeystoreKey -> null
     }
 
     private fun preferences(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)

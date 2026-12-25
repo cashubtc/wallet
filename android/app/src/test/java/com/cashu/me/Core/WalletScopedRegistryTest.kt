@@ -25,6 +25,7 @@ class WalletScopedRegistryTest {
     fun setUp() {
         walletScoped = WalletScopedFixture(temporaryFolder.newFolder())
             .registry.components.flatMap(WalletScopedComponent::stores)
+            .filter { it.kind != PersistentStore.Kind.DerivedFile }
         fixture = WalletScopedFixture(temporaryFolder.newFolder())
         fixture.fill(walletScoped + deviceScoped)
     }
