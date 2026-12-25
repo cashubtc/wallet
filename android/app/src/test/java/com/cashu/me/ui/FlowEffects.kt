@@ -41,9 +41,8 @@ internal class FlowEffects(private val test: TestScope, private val scope: Corou
     /** Composes until nothing changes, running everything that is ready to run. */
     fun settle() {
         do {
-            val composed = effects.count { it.compose() } > 0
             test.runCurrent()
-        } while (composed)
+        } while (effects.count { it.compose() } > 0)
     }
 }
 

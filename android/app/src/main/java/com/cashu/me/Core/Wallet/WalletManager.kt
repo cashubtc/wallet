@@ -11,6 +11,7 @@ import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintQuoteInfo
+import com.cashu.me.Models.MintQuoteRetryStatus
 import com.cashu.me.Models.MintTransferOutcome
 import com.cashu.me.Models.MintTransferPlan
 import com.cashu.me.Models.MintTransferStage
@@ -46,7 +47,7 @@ class WalletManager(
     pollQuotesInForeground: Boolean = true,
     private val externalServicesEnabled: Boolean = true,
     allowCleartextLocalTestMints: Boolean = false,
-) : NPCQuoteClaimHandler, MintTransferFlowWallet, SendEcashFlowWallet, SendFlowWallet {
+) : NPCQuoteClaimHandler, MintTransferFlowWallet, ReceiveRequestFlowWallet, SendEcashFlowWallet, SendFlowWallet {
     @Serializable
     internal data class WalletReplacementSnapshot(
         val mnemonic: String?,
@@ -237,7 +238,7 @@ class WalletManager(
 
     suspend fun refreshMintInfo(force: Boolean = false) = mintRegistry.refreshMintInfo(force)
 
-    fun refreshOnchainConfirmations(mintUrl: String) = mintRegistry.refreshOnchainConfirmations(mintUrl)
+    override fun refreshOnchainConfirmations(mintUrl: String) = mintRegistry.refreshOnchainConfirmations(mintUrl)
 
     suspend fun storedAccountUnits(mintUrl: String): List<String> = mintRegistry.storedAccountUnits(mintUrl)
 
@@ -249,13 +250,13 @@ class WalletManager(
 
     // MARK: - Mint quotes
 
-    suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, unit: String = "sat", description: String? = null, targetMintUrl: String? = null): MintQuoteInfo =
+    override suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, unit: String, description: String?, targetMintUrl: String?): MintQuoteInfo =
         mintQuotes.createMintQuote(amount, method, unit, description, targetMintUrl)
 
-    suspend fun existingAmountlessBolt12Offer(unit: String, description: String? = null, targetMintUrl: String? = null): MintQuoteInfo? =
+    override suspend fun existingAmountlessBolt12Offer(unit: String, description: String?, targetMintUrl: String?): MintQuoteInfo? =
         mintQuotes.existingAmountlessBolt12Offer(unit, description, targetMintUrl)
 
-    suspend fun existingOnchainMintQuote(targetMintUrl: String? = null): MintQuoteInfo? =
+    override suspend fun existingOnchainMintQuote(targetMintUrl: String?): MintQuoteInfo? =
         mintQuotes.existingOnchainMintQuote(targetMintUrl)
 
     suspend fun recoverDeposit(request: DepositRecoveryRequest): DepositRecoveryResult = mintQuotes.recoverDeposit(request)
@@ -267,10 +268,10 @@ class WalletManager(
     suspend fun mintTokens(quoteId: String, unit: String, confirmationOwner: ReceiveConfirmationOwner): Long =
         mintQuotes.mintTokens(quoteId, unit, confirmationOwner)
 
-    internal suspend fun refreshPendingMintQuote(
+    override suspend fun refreshPendingMintQuote(
         quoteId: String,
         confirmationOwner: ReceiveConfirmationOwner?,
-        force: Boolean = false,
+        force: Boolean,
     ): MintQuoteSyncResult = mintQuotes.refreshPendingMintQuote(quoteId, confirmationOwner, force)
 
     override fun watchMintQuote(
@@ -278,7 +279,7 @@ class WalletManager(
         confirmationOwner: ReceiveConfirmationOwner?,
     ): Flow<WatchedMintQuote> = mintQuotes.watchMintQuote(quoteId, confirmationOwner)
 
-    internal fun mintQuoteRetryStatus(quoteId: String) = mintQuotes.mintQuoteRetryStatus(quoteId)
+    override fun mintQuoteRetryStatus(quoteId: String): MintQuoteRetryStatus = mintQuotes.mintQuoteRetryStatus(quoteId)
 
     suspend fun syncPendingMintQuotesIfStale() = mintQuotes.syncPendingMintQuotesIfStale()
 
