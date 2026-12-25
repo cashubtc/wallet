@@ -15,6 +15,7 @@
 		60E000177DBCB05DF08580F0 /* RestoreStagedMintRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */; };
 		92F95725A5BC282D8A4EAE08 /* RestoreMintProgressRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E760221E594D899683572C /* RestoreMintProgressRow.swift */; };
 		B31C4D1CFAF7CACE05FD6444 /* RestoreFlowState.swift in Sources */ = {isa = PBXBuildFile; fileRef = D970446550B7B4DA6830462C /* RestoreFlowState.swift */; };
+		C12000000000000000000002 /* RestoreFlowModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000001 /* RestoreFlowModel.swift */; };
 		A50100000000000000000001 /* TransactionRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50100000000000000000002 /* TransactionRowView.swift */; };
 		C41000000000000000000001 /* CDKCashuRequestInboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41000000000000000000002; };
 		C42200000000000000000001 /* NostrKeysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C42200000000000000000002; };
@@ -110,6 +111,7 @@
 		AG00000000000002 /* AmountGlyphTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AG00000000000012 /* AmountGlyphTests.swift */; };
 		WE00000000000002 /* WalletErrorMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WE00000000000012 /* WalletErrorMessageTests.swift */; };
 		SE00000000000003 /* SeedPhraseEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SE00000000000013 /* SeedPhraseEntryTests.swift */; };
+		C12000000000000000000004 /* RestoreFlowModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000003 /* RestoreFlowModelTests.swift */; };
 		B1790D26812303E8F31BC782 /* AmountLockup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F131731BE27EACCD69C8AFA /* AmountLockup.swift */; };
 		BB00000000000001 /* MintService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000011 /* MintService.swift */; };
 		BB00000000000002 /* TransactionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000012 /* TransactionService.swift */; };
@@ -321,6 +323,7 @@
 		6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreStagedMintRow.swift; sourceTree = "<group>"; };
 		B7E760221E594D899683572C /* RestoreMintProgressRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreMintProgressRow.swift; sourceTree = "<group>"; };
 		D970446550B7B4DA6830462C /* RestoreFlowState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreFlowState.swift; sourceTree = "<group>"; };
+		C12000000000000000000001 /* RestoreFlowModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreFlowModel.swift; sourceTree = "<group>"; };
 		A50100000000000000000002 /* TransactionRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionRowView.swift; sourceTree = "<group>"; };
 		C41000000000000000000002 /* CDKCashuRequestInboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/CDKCashuRequestInboxTests.swift; sourceTree = "<group>"; };
 		C42200000000000000000002 /* NostrKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/NostrKeysTests.swift; sourceTree = "<group>"; };
@@ -416,6 +419,7 @@
 		AG00000000000012 /* AmountGlyphTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AmountGlyphTests.swift; path = CashuWalletTests/AmountGlyphTests.swift; sourceTree = "<group>"; };
 		WE00000000000012 /* WalletErrorMessageTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletErrorMessageTests.swift; path = CashuWalletTests/WalletErrorMessageTests.swift; sourceTree = "<group>"; };
 		SE00000000000013 /* SeedPhraseEntryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SeedPhraseEntryTests.swift; path = CashuWalletTests/SeedPhraseEntryTests.swift; sourceTree = "<group>"; };
+		C12000000000000000000003 /* RestoreFlowModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RestoreFlowModelTests.swift; path = CashuWalletTests/RestoreFlowModelTests.swift; sourceTree = "<group>"; };
 		BB00000000000011 /* MintService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintService.swift; sourceTree = "<group>"; };
 		BB00000000000012 /* TransactionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionService.swift; sourceTree = "<group>"; };
 		BB00000000000013 /* TokenService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenService.swift; sourceTree = "<group>"; };
@@ -690,6 +694,7 @@
 				AA9600000000000000000002 /* NPCServiceTests.swift */,
 				CD9100000000000000000004 /* MintDetailInfoLoaderTests.swift */,
 				SE00000000000013 /* SeedPhraseEntryTests.swift */,
+				C12000000000000000000003 /* RestoreFlowModelTests.swift */,
 				428000000000000000000002 /* NDEFTextRecordTests.swift */,
 				T1B0000000000010 /* WalletSurfaceCoordinatorTests.swift */,
 				T1B0000000000011 /* ScanRouterTests.swift */,
@@ -932,6 +937,7 @@
 				6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */,
 				B7E760221E594D899683572C /* RestoreMintProgressRow.swift */,
 				D970446550B7B4DA6830462C /* RestoreFlowState.swift */,
+				C12000000000000000000001 /* RestoreFlowModel.swift */,
 				A50100000000000000000002 /* TransactionRowView.swift */,
 				6A8EC9492F2580000058C21B /* TransactionIcon.swift */,
 				6A8EC9332F244BD80058C21B /* ScannerWrapperView.swift */,
@@ -1477,6 +1483,7 @@
 				AA9600000000000000000001 /* NPCServiceTests.swift in Sources */,
 				CD9100000000000000000003 /* MintDetailInfoLoaderTests.swift in Sources */,
 				SE00000000000003 /* SeedPhraseEntryTests.swift in Sources */,
+				C12000000000000000000004 /* RestoreFlowModelTests.swift in Sources */,
 				428000000000000000000001 /* NDEFTextRecordTests.swift in Sources */,
 				T2B0000000000010 /* WalletSurfaceCoordinatorTests.swift in Sources */,
 				T2B0000000000011 /* ScanRouterTests.swift in Sources */,
@@ -1593,6 +1600,7 @@
 				60E000177DBCB05DF08580F0 /* RestoreStagedMintRow.swift in Sources */,
 				92F95725A5BC282D8A4EAE08 /* RestoreMintProgressRow.swift in Sources */,
 				B31C4D1CFAF7CACE05FD6444 /* RestoreFlowState.swift in Sources */,
+				C12000000000000000000002 /* RestoreFlowModel.swift in Sources */,
 				A50100000000000000000001 /* TransactionRowView.swift in Sources */,
 				110000000000000A /* ReceiveLightningView.swift in Sources */,
 				110000000000000B /* SendView.swift in Sources */,
