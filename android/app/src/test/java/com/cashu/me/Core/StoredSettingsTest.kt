@@ -1,8 +1,14 @@
 package com.cashu.me.Core
 
 import android.content.Context
-import com.cashu.me.Core.PersistentStore.Kind
 import com.cashu.me.model.P2PKKeyInfo
+import com.cashu.me.wallet.DeviceScopedStore
+import com.cashu.me.wallet.PersistentStore
+import com.cashu.me.wallet.PersistentStore.Kind
+import com.cashu.me.wallet.TestContext
+import com.cashu.me.wallet.WalletScopedComponent
+import com.cashu.me.wallet.WalletScopedFixture
+import com.cashu.me.wallet.deviceScopedStores
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking

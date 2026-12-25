@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
-import com.cashu.me.Core.Wallet.walletMessage
+import com.cashu.me.cdk.MeltPaymentRecoveryException
+import com.cashu.me.wallet.walletMessage
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter

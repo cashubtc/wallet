@@ -2,9 +2,9 @@ package com.cashu.me.model
 
 import com.cashu.me.Core.MintTransferEligibility.Blocker
 import com.cashu.me.Core.Protocols.StorageKeys
-import com.cashu.me.Core.Wallet.isInsufficientBalance
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.model.MintTransferRecord.State
+import com.cashu.me.wallet.isInsufficientBalance
+import com.cashu.me.wallet.userFacingWalletMessage
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals

@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.Wallet.ReceiveFeeFailure
 import com.cashu.me.model.TokenInfo
 import com.cashu.me.model.TransactionKind
 import com.cashu.me.model.TransactionStatus
@@ -30,6 +29,7 @@ import com.cashu.me.ui.receive.ReceiveMintTrust
 import com.cashu.me.ui.receive.TokenParseOutcome
 import com.cashu.me.ui.receive.TokenReview
 import com.cashu.me.ui.setCashuContent
+import com.cashu.me.wallet.ReceiveFeeFailure
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule

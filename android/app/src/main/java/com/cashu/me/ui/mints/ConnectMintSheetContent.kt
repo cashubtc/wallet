@@ -42,8 +42,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.userFacingWalletMessage
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.shortenMintUrl
 import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.GhostButton

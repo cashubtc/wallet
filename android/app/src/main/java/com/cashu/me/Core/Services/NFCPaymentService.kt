@@ -3,7 +3,7 @@ package com.cashu.me.Core.Services
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.LightningRequestParser
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.selectMintForCashuPaymentRequest
 
 sealed interface NFCPaymentInput {

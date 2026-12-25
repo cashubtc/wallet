@@ -59,7 +59,7 @@ import com.cashu.me.ui.security.findFragmentActivity
 import com.cashu.me.Core.Services.NFCPaymentInput
 import com.cashu.me.Core.Services.NFCPaymentService
 import com.cashu.me.Core.Services.NFCReaderDelegate
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.ui.components.InlineNotice

@@ -1,6 +1,6 @@
 package com.cashu.me.ui.receive
 
-import com.cashu.me.Core.Wallet.ReceiveFeeFailure
+import com.cashu.me.wallet.ReceiveFeeFailure
 import com.cashu.me.model.TokenInfo
 import com.cashu.me.model.ReceiveTokenPreview
 import kotlinx.coroutines.CancellationException

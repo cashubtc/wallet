@@ -4,8 +4,8 @@ import com.cashu.me.model.MintUrlIdentity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import com.cashu.me.Core.CDK.CdkGatewayUnavailable
-import com.cashu.me.Core.CDK.ForeignNfcSettlement
+import com.cashu.me.cdk.CdkGatewayUnavailable
+import com.cashu.me.cdk.ForeignNfcSettlement
 import org.cashudevkit.Amount
 import org.cashudevkit.CurrencyUnit
 import org.cashudevkit.MeltConfirmOptions

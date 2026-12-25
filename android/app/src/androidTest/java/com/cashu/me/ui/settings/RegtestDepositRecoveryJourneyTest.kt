@@ -4,13 +4,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.graphics.writeToTestStorage
-import com.cashu.me.Core.DepositRecoveryRequest
-import com.cashu.me.Core.DepositRecoveryStatus
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.AppTestFixture
 import com.cashu.me.test.fixtures.FixtureMode
 import com.cashu.me.ui.testing.UiTestTags
+import com.cashu.me.wallet.DepositRecoveryRequest
+import com.cashu.me.wallet.DepositRecoveryStatus
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.runBlocking

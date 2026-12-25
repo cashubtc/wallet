@@ -69,8 +69,8 @@ import com.cashu.me.Core.MintDiscoveryManager
 import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.Wallet.WalletMessageSeverity
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletMessageSeverity
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.Core.presentation
 import com.cashu.me.model.MeltPaymentSummary

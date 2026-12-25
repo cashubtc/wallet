@@ -53,8 +53,8 @@ import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.Wallet.WalletMessage
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletMessage
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.AmountFlipDisplay

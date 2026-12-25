@@ -18,8 +18,8 @@ import com.cashu.me.Core.CashuRequestListener
 import com.cashu.me.Core.NPCService
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsState
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.WalletState
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.WalletState
 
 /** What the root of the app shows. */
 enum class AppStage { Loading, Onboarding, Wallet }

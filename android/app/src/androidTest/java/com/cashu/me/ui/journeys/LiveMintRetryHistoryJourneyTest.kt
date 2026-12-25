@@ -8,7 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
+import com.cashu.me.cdk.CdkWalletGatewayImpl
 import com.cashu.me.model.MintQuoteState
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.model.TransactionStatus

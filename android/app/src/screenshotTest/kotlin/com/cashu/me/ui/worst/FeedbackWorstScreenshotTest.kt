@@ -14,8 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
-import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
-import com.cashu.me.Core.Wallet.walletMessage
+import com.cashu.me.cdk.MeltPaymentRecoveryException
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.CashuRequestPayment
 import com.cashu.me.ui.components.CashuRequestRow
@@ -26,6 +25,7 @@ import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.wallet.walletMessage
 
 // Feedback a mint or the wallet hands back, with demo data beside the worst
 // realistic case: a mint's own error sentence (the wallet passes any sentence

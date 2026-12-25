@@ -1,5 +1,6 @@
 package com.cashu.me.Core
 
+import com.cashu.me.wallet.WalletOperationGate
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart

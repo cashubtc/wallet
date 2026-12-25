@@ -56,8 +56,6 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.CommitOutcome
 import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.PasteOutcome
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintUrlCandidates
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.RestoreMintResult
@@ -73,6 +71,8 @@ import com.cashu.me.ui.components.scrollEdgeFade
 import com.cashu.me.ui.theme.CapsuleShape
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.userFacingWalletMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch

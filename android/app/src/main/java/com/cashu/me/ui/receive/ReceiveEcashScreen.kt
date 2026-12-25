@@ -49,8 +49,8 @@ import com.cashu.me.Core.CashuRequestNostrReadiness
 import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TokenParser
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.userFacingWalletMessage
 import com.cashu.me.Core.createNostrCashuRequest
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.CashuTextField

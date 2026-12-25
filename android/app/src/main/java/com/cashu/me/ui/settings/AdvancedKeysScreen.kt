@@ -1,6 +1,6 @@
 package com.cashu.me.ui.settings
 
-import com.cashu.me.Core.Wallet.ActionErrorMessages
+import com.cashu.me.wallet.ActionErrorMessages
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement

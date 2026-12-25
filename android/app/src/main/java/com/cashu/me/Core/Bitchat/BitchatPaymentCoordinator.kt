@@ -12,9 +12,9 @@ import com.cashu.me.Core.Protocols.StorageKeys
 import com.cashu.me.Core.Services.ContactlessReclaimOutcome
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
 import com.cashu.me.Core.TokenParser
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.toDomainUnit
+import com.cashu.me.wallet.userFacingWalletMessage
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.cdk.toDomainUnit
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.bitchat.ble.AndroidBleMeshTransport
 import com.cashu.me.bitchat.crypto.BitchatIdentity

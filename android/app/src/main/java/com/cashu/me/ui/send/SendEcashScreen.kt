@@ -84,7 +84,7 @@ import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.ui.components.WalletHaptic
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.normalizeP2PKPublicKeyForComparison
 import com.cashu.me.Core.normalizeP2PKPublicKeyForSend
 import com.cashu.me.ui.components.rememberWalletHaptics

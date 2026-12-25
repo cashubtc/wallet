@@ -50,7 +50,7 @@ import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
 import com.cashu.me.Core.Bitchat.BitchatPermissions
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.model.MintInfo
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState

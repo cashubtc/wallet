@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Core.Wallet.ActionErrorMessages
+import com.cashu.me.wallet.ActionErrorMessages
+import com.cashu.me.wallet.ReceiveConfirmationOwner
 
 import android.content.Context
 import android.content.SharedPreferences

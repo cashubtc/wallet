@@ -74,10 +74,7 @@ import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.fiatText
-import com.cashu.me.Core.mintRemovalConfirmationMessage
 import com.cashu.me.Core.shortenMintUrl
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.NutSupport
@@ -100,6 +97,9 @@ import com.cashu.me.ui.theme.CapsuleShape
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.mintRemovalConfirmationMessage
+import com.cashu.me.wallet.userFacingWalletMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.ui.components.rememberCopyAction

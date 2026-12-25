@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Core.CDK.mintRemovalUrlsMatch
+import com.cashu.me.cdk.mintRemovalUrlsMatch
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.MintQuoteRetryState
 import com.cashu.me.model.MintQuoteState

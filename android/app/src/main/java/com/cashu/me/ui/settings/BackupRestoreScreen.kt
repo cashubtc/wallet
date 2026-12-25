@@ -2,7 +2,7 @@ package com.cashu.me.ui.settings
 
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import com.cashu.me.Core.Wallet.ActionErrorMessages
+import com.cashu.me.wallet.ActionErrorMessages
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.NostrMintBackupService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.ui.components.InlineNoticeHost
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.NoticeSeverity

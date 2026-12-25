@@ -44,7 +44,7 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.NwcManager
 import com.cashu.me.Core.NwcState
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNotice

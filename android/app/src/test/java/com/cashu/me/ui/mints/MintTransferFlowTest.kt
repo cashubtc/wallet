@@ -4,7 +4,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.MintTransferEntry
-import com.cashu.me.Core.MintTransferFlowWallet
 import com.cashu.me.Core.MintTransferRoute.Slot
 import com.cashu.me.model.MeltProofSelection
 import com.cashu.me.model.MintInfo
@@ -15,6 +14,7 @@ import com.cashu.me.model.MintTransferStage
 import com.cashu.me.ui.RecordingHaptics
 import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.ui.mints.MintTransferFlow.Step
+import com.cashu.me.wallet.MintTransferFlowWallet
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -18,10 +18,10 @@ import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.normalizeP2PKPublicKeyForComparison
 import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.TokenParser
-import com.cashu.me.Core.Wallet.ReceiveFeeFailure
-import com.cashu.me.Core.Wallet.WalletMessage
-import com.cashu.me.Core.Wallet.walletMessage
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.ReceiveFeeFailure
+import com.cashu.me.wallet.WalletMessage
+import com.cashu.me.wallet.walletMessage
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.ReceiveTokenPreview

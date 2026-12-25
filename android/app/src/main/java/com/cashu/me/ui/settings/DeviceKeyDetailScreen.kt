@@ -1,7 +1,7 @@
 package com.cashu.me.ui.settings
 
 import androidx.compose.ui.text.style.TextOverflow
-import com.cashu.me.Core.Wallet.ActionErrorMessages
+import com.cashu.me.wallet.ActionErrorMessages
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer

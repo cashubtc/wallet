@@ -10,7 +10,7 @@ import com.cashu.me.App.AppContainerDependencies
 import com.cashu.me.App.MainActivity
 import com.cashu.me.App.UiRuntimePolicy
 import com.cashu.me.App.UiTestApplication
-import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
+import com.cashu.me.cdk.CdkWalletGatewayImpl
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.AppLockManager
 import com.cashu.me.Core.NPCClient

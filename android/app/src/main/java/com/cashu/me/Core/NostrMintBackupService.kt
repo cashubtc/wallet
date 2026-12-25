@@ -3,9 +3,9 @@ package com.cashu.me.Core
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.cashu.me.Core.CDK.MintBackupGateway
-import com.cashu.me.Core.Wallet.WalletFailureKind
-import com.cashu.me.Core.Wallet.walletFailureKind
+import com.cashu.me.cdk.MintBackupGateway
+import com.cashu.me.wallet.WalletFailureKind
+import com.cashu.me.wallet.walletFailureKind
 
 data class NostrMintBackupState(
     val isBackingUp: Boolean = false,

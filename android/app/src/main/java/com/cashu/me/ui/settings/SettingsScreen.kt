@@ -52,7 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.cashu.me.BuildConfig
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.SectionHeader

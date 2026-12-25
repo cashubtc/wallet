@@ -1,6 +1,6 @@
 package com.cashu.me.ui.onboarding
 
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
+import com.cashu.me.wallet.userFacingWalletMessage
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -95,8 +95,8 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.CommitOutcome
 import com.cashu.me.Core.MnemonicInput
 import com.cashu.me.Core.NostrMintBackupService
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.WalletStartupFailure
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.WalletStartupFailure
 import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton

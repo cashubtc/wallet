@@ -1,13 +1,13 @@
 package com.cashu.me.liveintegration
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
-import com.cashu.me.Core.DepositRecoveryRequest
-import com.cashu.me.Core.DepositRecoveryStatus
+import com.cashu.me.cdk.CdkWalletGatewayImpl
 import com.cashu.me.model.MintQuoteState
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.test.fixtures.AppTestFixture
 import com.cashu.me.test.fixtures.FixtureMode
+import com.cashu.me.wallet.DepositRecoveryRequest
+import com.cashu.me.wallet.DepositRecoveryStatus
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.delay

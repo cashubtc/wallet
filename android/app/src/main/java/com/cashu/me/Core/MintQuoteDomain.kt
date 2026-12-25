@@ -93,7 +93,7 @@ internal fun findReusableOnchainAddress(
 ): MintQuoteInfo? = quotes
     .filter { quote ->
         quote.paymentMethod == PaymentMethodKind.Onchain &&
-            quote.mintUrl?.let { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it, mintUrl) } == true &&
+            quote.mintUrl?.let { com.cashu.me.cdk.mintRemovalUrlsMatch(it, mintUrl) } == true &&
             quote.amountPaid == 0L &&
             quote.amountIssued == 0L &&
             quote.expiryEpochSeconds.let { it == null || it <= 0 || it > nowEpochSeconds }

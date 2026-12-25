@@ -25,7 +25,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import com.cashu.me.Core.MnemonicInput
 import com.cashu.me.Core.NostrMintBackupService
-import com.cashu.me.Core.WalletManager
 import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.inertWhileLeaving
@@ -33,6 +32,7 @@ import com.cashu.me.ui.restore.RestoreMintsStep
 import com.cashu.me.ui.restore.RestoreProgressStep
 import com.cashu.me.ui.restore.RestoreSeedStep
 import com.cashu.me.ui.restore.restoreSeedInstallErrorMessage
+import com.cashu.me.wallet.WalletManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.consumeWindowInsets

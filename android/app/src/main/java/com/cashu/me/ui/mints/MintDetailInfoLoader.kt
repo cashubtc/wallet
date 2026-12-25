@@ -3,7 +3,7 @@ package com.cashu.me.ui.mints
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
+import com.cashu.me.wallet.userFacingWalletMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive

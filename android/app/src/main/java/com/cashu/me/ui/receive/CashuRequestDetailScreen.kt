@@ -50,11 +50,11 @@ import com.cashu.me.Core.NfcReceive.NfcReceivePhase
 import com.cashu.me.Core.NfcReceive.shouldOfferNfcReceive
 import com.cashu.me.Core.PaymentRequestBuilder
 import kotlinx.coroutines.flow.collect
-import com.cashu.me.Core.ReceiveConfirmationOwner
+import com.cashu.me.wallet.ReceiveConfirmationOwner
 import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.userFacingWalletMessage
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.CashuRequestPayment
 import com.cashu.me.model.MintInfo

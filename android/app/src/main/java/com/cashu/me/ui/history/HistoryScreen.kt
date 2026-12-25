@@ -84,7 +84,7 @@ import com.cashu.me.Core.HistoryFilter
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.TransactionKind

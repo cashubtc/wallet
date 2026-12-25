@@ -2,6 +2,7 @@ package com.cashu.me.Core
 
 import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.model.WalletTransaction
+import com.cashu.me.wallet.WalletState
 
 internal fun nextTransactionUpdateVersion(current: Long): Long =
     if (current == Long.MAX_VALUE) 1 else current + 1

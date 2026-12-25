@@ -40,7 +40,7 @@ class WalletStore(
     fun loadMints(): List<MintInfo> {
         val removed = loadList(StorageKeys.walletRemovedMintUrls, String.serializer())
         return loadList(StorageKeys.walletMints, MintInfo.serializer()).filterNot { mint ->
-            removed.any { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it, mint.url) }
+            removed.any { com.cashu.me.cdk.mintRemovalUrlsMatch(it, mint.url) }
         }
     }
     fun saveMints(mints: List<MintInfo>) = saveList(StorageKeys.walletMints, MintInfo.serializer(), mints)
@@ -48,12 +48,12 @@ class WalletStore(
     /** CDK retains proofs after removal; they must not implicitly reconnect a mint. */
     fun isMintRemoved(url: String): Boolean =
         loadList(StorageKeys.walletRemovedMintUrls, String.serializer())
-            .any { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it, url) }
+            .any { com.cashu.me.cdk.mintRemovalUrlsMatch(it, url) }
 
     @Synchronized
     fun setMintRemoved(url: String, removed: Boolean) {
         val current = loadList(StorageKeys.walletRemovedMintUrls, String.serializer())
-        val updated = current.filterNot { com.cashu.me.Core.CDK.mintRemovalUrlsMatch(it, url) } +
+        val updated = current.filterNot { com.cashu.me.cdk.mintRemovalUrlsMatch(it, url) } +
             if (removed) listOf(url) else emptyList()
         if (updated != current) saveList(StorageKeys.walletRemovedMintUrls, String.serializer(), updated)
     }

@@ -1,8 +1,8 @@
 package com.cashu.me.liveintegration
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
-import com.cashu.me.Core.CDK.ReceiveRecoveryCandidate
+import com.cashu.me.cdk.CdkWalletGatewayImpl
+import com.cashu.me.cdk.ReceiveRecoveryCandidate
 import com.cashu.me.model.MintQuoteState
 import com.cashu.me.model.PaymentMethodKind
 import java.io.File

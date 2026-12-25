@@ -22,9 +22,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.model.TokenInfo
+import com.cashu.me.wallet.ReceiveConfirmationOwner
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.userFacingWalletMessage
 
 data class CashuRequestListenerState(
     val isRunning: Boolean = false,

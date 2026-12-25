@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.wallet.TestContext
 
 class NostrServiceTest {
     @get:Rule

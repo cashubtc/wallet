@@ -2,9 +2,9 @@ package com.cashu.me.liveintegration
 
 import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
+import com.cashu.me.cdk.CdkWalletGatewayImpl
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.wallet.userFacingWalletMessage
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL

@@ -3,12 +3,8 @@ package com.cashu.me.ui.receive
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.CashuRequestPersistence
 import com.cashu.me.Core.CashuRequestStore
-import com.cashu.me.Core.MintQuoteSyncResult
 import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.OnchainPaymentObservation
-import com.cashu.me.Core.ReceiveConfirmationOwner
-import com.cashu.me.Core.ReceiveRequestFlowWallet
-import com.cashu.me.Core.WalletState
 import com.cashu.me.Core.WatchedMintQuote
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.MintInfo
@@ -27,6 +23,10 @@ import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.FlowEffects
 import com.cashu.me.ui.awaitUninterrupted
 import com.cashu.me.ui.receive.ReceiveRequestFlow.Step
+import com.cashu.me.wallet.MintQuoteSyncResult
+import com.cashu.me.wallet.ReceiveConfirmationOwner
+import com.cashu.me.wallet.ReceiveRequestFlowWallet
+import com.cashu.me.wallet.WalletState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi

@@ -1,8 +1,8 @@
 package com.cashu.me.App
 
 import android.content.Context
-import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
-import com.cashu.me.Core.CDK.WalletGateway
+import com.cashu.me.cdk.CdkWalletGatewayImpl
+import com.cashu.me.cdk.WalletGateway
 import com.cashu.me.Core.Platform.AndroidSecureStorage
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.SettingsStore

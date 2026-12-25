@@ -1,6 +1,6 @@
 package com.cashu.me.Core
 
-import com.cashu.me.Core.Wallet.ActionErrorMessages
+import com.cashu.me.wallet.ActionErrorMessages
 
 import java.net.URI
 import java.net.URLDecoder
@@ -13,10 +13,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import com.cashu.me.Core.CDK.NwcServiceGateway
-import com.cashu.me.Core.CDK.NwcServiceHandle
 import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.cdk.NwcServiceGateway
+import com.cashu.me.cdk.NwcServiceHandle
 
 data class NwcState(
     val isEnabled: Boolean = false,

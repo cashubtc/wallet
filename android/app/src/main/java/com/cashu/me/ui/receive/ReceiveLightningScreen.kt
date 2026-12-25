@@ -93,7 +93,7 @@ import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.OnchainExplorer
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.mintQuoteDisplayExpiry
 import com.cashu.me.Core.quoteExpiryText
 import com.cashu.me.model.MintInfo

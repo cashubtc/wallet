@@ -389,7 +389,7 @@ class FunctionalWalletJourneyTest {
             .tapText("Delete Wallet")
             .awaitText("Delete wallet?")
             .tapText("Delete")
-            .awaitText(com.cashu.me.Core.Wallet.WalletErrorMessages.classify(failure).text)
+            .awaitText(com.cashu.me.wallet.WalletErrorMessages.classify(failure).text)
             .tapText("Delete Wallet")
             .awaitText("Delete wallet?")
             .tapText("Cancel")

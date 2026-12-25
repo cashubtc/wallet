@@ -2,9 +2,9 @@ package com.cashu.me.liveintegration
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cashu.me.model.PaymentMethodKind
-import com.cashu.me.Core.CashuRequestDeliveryReturned
-import com.cashu.me.Core.PendingSendRecovery
-import com.cashu.me.Core.SendRecoveryOutcome
+import com.cashu.me.wallet.CashuRequestDeliveryReturned
+import com.cashu.me.wallet.PendingSendRecovery
+import com.cashu.me.wallet.SendRecoveryOutcome
 import com.cashu.me.model.TransactionStatus
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope

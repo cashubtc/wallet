@@ -22,7 +22,7 @@ import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.PrimaryP2PKKey
 import com.cashu.me.Core.SentryService
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.ui.components.ComposePhoneClock
 import com.cashu.me.Core.Protocols.StorageKeys
 

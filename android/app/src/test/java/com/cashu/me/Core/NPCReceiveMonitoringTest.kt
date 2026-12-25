@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.wallet.ReceiveConfirmationOwner
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart

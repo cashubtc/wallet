@@ -1,8 +1,8 @@
 package com.cashu.me.Core
 
 import kotlinx.coroutines.runBlocking
-import com.cashu.me.Core.CDK.NwcServiceGateway
-import com.cashu.me.Core.CDK.NwcServiceHandle
+import com.cashu.me.cdk.NwcServiceGateway
+import com.cashu.me.cdk.NwcServiceHandle
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

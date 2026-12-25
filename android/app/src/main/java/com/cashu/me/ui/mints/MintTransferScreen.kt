@@ -62,7 +62,7 @@ import com.cashu.me.Core.MintTransferEntry
 import com.cashu.me.Core.MintTransferRoute.Slot
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.ui.components.rememberWalletHaptics
 import com.cashu.me.model.MintInfo
