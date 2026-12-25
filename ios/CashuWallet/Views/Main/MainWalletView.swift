@@ -875,6 +875,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             // Handed off from Send's can't-pay face; Pay invoice hands back
             // to Send's payment sheet the same way.
             MintTransferView(
+                walletManager: walletManager,
                 openedFromMintURL: openedFromMintURL,
                 pendingPayment: pendingPayment,
                 onPayPending: { payment in

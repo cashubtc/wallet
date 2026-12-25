@@ -46,7 +46,7 @@ class WalletManager(
     pollQuotesInForeground: Boolean = true,
     private val externalServicesEnabled: Boolean = true,
     allowCleartextLocalTestMints: Boolean = false,
-) : NPCQuoteClaimHandler {
+) : NPCQuoteClaimHandler, MintTransferFlowWallet {
     @Serializable
     internal data class WalletReplacementSnapshot(
         val mnemonic: String?,
@@ -388,16 +388,16 @@ class WalletManager(
 
     fun hasUnfinishedMintTransfer(mintUrl: String): Boolean = mintTransfers.hasUnfinishedMintTransfer(mintUrl)
 
-    suspend fun prepareMintTransfer(sourceMintUrl: String, destinationMintUrl: String, amount: Long): MintTransferPlan =
+    override suspend fun prepareMintTransfer(sourceMintUrl: String, destinationMintUrl: String, amount: Long): MintTransferPlan =
         mintTransfers.prepareMintTransfer(sourceMintUrl, destinationMintUrl, amount)
 
-    suspend fun prepareMaxMintTransfer(sourceMintUrl: String, destinationMintUrl: String): MintTransferPlan =
+    override suspend fun prepareMaxMintTransfer(sourceMintUrl: String, destinationMintUrl: String): MintTransferPlan =
         mintTransfers.prepareMaxMintTransfer(sourceMintUrl, destinationMintUrl)
 
-    suspend fun executeMintTransfer(plan: MintTransferPlan, onStage: (MintTransferStage) -> Unit = {}): MintTransferOutcome =
+    override suspend fun executeMintTransfer(plan: MintTransferPlan, onStage: (MintTransferStage) -> Unit): MintTransferOutcome =
         mintTransfers.executeMintTransfer(plan, onStage)
 
-    fun discardMintTransferPlan(plan: MintTransferPlan) = mintTransfers.discardMintTransferPlan(plan)
+    override fun discardMintTransferPlan(plan: MintTransferPlan) = mintTransfers.discardMintTransferPlan(plan)
 
     // MARK: - Balances and history
 

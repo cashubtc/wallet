@@ -305,7 +305,7 @@ private struct MintTransferCatalog: View {
         Button("Transfer") { showsTransfer = true }
             .accessibilityIdentifier("transfer")
             .sheet(isPresented: $showsTransfer) {
-                MintTransferView()
+                MintTransferView(walletManager: walletManager)
                     .wallet(walletManager)
             }
             .onAppear {

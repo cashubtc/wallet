@@ -37,11 +37,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,26 +59,17 @@ import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.MintTransferEligibility
 import com.cashu.me.Core.MintTransferEntry
-import com.cashu.me.Core.MintTransferRoute
 import com.cashu.me.Core.MintTransferRoute.Slot
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.Wallet.WalletMessageSeverity
-import com.cashu.me.Core.Wallet.isInsufficientBalance
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Core.Wallet.walletMessage
-import com.cashu.me.Core.CDK.mintRemovalUrlsMatch
-import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintTransferException
 import com.cashu.me.Models.MintTransferOutcome
 import com.cashu.me.Models.MintTransferPlan
 import com.cashu.me.Models.MintTransferStage
 import com.cashu.me.ui.components.AmountEntryHero
-import com.cashu.me.ui.components.rememberAmountEntry
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.AmountNote
 import com.cashu.me.ui.components.DetailRowGroup
@@ -105,6 +94,7 @@ import com.cashu.me.ui.components.TwoFaceScreen
 import com.cashu.me.ui.components.amountHeroHeight
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.numberPadFooterHeight
+import com.cashu.me.ui.mints.MintTransferFlow.Step
 import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.send.ConfirmGlyphSize
 import com.cashu.me.ui.send.ConfirmHeroMinHeight
@@ -125,7 +115,8 @@ import com.cashu.me.ui.components.PayFlowTopSpacer
 import com.cashu.me.ui.components.LocalStatusDetailRows
 import androidx.compose.runtime.CompositionLocalProvider
 
-private enum class TransferStep { Entry, Review }
+/** The two faces under the status screen. */
+private enum class TransferFace { Entry, Review }
 
 // Where the app's other layouts switch for large text (InspectorRow). iOS
 // switches this screen at `.xxLarge`, a step short of its accessibility sizes.
@@ -133,38 +124,17 @@ private enum class TransferStep { Entry, Review }
 // scrolls instead.
 private const val LargeTextScale = 1.3f
 
-// Said on the source's line when Max finds its whole balance would not pay the fee.
-private const val FeeShortfallText = "too little to cover the fee"
-
 // How far a held back gesture pulls the review the way it will leave, and
 // how far it dims, before it lets go to the amount.
 private val BackPreviewLean = 24.dp
 private const val BackPreviewAlpha = 0.9f
-
-private data class ReviewFailure(
-    val message: String,
-    val detail: String?,
-    /** A shortfall is fixed by a smaller amount, never by asking again. */
-    val isShortfall: Boolean,
-)
-
-private sealed interface TransferStatus {
-    data object Transferring : TransferStatus
-    data class Done(val outcome: MintTransferOutcome) : TransferStatus
-    data class Failed(
-        val text: String,
-        val isTerminal: Boolean,
-        /** Nothing was spent and the user only needs to look again (iOS `isCaution`). */
-        val isCaution: Boolean,
-    ) : TransferStatus
-}
 
 /** What the review shows: a plan with its fee, or why there is none. */
 private data class ReviewContent(
     val plan: MintTransferPlan?,
     /** The plan's quotes lapsed and are being asked for again: its fee and total are pending. */
     val pending: Boolean,
-    val failure: ReviewFailure?,
+    val failure: MintTransferFailure?,
     val requoted: Boolean,
 )
 
@@ -194,37 +164,7 @@ fun MintTransferScreen(
     val walletHaptics = rememberWalletHaptics()
     val reducedMotion = rememberReducedMotion()
 
-    var step by remember { mutableStateOf(TransferStep.Entry) }
-    var route by remember { mutableStateOf<MintTransferRoute?>(null) }
     var picking by remember { mutableStateOf<Slot?>(null) }
-
-    // The quote pair a Max tap produced. While it is held the amount field
-    // shows its amount, and review reuses it rather than quoting again.
-    var maxPlan by remember { mutableStateOf<MintTransferPlan?>(null) }
-    var isFindingMax by remember { mutableStateOf(false) }
-    var maxJob by remember { mutableStateOf<Job?>(null) }
-    // Identifies the latest Max request, so a superseded one that returns late
-    // cannot clear the spinner of the one that replaced it.
-    var maxRequest by remember { mutableIntStateOf(0) }
-    var entryNotice by remember { mutableStateOf<AmountNote?>(null) }
-    // A source Max found too small to pay any fee (its url and the balance it
-    // held then). It stays said on that mint's line until its balance changes.
-    var feeShortfall by remember { mutableStateOf<Pair<String, Long>?>(null) }
-
-    var plan by remember { mutableStateOf<MintTransferPlan?>(null) }
-    var reviewFailure by remember { mutableStateOf<ReviewFailure?>(null) }
-    var quoteJob by remember { mutableStateOf<Job?>(null) }
-    // A commit found its quotes lapsed and asked again. The review then says
-    // the fee changed, so the button did not seem simply to do nothing.
-    var requoted by remember { mutableStateOf(false) }
-    // The lapsed plan while its replacement is quoted. Its amount and mints
-    // stay on the review, so the commit does not blink through the spinner.
-    var requotingFrom by remember { mutableStateOf<MintTransferPlan?>(null) }
-    // The running or finished transfer. While it is set the status screen
-    // covers the faces; null shows them again.
-    var status by remember { mutableStateOf<TransferStatus?>(null) }
-    // The leg the running transfer has reached; null until the wallet reports one.
-    var stage by remember { mutableStateOf<MintTransferStage?>(null) }
 
     // How far a held system back gesture has pulled the review. Read only in
     // the draw phase.
@@ -235,202 +175,46 @@ fun MintTransferScreen(
     var reviewOnScreen by remember { mutableStateOf(false) }
 
     val mints = walletState.mints
-    fun mint(url: String): MintInfo? = mints.firstOrNull { mintRemovalUrlsMatch(it.url, url) }
     // A mint the wallet no longer holds is named by its address, never shown
     // as a raw URL (iOS `MintInfo.displayName`).
     fun mintName(url: String): String = mintDisplayName(url, mints)
 
-    LaunchedEffect(mints.size) {
-        if (route == null) {
-            route = MintTransferRoute.initial(
-                mints = mints,
-                activeMintUrl = walletState.activeMint?.url,
-                openedFromMintUrl = openedFromMintUrl,
-            )
-        }
-    }
-
     val amountDisplay = AmountDisplayContext.of(settings, priceState)
-    var amount by rememberAmountEntry("sat", amountDisplay, exact = maxPlan?.amount)
-
-    val sourceMint = route?.let { mint(it.sourceMintUrl) }
-    val destinationMint = route?.let { mint(it.destinationMintUrl) }
-    // A Max amount is the quote's, exactly. Fiat entry is too coarse to carry
-    // it through the keypad string.
-    val amountSats = maxPlan?.amount ?: amount.baseUnits
-    val entryState = if (sourceMint != null && destinationMint != null) {
-        MintTransferEntry.validation(amountSats, sourceMint, destinationMint)
-    } else {
-        MintTransferEntry.Empty
+    val flow = remember {
+        MintTransferFlow(
+            wallet = walletManager,
+            scope = scope,
+            mints = { walletState.mints },
+            display = amountDisplay,
+            formatSats = { formatter.formatWalletSats(it, settings.useBitcoinSymbol) },
+            tapHaptics = haptics,
+            haptics = walletHaptics::perform,
+        )
     }
-    // With only two mints there is nothing to pick: the arrow is the control.
-    val canChooseMint = mints.size > 2
-    val canSwap = sourceMint != null && destinationMint != null &&
-        MintTransferEligibility.eligible(source = destinationMint, destination = sourceMint)
+    LaunchedEffect(mints.size) {
+        flow.openRoute(activeMintUrl = walletState.activeMint?.url, openedFromMintUrl = openedFromMintUrl)
+    }
+    LaunchedEffect(amountDisplay) { flow.displayChanged(amountDisplay) }
+    DisposableEffect(Unit) { onDispose { flow.abandonQuotes() } }
 
+    val sourceMint = flow.sourceMint
+    val destinationMint = flow.destinationMint
     fun sats(value: Long) = formatter.formatWalletSats(value, settings.useBitcoinSymbol)
 
-    // A problem with a mint is said on that mint's line in the route; the
-    // notice under the amount is kept for the amount (iOS parity).
-    fun sourceProblem(source: MintInfo): String? = when {
-        entryState == MintTransferEntry.Blocked(MintTransferEligibility.Blocker.SourceCannotSend) ->
-            "can't send over Lightning"
-        feeShortfall?.let { (url, balance) ->
-            mintRemovalUrlsMatch(url, source.url) && balance == source.balance
-        } == true -> FeeShortfallText
-        else -> null
-    }
-    val destinationProblem = if (
-        entryState == MintTransferEntry.Blocked(MintTransferEligibility.Blocker.DestinationCannotReceive)
-    ) {
-        "can't receive over Lightning"
-    } else {
-        null
-    }
+    val status = flow.step as? Step.Status
+    // The review stays the face underneath while the transfer runs.
+    val face = if (flow.step == Step.Entry) TransferFace.Entry else TransferFace.Review
 
-    // Quotes that were never executed exist at both mints; tell the wallet to
-    // forget them. Committed plans are untouched by a discard.
-    fun discard(abandoned: MintTransferPlan) = walletManager.discardMintTransferPlan(abandoned)
-
-    fun dropMaxPlan() {
-        val abandoned = maxPlan ?: return
-        maxPlan = null
-        discard(abandoned)
-    }
-
-    val latestPlan by rememberUpdatedState(plan)
-    val latestMaxPlan by rememberUpdatedState(maxPlan)
-    DisposableEffect(Unit) {
-        onDispose {
-            listOfNotNull(latestPlan, latestMaxPlan).distinctBy { it.id }.forEach(::discard)
-        }
-    }
-
-    val processing = status is TransferStatus.Transferring
+    val processing = flow.step == Step.Transferring
     LaunchedEffect(processing) { onDismissLockChanged(processing) }
-
-    fun changeRoute(newRoute: MintTransferRoute) {
-        if (newRoute == route) return
-        maxJob?.cancel()
-        maxRequest += 1
-        isFindingMax = false
-        // A Max quote was sized for the old pair; a typed amount is kept.
-        if (maxPlan != null) {
-            dropMaxPlan()
-            amount = amount.withRaw("")
-        }
-        entryNotice = null
-        route = newRoute
-    }
-
-    fun swap() {
-        val current = route ?: return
-        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        changeRoute(current.swapped)
-    }
 
     fun choose(slot: Slot) {
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         picking = slot
     }
 
-    fun useMax() {
-        val current = route ?: return
-        if (isFindingMax) return
-        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        dropMaxPlan()
-        entryNotice = null
-        isFindingMax = true
-        maxRequest += 1
-        val request = maxRequest
-        maxJob = scope.launch {
-            try {
-                val quoted = walletManager.prepareMaxMintTransfer(current.sourceMintUrl, current.destinationMintUrl)
-                // The native quote cannot be cancelled. If the mints changed or
-                // the sheet closed while it ran, the result is not wanted.
-                if (route != current) {
-                    discard(quoted)
-                    return@launch
-                }
-                // Max then reads "Using Max" until the amount changes, which
-                // says why it came out under the balance.
-                maxPlan = quoted
-                amount = amount.filled(quoted.amount)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (shortfall: MintTransferException.NothingToTransfer) {
-                // The fee alone outweighs this mint's balance: a fact about the
-                // mint, said on its line, where the balance stops offering a
-                // maximum.
-                mint(current.sourceMintUrl)?.let { feeShortfall = it.url to it.balance }
-                // A warning, as on iOS: Reject is kept for payment outcomes.
-                walletHaptics.perform(WalletHaptic.Warning)
-            } catch (error: Throwable) {
-                val message = error.walletMessage
-                // The note under the amount holds one line: what broke. Tapping
-                // Max again is the retry, so the advice goes unsaid (TalkBack
-                // still hears it).
-                entryNotice = AmountNote(message.headline, message.severity.toNoticeSeverity(), spoken = message.text)
-            } finally {
-                if (maxRequest == request) isFindingMax = false
-            }
-        }
-    }
-
-    fun failure(error: Throwable): ReviewFailure {
-        if (error is MintTransferException.InsufficientBalance) {
-            return ReviewFailure(
-                message = "Not enough balance.",
-                detail = "This mint holds ${sats(error.available)}; " +
-                    "the transfer reserves up to ${sats(error.required)}.",
-                isShortfall = true,
-            )
-        }
-        return ReviewFailure(
-            message = error.userFacingWalletMessage,
-            detail = null,
-            isShortfall = error.isInsufficientBalance,
-        )
-    }
-
-    // [replacing] is a lapsed plan to keep on screen, fee pending, while its
-    // replacement is quoted; without one the review waits on the spinner.
-    fun requestQuote(current: MintTransferRoute, quoteAmount: Long, replacing: MintTransferPlan? = null) {
-        quoteJob?.cancel()
-        plan = null
-        requotingFrom = replacing
-        reviewFailure = null
-        quoteJob = scope.launch {
-            try {
-                val quoted = walletManager.prepareMintTransfer(
-                    current.sourceMintUrl,
-                    current.destinationMintUrl,
-                    quoteAmount,
-                )
-                if (step != TransferStep.Review || status != null) {
-                    discard(quoted)
-                    return@launch
-                }
-                plan = quoted
-                requotingFrom = null
-                // The fee the commit was turned back for has just changed
-                // (iOS `.warning`).
-                if (requoted) walletHaptics.perform(WalletHaptic.Warning)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Throwable) {
-                requoted = false
-                requotingFrom = null
-                reviewFailure = failure(error)
-            }
-        }
-    }
-
     fun review() {
-        val current = route ?: return
-        if (entryState != MintTransferEntry.Ready) return
-        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        reviewFailure = null
+        if (!flow.review()) return
         // A review that last left on a back gesture would arrive still leaning.
         // One still sliding out is that same face turning back, so it rights
         // itself from where it is instead of jumping upright.
@@ -442,101 +226,11 @@ fun MintTransferScreen(
         } else {
             backProgress = 0f
         }
-        val held = maxPlan
-        if (held != null && !held.isExpired()) {
-            // Already quoted: nothing to wait for.
-            plan = held
-            step = TransferStep.Review
-            return
-        }
-        // Read before the Max quote is dropped: the amount is its amount.
-        val quoteAmount = amountSats
-        dropMaxPlan()
-        plan = null
-        step = TransferStep.Review
-        requestQuote(current, quoteAmount)
     }
 
-    fun backToEntry() {
-        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        quoteJob?.cancel()
-        // A Max quote stays held so Continue is instant again; a typed one is
-        // specific to this visit.
-        plan?.takeIf { it.id != maxPlan?.id }?.let(::discard)
-        plan = null
-        requotingFrom = null
-        reviewFailure = null
-        requoted = false
-        step = TransferStep.Entry
-    }
-
-    fun retryQuote() {
-        val current = route ?: return
-        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        requestQuote(current, amountSats)
-    }
-
-    fun transfer() {
-        // The first press moved the sheet to the status screen; the review is
-        // still fading out under it and must not start a second transfer.
-        if (status != null) return
-        val current = plan ?: return
-        val currentRoute = route ?: return
-        if (current.isExpired()) {
-            // The quotes lapsed while the review was open. Quote again and show
-            // the fee that now applies instead of failing the commit, and say
-            // so: the button did not simply fail to respond. The amount and
-            // mints hold still meanwhile; only the fee and total wait.
-            if (maxPlan?.id == current.id) maxPlan = null
-            discard(current)
-            requoted = true
-            requestQuote(currentRoute, current.amount, replacing = current)
-            return
-        }
-        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        // The plan is spent whatever happens next.
-        if (maxPlan?.id == current.id) maxPlan = null
-        requoted = false
-        stage = null
-        status = TransferStatus.Transferring
-        scope.launch {
-            status = try {
-                TransferStatus.Done(
-                    walletManager.executeMintTransfer(current) { reached ->
-                        // Reported from the wallet's own scope; state is written here.
-                        scope.launch { stage = reached }
-                    },
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Throwable) {
-                val message = error.walletMessage
-                TransferStatus.Failed(
-                    text = message.text,
-                    isTerminal = message.isTerminal,
-                    isCaution = message.severity == WalletMessageSeverity.Caution,
-                )
-            }
-        }
-    }
-
-    // The failed plan's quotes are gone or spoken for, so trying again means
-    // quoting again. A typed amount can be re-quoted as it stands; a maximum
-    // has to be found afresh.
     fun retryTransfer() {
-        val failed = plan ?: return
-        val currentRoute = route ?: return
-        plan = null
-        requoted = false
-        status = null
-        if (failed.mode == MintTransferPlan.Mode.Max) {
-            amount = amount.withRaw("")
-            step = TransferStep.Entry
-        } else {
-            backProgress = 0f
-            step = TransferStep.Review
-            requestQuote(currentRoute, failed.amount)
-        }
+        flow.retryTransfer()
+        if (flow.step == Step.Review) backProgress = 0f
     }
 
     // System back on the review returns to the amount, previewed while the
@@ -546,7 +240,7 @@ fun MintTransferScreen(
     // back abandons the sheet from any face, and follows UX_SPEC.md ("system
     // back unwinds faces before the sheet closes"). On Entry back keeps
     // closing the sheet.
-    PredictiveBackHandler(enabled = step == TransferStep.Review && status == null) { gesture ->
+    PredictiveBackHandler(enabled = flow.step == Step.Review) { gesture ->
         backSettle?.cancel()
         // A gesture that catches the review still settling leans on from
         // where it is, rather than snapping upright for its first frame.
@@ -556,7 +250,7 @@ fun MintTransferScreen(
                 if (!reducedMotion) backProgress = leanFrom + (1f - leanFrom) * event.progress
             }
             // The review keeps its lean as it leaves; the next one starts at rest.
-            backToEntry()
+            flow.backToEntry()
         } catch (cancelled: CancellationException) {
             // Let go without committing: the review settles back where it was.
             backSettle = scope.launch {
@@ -587,12 +281,12 @@ fun MintTransferScreen(
             if (shownStatus != null) {
                 // The plan this screen is about. Try Again clears it while the
                 // screen is still fading out, and the rows must fade with it.
-                val shownPlan = remember { plan }
+                val shownPlan = remember { flow.plan }
                 Column(modifier = Modifier.fillMaxSize().then(inertWhileLeaving())) {
                     FlowSheetTitle(title = "Transfer")
                     StatusFace(
                         status = shownStatus,
-                        stage = stage,
+                        stage = flow.stage,
                         plan = shownPlan,
                         mintName = ::mintName,
                         formatter = formatter,
@@ -612,18 +306,18 @@ fun MintTransferScreen(
                     SheetHeader(
                         title = "Transfer",
                         navigationIcon = Icons.AutoMirrored.Outlined.ArrowBack
-                            .takeIf { step == TransferStep.Review },
+                            .takeIf { face == TransferFace.Review },
                         navigationContentDescription = "Back",
-                        onNavigationClick = ::backToEntry,
+                        onNavigationClick = flow::backToEntry,
                     )
                     TwoFaceScreen(
-                        targetState = step,
+                        targetState = face,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         forward = { initial, target -> target.ordinal >= initial.ordinal },
                         label = "mint-transfer-step",
                     ) { current ->
                         when (current) {
-                            TransferStep.Entry -> when {
+                            TransferFace.Entry -> when {
                                 mints.size < 2 -> EmptyState(
                                     title = "Add another mint",
                                     supporting = "A transfer moves ecash between two of your mints.",
@@ -640,60 +334,48 @@ fun MintTransferScreen(
                                 sourceMint != null && destinationMint != null -> EntryFace(
                                     source = sourceMint,
                                     destination = destinationMint,
-                                    amount = amount,
-                                    onAmountChange = {
-                                        amount = amount.withRaw(it)
-                                        dropMaxPlan()
-                                        entryNotice = null
-                                    },
-                                    amountSats = amountSats,
+                                    amount = flow.amount,
+                                    onAmountChange = flow::type,
+                                    amountSats = flow.amountSats,
                                     onFlipEntryPrimary = { settingsManager.setAmountDisplayPrimary(it.rawValue) },
-                                    entryState = entryState,
-                                    notice = entryNotice,
-                                    // "Use Max" would be wrong advice for a mint with no
-                                    // maximum to offer.
-                                    isWholeBalance = sourceProblem(sourceMint) == null &&
-                                        MintTransferEntry.isWholeBalance(
-                                            entry = entryState,
-                                            amount = amountSats,
-                                            source = sourceMint,
-                                            holdsMaxQuote = maxPlan != null,
-                                        ),
+                                    entryState = flow.entryState,
+                                    notice = flow.entryNotice,
+                                    isWholeBalance = flow.isWholeBalance,
                                     sourceBalanceText = sats(sourceMint.balance),
                                     destinationBalanceText = sats(destinationMint.balance),
-                                    sourceProblem = sourceProblem(sourceMint),
-                                    destinationProblem = destinationProblem,
-                                    isFindingMax = isFindingMax,
-                                    isUsingMax = maxPlan != null,
+                                    sourceProblem = flow.sourceProblem,
+                                    destinationProblem = flow.destinationProblem,
+                                    isFindingMax = flow.isFindingMax,
+                                    isUsingMax = flow.maxPlan != null,
                                     // Gated on a spendable balance: an empty mint has no maximum.
-                                    onUseMax = ::useMax.takeIf {
+                                    onUseMax = flow::useMax.takeIf {
                                         sourceMint.balance > 0 &&
-                                            entryState != MintTransferEntry.Blocked(MintTransferEligibility.Blocker.SourceCannotSend)
+                                            flow.entryState != MintTransferEntry.Blocked(MintTransferEligibility.Blocker.SourceCannotSend)
                                     },
-                                    onChooseSource = { choose(Slot.Source) }.takeIf { canChooseMint },
-                                    onChooseDestination = { choose(Slot.Destination) }.takeIf { canChooseMint },
-                                    onSwap = ::swap.takeIf { canSwap },
+                                    onChooseSource = { choose(Slot.Source) }.takeIf { flow.canChooseMint },
+                                    onChooseDestination = { choose(Slot.Destination) }.takeIf { flow.canChooseMint },
+                                    onSwap = flow::swap.takeIf { flow.canSwap },
                                     onContinue = ::review,
                                 )
                             }
 
-                            TransferStep.Review -> {
+                            TransferFace.Review -> {
                                 DisposableEffect(Unit) {
                                     reviewOnScreen = true
                                     onDispose { reviewOnScreen = false }
                                 }
                                 val live = ReviewContent(
-                                    plan = plan ?: requotingFrom,
-                                    pending = plan == null && requotingFrom != null,
-                                    failure = reviewFailure,
-                                    requoted = requoted,
+                                    plan = flow.plan ?: flow.lapsedPlan,
+                                    pending = flow.plan == null && flow.lapsedPlan != null,
+                                    failure = flow.reviewFailure,
+                                    requoted = flow.requoted,
                                 )
                                 // The review leaving for the amount keeps what it
                                 // last showed. backToEntry clears the plan as the
                                 // slide starts, which would otherwise fade the
                                 // outgoing face to the spinner (the status screen
                                 // holds its plan the same way).
-                                val leaving = step != TransferStep.Review
+                                val leaving = face != TransferFace.Review
                                 val lastShown = remember { mutableStateOf(live) }
                                 SideEffect { if (!leaving) lastShown.value = live }
                                 ReviewFace(
@@ -701,9 +383,9 @@ fun MintTransferScreen(
                                     mintName = ::mintName,
                                     formatter = formatter,
                                     display = amountDisplay,
-                                    onChangeAmount = ::backToEntry,
-                                    onRetryQuote = ::retryQuote,
-                                    onTransfer = ::transfer,
+                                    onChangeAmount = flow::backToEntry,
+                                    onRetryQuote = flow::retryQuote,
+                                    onTransfer = flow::transfer,
                                     modifier = Modifier.graphicsLayer {
                                         // Toward where TwoFaceScreen's backward
                                         // shared-axis slide takes it on commit.
@@ -740,17 +422,11 @@ fun MintTransferScreen(
             // Applied on the tap, so the route shows the new mint while the
             // sheet slides away; the sheet closes itself through onDismiss.
             onSelect = { picked ->
-                if (picked != null) route?.let { changeRoute(it.choosing(picked.url, slot)) }
+                if (picked != null) flow.choose(picked.url, slot)
             },
             onDismiss = { picking = null },
         )
     }
-}
-
-private fun WalletMessageSeverity.toNoticeSeverity(): NoticeSeverity = when (this) {
-    WalletMessageSeverity.Error -> NoticeSeverity.Error
-    WalletMessageSeverity.Caution -> NoticeSeverity.Caution
-    WalletMessageSeverity.Info -> NoticeSeverity.Info
 }
 
 // Internal so the screenshot test can render it.
@@ -1128,7 +804,7 @@ private fun ReviewFace(
 
 @Composable
 private fun StatusFace(
-    status: TransferStatus,
+    status: Step.Status,
     stage: MintTransferStage?,
     plan: MintTransferPlan?,
     mintName: (String) -> String,
@@ -1138,24 +814,24 @@ private fun StatusFace(
     onRetry: () -> Unit,
     onPayInvoice: (() -> Unit)?,
 ) {
-    val outcome = (status as? TransferStatus.Done)?.outcome
+    val outcome = (status as? Step.Done)?.outcome
     val settling = outcome as? MintTransferOutcome.Settling
     val sourceName = plan?.let { mintName(it.sourceMintUrl) } ?: "The mint"
     val destinationName = plan?.let { mintName(it.destinationMintUrl) } ?: "The mint"
     val detail = when (status) {
         // Where the ecash is while it moves. It is between two custodians
         // here; the line says which one holds it.
-        TransferStatus.Transferring -> when (stage) {
+        Step.Transferring -> when (stage) {
             MintTransferStage.Paying, null -> "Leaving $sourceName"
             MintTransferStage.Issuing -> "Arriving at $destinationName"
         }
-        is TransferStatus.Done -> when (settling?.leg) {
+        is Step.Done -> when (settling?.leg) {
             MintTransferOutcome.Leg.Issuance ->
                 "$destinationName is still issuing your ecash. It will arrive automatically."
             MintTransferOutcome.Leg.Payment -> "Still leaving $sourceName. Your funds are safe."
             null -> null
         }
-        is TransferStatus.Failed -> status.text
+        is Step.Failed -> status.failure.message
     }
     val successAmount = if (outcome is MintTransferOutcome.Completed) {
         formatter.formatWalletSats(outcome.amount, display.useBitcoinSymbol)
@@ -1164,14 +840,14 @@ private fun StatusFace(
     }
     PaymentStatusScreen(
         phase = when (status) {
-            TransferStatus.Transferring -> PaymentStatusPhase.Processing
-            is TransferStatus.Done -> PaymentStatusPhase.Success
-            is TransferStatus.Failed -> PaymentStatusPhase.Failure
+            Step.Transferring -> PaymentStatusPhase.Processing
+            is Step.Done -> PaymentStatusPhase.Success
+            is Step.Failed -> PaymentStatusPhase.Failure
         },
         title = when (status) {
-            TransferStatus.Transferring -> "Transferring…"
-            is TransferStatus.Done -> if (settling != null) "Transfer processing" else "Transfer complete"
-            is TransferStatus.Failed -> "Transfer failed"
+            Step.Transferring -> "Transferring…"
+            is Step.Done -> if (settling != null) "Transfer processing" else "Transfer complete"
+            is Step.Failed -> "Transfer failed"
         },
         detail = detail,
         // The stage line is inside the title band's polite live region, so a
@@ -1180,15 +856,15 @@ private fun StatusFace(
         settlementPending = settling != null,
         successAmount = successAmount,
         // A terminal outcome can't be retried; anything else re-quotes.
-        doneLabel = if (status is TransferStatus.Failed && !status.isTerminal) "Try Again" else "Done",
+        doneLabel = if (status is Step.Failed && !status.failure.isTerminal) "Try Again" else "Done",
         onDone = when (status) {
-            TransferStatus.Transferring -> null
-            is TransferStatus.Done -> onDone
-            is TransferStatus.Failed -> {
-                { if (status.isTerminal) onDone() else onRetry() }
+            Step.Transferring -> null
+            is Step.Done -> onDone
+            is Step.Failed -> {
+                { if (status.failure.isTerminal) onDone() else onRetry() }
             }
         },
-        caution = status is TransferStatus.Failed && status.isCaution,
+        caution = status is Step.Failed && status.failure.isCaution,
         // Only once the ecash has arrived: a settling transfer hasn't funded
         // the mint the invoice needs yet.
         successActionLabel = "Pay invoice".takeIf { onPayInvoice != null },
