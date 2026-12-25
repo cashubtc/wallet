@@ -46,4 +46,59 @@ final class NearbyEmojiCodeTests: XCTestCase {
             XCTAssertTrue(indexes.allSatisfy { (0..<256).contains($0) })
         }
     }
+
+    func testCommitRevealV2VectorMatchesAndroid() {
+        let hash = Data((0..<32).map { UInt8($0) })
+        let payerNonce = Data(repeating: 0x11, count: 32)
+        let receiverNonce = Data(repeating: 0x22, count: 32)
+        let commit = NearbyEmojiCode.commitment(
+            handshakeHash: hash,
+            requestId: "req-1",
+            payerNonce: payerNonce
+        )
+        XCTAssertEqual(
+            BitchatHex.encode(commit),
+            "72f238a55abec8dc7ad850e0b44e4bca3cd01466866c5d2bfebf7495242b405c"
+        )
+        XCTAssertTrue(
+            NearbyEmojiCode.verifyCommitment(
+                commit,
+                handshakeHash: hash,
+                requestId: "req-1",
+                payerNonce: payerNonce
+            )
+        )
+        XCTAssertFalse(
+            NearbyEmojiCode.verifyCommitment(
+                commit,
+                handshakeHash: hash,
+                requestId: "req-2",
+                payerNonce: payerNonce
+            )
+        )
+        XCTAssertFalse(
+            NearbyEmojiCode.verifyCommitment(
+                commit,
+                handshakeHash: hash,
+                requestId: "req-1",
+                payerNonce: receiverNonce
+            )
+        )
+
+        let indexes = NearbyEmojiCode.indexes(
+            for: hash,
+            requestId: "req-1",
+            payerNonce: payerNonce,
+            receiverNonce: receiverNonce
+        )
+        XCTAssertEqual(indexes, [0xA0, 0xC4, 0x0F, 0x87])
+        let emojis = NearbyEmojiCode.emojis(
+            for: hash,
+            requestId: "req-1",
+            payerNonce: payerNonce,
+            receiverNonce: receiverNonce
+        )
+        XCTAssertEqual(emojis.map(\.glyph), ["🎺", "📮", "🐔", "🌋"])
+        XCTAssertEqual(emojis.map(\.label), ["Trumpet", "Mailbox", "Chicken", "Volcano"])
+    }
 }

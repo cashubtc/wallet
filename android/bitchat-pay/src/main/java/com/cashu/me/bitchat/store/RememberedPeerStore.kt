@@ -110,9 +110,17 @@ class RememberedPeerStore(
     fun evaluateTrust(
         noisePublicKeyHex: String,
         advertisedNickname: String,
+        signingPublicKeyHex: String? = null,
     ): PeerTrustState = synchronized(lock) {
         val normalizedKey = noisePublicKeyHex.trim().lowercase()
-        peersByKey[normalizedKey]?.let { return PeerTrustState.Remembered(it) }
+        peersByKey[normalizedKey]?.let { saved ->
+            val candidateSigning = signingPublicKeyHex?.trim()?.lowercase()
+            val savedSigning = saved.signingPublicKeyHex.trim().lowercase()
+            if (!candidateSigning.isNullOrEmpty() && savedSigning.isNotEmpty() && candidateSigning != savedSigning) {
+                return PeerTrustState.PossibleImpersonation(saved.savedLabel)
+            }
+            return PeerTrustState.Remembered(saved)
+        }
 
         val candidate = advertisedNickname.trim()
         // Any other key using a saved receiver's name is flagged, including a

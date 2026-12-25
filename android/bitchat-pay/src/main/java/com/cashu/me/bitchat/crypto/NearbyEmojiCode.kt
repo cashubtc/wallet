@@ -1,18 +1,25 @@
 package com.cashu.me.bitchat.crypto
 
 import java.security.MessageDigest
+import java.security.SecureRandom
 
 /**
  * The four emojis two phones show the first time they pay each other
  * (docs/product/nearby-pairing.md). Both phones derive them from the Noise
- * handshake hash of the connection they share, so a third phone in the middle
- * would see different ones.
+ * handshake hash together with fresh per-session nonces exchanged via
+ * commitment and reveal over the Noise channel.
  *
  * Derivation (must match on every platform):
  *
- * 1. `digest = SHA-256(ASCII("cashu-nearby-sas-v1") || handshakeHash)`
- * 2. The code is `EMOJIS[digest[0]], EMOJIS[digest[1]], EMOJIS[digest[2]], EMOJIS[digest[3]]`,
- *    each byte read unsigned (0-255), in that order (clockwise from the top).
+ * 1. Payer generates 32-byte `payerNonce` and commits in `SELECT`:
+ *    `sasCommit = SHA-256(ASCII("cashu-nearby-sas-commit-v2") || handshakeHash || payerNonce || UTF-8(requestId))`
+ * 2. Receiver locks `sasCommit` for the handshake, generates 32-byte `receiverNonce`,
+ *    and sends it in `OFFER`.
+ * 3. Payer reveals `payerNonce` in `VERIFY(STARTED)`; receiver verifies `sasCommit`.
+ * 4. Both sides compute:
+ *    `digest = SHA-256(ASCII("cashu-nearby-sas-v2") || handshakeHash || payerNonce || receiverNonce || UTF-8(requestId))`
+ *    and take `EMOJIS[digest[0]], EMOJIS[digest[1]], EMOJIS[digest[2]], EMOJIS[digest[3]]`
+ *    (each byte read unsigned 0-255, clockwise from the top).
  *
  * The list is part of the contract: 256 entries, order fixed, each a single
  * code point from Emoji 5.0 or older with emoji presentation by default, so
@@ -284,12 +291,82 @@ object NearbyEmojiCode {
         Emoji("🎵", "Music"),
     )
 
-    private val DOMAIN = "cashu-nearby-sas-v1".toByteArray(Charsets.US_ASCII)
+    const val NONCE_SIZE_BYTES = 32
+    const val COMMITMENT_SIZE_BYTES = 32
 
-    /** The four list indexes for a handshake hash, in display order. */
+    private val DOMAIN_V1 = "cashu-nearby-sas-v1".toByteArray(Charsets.US_ASCII)
+    private val COMMIT_DOMAIN_V2 = "cashu-nearby-sas-commit-v2".toByteArray(Charsets.US_ASCII)
+    private val SAS_DOMAIN_V2 = "cashu-nearby-sas-v2".toByteArray(Charsets.US_ASCII)
+    private val secureRandom = SecureRandom()
+
+    fun generateNonce(random: SecureRandom = secureRandom): ByteArray =
+        ByteArray(NONCE_SIZE_BYTES).also(random::nextBytes)
+
+    /** Payer's commitment sent in `CASHU_PAYMENT_SELECT` before learning the receiver's nonce. */
+    fun commitment(
+        handshakeHash: ByteArray,
+        requestId: String,
+        payerNonce: ByteArray,
+    ): ByteArray {
+        require(handshakeHash.size == 32) { "Handshake hash must be 32 bytes." }
+        require(payerNonce.size == NONCE_SIZE_BYTES) { "Payer nonce must be 32 bytes." }
+        return MessageDigest.getInstance("SHA-256").run {
+            update(COMMIT_DOMAIN_V2)
+            update(handshakeHash)
+            update(payerNonce)
+            update(requestId.toByteArray(Charsets.UTF_8))
+            digest()
+        }
+    }
+
+    fun verifyCommitment(
+        expectedCommitment: ByteArray,
+        handshakeHash: ByteArray,
+        requestId: String,
+        payerNonce: ByteArray,
+    ): Boolean {
+        if (expectedCommitment.size != COMMITMENT_SIZE_BYTES ||
+            handshakeHash.size != 32 ||
+            payerNonce.size != NONCE_SIZE_BYTES
+        ) {
+            return false
+        }
+        val computed = commitment(handshakeHash, requestId, payerNonce)
+        return MessageDigest.isEqual(expectedCommitment, computed)
+    }
+
+    /** The four list indexes for a commit-reveal SAS transcript, in display order. */
+    fun indexesFor(
+        handshakeHash: ByteArray,
+        requestId: String,
+        payerNonce: ByteArray,
+        receiverNonce: ByteArray,
+    ): List<Int> {
+        require(handshakeHash.size == 32) { "Handshake hash must be 32 bytes." }
+        require(payerNonce.size == NONCE_SIZE_BYTES) { "Payer nonce must be 32 bytes." }
+        require(receiverNonce.size == NONCE_SIZE_BYTES) { "Receiver nonce must be 32 bytes." }
+        val digest = MessageDigest.getInstance("SHA-256").run {
+            update(SAS_DOMAIN_V2)
+            update(handshakeHash)
+            update(payerNonce)
+            update(receiverNonce)
+            update(requestId.toByteArray(Charsets.UTF_8))
+            digest()
+        }
+        return List(4) { digest[it].toInt() and 0xFF }
+    }
+
+    fun emojisFor(
+        handshakeHash: ByteArray,
+        requestId: String,
+        payerNonce: ByteArray,
+        receiverNonce: ByteArray,
+    ): List<Emoji> = indexesFor(handshakeHash, requestId, payerNonce, receiverNonce).map(EMOJIS::get)
+
+    /** Legacy v1 derivation retained for vector tests only. */
     fun indexesFor(handshakeHash: ByteArray): List<Int> {
         val digest = MessageDigest.getInstance("SHA-256").run {
-            update(DOMAIN)
+            update(DOMAIN_V1)
             update(handshakeHash)
             digest()
         }

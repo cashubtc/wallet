@@ -2,6 +2,7 @@ package com.cashu.me.bitchat.ble
 
 import com.cashu.me.bitchat.crypto.BitchatIdentity
 import com.cashu.me.bitchat.crypto.NoiseSessionManager
+import com.cashu.me.bitchat.protocol.AuthenticatedPeerStatePayload
 import com.cashu.me.bitchat.protocol.BinaryProtocol
 import com.cashu.me.bitchat.protocol.BitchatHex
 import com.cashu.me.bitchat.protocol.BitchatPacket
@@ -9,6 +10,7 @@ import com.cashu.me.bitchat.protocol.FragmentReassembler
 import com.cashu.me.bitchat.protocol.IdentityAnnouncement
 import com.cashu.me.bitchat.protocol.MessageType
 import com.cashu.me.bitchat.protocol.NoisePayload
+import com.cashu.me.bitchat.protocol.NoisePayloadType
 import com.cashu.me.bitchat.protocol.SpecialRecipients
 import java.util.concurrent.ConcurrentHashMap
 
@@ -57,12 +59,30 @@ class MeshPacketRouter(
     private val callbacks: MeshRouterCallbacks,
     private val enableRelay: Boolean = true,
     private val acceptInboundHandshakes: Boolean = true,
+    private val trustedSigningKeyProvider: ((noisePublicKeyHex: String) -> String?)? = null,
+    private val maxActiveNoiseSessions: Int = NoiseSessionManager.DEFAULT_MAX_ACTIVE_SESSIONS,
+    private val isProtectedNoisePeer: (String) -> Boolean = { false },
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) : MeshTransportListener {
 
-    private val noiseSessions = NoiseSessionManager(identity)
+    private data class AuthenticatedKeyBinding(
+        val noisePublicKey: ByteArray,
+        val signingPublicKey: ByteArray,
+    ) {
+        val signingPublicKeyHex: String get() = BitchatHex.encode(signingPublicKey)
+    }
+
+    private val noiseSessions = NoiseSessionManager(
+        localIdentity = identity,
+        maxActiveSessions = maxActiveNoiseSessions,
+        clockMs = clockMs,
+    )
     private val fragmenter = FragmentReassembler(clockMs = clockMs)
-    private val peers = ConcurrentHashMap<String, VerifiedPeerInfo>()
+    private val peerLock = Any()
+    private val peers = LinkedHashMap<String, VerifiedPeerInfo>()
+    private val unauthenticatedCandidates = LinkedHashMap<String, LinkedHashMap<String, VerifiedPeerInfo>>()
+    private val authenticatedSigningKeys = LinkedHashMap<String, AuthenticatedKeyBinding>()
+    private val peerStateEchoedHash = ConcurrentHashMap<String, ByteArray>()
     private val peerLinkMap = ConcurrentHashMap<String, String>()
     private val seenPackets = LinkedHashMap<String, Long>(256, 0.75f, false)
     private val seenLock = Any()
@@ -98,12 +118,82 @@ class MeshPacketRouter(
         transport.setListener(null)
         noiseSessions.clearAll()
         fragmenter.clear()
-        peers.clear()
+        synchronized(peerLock) {
+            peers.clear()
+            unauthenticatedCandidates.clear()
+            authenticatedSigningKeys.clear()
+        }
+        peerStateEchoedHash.clear()
         peerLinkMap.clear()
         synchronized(seenLock) { seenPackets.clear() }
     }
 
-    fun peerInfo(peerId: String): VerifiedPeerInfo? = peers[peerId.trim().lowercase()]
+    fun peerInfo(peerId: String): VerifiedPeerInfo? = synchronized(peerLock) {
+        val normalized = peerId.trim().lowercase()
+        peers[normalized] ?: unauthenticatedCandidates[normalized]?.values?.maxByOrNull { it.lastSeenMs }
+    }
+
+    fun peerInfoForSigningKey(peerId: String, signingPublicKeyHex: String): VerifiedPeerInfo? = synchronized(peerLock) {
+        val normalized = peerId.trim().lowercase()
+        val targetSigning = signingPublicKeyHex.trim().lowercase()
+        peers[normalized]?.takeIf { it.signingPublicKeyHex.equals(targetSigning, ignoreCase = true) }
+            ?: unauthenticatedCandidates[normalized]?.get(targetSigning)
+    }
+
+    fun authenticatedSigningKey(peerId: String): ByteArray? = synchronized(peerLock) {
+        authenticatedSigningKeys[peerId.trim().lowercase()]?.signingPublicKey?.copyOf()
+    }
+
+    /**
+     * Records a Noise-authenticated `(noisePublicKey, signingPublicKey)` binding (from Noise
+     * `PEER_STATE` or an authenticated `CASHU_PAYMENT_OFFER`). Purges any conflicting
+     * unauthenticated announcement candidates for [peerId]. Returns `false` if [peerId] is
+     * already authenticated to a different signing key.
+     */
+    fun recordAuthenticatedSigningKey(
+        peerId: String,
+        remoteStaticPublicKey: ByteArray,
+        signingPublicKey: ByteArray,
+    ): Boolean {
+        val normalized = peerId.trim().lowercase()
+        if (remoteStaticPublicKey.size != 32 || signingPublicKey.size != 32) return false
+        if (!BitchatIdentity.matchesPeerId(normalized, remoteStaticPublicKey)) return false
+        val signingHex = BitchatHex.encode(signingPublicKey)
+        var promotedPeer: VerifiedPeerInfo? = null
+        val accepted = synchronized(peerLock) {
+            val existingBinding = authenticatedSigningKeys[normalized]
+            if (existingBinding != null) {
+                if (!existingBinding.noisePublicKey.contentEquals(remoteStaticPublicKey) ||
+                    !existingBinding.signingPublicKey.contentEquals(signingPublicKey)
+                ) {
+                    return@synchronized false
+                }
+                return@synchronized true
+            }
+            while (authenticatedSigningKeys.size >= MAX_TRACKED_PEERS) {
+                val victim = authenticatedSigningKeys.keys.firstOrNull { key ->
+                    !noiseSessions.hasEstablishedSession(key)
+                } ?: break
+                authenticatedSigningKeys.remove(victim)
+            }
+            authenticatedSigningKeys[normalized] = AuthenticatedKeyBinding(
+                noisePublicKey = remoteStaticPublicKey.copyOf(),
+                signingPublicKey = signingPublicKey.copyOf(),
+            )
+            val candidates = unauthenticatedCandidates.remove(normalized)
+            val matchingCandidate = candidates?.get(signingHex)
+            val currentPeer = peers[normalized]
+            if (matchingCandidate != null) {
+                peers[normalized] = matchingCandidate
+                promotedPeer = matchingCandidate
+            } else if (currentPeer != null && !currentPeer.signingPublicKey.contentEquals(signingPublicKey)) {
+                peers.remove(normalized)
+            }
+            true
+        }
+        promotedPeer?.let(callbacks::onPeerAnnounced)
+        return accepted
+    }
 
     fun hasEstablishedNoise(peerId: String): Boolean = noiseSessions.hasEstablishedSession(peerId)
 
@@ -112,6 +202,13 @@ class MeshPacketRouter(
 
     /** The final handshake hash of the established Noise session with [peerId], if any. */
     fun handshakeHash(peerId: String): ByteArray? = noiseSessions.handshakeHash(peerId)
+
+    fun sessionEstablishedAtMs(peerId: String): Long? = noiseSessions.sessionEstablishedAtMs(peerId)
+
+    fun pruneIdleNoiseSessions(
+        maxIdleMs: Long,
+        isProtectedPeer: (String) -> Boolean = isProtectedNoisePeer,
+    ): Int = noiseSessions.pruneIdleSessions(maxIdleMs = maxIdleMs, isProtectedPeer = isProtectedPeer)
 
     fun broadcastAnnounce(targetLinkId: String? = null) {
         val announcement = IdentityAnnouncement(
@@ -204,7 +301,9 @@ class MeshPacketRouter(
     }
 
     fun resetNoiseSession(peerId: String) {
-        noiseSessions.removeSession(peerId)
+        val normalized = peerId.trim().lowercase()
+        peerStateEchoedHash.remove(normalized)
+        noiseSessions.removeSession(normalized)
     }
 
     override fun onLinkReady(linkId: String, rssi: Int?) {
@@ -224,7 +323,12 @@ class MeshPacketRouter(
         started = false
         noiseSessions.clearAll()
         fragmenter.clear()
-        peers.clear()
+        synchronized(peerLock) {
+            peers.clear()
+            unauthenticatedCandidates.clear()
+            authenticatedSigningKeys.clear()
+        }
+        peerStateEchoedHash.clear()
         peerLinkMap.clear()
         callbacks.onBluetoothDisabled()
     }
@@ -294,7 +398,7 @@ class MeshPacketRouter(
 
         // Remember freshest link toward this sender (prefer lower-hop / direct links).
         val hops = (BitchatBleConstants.DEFAULT_TTL_HOPS.toInt() - normalizedPacket.ttl.toInt()).coerceAtLeast(0)
-        val existingPeer = peers[senderPeerId]
+        val existingPeer = peerInfo(senderPeerId)
         if (existingPeer == null || hops <= existingPeer.hops) {
             peerLinkMap[senderPeerId] = linkId
         }
@@ -353,43 +457,135 @@ class MeshPacketRouter(
         if (!BitchatIdentity.verifyEd25519(signature, preimage, announcement.signingPublicKey)) {
             return false
         }
-        // 3. Prevent key replacement on an already-known peerId during the session
-        val existing = peers[senderPeerId]
-        if (existing != null) {
-            if (!existing.noisePublicKey.contentEquals(announcement.noisePublicKey)) return false
-            if (!existing.signingPublicKey.contentEquals(announcement.signingPublicKey)) return false
+
+        val noiseHex = BitchatHex.encode(announcement.noisePublicKey)
+        val signingHex = BitchatHex.encode(announcement.signingPublicKey)
+        val trustedSigningHex = trustedSigningKeyProvider?.invoke(noiseHex)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (trustedSigningHex != null && !trustedSigningHex.equals(signingHex, ignoreCase = true)) {
+            return false
         }
 
-        val info = VerifiedPeerInfo(
-            peerId = senderPeerId,
-            nickname = announcement.nickname.ifBlank { BitchatIdentity.defaultNicknameForPeerId(senderPeerId) },
-            noisePublicKey = announcement.noisePublicKey,
-            signingPublicKey = announcement.signingPublicKey,
-            lastLinkId = linkId,
-            rssi = rssi ?: existing?.rssi,
-            hops = hops,
-            lastSeenMs = clockMs(),
-        )
-        if (peers.size >= MAX_TRACKED_PEERS && !peers.containsKey(senderPeerId)) {
-            peers.entries.minByOrNull { it.value.lastSeenMs }?.key?.let { oldest ->
-                peers.remove(oldest)
-                peerLinkMap.remove(oldest)
+        val info = synchronized(peerLock) {
+            val authBinding = authenticatedSigningKeys[senderPeerId]
+            if (authBinding != null) {
+                if (!authBinding.noisePublicKey.contentEquals(announcement.noisePublicKey) ||
+                    !authBinding.signingPublicKey.contentEquals(announcement.signingPublicKey)
+                ) {
+                    return false
+                }
             }
+
+            val isAuthoritative = authBinding != null || trustedSigningHex != null
+            val existing = if (isAuthoritative) {
+                peers[senderPeerId]
+            } else {
+                unauthenticatedCandidates[senderPeerId]?.get(signingHex)
+            }
+            if (existing != null && !existing.noisePublicKey.contentEquals(announcement.noisePublicKey)) {
+                return false
+            }
+
+            val built = VerifiedPeerInfo(
+                peerId = senderPeerId,
+                nickname = announcement.nickname.ifBlank { BitchatIdentity.defaultNicknameForPeerId(senderPeerId) },
+                noisePublicKey = announcement.noisePublicKey,
+                signingPublicKey = announcement.signingPublicKey,
+                lastLinkId = linkId,
+                rssi = rssi ?: existing?.rssi,
+                hops = hops,
+                lastSeenMs = clockMs(),
+            )
+            if (isAuthoritative) {
+                if (peers.size >= MAX_TRACKED_PEERS && !peers.containsKey(senderPeerId)) {
+                    evictOldestPeerLocked()
+                }
+                peers[senderPeerId] = built
+                unauthenticatedCandidates.remove(senderPeerId)
+            } else {
+                if (unauthenticatedCandidates.size >= MAX_TRACKED_PEERS && !unauthenticatedCandidates.containsKey(senderPeerId)) {
+                    val oldestPeer = unauthenticatedCandidates.entries
+                        .minByOrNull { (_, map) -> map.values.maxOfOrNull { it.lastSeenMs } ?: 0L }
+                        ?.key
+                    if (oldestPeer != null) {
+                        unauthenticatedCandidates.remove(oldestPeer)
+                    }
+                }
+                val candidates = unauthenticatedCandidates.getOrPut(senderPeerId) { LinkedHashMap() }
+                if (candidates.size >= MAX_UNAUTHENTICATED_CANDIDATES_PER_PEER && !candidates.containsKey(signingHex)) {
+                    val oldestSigning = candidates.entries.minByOrNull { it.value.lastSeenMs }?.key
+                    if (oldestSigning != null) candidates.remove(oldestSigning)
+                }
+                candidates[signingHex] = built
+            }
+            peerLinkMap[senderPeerId] = linkId
+            built
         }
-        peers[senderPeerId] = info
-        peerLinkMap[senderPeerId] = linkId
         callbacks.onPeerAnnounced(info)
         return true
     }
 
     private fun handleLeave(packet: BitchatPacket, senderPeerId: String): Boolean {
-        val peer = peers[senderPeerId] ?: return false
-        if (!verifySignedPacket(packet, peer.signingPublicKey)) return false
-        peers.remove(senderPeerId)
-        peerLinkMap.remove(senderPeerId)
-        noiseSessions.removeSession(senderPeerId)
-        callbacks.onPeerLeft(senderPeerId)
-        return true
+        var shouldNotifyLeft = false
+        var shouldDropNoise = false
+        val accepted = synchronized(peerLock) {
+            val authBinding = authenticatedSigningKeys[senderPeerId]
+            val authoritativePeer = peers[senderPeerId]
+            val hasEstablishedNoise = noiseSessions.hasEstablishedSession(senderPeerId)
+
+            if (authBinding != null) {
+                if (!verifySignedPacket(packet, authBinding.signingPublicKey)) return false
+                peers.remove(senderPeerId)
+                unauthenticatedCandidates.remove(senderPeerId)
+                peerLinkMap.remove(senderPeerId)
+                shouldDropNoise = true
+                shouldNotifyLeft = true
+                return@synchronized true
+            }
+
+            if (authoritativePeer != null) {
+                val trustedSigning = trustedSigningKeyProvider?.invoke(authoritativePeer.noisePublicKeyHex)
+                    ?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                val isTrusted = trustedSigning != null &&
+                    trustedSigning.equals(authoritativePeer.signingPublicKeyHex, ignoreCase = true)
+                if (!verifySignedPacket(packet, authoritativePeer.signingPublicKey)) return false
+                if (hasEstablishedNoise && !isTrusted) {
+                    // Do not drop an established Noise session on an unauthenticated signing key.
+                    return false
+                }
+                peers.remove(senderPeerId)
+                unauthenticatedCandidates.remove(senderPeerId)
+                peerLinkMap.remove(senderPeerId)
+                shouldDropNoise = isTrusted || !hasEstablishedNoise
+                shouldNotifyLeft = true
+                return@synchronized true
+            }
+
+            val candidates = unauthenticatedCandidates[senderPeerId] ?: return false
+            val matchingKey = candidates.entries.firstOrNull { (_, info) ->
+                verifySignedPacket(packet, info.signingPublicKey)
+            }?.key ?: return false
+            if (hasEstablishedNoise) {
+                // Only remove the matching unauthenticated candidate; never tear down the Noise session.
+                candidates.remove(matchingKey)
+                if (candidates.isEmpty()) unauthenticatedCandidates.remove(senderPeerId)
+                return@synchronized false
+            }
+            candidates.remove(matchingKey)
+            if (candidates.isEmpty()) {
+                unauthenticatedCandidates.remove(senderPeerId)
+                peerLinkMap.remove(senderPeerId)
+                shouldNotifyLeft = true
+            }
+            true
+        }
+        if (shouldDropNoise) {
+            peerStateEchoedHash.remove(senderPeerId)
+            noiseSessions.removeSession(senderPeerId)
+        }
+        if (shouldNotifyLeft) {
+            callbacks.onPeerLeft(senderPeerId)
+        }
+        return accepted
     }
 
     private fun handleCashuBroadcast(
@@ -399,15 +595,43 @@ class MeshPacketRouter(
         rssi: Int?,
         isCancel: Boolean,
     ): Boolean {
-        val peer = peers[senderPeerId] ?: return false
-        if (!verifySignedPacket(packet, peer.signingPublicKey)) return false
-
-        val updatedPeer = peer.copy(
-            rssi = rssi ?: peer.rssi,
-            hops = minOf(peer.hops, hops),
-            lastSeenMs = clockMs(),
-        )
-        peers[senderPeerId] = updatedPeer
+        val updatedPeer = synchronized(peerLock) {
+            val authBinding = authenticatedSigningKeys[senderPeerId]
+            val authoritative = peers[senderPeerId]
+            if (authBinding != null) {
+                val peer = authoritative?.takeIf { it.signingPublicKey.contentEquals(authBinding.signingPublicKey) }
+                    ?: return false
+                if (!verifySignedPacket(packet, authBinding.signingPublicKey)) return false
+                val updated = peer.copy(
+                    rssi = rssi ?: peer.rssi,
+                    hops = minOf(peer.hops, hops),
+                    lastSeenMs = clockMs(),
+                )
+                peers[senderPeerId] = updated
+                updated
+            } else if (authoritative != null) {
+                if (!verifySignedPacket(packet, authoritative.signingPublicKey)) return false
+                val updated = authoritative.copy(
+                    rssi = rssi ?: authoritative.rssi,
+                    hops = minOf(authoritative.hops, hops),
+                    lastSeenMs = clockMs(),
+                )
+                peers[senderPeerId] = updated
+                updated
+            } else {
+                val candidates = unauthenticatedCandidates[senderPeerId] ?: return false
+                val matched = candidates.entries.firstOrNull { (_, info) ->
+                    verifySignedPacket(packet, info.signingPublicKey)
+                } ?: return false
+                val updated = matched.value.copy(
+                    rssi = rssi ?: matched.value.rssi,
+                    hops = minOf(matched.value.hops, hops),
+                    lastSeenMs = clockMs(),
+                )
+                candidates[matched.key] = updated
+                updated
+            }
+        }
         if (isCancel) {
             callbacks.onCashuPaymentCancelBroadcast(updatedPeer, packet.payload)
         } else {
@@ -422,11 +646,14 @@ class MeshPacketRouter(
                 peerId = senderPeerId,
                 payload = packet.payload,
                 acceptInboundResponder = acceptInboundHandshakes,
+                isProtectedPeer = isProtectedNoisePeer,
             )
             result.outboundMessage?.let { reply ->
                 sendNoiseHandshake(senderPeerId, reply)
             }
             if (result.establishedNow && result.remoteStaticPublicKey != null) {
+                peerStateEchoedHash.remove(senderPeerId)
+                sendLocalPeerState(senderPeerId)
                 callbacks.onNoiseEstablished(senderPeerId, result.remoteStaticPublicKey)
             }
         } catch (_: Exception) {
@@ -440,10 +667,48 @@ class MeshPacketRouter(
         try {
             val decrypted = noiseSessions.decrypt(senderPeerId, packet.payload)
             val noisePayload = NoisePayload.decode(decrypted) ?: return
+            if (noisePayload.type == NoisePayloadType.PEER_STATE) {
+                val state = AuthenticatedPeerStatePayload.decode(noisePayload.body) ?: return
+                if (!recordAuthenticatedSigningKey(senderPeerId, remoteStatic, state.signingPublicKey)) {
+                    return
+                }
+                val currentHash = noiseSessions.handshakeHash(senderPeerId)
+                if (currentHash != null) {
+                    val prev = peerStateEchoedHash[senderPeerId]
+                    if (prev == null || !prev.contentEquals(currentHash)) {
+                        peerStateEchoedHash[senderPeerId] = currentHash.copyOf()
+                        sendLocalPeerState(senderPeerId)
+                    }
+                }
+                return
+            }
             callbacks.onNoisePayloadReceived(senderPeerId, remoteStatic, noisePayload)
         } catch (_: Exception) {
             // Silently drop spoofed/corrupted/replayed encrypted packets on the open BLE mesh
             // so a single forged frame can never abort an active payment session.
+        }
+    }
+
+    private fun sendLocalPeerState(peerId: String) {
+        val body = AuthenticatedPeerStatePayload(signingPublicKey = identity.signingPublicKey).encode() ?: return
+        sendNoisePayload(peerId, NoisePayload(NoisePayloadType.PEER_STATE, body))
+    }
+
+    private fun evictOldestPeerLocked() {
+        val victim = peers.entries
+            .filter { (key, _) ->
+                !noiseSessions.hasEstablishedSession(key) &&
+                    !authenticatedSigningKeys.containsKey(key)
+            }
+            .minByOrNull { it.value.lastSeenMs }
+            ?.key
+            ?: peers.entries
+                .filter { (key, _) -> !noiseSessions.hasEstablishedSession(key) }
+                .minByOrNull { it.value.lastSeenMs }
+                ?.key
+        if (victim != null) {
+            peers.remove(victim)
+            peerLinkMap.remove(victim)
         }
     }
 
@@ -481,10 +746,14 @@ class MeshPacketRouter(
         val threshold = minOf(FragmentReassembler.DEFAULT_FRAGMENT_THRESHOLD_BYTES, attCap)
         val parts = fragmenter.fragmentIfNeeded(packet, mtuThresholdBytes = threshold)
         val encodedFrames = parts.mapNotNull { part ->
-            // Apply PKCS#7 padding on unfragmented Noise packets only when the negotiated ATT MTU
-            // can fit padded frames (256B+); skip padding on low-MTU links (e.g. 185B iOS peers).
-            val usePadding = parts.size == 1 && part.type == MessageType.NOISE_ENCRYPTED.value && attCap >= 256
-            BinaryProtocol.encode(part, padding = usePadding)
+            // Apply PKCS#7 padding on unfragmented Noise packets only when the resulting
+            // padded block fits within the negotiated ATT payload limit.
+            val usePadding = parts.size == 1 && part.type == MessageType.NOISE_ENCRYPTED.value
+            BinaryProtocol.encode(
+                packet = part,
+                padding = usePadding,
+                maxPaddedBytes = if (usePadding) attCap else null,
+            )
         }
         if (encodedFrames.isEmpty()) return false
         return transport.broadcastRawFrames(
@@ -546,6 +815,7 @@ class MeshPacketRouter(
 
     companion object {
         private const val MAX_TRACKED_PEERS = 128
+        private const val MAX_UNAUTHENTICATED_CANDIDATES_PER_PEER = 4
         private val TIMESTAMP_CHECKED_TYPES = setOf(
             MessageType.ANNOUNCE,
             MessageType.LEAVE,

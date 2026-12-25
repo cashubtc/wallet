@@ -133,4 +133,48 @@ class ContactlessSpendPolicyTest {
         assertEquals(ContactlessErrors.LimitsNeedScreenLock, noLock)
         assertFalse(noLock!!.contains("Payment"))
     }
+
+    @Test fun completeContactlessSendReportsReclaimOutcomes() = runBlocking {
+        var outcome1: ContactlessReclaimOutcome? = null
+        assertTrue(runCatching {
+            completeContactlessSend(
+                approve = {},
+                confirm = { "token" },
+                cancel = {},
+                reclaim = {},
+                deliver = { error("rejected") },
+                checkClaimed = { fail("should not check claimed when reclaim succeeds"); false },
+                onReclaimOutcome = { outcome1 = it },
+            )
+        }.isFailure)
+        assertEquals(ContactlessReclaimOutcome.Reclaimed, outcome1)
+
+        var outcome2: ContactlessReclaimOutcome? = null
+        assertTrue(runCatching {
+            completeContactlessSend(
+                approve = {},
+                confirm = { "token" },
+                cancel = {},
+                reclaim = { error("proofs already spent") },
+                deliver = { error("rejected") },
+                checkClaimed = { true },
+                onReclaimOutcome = { outcome2 = it },
+            )
+        }.isFailure)
+        assertEquals(ContactlessReclaimOutcome.AlreadyClaimed, outcome2)
+
+        var outcome3: ContactlessReclaimOutcome? = null
+        assertTrue(runCatching {
+            completeContactlessSend(
+                approve = {},
+                confirm = { "token" },
+                cancel = {},
+                reclaim = { error("network timeout") },
+                deliver = { error("rejected") },
+                checkClaimed = { false },
+                onReclaimOutcome = { outcome3 = it },
+            )
+        }.isFailure)
+        assertEquals(ContactlessReclaimOutcome.Unconfirmed, outcome3)
+    }
 }

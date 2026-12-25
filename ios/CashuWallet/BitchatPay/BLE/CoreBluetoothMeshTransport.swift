@@ -387,9 +387,13 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
     private func sendToPeripheralLinkLocked(_ link: PeripheralLink, data: Data) -> Bool {
         guard link.isReady, link.peripheral.state == .connected else { return false }
 
+        let maxNoResp = link.peripheral.maximumWriteValueLength(for: .withoutResponse)
+        let maxWithResp = link.peripheral.maximumWriteValueLength(for: .withResponse)
+        let fitsNoResp = maxNoResp <= 0 || data.count <= maxNoResp
+        let fitsWithResp = maxWithResp <= 0 || data.count <= maxWithResp
         var sent = false
         for characteristic in link.characteristics {
-            if characteristic.properties.contains(.writeWithoutResponse) {
+            if characteristic.properties.contains(.writeWithoutResponse), fitsNoResp {
                 if link.pendingWrites.isEmpty && link.peripheral.canSendWriteWithoutResponse {
                     link.peripheral.writeValue(data, for: characteristic, type: .withoutResponse)
                 } else {
@@ -400,7 +404,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
                     drainPeripheralWritesLocked(link)
                 }
                 sent = true
-            } else if characteristic.properties.contains(.write) {
+            } else if characteristic.properties.contains(.write), fitsWithResp {
                 link.peripheral.writeValue(data, for: characteristic, type: .withResponse)
                 sent = true
             }
@@ -410,8 +414,18 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
 
     private func drainPeripheralWritesLocked(_ link: PeripheralLink) {
         guard link.isReady, link.peripheral.state == .connected else { return }
+        let maxNoResp = link.peripheral.maximumWriteValueLength(for: .withoutResponse)
         while let next = link.pendingWrites.first, link.peripheral.canSendWriteWithoutResponse {
             link.pendingWrites.removeFirst()
+            if maxNoResp > 0 && next.data.count > maxNoResp {
+                if next.characteristic.properties.contains(.write) {
+                    let maxWithResp = link.peripheral.maximumWriteValueLength(for: .withResponse)
+                    if maxWithResp <= 0 || next.data.count <= maxWithResp {
+                        link.peripheral.writeValue(next.data, for: next.characteristic, type: .withResponse)
+                    }
+                }
+                continue
+            }
             link.peripheral.writeValue(next.data, for: next.characteristic, type: .withoutResponse)
         }
     }
@@ -424,6 +438,10 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
 
         let uuid = central.identifier.uuidString
         guard subscribedCentrals[uuid] != nil else { return false }
+        let maxUpdateLen = central.maximumUpdateValueLength
+        if maxUpdateLen > 0 && data.count > maxUpdateLen {
+            return false
+        }
         var queue = pendingNotificationsByCentral[uuid] ?? []
         if queue.isEmpty {
             if peripheral.updateValue(data, for: characteristic, onSubscribedCentrals: [central]) {
@@ -452,8 +470,13 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
                 pendingNotificationsByCentral.removeValue(forKey: uuid)
                 continue
             }
+            let maxUpdateLen = central.maximumUpdateValueLength
             var queue = pendingNotificationsByCentral[uuid] ?? []
             while !queue.isEmpty {
+                if maxUpdateLen > 0 && queue[0].count > maxUpdateLen {
+                    queue.removeFirst()
+                    continue
+                }
                 let sent = peripheral.updateValue(
                     queue[0],
                     for: characteristic,

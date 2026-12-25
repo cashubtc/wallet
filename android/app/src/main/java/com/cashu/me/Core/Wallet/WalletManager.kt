@@ -1371,6 +1371,12 @@ class WalletManager(
         val settlement = withLoadingResult {
             require(processedId !in walletStore.loadProcessedCashuRequests()) { "This payment was already received." }
             val source = requireNotNull(com.cashu.me.Models.TokenInfo.parse(tokenString)) { "Invalid token." }
+            com.cashu.me.Core.NfcReceive.validateForeignMintUrl(
+                url = com.cashu.me.Core.NfcReceive.normalizeNfcMint(source.mint),
+                allowLocalTestHost = com.cashu.me.Core.NfcReceive.isLocalTestMintUrl(
+                    com.cashu.me.Core.NfcReceive.normalizeNfcMint(settlementMintUrl),
+                ),
+            )
             // Persist discovery before CDK may consume proofs. Source change and
             // compensated funds must remain visible and participate in startup recovery.
             ensureMintTracked(source.mint)
