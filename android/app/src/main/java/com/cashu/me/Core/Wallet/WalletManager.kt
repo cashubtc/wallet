@@ -88,7 +88,7 @@ class WalletManager(
     private val allowCleartextLocalTestMints: Boolean = false,
 ) : NPCQuoteClaimHandler {
     @Serializable
-    private data class WalletReplacementSnapshot(
+    internal data class WalletReplacementSnapshot(
         val mnemonic: String?,
         val nostrPrivateKey: String?,
         val wallet: PreferenceSnapshot,
@@ -406,24 +406,13 @@ class WalletManager(
     suspend fun deleteWallet() {
         withLoading {
             initializationMutex.withLock {
-                cashuRequestListener?.pauseForWalletBoundary()
-                nwcManager.stop()
-                gateway.closeWalletRepository()
+                val walletScoped = walletScopedRegistry()
+                walletScoped.pause(WalletBoundary.Delete)
                 recoverWalletReplacement()
                 withContext(Dispatchers.IO) { replacement.finishRestore() }
                 recoverWalletReplacement()
-                nwcManager.resetForWalletBoundary()
-                secureStorage.delete(StorageKeys.secureWalletMnemonic)
-                secureStorage.delete(StorageKeys.secureNostrPrivateKey)
-                databasePathManager.removeWalletDatabaseFiles()
-                cashuRequestStore.resetForWalletBoundary()
-                walletStore.removeAllWalletData()
-                settingsManager.resetWalletScopedData()
-                npcService.resetForWalletBoundary()
-                nostrMintBackupService.resetForWalletBoundary()
-                cashuRequestListener?.resetForWalletBoundary(restart = false)
+                walletScoped.delete()
                 mintInfoRefresher.clear()
-                MintLogoBitmapCache.clear()
                 update {
                     WalletState(
                         isInitialized = true,
@@ -2023,28 +2012,33 @@ class WalletManager(
         throw IllegalStateException("Wallet recovery state could not be decoded.")
     }
 
+    private fun walletScopedRegistry() = walletScopedRegistry(
+        closeRepository = gateway::closeWalletRepository,
+        nwcManager = nwcManager,
+        stopWalletJobs = ::stopWalletJobs,
+        secureStorage = secureStorage,
+        databasePathManager = databasePathManager,
+        cashuRequestStore = cashuRequestStore,
+        walletStore = walletStore,
+        settingsManager = settingsManager,
+        nostrService = nostrService,
+        npcService = npcService,
+        nostrMintBackupService = nostrMintBackupService,
+        cashuRequestListener = cashuRequestListener,
+    )
+
+    private suspend fun stopWalletJobs() {
+        pendingQuotePollJob?.cancelAndJoin()
+        startupMaintenanceJob?.cancelAndJoin()
+        pendingMeltWaiters.values.toList().forEach { it.cancelAndJoin() }
+        pendingMeltWaiters.clear()
+    }
+
     private suspend fun recoverWalletReplacement() = withContext(Dispatchers.IO) {
+        val walletScoped = walletScopedRegistry()
         replacement.recover(
-            restoreState = { encoded ->
-                val snapshot = decodeReplacementSnapshot(encoded)
-                if (snapshot.mnemonic == null) secureStorage.delete(StorageKeys.secureWalletMnemonic)
-                else secureStorage.saveString(StorageKeys.secureWalletMnemonic, snapshot.mnemonic)
-                walletStore.restoreWalletScopedData(snapshot.wallet)
-                settingsManager.restoreWalletScopedData(snapshot.settings)
-                nwcManager.restoreWalletScopedData(snapshot.nwc)
-                npcService.restoreWalletScopedData(snapshot.npc)
-                cashuRequestStore.reload()
-                nostrMintBackupService.reloadStoredState()
-            },
-            cleanupCommittedState = { encoded ->
-                val snapshot = decodeReplacementSnapshot(encoded)
-                settingsManager.deleteWalletScopedSecrets(snapshot.settings, deleteNostrPrivateKey = false)
-                // Cleanup may be retried on a later launch. Do not delete a new
-                // imported key the user saved after this replacement committed.
-                if (snapshot.nostrPrivateKey != null &&
-                    secureStorage.loadString(StorageKeys.secureNostrPrivateKey) == snapshot.nostrPrivateKey
-                ) secureStorage.delete(StorageKeys.secureNostrPrivateKey)
-            },
+            restoreState = { encoded -> walletScoped.restore(decodeReplacementSnapshot(encoded)) },
+            cleanupCommittedState = { encoded -> walletScoped.discard(decodeReplacementSnapshot(encoded)) },
         )
     }
 
@@ -2067,40 +2061,21 @@ class WalletManager(
             return@withLock
         }
         replacement.requireNoStagedRestore()
-        cashuRequestListener?.pauseForWalletBoundary()
-        npcService.pauseForWalletBoundary()
-        pendingQuotePollJob?.cancelAndJoin()
-        startupMaintenanceJob?.cancelAndJoin()
-        pendingMeltWaiters.values.toList().forEach { it.cancelAndJoin() }
-        pendingMeltWaiters.clear()
-        nwcManager.stop()
-        gateway.closeWalletRepository()
+        val walletScoped = walletScopedRegistry()
+        walletScoped.pause(WalletBoundary.Replace)
         mintInfoRefresher.clear()
         update { copy(isRuntimeReady = false) }
 
         runWalletReplacementCommit(
             installAndCommit = {
                 withContext(Dispatchers.IO) { databasePathManager.checkpointBeforeReplacement() }
-                val snapshot = WalletReplacementSnapshot(
-                    mnemonic = previousMnemonic,
-                    nostrPrivateKey = secureStorage.loadString(StorageKeys.secureNostrPrivateKey),
-                    wallet = walletStore.snapshotWalletScopedData(),
-                    settings = settingsManager.snapshotWalletScopedData(),
-                    nwc = nwcManager.snapshotWalletScopedData(),
-                    npc = npcService.snapshotWalletScopedData(),
-                )
+                val snapshot = walletScoped.snapshot(previousMnemonic)
                 withContext(Dispatchers.IO) { replacement.begin(Json.encodeToString(snapshot)) }
-                nwcManager.resetForWalletBoundary()
-                cashuRequestStore.resetForWalletBoundary()
-                walletStore.removeAllWalletData()
-                settingsManager.prepareForWalletReplacement()
-                settingsManager.walletRestoreIncomplete = restoring
-                nostrService.resetForWalletBoundary(deleteStoredKey = false)
-                npcService.resetForWalletBoundary()
+                walletScoped.clearBeforeInstall(restoring)
                 openWalletRepositoryWithRecovery(mnemonic)
                 deriveNostrKey(mnemonic)
                 secureStorage.saveString(StorageKeys.secureWalletMnemonic, mnemonic)
-                nostrMintBackupService.resetForWalletBoundary()
+                walletScoped.clearAfterInstall()
                 settingsManager.onboardingCompleted = !needsOnboarding
                 withContext(Dispatchers.IO) {
                     if (restoring) replacement.stageRestore() else replacement.commit()
@@ -2111,16 +2086,18 @@ class WalletManager(
                 recoverWalletReplacement()
                 val recoveredMnemonic = secureStorage.loadString(StorageKeys.secureWalletMnemonic)
                 if (recoveredMnemonic != null) {
-                    npcService.reloadStoredSettings()
+                    walletScoped.unpause()
                     openWalletRepositoryWithRecovery(recoveredMnemonic)
                     deriveNostrKey(recoveredMnemonic)
                     loadCachedState(needsOnboarding = !settingsManager.onboardingCompleted || settingsManager.walletRestoreIncomplete)
                     update { copy(isRuntimeReady = true) }
-                    if (startNwc) nwcManager.startIfEnabled()
                 } else {
                     update { WalletState(isInitialized = true, isRuntimeReady = true, needsOnboarding = true) }
                 }
-                cashuRequestListener?.resetForWalletBoundary(restart = externalServicesEnabled && previousMnemonic != null)
+                walletScoped.resume(
+                    startNwc = startNwc && recoveredMnemonic != null,
+                    startListener = externalServicesEnabled && previousMnemonic != null,
+                )
             },
             cleanupSteps = listOf(WalletReplacementCleanupStep("wallet recovery journal") { recoverWalletReplacement() }),
             onCleanupFailure = { description, error -> AppLogger.wallet.error("Post-commit $description cleanup failed", error) },
@@ -2131,7 +2108,7 @@ class WalletManager(
                 .onFailure { AppLogger.wallet.error("Initial clean wallet transaction load failed", it) }
         }
         update { copy(isRuntimeReady = true) }
-        cashuRequestListener?.resetForWalletBoundary(restart = externalServicesEnabled && !needsOnboarding)
+        walletScoped.resume(startNwc = false, startListener = externalServicesEnabled && !needsOnboarding)
     }
 
     private fun loadCachedState(needsOnboarding: Boolean) {
