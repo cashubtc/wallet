@@ -1,6 +1,5 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.WalletStore
 import com.cashu.me.cdk.CrossMintQuotes
 import com.cashu.me.cdk.MeltGateway
 import com.cashu.me.cdk.MeltInputFeeChangedException
@@ -22,6 +21,7 @@ import com.cashu.me.model.MintTransferStage
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.model.setting
 import com.cashu.me.model.upserting
+import com.cashu.me.storage.WalletStore
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay

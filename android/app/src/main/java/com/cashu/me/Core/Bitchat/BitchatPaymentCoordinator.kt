@@ -7,8 +7,8 @@ import com.cashu.me.Core.NfcReceive.normalizeNfcMint
 import com.cashu.me.Core.NfcReceive.shouldOfferNfcReceive
 import com.cashu.me.Core.NfcReceive.validateNfcReceiveTerms
 import com.cashu.me.requests.PaymentRequestBuilder
-import com.cashu.me.Core.Protocols.SecureStorage
-import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.storage.SecureStorage
+import com.cashu.me.storage.StorageKeys
 import com.cashu.me.Core.Services.ContactlessReclaimOutcome
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
 import com.cashu.me.requests.TokenParser

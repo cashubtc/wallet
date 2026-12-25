@@ -1,9 +1,8 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.WalletStore
 import com.cashu.me.cdk.MintQuoteGateway
 import com.cashu.me.cdk.SagaRecoveryReport
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.MintQuoteRetryState
 import com.cashu.me.model.MintQuoteState
@@ -18,6 +17,7 @@ import com.cashu.me.quotes.findExistingAmountlessBolt12Offer
 import com.cashu.me.quotes.findReusableOnchainAddress
 import com.cashu.me.quotes.normalizedOfferDescription
 import com.cashu.me.requests.CashuRequestStore
+import com.cashu.me.storage.WalletStore
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

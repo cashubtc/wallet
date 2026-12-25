@@ -1,9 +1,9 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.PreferenceSnapshot
-import com.cashu.me.Core.SettingsWalletScopedSnapshot
 import com.cashu.me.model.P2PKKeyInfo
 import com.cashu.me.nostr.NwcWalletScopedSnapshot
+import com.cashu.me.settings.SettingsWalletScopedSnapshot
+import com.cashu.me.storage.PreferenceSnapshot
 import com.cashu.me.wallet.WalletManager.WalletReplacementSnapshot
 
 /** One place the app keeps data between launches. */

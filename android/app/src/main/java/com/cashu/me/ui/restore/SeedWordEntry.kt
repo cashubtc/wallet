@@ -73,9 +73,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cashu.me.Core.CommitOutcome
+import com.cashu.me.security.CommitOutcome
 import kotlinx.coroutines.delay
-import com.cashu.me.Core.SeedPhraseEntry
+import com.cashu.me.security.SeedPhraseEntry
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.testing.UiTestTags

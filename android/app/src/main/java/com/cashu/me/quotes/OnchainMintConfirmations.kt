@@ -1,6 +1,6 @@
 package com.cashu.me.quotes
 
-import com.cashu.me.Core.AppLogger
+import com.cashu.me.diagnostics.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json

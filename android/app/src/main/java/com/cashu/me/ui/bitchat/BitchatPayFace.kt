@@ -16,8 +16,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountEntry
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountEntry
 import com.cashu.me.model.MintInfo
 import com.cashu.me.R
 import com.cashu.me.bitchat.session.NearbyPaymentRequest

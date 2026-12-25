@@ -1,7 +1,7 @@
 package com.cashu.me.quotes
 
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.AmountParts
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.AmountParts
 import com.cashu.me.model.MintQuoteRetryState
 import java.util.Locale
 import org.junit.Assert.assertEquals

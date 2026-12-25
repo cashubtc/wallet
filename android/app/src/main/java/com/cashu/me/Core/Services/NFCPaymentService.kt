@@ -1,6 +1,6 @@
 package com.cashu.me.Core.Services
 
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.requests.PaymentRequestDecoder
 import com.cashu.me.requests.LightningRequestParser
 import com.cashu.me.wallet.WalletManager

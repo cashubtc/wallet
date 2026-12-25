@@ -92,8 +92,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.CommitOutcome
-import com.cashu.me.Core.MnemonicInput
+import com.cashu.me.security.CommitOutcome
+import com.cashu.me.security.MnemonicInput
 import com.cashu.me.nostr.NostrMintBackupService
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.wallet.WalletStartupFailure

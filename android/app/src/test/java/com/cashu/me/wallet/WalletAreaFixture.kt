@@ -1,13 +1,6 @@
 package com.cashu.me.wallet
 
 import android.content.Context
-import com.cashu.me.Core.BusyDisk
-import com.cashu.me.Core.DataStorePreferenceStore
-import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.Platform.WalletDatabasePathManager
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.SettingsStore
-import com.cashu.me.Core.WalletStore
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintTransferRecord
 import com.cashu.me.nostr.NPCService
@@ -16,6 +9,13 @@ import com.cashu.me.nostr.NostrService
 import com.cashu.me.nostr.NwcManager
 import com.cashu.me.quotes.OnchainPaymentObservation
 import com.cashu.me.requests.CashuRequestStore
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.settings.SettingsStore
+import com.cashu.me.storage.BusyDisk
+import com.cashu.me.storage.DataStorePreferenceStore
+import com.cashu.me.storage.WalletDatabasePathManager
+import com.cashu.me.storage.WalletStore
 import com.cashu.me.test.fixtures.FakeWalletGateway
 import java.io.File
 import java.nio.file.Files

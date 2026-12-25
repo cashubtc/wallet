@@ -13,12 +13,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.Protocols.SecureStorage
-import com.cashu.me.Core.Protocols.StorageKeys
-import com.cashu.me.Core.SettingsStore
 import com.cashu.me.cdk.NwcServiceGateway
 import com.cashu.me.cdk.NwcServiceHandle
+import com.cashu.me.diagnostics.AppLogger
+import com.cashu.me.settings.SettingsStore
+import com.cashu.me.storage.SecureStorage
+import com.cashu.me.storage.StorageKeys
 
 data class NwcState(
     val isEnabled: Boolean = false,

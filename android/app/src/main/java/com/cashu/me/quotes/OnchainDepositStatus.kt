@@ -1,6 +1,6 @@
 package com.cashu.me.quotes
 
-import com.cashu.me.Core.AmountParts
+import com.cashu.me.format.AmountParts
 import com.cashu.me.model.MintQuoteRetryState
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

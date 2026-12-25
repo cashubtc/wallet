@@ -1,7 +1,7 @@
 package com.cashu.me.ui.history
 
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.CashuRequestPayment
 import com.cashu.me.model.TransactionKind

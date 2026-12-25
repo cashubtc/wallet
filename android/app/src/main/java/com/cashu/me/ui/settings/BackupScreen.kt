@@ -36,7 +36,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AppLockManager
+import com.cashu.me.security.AppLockManager
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.PrimaryButton

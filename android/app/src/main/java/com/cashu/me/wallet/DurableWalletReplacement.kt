@@ -1,6 +1,6 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.Protocols.SecureStorage
+import com.cashu.me.storage.SecureStorage
 import java.io.File
 import java.io.IOException
 import kotlinx.serialization.Serializable

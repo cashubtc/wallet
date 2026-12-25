@@ -1,8 +1,8 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.AppLogger
 import com.cashu.me.cdk.MeltGateway
 import com.cashu.me.cdk.MintQuoteGateway
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.history.TechnicalDetailSection
 import com.cashu.me.history.TransactionTechnicalDetails
 import com.cashu.me.model.CashuRequest

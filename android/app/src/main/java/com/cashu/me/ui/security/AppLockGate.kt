@@ -34,7 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AppLockManager
+import com.cashu.me.security.AppLockManager
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.theme.CashuTheme
 

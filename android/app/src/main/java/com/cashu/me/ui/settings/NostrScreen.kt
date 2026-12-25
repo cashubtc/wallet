@@ -58,13 +58,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.cashu.me.Core.AppLockManager
+import com.cashu.me.security.AppLockManager
 import com.cashu.me.nostr.NostrService
 import com.cashu.me.nostr.NostrSignerSelectionAction
 import com.cashu.me.nostr.NostrSignerType
 import com.cashu.me.nostr.NwcManager
-import com.cashu.me.Core.RelayAddResult
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.settings.RelayAddResult
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.nostr.nostrSignerSelectionAction
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuTextField

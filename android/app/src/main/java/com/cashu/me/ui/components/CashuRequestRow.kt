@@ -16,10 +16,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountDisplayText
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.displayMintUnitAmount
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayText
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.displayMintUnitAmount
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits

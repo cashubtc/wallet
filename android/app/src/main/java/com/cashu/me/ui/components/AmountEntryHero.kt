@@ -8,11 +8,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.displayEntry
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountEntry
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.displayEntry
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
 

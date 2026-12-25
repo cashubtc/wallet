@@ -1,7 +1,7 @@
 package com.cashu.me.ui.components
 
 import androidx.compose.runtime.snapshots.Snapshot
-import com.cashu.me.Core.DateDisplay
+import com.cashu.me.format.DateDisplay
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

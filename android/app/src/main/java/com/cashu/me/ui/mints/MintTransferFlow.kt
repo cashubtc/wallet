@@ -6,9 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountEntry
 import com.cashu.me.cdk.mintRemovalUrlsMatch
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountEntry
 import com.cashu.me.mints.MintTransferEligibility
 import com.cashu.me.mints.MintTransferEntry
 import com.cashu.me.mints.MintTransferRoute

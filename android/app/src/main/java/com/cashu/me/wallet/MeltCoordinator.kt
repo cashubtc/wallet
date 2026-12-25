@@ -1,8 +1,8 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.AppLogger
 import com.cashu.me.cdk.MeltGateway
 import com.cashu.me.cdk.MeltPaymentRecoveryException
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.model.MeltPaymentResult
 import com.cashu.me.model.MeltProofSelection
 import com.cashu.me.model.MeltQuoteInfo

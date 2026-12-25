@@ -12,7 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import com.cashu.me.Core.AppLockManager
+import com.cashu.me.security.AppLockManager
 import com.cashu.me.Core.Services.ContactlessErrors
 import com.cashu.me.Core.Services.ContactlessLimits
 import com.cashu.me.Core.Services.ContactlessSpendPolicy

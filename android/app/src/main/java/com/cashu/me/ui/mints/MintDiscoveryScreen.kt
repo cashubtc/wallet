@@ -56,9 +56,9 @@ import com.cashu.me.ui.theme.successGrowSpec
 import com.cashu.me.ui.theme.quietSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AppLogger
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.mints.MintDiscoveryManager
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.userFacingWalletMessage
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.mints.canonicalDiscoveredMintUrl

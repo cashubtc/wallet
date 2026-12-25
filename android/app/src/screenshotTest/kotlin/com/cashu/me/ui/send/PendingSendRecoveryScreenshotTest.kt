@@ -11,7 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
-import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.theme.CashuTheme

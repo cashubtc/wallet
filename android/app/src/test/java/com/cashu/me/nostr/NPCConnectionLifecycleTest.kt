@@ -1,8 +1,8 @@
 package com.cashu.me.nostr
 
-import com.cashu.me.Core.InMemorySharedPreferences
-import com.cashu.me.Core.Protocols.StorageKeys
-import com.cashu.me.Core.SettingsState
+import com.cashu.me.settings.SettingsState
+import com.cashu.me.storage.InMemorySharedPreferences
+import com.cashu.me.storage.StorageKeys
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob

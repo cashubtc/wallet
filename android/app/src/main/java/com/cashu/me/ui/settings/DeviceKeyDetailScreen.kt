@@ -31,8 +31,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.P2PKKeyStore
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.settings.P2PKKeyStore
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.NavRow

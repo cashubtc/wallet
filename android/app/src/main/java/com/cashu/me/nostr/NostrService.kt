@@ -3,9 +3,9 @@ package com.cashu.me.nostr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.cashu.me.Core.NostrSignerSettings
-import com.cashu.me.Core.Protocols.SecureStorage
-import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.settings.NostrSignerSettings
+import com.cashu.me.storage.SecureStorage
+import com.cashu.me.storage.StorageKeys
 
 enum class NostrSignerType(
     val rawValue: String,

@@ -1,6 +1,6 @@
 package com.cashu.me.quotes
 
-import com.cashu.me.Core.AppLogger
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.requests.PaymentRequestParser
 import java.net.URI
 import java.net.HttpURLConnection

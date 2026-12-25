@@ -1,8 +1,8 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.cdk.MeltPaymentRecoveryException
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayPrimary
 import com.cashu.me.mints.CashuPaymentRequestRoute
 import com.cashu.me.model.MeltPaymentResult
 import com.cashu.me.model.MeltQuoteInfo

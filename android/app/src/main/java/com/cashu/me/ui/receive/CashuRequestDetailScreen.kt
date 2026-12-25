@@ -36,12 +36,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountEntry
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountEntry
 import com.cashu.me.ui.components.rememberAmountEntry
 import com.cashu.me.ui.theme.statusSwap
 import java.net.URI
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.requests.CashuRequestStore
 import com.cashu.me.requests.CashuRequestNostrReadiness
 import com.cashu.me.nostr.NostrService
@@ -52,7 +52,7 @@ import com.cashu.me.requests.PaymentRequestBuilder
 import kotlinx.coroutines.flow.collect
 import com.cashu.me.wallet.ReceiveConfirmationOwner
 import com.cashu.me.mints.mintDisplayName
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.userFacingWalletMessage
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.model.CashuRequest

@@ -1,6 +1,6 @@
 package com.cashu.me.history
 
-import com.cashu.me.Core.IcuDatePatternsRule
+import com.cashu.me.format.IcuDatePatternsRule
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.CashuRequestPayment
 import com.cashu.me.model.MeltQuoteInfo

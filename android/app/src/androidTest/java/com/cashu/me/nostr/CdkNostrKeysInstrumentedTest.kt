@@ -1,9 +1,9 @@
 package com.cashu.me.nostr
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.NostrSignerSettings
-import com.cashu.me.Core.Protocols.SecureStorage
-import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.settings.NostrSignerSettings
+import com.cashu.me.storage.SecureStorage
+import com.cashu.me.storage.StorageKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull

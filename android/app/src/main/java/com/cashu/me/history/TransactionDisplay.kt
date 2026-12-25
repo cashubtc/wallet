@@ -1,8 +1,8 @@
 package com.cashu.me.history
 
 import java.net.URI
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.DateDisplay
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.DateDisplay
 import com.cashu.me.mints.heldMintName
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.TransactionKind

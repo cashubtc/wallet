@@ -1,6 +1,6 @@
 package com.cashu.me.requests
 
-import com.cashu.me.Core.AppLogger
+import com.cashu.me.diagnostics.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -1,6 +1,6 @@
 package com.cashu.me.history
 
-import com.cashu.me.Core.IcuDatePatternsRule
+import com.cashu.me.format.IcuDatePatternsRule
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintTransferLeg
 import com.cashu.me.model.TransactionKind

@@ -8,8 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountEntry
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountEntry
 import com.cashu.me.mints.MintTransferEntry
 import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.theme.CashuTheme

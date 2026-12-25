@@ -4,7 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.history.recentPaymentTransactions
 import com.cashu.me.model.TransactionType
 import com.cashu.me.model.WalletTransaction

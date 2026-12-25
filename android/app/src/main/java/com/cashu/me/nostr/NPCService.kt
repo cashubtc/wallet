@@ -1,10 +1,10 @@
 package com.cashu.me.nostr
 
-import com.cashu.me.Core.PreferenceSnapshot
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.SettingsState
-import com.cashu.me.Core.restore
-import com.cashu.me.Core.snapshot
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.settings.SettingsState
+import com.cashu.me.storage.PreferenceSnapshot
+import com.cashu.me.storage.restore
+import com.cashu.me.storage.snapshot
 import com.cashu.me.wallet.ActionErrorMessages
 import com.cashu.me.wallet.ReceiveConfirmationOwner
 
@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.storage.StorageKeys
 import org.cashudevkit.NpubCashQuote
 import org.cashudevkit.npubcashDeriveSecretKeyFromSeed
 import org.cashudevkit.npubcashGetPubkey

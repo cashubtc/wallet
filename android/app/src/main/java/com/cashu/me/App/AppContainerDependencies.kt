@@ -3,13 +3,13 @@ package com.cashu.me.App
 import android.content.Context
 import com.cashu.me.cdk.CdkWalletGatewayImpl
 import com.cashu.me.cdk.WalletGateway
-import com.cashu.me.Core.Platform.AndroidSecureStorage
-import com.cashu.me.Core.Protocols.SecureStorage
-import com.cashu.me.Core.SettingsStore
-import com.cashu.me.Core.WalletStore
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.storage.AndroidSecureStorage
+import com.cashu.me.storage.SecureStorage
+import com.cashu.me.settings.SettingsStore
+import com.cashu.me.storage.WalletStore
+import com.cashu.me.format.PriceService
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.nostr.NPCService
 
 /**

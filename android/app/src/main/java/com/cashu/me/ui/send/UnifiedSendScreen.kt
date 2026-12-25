@@ -1,7 +1,7 @@
 package com.cashu.me.ui.send
 
 import androidx.compose.runtime.rememberUpdatedState
-import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.ui.bitchat.BitchatCopy
 import com.cashu.me.ui.bitchat.NearbyIcon
 import com.cashu.me.ui.components.rememberLastNonNull
@@ -61,14 +61,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.quotes.AmountlessMeltBlock
 import com.cashu.me.quotes.AmountlessMeltBlockPresentation
 import com.cashu.me.mints.CashuPaymentRequestRoute
 import com.cashu.me.mints.MintDiscoveryManager
 import com.cashu.me.requests.PaymentRequestDecoder
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.WalletMessageSeverity
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.Core.Bitchat.BitchatPermissions

@@ -1,7 +1,7 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.Protocols.StorageKeys
 import com.cashu.me.nostr.NostrSignerType
+import com.cashu.me.storage.StorageKeys
 import com.cashu.me.wallet.WalletManager.WalletReplacementSnapshot
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString

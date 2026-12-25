@@ -2,8 +2,8 @@ package com.cashu.me.history
 
 import java.time.Instant
 import java.time.temporal.ChronoUnit
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.DateDisplay
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.DateDisplay
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.MeltQuoteInfo
 import com.cashu.me.model.MintQuoteInfo

@@ -57,12 +57,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.wallet.PendingSend
 import com.cashu.me.wallet.PendingSendRecovery
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.SendRecoveryOutcome
 import com.cashu.me.history.TransactionDisplay
 import com.cashu.me.wallet.walletMessage

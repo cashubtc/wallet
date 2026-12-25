@@ -9,10 +9,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.AmountParts
-import com.cashu.me.Core.displayMintUnitAmount
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.AmountParts
+import com.cashu.me.format.displayMintUnitAmount
 import com.cashu.me.ui.components.AmountHero
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme

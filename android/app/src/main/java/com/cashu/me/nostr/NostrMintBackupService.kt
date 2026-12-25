@@ -3,10 +3,10 @@ package com.cashu.me.nostr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.SettingsStore
 import com.cashu.me.cdk.MintBackupGateway
+import com.cashu.me.diagnostics.AppLogger
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.settings.SettingsStore
 import com.cashu.me.wallet.WalletFailureKind
 import com.cashu.me.wallet.walletFailureKind
 

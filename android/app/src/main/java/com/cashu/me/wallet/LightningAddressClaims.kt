@@ -1,13 +1,13 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.WalletStore
 import com.cashu.me.cdk.MintQuoteGateway
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.nostr.NPCPaymentReceipt
 import com.cashu.me.nostr.NPCQuote
 import com.cashu.me.nostr.NPCQuoteClaimHandler
 import com.cashu.me.nostr.NPCService
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.storage.WalletStore
 
 /** Claims payments made to the wallet's Lightning address, once each. */
 internal class LightningAddressClaims(

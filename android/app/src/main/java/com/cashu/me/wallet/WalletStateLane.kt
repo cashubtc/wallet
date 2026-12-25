@@ -1,7 +1,7 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.WalletStore
 import com.cashu.me.model.MintInfo
+import com.cashu.me.storage.WalletStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

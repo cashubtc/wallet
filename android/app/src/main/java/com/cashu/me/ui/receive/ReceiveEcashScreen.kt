@@ -47,7 +47,7 @@ import kotlinx.coroutines.delay
 import com.cashu.me.requests.CashuRequestStore
 import com.cashu.me.requests.CashuRequestNostrReadiness
 import com.cashu.me.nostr.NostrService
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.requests.TokenParser
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.wallet.userFacingWalletMessage

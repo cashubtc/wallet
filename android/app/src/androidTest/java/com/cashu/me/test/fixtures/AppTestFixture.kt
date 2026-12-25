@@ -11,8 +11,8 @@ import com.cashu.me.App.MainActivity
 import com.cashu.me.App.UiRuntimePolicy
 import com.cashu.me.App.UiTestApplication
 import com.cashu.me.cdk.CdkWalletGatewayImpl
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.AppLockManager
+import com.cashu.me.format.PriceService
+import com.cashu.me.security.AppLockManager
 import com.cashu.me.nostr.NPCClient
 import com.cashu.me.nostr.NPCQuote
 import com.cashu.me.nostr.NPCService

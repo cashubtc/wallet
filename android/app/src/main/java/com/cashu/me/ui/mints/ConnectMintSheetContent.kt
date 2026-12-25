@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.mints.MintDiscoveryManager
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.userFacingWalletMessage
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.mints.shortenMintUrl

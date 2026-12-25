@@ -1,7 +1,7 @@
 package com.cashu.me.nostr
 
-import com.cashu.me.Core.InMemorySharedPreferences
-import com.cashu.me.Core.SettingsState
+import com.cashu.me.settings.SettingsState
+import com.cashu.me.storage.InMemorySharedPreferences
 import com.cashu.me.wallet.walletBip39Seed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,10 +15,10 @@ class NPCServiceTest {
     fun walletReplacementRestoresSeparateNpcPreferencesAndRuntimeState() = kotlinx.coroutines.runBlocking {
         val prefs = InMemorySharedPreferences()
         prefs.edit()
-            .putBoolean(com.cashu.me.Core.Protocols.StorageKeys.npcEnabled, true)
-            .putBoolean(com.cashu.me.Core.Protocols.StorageKeys.npcAutomaticClaim, false)
-            .putString(com.cashu.me.Core.Protocols.StorageKeys.npcSelectedMint, "https://mint.example")
-            .putLong(com.cashu.me.Core.Protocols.StorageKeys.npcLastCheck, 123L)
+            .putBoolean(com.cashu.me.storage.StorageKeys.npcEnabled, true)
+            .putBoolean(com.cashu.me.storage.StorageKeys.npcAutomaticClaim, false)
+            .putString(com.cashu.me.storage.StorageKeys.npcSelectedMint, "https://mint.example")
+            .putLong(com.cashu.me.storage.StorageKeys.npcLastCheck, 123L)
             .commit()
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined)
         try {

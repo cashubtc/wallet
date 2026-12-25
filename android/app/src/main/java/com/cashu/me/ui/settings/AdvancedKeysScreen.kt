@@ -36,7 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
-import com.cashu.me.Core.P2PKKeyStore
+import com.cashu.me.settings.P2PKKeyStore
 import com.cashu.me.model.P2PKKeyInfo
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNotice

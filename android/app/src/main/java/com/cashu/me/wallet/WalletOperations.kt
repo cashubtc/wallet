@@ -1,6 +1,6 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.AppLogger
+import com.cashu.me.diagnostics.AppLogger
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.EmptyCoroutineContext

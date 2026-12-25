@@ -67,9 +67,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.mints.MintDiscoveryManager
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.userFacingWalletMessage
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.wallet.mintRemovalConfirmationMessage

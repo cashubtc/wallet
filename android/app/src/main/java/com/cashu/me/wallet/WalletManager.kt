@@ -1,17 +1,10 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.Platform.WalletDatabasePathManager
-import com.cashu.me.Core.PreferenceSnapshot
-import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.SettingsWalletScopedSnapshot
-import com.cashu.me.Core.WalletStore
 import com.cashu.me.cdk.CdkWalletGateway
 import com.cashu.me.cdk.ForeignNfcSettlement
 import com.cashu.me.cdk.NfcReceiveReceipt
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.history.TechnicalDetailSection
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.MeltPaymentResult
@@ -38,6 +31,13 @@ import com.cashu.me.nostr.NwcWalletScopedSnapshot
 import com.cashu.me.quotes.WatchedMintQuote
 import com.cashu.me.requests.CashuRequestListener
 import com.cashu.me.requests.CashuRequestStore
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.settings.SettingsWalletScopedSnapshot
+import com.cashu.me.storage.PreferenceSnapshot
+import com.cashu.me.storage.SecureStorage
+import com.cashu.me.storage.WalletDatabasePathManager
+import com.cashu.me.storage.WalletStore
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

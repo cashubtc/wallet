@@ -1,6 +1,6 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.SendTokenResult
 import com.cashu.me.ui.RecordingHaptics

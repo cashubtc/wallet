@@ -65,8 +65,8 @@ class AndroidReleaseConfigurationTest {
     @Test
     fun sentryServiceChecksOptInBeforeStarting() {
         val source = sourceFile(
-            "src/main/java/com/cashu/me/Core/SentryService.kt",
-            "app/src/main/java/com/cashu/me/Core/SentryService.kt",
+            "src/main/java/com/cashu/me/diagnostics/SentryService.kt",
+            "app/src/main/java/com/cashu/me/diagnostics/SentryService.kt",
         ).readText()
 
         assertTrue(source.contains("if (!isEnabled()"))

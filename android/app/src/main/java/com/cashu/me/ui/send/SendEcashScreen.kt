@@ -1,9 +1,9 @@
 package com.cashu.me.ui.send
 
 import android.content.ClipboardManager
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Core.fiatText
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountEntry
+import com.cashu.me.format.fiatText
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.PendingTokenClaimNotice
 import androidx.activity.compose.BackHandler
@@ -79,14 +79,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.wallet.WalletManager
-import com.cashu.me.Core.normalizeP2PKPublicKeyForComparison
-import com.cashu.me.Core.normalizeP2PKPublicKeyForSend
+import com.cashu.me.settings.normalizeP2PKPublicKeyForComparison
+import com.cashu.me.settings.normalizeP2PKPublicKeyForSend
 import com.cashu.me.ui.components.rememberWalletHaptics
 import com.cashu.me.ui.components.ScannerQuickAction
 import com.cashu.me.ui.components.SectionHeader
@@ -193,7 +193,7 @@ fun SendEcashScreen(
     walletManager: WalletManager,
     settingsManager: SettingsManager,
     p2pkKeyStore: P2PKKeyStore,
-    priceService: com.cashu.me.Core.PriceService,
+    priceService: com.cashu.me.format.PriceService,
     onClose: () -> Unit,
     onScanP2pk: (SendEcashDraft) -> Unit = {},
     initialDraft: SendEcashDraft? = null,

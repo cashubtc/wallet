@@ -32,10 +32,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountDisplayText
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.HomeBalanceCycle
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountDisplayText
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.HomeBalanceCycle
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.CashuRequestPayment
 import com.cashu.me.model.TransactionKind

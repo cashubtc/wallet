@@ -5,9 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountEntry
 import com.cashu.me.cdk.MeltPaymentRecoveryException
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountEntry
 import com.cashu.me.mints.CashuPaymentRequestRoute
 import com.cashu.me.mints.compatibleMintsForCashuPaymentRequest
 import com.cashu.me.mints.meltPaymentMethod

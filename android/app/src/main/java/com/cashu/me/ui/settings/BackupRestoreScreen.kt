@@ -31,9 +31,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AppLockManager
+import com.cashu.me.security.AppLockManager
 import com.cashu.me.nostr.NostrMintBackupService
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.ui.components.InlineNoticeHost
 import com.cashu.me.ui.components.NavRow

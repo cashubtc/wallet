@@ -1,11 +1,11 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.WalletStore
 import com.cashu.me.cdk.WalletRepositoryGateway
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.history.withLoadedTransactions
 import com.cashu.me.quotes.OnchainPaymentObservation
 import com.cashu.me.requests.CashuRequestStore
+import com.cashu.me.storage.WalletStore
 
 /**
  * Shows in the [WalletState] what CDK's database says: balances and history.

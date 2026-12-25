@@ -1,6 +1,5 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.WalletStore
 import com.cashu.me.cdk.CdkWalletGateway
 import com.cashu.me.history.MintReceiptProjection
 import com.cashu.me.history.MintTransferProjection
@@ -23,6 +22,7 @@ import com.cashu.me.quotes.MintQuoteSchedulePolicy
 import com.cashu.me.quotes.OnchainDepositStatus
 import com.cashu.me.quotes.OnchainExplorer
 import com.cashu.me.quotes.OnchainPaymentObservation
+import com.cashu.me.storage.WalletStore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope

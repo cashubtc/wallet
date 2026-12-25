@@ -1,6 +1,6 @@
 package com.cashu.me.ui.history
 
-import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.model.MintUrlIdentity
 import com.cashu.me.wallet.PendingSendRecovery
 import com.cashu.me.ui.send.PendingSendRecoveryContent
@@ -47,18 +47,18 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.DateDisplay
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.DateDisplay
 import com.cashu.me.wallet.PendingTokenClaimCheckResult
-import com.cashu.me.Core.PriceService
+import com.cashu.me.format.PriceService
 import com.cashu.me.quotes.OnchainExplorer
 import com.cashu.me.wallet.ReceiveConfirmationOwner
 import com.cashu.me.wallet.runPendingTokenClaimCheck
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.shouldOfferManualClaimCheck
 import com.cashu.me.history.TransactionDisplay
 import com.cashu.me.wallet.WalletManager
-import com.cashu.me.Core.displayMintUnitAmount
+import com.cashu.me.format.displayMintUnitAmount
 import com.cashu.me.model.TransactionKind
 import com.cashu.me.model.TransactionStatus
 import com.cashu.me.model.TransactionType

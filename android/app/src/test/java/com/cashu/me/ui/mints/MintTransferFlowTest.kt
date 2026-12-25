@@ -1,8 +1,8 @@
 package com.cashu.me.ui.mints
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountDisplayPrimary
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayPrimary
 import com.cashu.me.mints.MintTransferEntry
 import com.cashu.me.mints.MintTransferRoute.Slot
 import com.cashu.me.model.MeltProofSelection

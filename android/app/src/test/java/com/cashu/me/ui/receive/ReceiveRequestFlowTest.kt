@@ -1,6 +1,6 @@
 package com.cashu.me.ui.receive
 
-import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintQuoteInfo

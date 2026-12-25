@@ -1,7 +1,7 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
+import com.cashu.me.format.CurrencyAmount
+import com.cashu.me.format.CurrencyRegistry
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.MintQuoteState
 import com.cashu.me.model.PaymentMethodKind

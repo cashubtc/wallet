@@ -6,7 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
-import com.cashu.me.Core.SensitiveClipboard
+import com.cashu.me.security.SensitiveClipboard
 import com.cashu.me.ui.shell.CashuApp
 
 class MainActivity : FragmentActivity() {

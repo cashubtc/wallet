@@ -12,11 +12,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.mints.mintDisplayName
-import com.cashu.me.Core.normalizeP2PKPublicKeyForComparison
-import com.cashu.me.Core.P2PKKeyStore
+import com.cashu.me.settings.normalizeP2PKPublicKeyForComparison
+import com.cashu.me.settings.P2PKKeyStore
 import com.cashu.me.requests.TokenParser
 import com.cashu.me.wallet.ReceiveFeeFailure
 import com.cashu.me.wallet.WalletMessage

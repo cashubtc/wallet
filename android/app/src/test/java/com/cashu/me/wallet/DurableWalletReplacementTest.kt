@@ -1,7 +1,7 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.PreferenceSnapshot
-import com.cashu.me.Core.Protocols.SecureStorage
+import com.cashu.me.storage.PreferenceSnapshot
+import com.cashu.me.storage.SecureStorage
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking

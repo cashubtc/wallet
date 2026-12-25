@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.DateDisplay
+import com.cashu.me.format.DateDisplay
 import com.cashu.me.history.TechnicalDetailSection
 import com.cashu.me.history.TransactionTechnicalDetails
 import com.cashu.me.model.CashuRequest

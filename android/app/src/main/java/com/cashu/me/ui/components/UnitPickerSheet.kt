@@ -22,7 +22,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.cashu.me.Core.Protocols.CurrencyRegistry
+import com.cashu.me.format.CurrencyRegistry
 import com.cashu.me.ui.theme.CashuTheme
 
 /**

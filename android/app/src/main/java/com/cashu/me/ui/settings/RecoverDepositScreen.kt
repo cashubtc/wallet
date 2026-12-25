@@ -49,8 +49,8 @@ import com.cashu.me.wallet.DepositRecoveryRequest
 import com.cashu.me.wallet.DepositRecoveryResult
 import com.cashu.me.wallet.DepositRecoveryStatus
 import com.cashu.me.wallet.PendingSendRecovery
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.ui.components.ActionConfirmationSheet

@@ -43,7 +43,7 @@ import com.cashu.me.ui.restore.RestoreMintsSubhead
 import com.cashu.me.ui.restore.RestoreMintsTitleOnboarding
 import com.cashu.me.ui.restore.RestoreProgressRows
 import com.cashu.me.ui.restore.RestoreRecoveredTotal
-import com.cashu.me.Core.SeedPhraseEntry
+import com.cashu.me.security.SeedPhraseEntry
 import com.cashu.me.ui.restore.RestoreSeedStageContent
 import com.cashu.me.ui.restore.SeedEntryCopy
 import com.cashu.me.ui.restore.rememberSeedPhraseEntryState

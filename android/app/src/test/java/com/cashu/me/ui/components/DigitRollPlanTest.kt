@@ -1,9 +1,9 @@
 package com.cashu.me.ui.components
 
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.displayText
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.displayText
 import com.cashu.me.ui.components.DigitRollDirection.Down
 import com.cashu.me.ui.components.DigitRollDirection.Up
 import com.cashu.me.ui.components.DigitRollPiece.Enter

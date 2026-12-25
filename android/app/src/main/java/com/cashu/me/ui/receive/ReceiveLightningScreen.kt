@@ -1,7 +1,7 @@
 package com.cashu.me.ui.receive
 
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountEntry
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountEntry
 import com.cashu.me.model.MintUrlIdentity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -86,13 +86,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.AmountDisplayPrimary
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.AmountDisplayPrimary
 import com.cashu.me.requests.CashuRequestStore
-import com.cashu.me.Core.Protocols.CurrencyRegistry
+import com.cashu.me.format.CurrencyRegistry
 import com.cashu.me.quotes.OnchainExplorer
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.quotes.mintQuoteDisplayExpiry
 import com.cashu.me.quotes.quoteExpiryText

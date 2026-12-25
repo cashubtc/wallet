@@ -1,6 +1,6 @@
 package com.cashu.me.ui.components
 
-import com.cashu.me.Core.DateDisplay
+import com.cashu.me.format.DateDisplay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId

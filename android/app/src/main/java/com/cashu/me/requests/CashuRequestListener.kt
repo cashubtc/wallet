@@ -22,12 +22,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletStore
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.model.TokenInfo
 import com.cashu.me.nostr.NostrService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.storage.WalletStore
 import com.cashu.me.wallet.ReceiveConfirmationOwner
 import com.cashu.me.wallet.WalletManager
 import com.cashu.me.wallet.userFacingWalletMessage

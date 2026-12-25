@@ -15,8 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountDisplayText
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountDisplayText
 import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.BalanceDisplay
 import com.cashu.me.ui.components.InspectorRow

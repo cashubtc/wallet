@@ -1,10 +1,10 @@
 package com.cashu.me.requests
 
-import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.SettingsManager
 import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
 import com.cashu.me.nostr.Bech32
 import com.cashu.me.nostr.NostrService
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.settings.SettingsManager
 import java.net.URI
 import java.util.Base64
 

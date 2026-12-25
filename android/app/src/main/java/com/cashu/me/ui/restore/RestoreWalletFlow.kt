@@ -52,13 +52,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.CommitOutcome
-import com.cashu.me.Core.PasteOutcome
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.mints.mintUrlCandidates
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.RestoreMintResult
 import com.cashu.me.nostr.NostrMintBackupService
+import com.cashu.me.security.CommitOutcome
+import com.cashu.me.security.PasteOutcome
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice

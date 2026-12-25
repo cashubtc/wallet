@@ -1,6 +1,6 @@
 package com.cashu.me.quotes
 
-import com.cashu.me.Core.AppLogger
+import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.MintQuoteRetryStatus
 import com.cashu.me.model.PaymentMethodKind

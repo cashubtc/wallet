@@ -1,7 +1,7 @@
 package com.cashu.me.wallet
 
-import com.cashu.me.Core.BusyDisk
-import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.storage.BusyDisk
+import com.cashu.me.storage.StorageKeys
 import com.cashu.me.test.fixtures.FakeWalletGateway.Companion.FixedMnemonic
 import com.cashu.me.wallet.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.wallet.WalletAreaFixture.Companion.OtherMintUrl
