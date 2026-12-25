@@ -74,6 +74,7 @@ class FakeWalletGateway(
     var beforeReceive: suspend () -> Unit = {}
     var beforeMintTokens: suspend () -> Unit = {}
     var beforeDepositRecovery: suspend () -> Unit = {}
+    var beforePayRequest: suspend () -> Unit = {}
     var pendingSendClaimed = false
     private val transactions = initialTransactions.toMutableList()
     private val mintQuotes = linkedMapOf<String, MutableStateFlow<MintQuoteInfo>>()
@@ -555,6 +556,7 @@ class FakeWalletGateway(
         customAmountSats: Long?,
         preferredMintURL: String?,
     ) {
+        beforePayRequest()
         val mintUrl = normalize(preferredMintURL ?: walletUrls.first())
         val amount = customAmountSats ?: 21
         check((balances[mintUrl] ?: 0) >= amount) { "Insufficient balance." }

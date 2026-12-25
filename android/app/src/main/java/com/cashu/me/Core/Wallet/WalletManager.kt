@@ -1639,7 +1639,7 @@ class WalletManager(
         gateway.estimateCashuPaymentRequestFee(amountSats, mintUrl)
 
     suspend fun payCashuPaymentRequest(encoded: String, customAmountSats: Long?, preferredMintURL: String?) {
-        loggingFailures {
+        outgoingPayment {
             payCashuPaymentRequestAndRefresh(
                 encoded = encoded,
                 customAmountSats = customAmountSats,
@@ -1664,7 +1664,7 @@ class WalletManager(
         encoded: String,
         amountSats: Long,
         targetMintUrl: String,
-    ): CashuRequestAcquireResult = loggingFailures {
+    ): CashuRequestAcquireResult = outgoingPayment {
         val trackedTargetMintUrl = ensureMintTracked(targetMintUrl)
         // Refresh live balances before computing the shortfall so we neither
         // under-fund from a stale-high cache nor mint an unnecessary 1 sat if
@@ -1690,7 +1690,7 @@ class WalletManager(
                 refreshBalance = { refreshBalance() },
                 loadTransactions = { loadTransactions(includeRemoteObservations = false) },
             )
-            return@loggingFailures CashuRequestAcquireResult.Paid(null)
+            return@outgoingPayment CashuRequestAcquireResult.Paid(null)
         }
         val mintAmount = shortfall
         val targetQuote = gateway.createMintQuote(
@@ -1704,7 +1704,7 @@ class WalletManager(
             mints = mutableState.value.mints,
             targetMintUrl = trackedTargetMintUrl,
             requiredAmountSats = mintAmount,
-        ) ?: return@loggingFailures CashuRequestAcquireResult.NeedsExternalTopUp(
+        ) ?: return@outgoingPayment CashuRequestAcquireResult.NeedsExternalTopUp(
             quote = targetQuote,
             targetMintUrl = trackedTargetMintUrl,
             requestedAmountSats = amountSats,
@@ -1720,7 +1720,7 @@ class WalletManager(
             throw cancellation
         } catch (failure: Throwable) {
             if (failure.isInsufficientBalance) {
-                return@loggingFailures CashuRequestAcquireResult.NeedsExternalTopUp(
+                return@outgoingPayment CashuRequestAcquireResult.NeedsExternalTopUp(
                     quote = targetQuote,
                     targetMintUrl = trackedTargetMintUrl,
                     requestedAmountSats = amountSats,
@@ -1730,17 +1730,14 @@ class WalletManager(
         }
 
         if (sourceMeltQuote.totalAmount > source.balance) {
-            return@loggingFailures CashuRequestAcquireResult.NeedsExternalTopUp(
+            return@outgoingPayment CashuRequestAcquireResult.NeedsExternalTopUp(
                 quote = targetQuote,
                 targetMintUrl = trackedTargetMintUrl,
                 requestedAmountSats = amountSats,
             )
         }
 
-        val fundingConfirmation = gateway.meltTokens(sourceMeltQuote.id, source.url)
-        fundingConfirmation.pendingMelt?.let { watchPendingMelt(it, sourceMeltQuote.id) }
-        refreshBalance()
-        loadTransactions(includeRemoteObservations = false)
+        val fundingResult = melt(sourceMeltQuote.id, source.url)
 
         try {
             finishCashuRequestTopUpAndPayInternal(
@@ -1750,9 +1747,9 @@ class WalletManager(
                 quoteId = targetQuote.id,
             )
         } catch (_: CashuRequestMintSettling) {
-            throw CashuRequestMintSettling(fundingConfirmation.result)
+            throw CashuRequestMintSettling(fundingResult)
         }
-        CashuRequestAcquireResult.Paid(fundingConfirmation.result)
+        CashuRequestAcquireResult.Paid(fundingResult)
     }
 
     /** Finish an externally-paid target quote, then pay the pending request. */
@@ -1762,7 +1759,7 @@ class WalletManager(
         targetMintUrl: String,
         quoteId: String,
     ) {
-        loggingFailures {
+        outgoingPayment {
             finishCashuRequestTopUpAndPayInternal(encoded, amountSats, targetMintUrl, quoteId)
         }
     }
