@@ -121,6 +121,7 @@
 		WS00000000000003 /* PersistentStoreScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000013 /* PersistentStoreScanner.swift */; };
 		WS00000000000004 /* WalletScopedStoresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000014 /* WalletScopedStoresTests.swift */; };
 		WS00000000000005 /* WalletScopedRegistryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000015 /* WalletScopedRegistryTests.swift */; };
+		WS00000000000006 /* StoredSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000016 /* StoredSettingsTests.swift */; };
 		AG00000000000002 /* AmountGlyphTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AG00000000000012 /* AmountGlyphTests.swift */; };
 		AE00000000000002 /* AmountEntryPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE00000000000012 /* AmountEntryPolicyTests.swift */; };
 		WE00000000000002 /* WalletErrorMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WE00000000000012 /* WalletErrorMessageTests.swift */; };
@@ -459,6 +460,7 @@
 		WS00000000000013 /* PersistentStoreScanner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PersistentStoreScanner.swift; path = CashuWalletTests/PersistentStoreScanner.swift; sourceTree = "<group>"; };
 		WS00000000000014 /* WalletScopedStoresTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletScopedStoresTests.swift; path = CashuWalletTests/WalletScopedStoresTests.swift; sourceTree = "<group>"; };
 		WS00000000000015 /* WalletScopedRegistryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletScopedRegistryTests.swift; path = CashuWalletTests/WalletScopedRegistryTests.swift; sourceTree = "<group>"; };
+		WS00000000000016 /* StoredSettingsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StoredSettingsTests.swift; path = CashuWalletTests/StoredSettingsTests.swift; sourceTree = "<group>"; };
 		AG00000000000012 /* AmountGlyphTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AmountGlyphTests.swift; path = CashuWalletTests/AmountGlyphTests.swift; sourceTree = "<group>"; };
 		AE00000000000012 /* AmountEntryPolicyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AmountEntryPolicyTests.swift; path = CashuWalletTests/AmountEntryPolicyTests.swift; sourceTree = "<group>"; };
 		WE00000000000012 /* WalletErrorMessageTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletErrorMessageTests.swift; path = CashuWalletTests/WalletErrorMessageTests.swift; sourceTree = "<group>"; };
@@ -755,6 +757,7 @@
 				WS00000000000013 /* PersistentStoreScanner.swift */,
 				WS00000000000014 /* WalletScopedStoresTests.swift */,
 				WS00000000000015 /* WalletScopedRegistryTests.swift */,
+				WS00000000000016 /* StoredSettingsTests.swift */,
 				WMF0000000000502 /* WalletDatabaseLocationTests.swift */,
 				AG00000000000012 /* AmountGlyphTests.swift */,
 				AE00000000000012 /* AmountEntryPolicyTests.swift */,
@@ -1582,6 +1585,7 @@
 				WS00000000000003 /* PersistentStoreScanner.swift in Sources */,
 				WS00000000000004 /* WalletScopedStoresTests.swift in Sources */,
 				WS00000000000005 /* WalletScopedRegistryTests.swift in Sources */,
+				WS00000000000006 /* StoredSettingsTests.swift in Sources */,
 				AG00000000000002 /* AmountGlyphTests.swift in Sources */,
 				AE00000000000002 /* AmountEntryPolicyTests.swift in Sources */,
 				WE00000000000002 /* WalletErrorMessageTests.swift in Sources */,
