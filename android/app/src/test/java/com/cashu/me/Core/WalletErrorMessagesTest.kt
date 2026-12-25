@@ -7,6 +7,7 @@ import com.cashu.me.Core.Wallet.WalletMessageSeverity
 import com.cashu.me.Models.MintTransferException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** iOS parity: `WalletErrorMessageTests.swift`. */
@@ -170,6 +171,16 @@ class WalletErrorMessagesTest {
             "This mint has paused payments. Choose another mint.",
             classifyRaw("Melting disabled").text,
         )
+    }
+
+    @Test
+    fun `a payment refused behind another one is not offered as a retry`() {
+        val message = WalletErrorMessages.classify(PaymentInProgress())
+
+        assertEquals("Payment in progress", message.title)
+        assertEquals("Another payment is still going through. Check History before paying again.", message.text)
+        assertEquals(WalletMessageSeverity.Caution, message.severity)
+        assertTrue(message.isTerminal)
     }
 
     /** What the UI shows for an error that carries only the mint's or CDK's text. */

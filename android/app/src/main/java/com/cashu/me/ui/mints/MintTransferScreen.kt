@@ -114,10 +114,7 @@ import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.theme.statusSwap
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.FiatDecimals
 import androidx.compose.runtime.getValue
@@ -302,13 +299,8 @@ fun MintTransferScreen(
     }
 
     // Quotes that were never executed exist at both mints; tell the wallet to
-    // forget them. Committed plans are untouched by a discard. Runs on a scope
-    // of its own because this composable's is already cancelled when it leaves.
-    fun discard(abandoned: MintTransferPlan) {
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            walletManager.discardMintTransferPlan(abandoned)
-        }
-    }
+    // forget them. Committed plans are untouched by a discard.
+    fun discard(abandoned: MintTransferPlan) = walletManager.discardMintTransferPlan(abandoned)
 
     fun dropMaxPlan() {
         val abandoned = maxPlan ?: return

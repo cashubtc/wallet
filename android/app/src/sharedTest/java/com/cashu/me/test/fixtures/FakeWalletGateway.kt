@@ -8,6 +8,8 @@ import com.cashu.me.Core.CDK.NwcServiceHandle
 import com.cashu.me.Core.CDK.SagaRecoveryReport
 import com.cashu.me.Core.CDK.WalletGateway
 import com.cashu.me.Core.NPCQuote
+import com.cashu.me.Core.Services.ContactlessSendCallbacks
+import com.cashu.me.Core.Services.completeContactlessSend
 import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MeltQuoteState
@@ -28,11 +30,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
+import org.cashudevkit.PendingMelt
 
 /**
- * Stateful deterministic native-wallet replacement used only by app-level
- * instrumentation. Tests drive quote transitions explicitly; it starts no
- * timers and performs no network or relay calls.
+ * Stateful deterministic native-wallet replacement for app-level
+ * instrumentation and for JVM tests of the wallet manager. Tests drive quote
+ * transitions explicitly; it starts no timers and performs no network or relay
+ * calls.
  */
 class FakeWalletGateway(
     initialBalances: Map<String, Long> = emptyMap(),
@@ -57,8 +61,22 @@ class FakeWalletGateway(
     var beforeMeltQuote: suspend () -> Unit = {}
     var lastMeltQuoteAmountSats: Long? = null
     var beforeMeltPayment: suspend () -> Unit = {}
+    /** Set to have the next melts accepted for asynchronous settlement. */
+    var pendingMelt: PendingMelt? = null
+    var beforeSagaRecovery: suspend (mintUrl: String) -> Unit = {}
+    var onRepositoryClosed: () -> Unit = {}
     /** Override the settled fee to exercise refunds of the quote reserve. */
     var meltFeePaidOverride: Long? = null
+    var beforeSend: suspend () -> Unit = {}
+    /** CDK's transaction id for the next sends; without one the wallet cannot keep the token. */
+    var sentTransactionId: String? = null
+    var beforeReclaim: suspend () -> Unit = {}
+    var beforeReceive: suspend () -> Unit = {}
+    var beforeMintTokens: suspend () -> Unit = {}
+    var beforeDepositRecovery: suspend () -> Unit = {}
+    var beforePayRequest: suspend () -> Unit = {}
+    var beforeRemoveWallets: suspend () -> Unit = {}
+    var beforeMintInfo: suspend () -> Unit = {}
     var pendingSendClaimed = false
     private val transactions = initialTransactions.toMutableList()
     private val mintQuotes = linkedMapOf<String, MutableStateFlow<MintQuoteInfo>>()
@@ -70,6 +88,7 @@ class FakeWalletGateway(
     val depositRecoveryCalls = AtomicInteger()
     override suspend fun recoverDepositKey(request: com.cashu.me.Core.DepositRecoveryRequest): com.cashu.me.Core.DepositRecoveryLookup {
         depositRecoveryCalls.incrementAndGet()
+        beforeDepositRecovery()
         return com.cashu.me.Core.DepositRecoveryLookup(
             MintQuoteInfo(id = request.quoteId, request = "test-invoice", amount = 21,
                 paymentMethod = request.method, state = MintQuoteState.Paid, expiryEpochSeconds = null,
@@ -140,6 +159,7 @@ class FakeWalletGateway(
             throw failure
         }
         repositoryOpen = false
+        onRepositoryClosed()
     }
 
     override suspend fun hasWallets(): Boolean = walletUrls.isNotEmpty()
@@ -159,6 +179,7 @@ class FakeWalletGateway(
     }
 
     override suspend fun removeWallets(mintUrl: String): Boolean {
+        beforeRemoveWallets()
         removeWalletFailure?.let { throw it }
         failIfRequested()
         val normalized = normalize(mintUrl)
@@ -171,6 +192,7 @@ class FakeWalletGateway(
     }
 
     override suspend fun fetchMintInfo(mintUrl: String): MintInfo? {
+        beforeMintInfo()
         metadataFetches++
         onMetadataFetch?.invoke()
         metadataFailure?.let { throw it }
@@ -247,6 +269,7 @@ class FakeWalletGateway(
         mintQuotes.values.map { it.value }.filter { it.state != MintQuoteState.Issued }
 
     override suspend fun mintTokens(quoteId: String): Long {
+        beforeMintTokens()
         val flow = checkNotNull(mintQuotes[quoteId]) { "Unknown fake quote $quoteId" }
         val quote = flow.value
         check(quote.state == MintQuoteState.Paid) { "Fake quote has not been paid." }
@@ -355,9 +378,9 @@ class FakeWalletGateway(
                 mintUrl = quote.mintUrl,
                 paymentMethod = quote.paymentMethod,
                 request = quote.request,
-                settlement = MeltSettlement.Settled,
+                settlement = if (pendingMelt == null) MeltSettlement.Settled else MeltSettlement.Pending,
             ),
-            pendingMelt = null,
+            pendingMelt = pendingMelt,
         )
     }
 
@@ -405,6 +428,7 @@ class FakeWalletGateway(
     val sagaRecoveryCalls = AtomicInteger()
     override suspend fun recoverIncompleteSagas(mintUrl: String): SagaRecoveryReport {
         sagaRecoveryCalls.incrementAndGet()
+        beforeSagaRecovery(mintUrl)
         return SagaRecoveryReport(recovered = 0, compensated = 0, skipped = 0, failed = 0)
     }
 
@@ -416,6 +440,7 @@ class FakeWalletGateway(
         unit: String,
         p2pkSigningKeys: List<String>,
     ): SendTokenResult {
+        beforeSend()
         failIfRequested()
         val normalized = normalize(mintUrl)
         val fee = 1L
@@ -427,13 +452,28 @@ class FakeWalletGateway(
         return SendTokenResult(
             token = DeterministicToken,
             fee = fee,
+            transactionId = sentTransactionId,
         )
     }
+
+    override suspend fun sendContactlessToken(
+        amount: Long,
+        mintUrl: String,
+        p2pkSigningKeys: List<String>,
+        callbacks: ContactlessSendCallbacks,
+    ): SendTokenResult = completeContactlessSend(
+        approve = { callbacks.approve(amount) },
+        confirm = { sendEcashToken(amount, null, null, mintUrl, "sat", p2pkSigningKeys) },
+        cancel = {},
+        reclaim = { setBalance(mintUrl, totalBalance(mintUrl) + amount) },
+        deliver = { callbacks.deliver(it.token) },
+    )
 
     override suspend fun receiveEcashToken(
         tokenString: String,
         p2pkSigningKeys: List<String>,
     ): Long {
+        beforeReceive()
         failIfRequested()
         val mintUrl = walletUrls.firstOrNull() ?: normalize(TestMintUrl)
         ensureWallet(mintUrl)
@@ -503,7 +543,13 @@ class FakeWalletGateway(
         return pendingSendClaimed
     }
 
-    override suspend fun revokePendingSend(mintUrl: String, operationId: String, unit: String): Long = 0
+    override suspend fun revokePendingSend(mintUrl: String, operationId: String, unit: String): Long {
+        beforeReclaim()
+        val amount = lastSentAmount ?: return 0
+        lastSentAmount = null
+        setUnitBalance(mintUrl, unit, unitBalance(mintUrl, unit) + amount)
+        return amount
+    }
 
     override suspend fun mintUnissuedQuotes(mintUrl: String, unit: String): Long = 0
 
@@ -514,6 +560,7 @@ class FakeWalletGateway(
         customAmountSats: Long?,
         preferredMintURL: String?,
     ) {
+        beforePayRequest()
         val mintUrl = normalize(preferredMintURL ?: walletUrls.first())
         val amount = customAmountSats ?: 21
         check((balances[mintUrl] ?: 0) >= amount) { "Insufficient balance." }

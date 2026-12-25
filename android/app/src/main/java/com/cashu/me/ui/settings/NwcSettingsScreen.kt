@@ -59,7 +59,6 @@ import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
-import kotlinx.coroutines.launch
 import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.Core.PaymentRequestDecoder
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -132,8 +131,8 @@ fun NwcSettingsScreen(
                 subtitle = nwcStatusText(nwcState),
                 checked = nwcState.isEnabled,
                 onCheckedChange = { enabled ->
-                    walletManager.launch {
-                        nwcManager.setEnabled(
+                    walletManager.updateWalletConnect {
+                        setEnabled(
                             value = enabled,
                             defaultMintUrl = walletState.activeMint?.url ?: walletState.mints.firstOrNull()?.url,
                         )
@@ -216,7 +215,7 @@ fun NwcSettingsScreen(
             // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
                 mint?.let { selected ->
-                    walletManager.launch { nwcManager.setSelectedMintUrl(selected.url) }
+                    walletManager.updateWalletConnect { setSelectedMintUrl(selected.url) }
                 }
             },
             onDismiss = { mintPickerOpen = false },
@@ -228,7 +227,7 @@ fun NwcSettingsScreen(
         NwcBudgetSheet(
             currentBudget = nwcState.budgetSats,
             onSave = { budget ->
-                walletManager.launch { nwcManager.setBudgetSats(budget) }
+                walletManager.updateWalletConnect { setBudgetSats(budget) }
             },
             onDismiss = { budgetSheetOpen = false },
         )
@@ -253,7 +252,7 @@ fun NwcSettingsScreen(
             destructive = true,
             onConfirm = {
                 resetConfirmationOpen = false
-                walletManager.launch { nwcManager.regenerateConnection() }
+                walletManager.updateWalletConnect { regenerateConnection() }
             },
             onDismiss = { resetConfirmationOpen = false },
         )

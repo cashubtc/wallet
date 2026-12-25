@@ -11,6 +11,9 @@ infrastructure.
 - `src/test`: JVM unit and integration tests.
 - `src/androidTest`: component, accessibility, navigation, and production-app
   emulator journeys.
+- `src/sharedTest`: `FakeWalletGateway`, compiled into both of the above.
+  `WalletManagerHarness` in `src/test` uses it to run the production
+  `WalletManager` on the JVM.
 - `src/screenshotTest`: ten deterministic Compose Preview screenshot baselines.
 - `macrobenchmark`: release-validation performance coverage; it is separate
   from behavioral correctness.

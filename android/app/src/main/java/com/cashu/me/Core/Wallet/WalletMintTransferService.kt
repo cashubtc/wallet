@@ -23,12 +23,7 @@ import com.cashu.me.Models.setting
 import com.cashu.me.Models.upserting
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 
 /**
  * Moves ecash between two held mints: a BOLT11 mint quote at the destination,
@@ -37,6 +32,9 @@ import kotlinx.coroutines.withContext
  * The wallet operations are injected, so the rules about which quotes may be
  * forgotten and when a transfer counts as finished are testable without a CDK
  * runtime (iOS `MintTransferEngine.swift` parity).
+ *
+ * Everything here runs inside a wallet operation, so a caller that leaves
+ * never interrupts it; [WalletManager] discards a plan nobody waited for.
  */
 internal class WalletMintTransferService(
     private val mints: () -> List<MintInfo>,
@@ -114,7 +112,7 @@ internal class WalletMintTransferService(
         val meltQuote = try {
             createMeltQuote(mintQuote.request, source.url)
         } catch (error: Throwable) {
-            abandon(record)
+            discard(record)
             throw error
         }
         record = record.copy(meltQuoteId = meltQuote.id)
@@ -123,7 +121,7 @@ internal class WalletMintTransferService(
         // The reserve is an upper bound the source must be able to cover in
         // full (iOS checks this where the melt quote is made).
         if (meltQuote.totalAmount > source.balance) {
-            abandon(record)
+            discard(record)
             throw MintTransferException.InsufficientBalance(
                 required = meltQuote.totalAmount,
                 available = source.balance,
@@ -169,7 +167,7 @@ internal class WalletMintTransferService(
         }
         val amount = quotes.mintQuote.amount?.takeIf { it > 0 }
         if (amount == null) {
-            withContext(NonCancellable) { removeUnusedQuotes(quotes.mintQuote.id, quotes.meltQuote.id) }
+            removeUnusedQuotes(quotes.mintQuote.id, quotes.meltQuote.id)
             throw MintTransferException.NothingToTransfer()
         }
         val record = MintTransferRecord(
@@ -362,14 +360,6 @@ internal class WalletMintTransferService(
     }
 
     /**
-     * Discard a draft whose quoting failed. Shielded from cancellation: a
-     * caller that left during the quote calls must not strand the draft.
-     */
-    private suspend fun abandon(record: MintTransferRecord) {
-        withContext(NonCancellable) { discard(record) }
-    }
-
-    /**
      * The melt ended without paying. If nothing at all was started the plan is
      * simply forgotten; otherwise it is kept as failed, with its destination
      * quote still checked until that invoice can no longer be paid.
@@ -414,13 +404,8 @@ internal class WalletMintTransferService(
             // from the source's own wallet either way.
             (meltQuote.mintUrl.isBlank() || mintRemovalUrlsMatch(meltQuote.mintUrl, plan.sourceMintUrl))
         if (!valid) {
-            abandon(record)
+            discard(record)
             throw MintTransferException.QuoteMismatch()
-        }
-        // A caller that left during the quote calls is honoured here.
-        if (!currentCoroutineContext().isActive) {
-            abandon(record)
-            currentCoroutineContext().ensureActive()
         }
     }
 

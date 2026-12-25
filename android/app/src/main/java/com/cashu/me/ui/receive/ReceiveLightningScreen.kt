@@ -1047,9 +1047,9 @@ fun ReceiveLightningScreen(
                             }
                             if (observed != null && observed != onchainObservation) {
                                 onchainObservation = observed
-                                // Mint on the wallet's app-lifetime scope so a
-                                // dismissal never cancels a mint mid-flight.
-                                walletManager.launch {
+                                // The wallet finishes the mint after a
+                                // dismissal; only this screen's update stops.
+                                scope.launch {
                                     try {
                                         walletManager.refreshPendingMintQuote(
                                             current.quote.id,
@@ -1089,9 +1089,9 @@ fun ReceiveLightningScreen(
                             }
                         }
 
-                    // Runs on WalletManager's app-lifetime scope so dismissing
-                    // the sheet cannot cancel a paid quote midway through
-                    // issuance. The local flag describes only a real
+                    // The wallet owns the issuance, so dismissing the sheet
+                    // cannot stop a paid quote midway; it stops only this
+                    // screen's updates. The local flag describes only a real
                     // check/issue operation; durable retry truth comes from the
                     // scheduler record returned with the result.
                     fun reconcileDisplayedQuote(force: Boolean = false) {
@@ -1104,7 +1104,7 @@ fun ReceiveLightningScreen(
                         // prove that a paid delta exists.
                         isIssuingEcash = (force || walletManager.shouldAttemptMintQuote(quoteId)) &&
                             (liveQuote.mintableAmount > 0 || liveQuote.state == MintQuoteState.Paid)
-                        walletManager.launch {
+                        scope.launch {
                             try {
                                 // Scoped to this quote: the History reload must
                                 // not walk the explorer for every other address.
@@ -1148,6 +1148,8 @@ fun ReceiveLightningScreen(
                                         method = paymentMethod,
                                     )
                                 }
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
                             } finally {
                                 isIssuingEcash = false
                                 isReconcilingQuote = false

@@ -26,6 +26,7 @@ class PriceServiceTest {
             settingsStore = settings,
             priceFetcher = fetcher::fetch,
             nowEpochMillis = { 1_234L },
+            scope = this,
             enableAutoRefresh = false,
         )
 
@@ -55,6 +56,7 @@ class PriceServiceTest {
         val service = PriceService(
             settingsStore = settings,
             priceFetcher = fetcher::fetch,
+            scope = this,
             enableAutoRefresh = false,
         )
 
@@ -78,7 +80,8 @@ class PriceServiceTest {
         val settings = FakePriceSettings(priceEnabled = true, priceCurrencyCode = "USD")
         settings.setCachedPrice(100_000.0, "USD")
         settings.setCachedPriceDate(1_234L, "USD")
-        val service = PriceService(settingsStore = settings, enableAutoRefresh = false)
+        val scope = CoroutineScope(SupervisorJob())
+        val service = PriceService(settingsStore = settings, scope = scope, enableAutoRefresh = false)
         assertEquals(100_000.0, service.state.value.btcPrice, 0.0)
 
         settings.showFiatBalance = false
@@ -94,7 +97,7 @@ class PriceServiceTest {
         )
 
         // A relaunch with fiat off starts without the cached price too.
-        val relaunched = PriceService(settingsStore = settings, enableAutoRefresh = false)
+        val relaunched = PriceService(settingsStore = settings, scope = scope, enableAutoRefresh = false)
         assertEquals(0.0, relaunched.state.value.btcPrice, 0.0)
 
         // Turning fiat back on shows the cached price again until a refresh.
@@ -113,6 +116,7 @@ class PriceServiceTest {
                 started.complete(Unit)
                 awaitCancellation()
             },
+            scope = this,
             enableAutoRefresh = false,
         )
 

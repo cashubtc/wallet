@@ -777,8 +777,8 @@ fun UnifiedSendScreen(
         }
     }
 
-    // Block sheet dismissal while the melt is in flight — a stray swipe must
-    // not tear down the coroutine mid-payment.
+    // Block sheet dismissal while the melt is in flight. The payment would
+    // finish without its screen, but a stray swipe must not hide its outcome.
     LaunchedEffect(status, recoveringSend) { onDismissLockChanged(status is SendStatus.Sending || recoveringSend) }
 
     // Dismissal contract: system back = swipe = abandon to the wallet, so the
