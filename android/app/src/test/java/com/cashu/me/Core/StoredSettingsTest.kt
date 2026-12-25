@@ -5,6 +5,7 @@ import com.cashu.me.Core.PersistentStore.Kind
 import com.cashu.me.Models.P2PKKeyInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -87,19 +88,24 @@ class StoredSettingsTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
-    private lateinit var context: Context
+    private lateinit var context: TestContext
     private lateinit var store: SettingsStore
-    private lateinit var disk: DataStorePreferenceStore
+    /** The file as the next launch finds it, not what this process remembers. */
+    private val disk get() = DataStorePreferenceStore(killed(), "settings_store")
 
     @Before
     fun setUp() {
         context = TestContext(temporaryFolder.newFolder())
         store = SettingsStore(context)
-        disk = DataStorePreferenceStore(context, "settings_store")
+    }
+
+    private fun killed(): TestContext = runBlocking {
+        store.awaitSaved()
+        context.killed()
     }
 
     private fun put(key: String, value: Any?) =
-        disk.restore(PreferenceSnapshot(setOf(key), listOfNotNull(value).associateBy { key }))
+        DataStorePreferenceStore(context, "settings_store").restore(PreferenceSnapshot(setOf(key), listOfNotNull(value).associateBy { key }))
 
     @Test
     fun everySettingHasItsDefaultUntilItIsWritten() {
@@ -124,7 +130,7 @@ class StoredSettingsTest {
         pins.forEach { pin ->
             put(pin.key, pin.stored)
             assertNotEquals(pin.key, pin.absent, pin.read(store))
-            assertEquals(pin.key, pin.value, pin.read(SettingsStore(context)))
+            assertEquals(pin.key, pin.value, pin.read(SettingsStore(killed())))
         }
         put("settings.checkPendingOnStartup", false)
         assertEquals(false, store.settings.checkPendingOnStartup)

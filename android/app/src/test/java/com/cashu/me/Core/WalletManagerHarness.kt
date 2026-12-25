@@ -103,8 +103,11 @@ internal class WalletManagerHarness private constructor(private val root: File) 
     suspend fun awaitState(condition: WalletState.() -> Boolean): WalletState =
         withTimeout(TimeoutMs) { manager.state.first { it.condition() } }
 
-    /** Lets everything already queued on the main thread run, and what that queues in turn. */
-    suspend fun settle() = repeat(20) { screen.launch { }.join() }
+    /** Lets everything already queued on the main thread run, and what that queues in turn or after a save. */
+    suspend fun settle() = repeat(20) {
+        walletStore.awaitSaved()
+        screen.launch { }.join()
+    }
 
     /** For what the wallet state does not show, such as an operation having ended. */
     suspend fun eventually(condition: suspend () -> Boolean) =
@@ -196,6 +199,13 @@ internal class TestContext(private val root: File) : ContextWrapper(null) {
     override fun getFilesDir(): File = root
     override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
         preferences.getOrPut(name) { InMemorySharedPreferences() }
+
+    // DataStore writes to this file and then renames it.
+    private fun scratch(store: String) = File(root, "datastore/$store.preferences_pb.tmp")
+
+    /** Nothing can be saved in [store] until [repairDisk]. */
+    fun breakDisk(store: String) = check(File(scratch(store), "in the way").mkdirs())
+    fun repairDisk(store: String) = check(scratch(store).deleteRecursively())
 
     /** What the next launch finds if the app is killed now. */
     fun killed(): TestContext {

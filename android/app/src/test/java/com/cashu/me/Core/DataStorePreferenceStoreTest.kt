@@ -1,7 +1,6 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Models.MintInfo
-import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -93,12 +92,12 @@ class DataStorePreferenceStoreTest {
     @Test
     fun aCommitThatFailsChangesNothing() {
         store.commit { putString("key", "old") }
-        breakDisk()
+        context.breakDisk(NAME)
 
         assertTrue(runCatching { store.commit { putString("key", "new") } }.isFailure)
         assertEquals("old", store.string("key"))
 
-        repairDisk()
+        context.repairDisk(NAME)
         store.commit { putString("key", "new") }
         assertEquals("new", store.string("key"))
         assertEquals("new", afterKill().string("key"))
@@ -107,14 +106,14 @@ class DataStorePreferenceStoreTest {
     @Test
     fun aWriteThatCannotBeSavedIsReportedAndSavedWithTheNextOne() = runBlocking {
         store.commit { putString("key", "old") }
-        breakDisk()
+        context.breakDisk(NAME)
         store.putString("key", "new")
 
         assertTrue(runCatching { store.awaitSaved() }.isFailure)
         assertEquals("new", store.string("key"))
         assertEquals("old", afterKill().string("key"))
 
-        repairDisk()
+        context.repairDisk(NAME)
         store.putBoolean("other", true)
         store.awaitSaved()
         assertEquals(mapOf("key" to "new", "other" to true), afterKill().all())
@@ -148,12 +147,6 @@ class DataStorePreferenceStoreTest {
         wallet.setMintRemoved("https://mint.test", removed = true)
         assertEquals(listOf("https://other.test"), wallet.loadMints().map { it.url })
     }
-
-    // DataStore writes to this file and then renames it.
-    private val scratch get() = File(temporaryFolder.root, "datastore/$NAME.preferences_pb.tmp")
-
-    private fun breakDisk() = assertTrue(File(scratch, "in the way").mkdirs())
-    private fun repairDisk() = assertTrue(scratch.deleteRecursively())
 
     private companion object {
         const val NAME = "test_store"

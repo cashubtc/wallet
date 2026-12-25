@@ -27,6 +27,8 @@ internal class WalletAreaFixture private constructor(root: File, val scope: Coro
     private val context = TestContext(root)
     /** The wallet store the next launch finds if the app is killed now. */
     val walletStoreAfterKill get() = WalletStore(context.killed())
+    fun breakWalletDisk() = context.breakDisk("wallet_store")
+    fun repairWalletDisk() = context.repairDisk("wallet_store")
     fun busyWalletDisk() = BusyDisk(DataStorePreferenceStore(context, "wallet_store"))
     val secureStorage = MemorySecureStorage()
     val gateway = FakeWalletGateway(initialBalances = mapOf(MintUrl to StartingBalance))
