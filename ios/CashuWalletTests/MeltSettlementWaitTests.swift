@@ -215,7 +215,7 @@ final class MeltSettlementWaitTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("still settling"))
         }
         XCTAssertNil(manager.walletRepository)
-        let laneIsFree = try await manager.operationCoordinator.performIfIdle(kind: .recovery) {}
+        let laneIsFree = try await manager.operationCoordinator.performIfIdle(kind: .recovery) { _ in }
         XCTAssertTrue(laneIsFree, "A rejected boundary must not leave the wallet busy")
 
         finish.resume(returning: finalized())
