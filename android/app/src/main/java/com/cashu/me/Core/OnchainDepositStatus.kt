@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
 import com.cashu.me.Models.MintQuoteRetryState
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** A status line and its screen-reader form. */
@@ -15,16 +16,26 @@ data class StatusText(val text: String, val spoken: String)
  * is still a deposit.
  *
  * Kept on the History row, so the receipt can draw the stage after a relaunch.
+ * Each case is stored under its [SerialName], the name it had when it was first
+ * stored. The names are not looked up, so they stay as they are when the class
+ * moves; a changed one makes the cached history unreadable.
  */
 @Serializable
 sealed interface OnchainDepositStatus {
-    @Serializable data object Waiting : OnchainDepositStatus
-    @Serializable data object Expired : OnchainDepositStatus
-    @Serializable data class InMempool(val amount: Long) : OnchainDepositStatus
-    @Serializable data class Confirming(val amount: Long, val confirmations: Int) : OnchainDepositStatus
-    @Serializable data class Adding(val amount: Long) : OnchainDepositStatus
-    @Serializable data class Retrying(val amount: Long, override val needsAttention: Boolean) : OnchainDepositStatus
-    @Serializable data class Received(val amount: Long) : OnchainDepositStatus
+    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Waiting")
+    data object Waiting : OnchainDepositStatus
+    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Expired")
+    data object Expired : OnchainDepositStatus
+    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.InMempool")
+    data class InMempool(val amount: Long) : OnchainDepositStatus
+    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Confirming")
+    data class Confirming(val amount: Long, val confirmations: Int) : OnchainDepositStatus
+    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Adding")
+    data class Adding(val amount: Long) : OnchainDepositStatus
+    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Retrying")
+    data class Retrying(val amount: Long, override val needsAttention: Boolean) : OnchainDepositStatus
+    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Received")
+    data class Received(val amount: Long) : OnchainDepositStatus
 
     /**
      * The receive sheet's Status row value. Since the amount took the QR's
