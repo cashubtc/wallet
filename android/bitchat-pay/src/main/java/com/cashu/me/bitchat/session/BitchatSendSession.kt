@@ -167,6 +167,9 @@ class BitchatSendSession(
             }
         },
         acceptInboundHandshakes = false,
+        trustedSigningKeyProvider = { noiseHex ->
+            rememberedPeers.findByNoiseKey(noiseHex)?.signingPublicKeyHex
+        },
         clockMs = clockMs,
     )
 
@@ -428,7 +431,11 @@ class BitchatSendSession(
         }
 
         val trusted = offer.copy(
-            trustState = rememberedPeers.evaluateTrust(offer.noisePublicKeyHex, offer.advertisedNickname),
+            trustState = rememberedPeers.evaluateTrust(
+                noisePublicKeyHex = offer.noisePublicKeyHex,
+                advertisedNickname = offer.advertisedNickname,
+                signingPublicKeyHex = offer.signingPublicKeyHex,
+            ),
         )
         var moved = false
         mutableState.update { current ->
@@ -920,7 +927,11 @@ class BitchatSendSession(
             hops
         }
         val bestRssi = rssi ?: existing?.takeIf { it.peerId.equals(peer.peerId, ignoreCase = true) }?.rssi
-        val trust = rememberedPeers.evaluateTrust(peer.noisePublicKeyHex, peer.nickname)
+        val trust = rememberedPeers.evaluateTrust(
+            noisePublicKeyHex = peer.noisePublicKeyHex,
+            advertisedNickname = peer.nickname,
+            signingPublicKeyHex = peer.signingPublicKeyHex,
+        )
         val item = NearbyPaymentRequest(
             requestId = broadcast.requestId,
             encodedRequest = broadcast.encodedRequest,
@@ -971,21 +982,42 @@ class BitchatSendSession(
                     )
                     return
                 }
-                val peer = router.peerInfo(peerId)
+                val authSigningHex = router.authenticatedSigningKey(peerId)?.let(BitchatHex::encode)
                 if (bt.signingPublicKeyHex != null &&
-                    peer != null &&
-                    !bt.signingPublicKeyHex.equals(peer.signingPublicKeyHex, ignoreCase = true)
+                    authSigningHex != null &&
+                    !bt.signingPublicKeyHex.equals(authSigningHex, ignoreCase = true)
                 ) {
                     pendingOfferGate?.completeExceptionally(
-                        SecurityException("Receiver's signing key did not match announced identity."),
+                        SecurityException("Receiver's signing key did not match Noise-authenticated identity."),
                     )
                     return
                 }
+                val resolvedSigningHex = bt.signingPublicKeyHex ?: authSigningHex
+                if (resolvedSigningHex != null) {
+                    val signingBytes = BitchatHex.decode(resolvedSigningHex)
+                    if (signingBytes == null ||
+                        !router.recordAuthenticatedSigningKey(peerId, remoteStaticPublicKey, signingBytes)
+                    ) {
+                        pendingOfferGate?.completeExceptionally(
+                            SecurityException("Receiver's signing key did not match Noise-authenticated identity."),
+                        )
+                        return
+                    }
+                }
                 if (decoded.id != offer.requestId) return
 
+                val signingHex = resolvedSigningHex.orEmpty()
+                val peer = if (signingHex.isNotEmpty()) {
+                    router.peerInfoForSigningKey(peerId, signingHex)
+                } else {
+                    router.peerInfo(peerId)
+                }
                 val advertisedNickname = peer?.nickname ?: BitchatIdentity.defaultNicknameForPeerId(peerId)
-                val signingHex = peer?.signingPublicKeyHex ?: bt.signingPublicKeyHex.orEmpty()
-                val trust = rememberedPeers.evaluateTrust(remoteNoiseHex, advertisedNickname)
+                val trust = rememberedPeers.evaluateTrust(
+                    noisePublicKeyHex = remoteNoiseHex,
+                    advertisedNickname = advertisedNickname,
+                    signingPublicKeyHex = signingHex.takeIf { it.isNotEmpty() },
+                )
                 val authenticated = NearbyPaymentRequest(
                     requestId = offer.requestId,
                     encodedRequest = offer.encodedRequest,
@@ -1187,7 +1219,11 @@ class BitchatSendSession(
     private fun refreshTrustStates() {
         var listChanged = false
         discoveredByRequestId.entries.forEach { (id, req) ->
-            val updatedTrust = rememberedPeers.evaluateTrust(req.noisePublicKeyHex, req.advertisedNickname)
+            val updatedTrust = rememberedPeers.evaluateTrust(
+                noisePublicKeyHex = req.noisePublicKeyHex,
+                advertisedNickname = req.advertisedNickname,
+                signingPublicKeyHex = req.signingPublicKeyHex.takeIf { it.isNotEmpty() },
+            )
             if (updatedTrust != req.trustState) {
                 discoveredByRequestId[id] = req.copy(trustState = updatedTrust)
                 listChanged = true
@@ -1198,10 +1234,22 @@ class BitchatSendSession(
         // never clobber concurrent phase/status transitions (e.g. WaitingReceipt -> Success).
         mutableState.update { current ->
             val updatedSelected = current.selectedRequest?.let { req ->
-                req.copy(trustState = rememberedPeers.evaluateTrust(req.noisePublicKeyHex, req.advertisedNickname))
+                req.copy(
+                    trustState = rememberedPeers.evaluateTrust(
+                        noisePublicKeyHex = req.noisePublicKeyHex,
+                        advertisedNickname = req.advertisedNickname,
+                        signingPublicKeyHex = req.signingPublicKeyHex.takeIf { it.isNotEmpty() },
+                    ),
+                )
             }
             val updatedOffer = current.confirmedOffer?.let { req ->
-                req.copy(trustState = rememberedPeers.evaluateTrust(req.noisePublicKeyHex, req.advertisedNickname))
+                req.copy(
+                    trustState = rememberedPeers.evaluateTrust(
+                        noisePublicKeyHex = req.noisePublicKeyHex,
+                        advertisedNickname = req.advertisedNickname,
+                        signingPublicKeyHex = req.signingPublicKeyHex.takeIf { it.isNotEmpty() },
+                    ),
+                )
             }
             if (nearby != null || updatedSelected != current.selectedRequest || updatedOffer != current.confirmedOffer) {
                 current.copy(

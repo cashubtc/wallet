@@ -94,4 +94,33 @@ final class RememberedPeerStoreTests: XCTestCase {
         XCTAssertEqual(store.forgetOthers(sharingName: "Cafe", exceptNoisePublicKeyHex: newCafe.noisePublicKeyHex), 0)
         XCTAssertEqual(store.currentPeers.count, 2)
     }
+
+    func testRememberedPeerRejectsMismatchedSigningKey() {
+        let store = RememberedPeerStore(persistence: InMemoryRememberedPeerPersistence())
+        let alice = BitchatIdentity.generateRandom()
+        let other = BitchatIdentity.generateRandom()
+        let saved = store.remember(
+            noisePublicKeyHex: alice.noisePublicKeyHex,
+            signingPublicKeyHex: alice.signingPublicKeyHex,
+            label: "Coffee Shop",
+            lastSeenNickname: "Alice"
+        )
+
+        XCTAssertEqual(
+            store.evaluateTrust(
+                noisePublicKeyHex: alice.noisePublicKeyHex,
+                advertisedNickname: "Alice",
+                signingPublicKeyHex: alice.signingPublicKeyHex
+            ),
+            .remembered(saved)
+        )
+        XCTAssertEqual(
+            store.evaluateTrust(
+                noisePublicKeyHex: alice.noisePublicKeyHex,
+                advertisedNickname: "Alice",
+                signingPublicKeyHex: other.signingPublicKeyHex
+            ),
+            .possibleImpersonation(conflictingLabel: "Coffee Shop")
+        )
+    }
 }

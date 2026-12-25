@@ -9,6 +9,8 @@ import java.io.ByteArrayOutputStream
  * Values `0x30..0x34` are dedicated Cashu payment payloads.
  */
 enum class NoisePayloadType(val value: UByte) {
+    /** Authenticated peer state carrying the peer's Ed25519 signing key (wire-compatible with bitchat 0x21). */
+    PEER_STATE(0x21u),
     CASHU_PAYMENT_OFFER(0x30u),
     CASHU_PAYMENT_TOKEN(0x31u),
     CASHU_PAYMENT_RECEIPT(0x32u),
@@ -17,6 +19,67 @@ enum class NoisePayloadType(val value: UByte) {
 
     companion object {
         fun fromValue(v: UByte): NoisePayloadType? = entries.firstOrNull { it.value == v }
+    }
+}
+
+/**
+ * Authenticated peer state carried inside `NoisePayloadType.PEER_STATE (0x21)`.
+ *
+ * Wire format (matches bitchat-android `AuthenticatedPeerState`):
+ * `[version=0x01][0x01][len=1..8][minimal LE capabilities][0x02][len=32][Ed25519 public key]`
+ */
+data class AuthenticatedPeerStatePayload(
+    val signingPublicKey: ByteArray,
+    val capabilities: ByteArray = byteArrayOf(0x00),
+) {
+    fun encode(): ByteArray? {
+        if (signingPublicKey.size != SIGNING_KEY_SIZE || capabilities.size !in 1..8) return null
+        val out = ByteArrayOutputStream(1 + 2 + capabilities.size + 2 + SIGNING_KEY_SIZE)
+        out.write(VERSION)
+        TlvCodec.writeTlv1(out, TLV_CAPABILITIES, capabilities)
+        TlvCodec.writeTlv1(out, TLV_SIGNING_PUBLIC_KEY, signingPublicKey)
+        return out.toByteArray()
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is AuthenticatedPeerStatePayload &&
+            signingPublicKey.contentEquals(other.signingPublicKey) &&
+            capabilities.contentEquals(other.capabilities)
+
+    override fun hashCode(): Int =
+        31 * signingPublicKey.contentHashCode() + capabilities.contentHashCode()
+
+    companion object {
+        private const val VERSION = 0x01
+        private const val TLV_CAPABILITIES: Byte = 0x01
+        private const val TLV_SIGNING_PUBLIC_KEY: Byte = 0x02
+        private const val SIGNING_KEY_SIZE = 32
+
+        fun decode(data: ByteArray): AuthenticatedPeerStatePayload? {
+            if (data.isEmpty() || (data[0].toInt() and 0xFF) != VERSION) return null
+            var pos = 1
+            var capabilities: ByteArray? = null
+            var signingKey: ByteArray? = null
+            while (pos < data.size) {
+                val type = data[pos++]
+                val v = TlvCodec.readTlv1(data, pos) ?: return null
+                pos = v.second
+                when (type) {
+                    TLV_CAPABILITIES -> {
+                        if (capabilities != null || v.first.size !in 1..8) return null
+                        capabilities = v.first
+                    }
+                    TLV_SIGNING_PUBLIC_KEY -> {
+                        if (signingKey != null || v.first.size != SIGNING_KEY_SIZE) return null
+                        signingKey = v.first
+                    }
+                    else -> Unit
+                }
+            }
+            val caps = capabilities ?: return null
+            val key = signingKey ?: return null
+            return AuthenticatedPeerStatePayload(signingPublicKey = key, capabilities = caps)
+        }
     }
 }
 

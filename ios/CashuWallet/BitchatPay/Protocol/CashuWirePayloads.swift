@@ -5,11 +5,63 @@ import Foundation
 /// Values `0x01...0x21` are reserved by bitchat chat/media/verification.
 /// Values `0x30...0x34` are dedicated Cashu payment payloads.
 enum BitchatNoisePayloadType: UInt8, CaseIterable, Sendable {
+    /// Authenticated peer state carrying the peer's Ed25519 signing key (wire-compatible with bitchat 0x21).
+    case peerState = 0x21
     case cashuPaymentOffer = 0x30
     case cashuPaymentToken = 0x31
     case cashuPaymentReceipt = 0x32
     case cashuPaymentSelect = 0x33
     case cashuPaymentVerify = 0x34
+}
+
+/// Authenticated peer state carried inside `BitchatNoisePayloadType.peerState (0x21)`.
+///
+/// Wire format (matches Android `AuthenticatedPeerStatePayload`):
+/// `[version=0x01][0x01][len=1..8][minimal LE capabilities][0x02][len=32][Ed25519 public key]`
+struct AuthenticatedPeerStatePayload: Equatable, Sendable {
+    let signingPublicKey: Data
+    var capabilities: Data = Data([0x00])
+
+    private static let version: UInt8 = 0x01
+    private static let tlvCapabilities: UInt8 = 0x01
+    private static let tlvSigningPublicKey: UInt8 = 0x02
+    private static let signingKeySize = 32
+
+    func encode() -> Data? {
+        guard signingPublicKey.count == Self.signingKeySize,
+              (1...8).contains(capabilities.count)
+        else { return nil }
+        var out = Data(capacity: 1 + 2 + capabilities.count + 2 + Self.signingKeySize)
+        out.append(Self.version)
+        BitchatTlvCodec.writeTlv1(&out, type: Self.tlvCapabilities, value: capabilities)
+        BitchatTlvCodec.writeTlv1(&out, type: Self.tlvSigningPublicKey, value: signingPublicKey)
+        return out
+    }
+
+    static func decode(_ data: Data) -> AuthenticatedPeerStatePayload? {
+        let bytes = Array(data)
+        guard !bytes.isEmpty, bytes[0] == Self.version else { return nil }
+        var pos = 1
+        var capabilities: Data?
+        var signingKey: Data?
+        while pos < bytes.count {
+            let type = bytes[pos]; pos += 1
+            guard let (v, next) = BitchatTlvCodec.readTlv1(bytes, offset: pos) else { return nil }
+            pos = next
+            switch type {
+            case tlvCapabilities:
+                guard capabilities == nil, (1...8).contains(v.count) else { return nil }
+                capabilities = v
+            case tlvSigningPublicKey:
+                guard signingKey == nil, v.count == Self.signingKeySize else { return nil }
+                signingKey = v
+            default:
+                break
+            }
+        }
+        guard let capabilities, let signingKey else { return nil }
+        return AuthenticatedPeerStatePayload(signingPublicKey: signingKey, capabilities: capabilities)
+    }
 }
 
 /// Wire envelope inside `NOISE_ENCRYPTED`: `[type_byte][body]`.

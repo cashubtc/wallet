@@ -199,6 +199,9 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             transport: transport,
             callbacks: self,
             acceptInboundHandshakes: false,
+            trustedSigningKeyProvider: { [weak rememberedPeers] noiseHex in
+                rememberedPeers?.findByNoiseKey(noiseHex)?.signingPublicKeyHex
+            },
             clockMs: clockMs
         )
     }
@@ -1011,7 +1014,8 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
 
         let trust = rememberedPeers.evaluateTrust(
             noisePublicKeyHex: peer.noisePublicKeyHex,
-            advertisedNickname: peer.nickname
+            advertisedNickname: peer.nickname,
+            signingPublicKeyHex: peer.signingPublicKeyHex
         )
 
         let updatedNearby: [NearbyPaymentRequest]? = lock.withLock {
@@ -1120,20 +1124,40 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                 offerGate?.fail(BitchatSendSessionError.keyMismatch("Receiver's payment request key did not match Noise identity."))
                 return
             }
-            let peer = router.peerInfo(peerId)
+            let authSigningHex = router.authenticatedSigningKey(peerId).map(BitchatHex.encode)
             if let reqSigning = bt.signingPublicKeyHex,
-               let peer,
-               reqSigning.caseInsensitiveCompare(peer.signingPublicKeyHex) != .orderedSame {
-                offerGate?.fail(BitchatSendSessionError.keyMismatch("Receiver's signing key did not match announced identity."))
+               let authSigningHex,
+               reqSigning.caseInsensitiveCompare(authSigningHex) != .orderedSame {
+                offerGate?.fail(BitchatSendSessionError.keyMismatch("Receiver's signing key did not match Noise-authenticated identity."))
                 return
+            }
+            let resolvedSigningHex = bt.signingPublicKeyHex ?? authSigningHex
+            if let resolvedSigningHex {
+                guard let signingBytes = BitchatHex.decode(resolvedSigningHex),
+                      router.recordAuthenticatedSigningKey(
+                          peerId: peerId,
+                          remoteStaticPublicKey: remoteStaticPublicKey,
+                          signingPublicKey: signingBytes
+                      )
+                else {
+                    offerGate?.fail(BitchatSendSessionError.keyMismatch("Receiver's signing key did not match Noise-authenticated identity."))
+                    return
+                }
             }
             guard decoded.id == offer.requestId else { return }
             // The emojis come from the session this OFFER arrived on.
             guard let handshakeHash = router.handshakeHash(peerId) else { return }
 
+            let signingHex = resolvedSigningHex ?? ""
+            let peer = !signingHex.isEmpty
+                ? router.peerInfoForSigningKey(peerId: peerId, signingPublicKeyHex: signingHex)
+                : router.peerInfo(peerId)
             let advertisedNick = peer?.nickname ?? BitchatIdentity.defaultNicknameForPeerId(peerId)
-            let signingHex = peer?.signingPublicKeyHex ?? bt.signingPublicKeyHex ?? ""
-            let trust = rememberedPeers.evaluateTrust(noisePublicKeyHex: remoteNoiseHex, advertisedNickname: advertisedNick)
+            let trust = rememberedPeers.evaluateTrust(
+                noisePublicKeyHex: remoteNoiseHex,
+                advertisedNickname: advertisedNick,
+                signingPublicKeyHex: signingHex.isEmpty ? nil : signingHex
+            )
             let authenticated = NearbyPaymentRequest(
                 requestId: offer.requestId,
                 encodedRequest: offer.encodedRequest,
@@ -1232,7 +1256,8 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             for (id, var req) in discoveredByRequestId {
                 let updated = rememberedPeers.evaluateTrust(
                     noisePublicKeyHex: req.noisePublicKeyHex,
-                    advertisedNickname: req.advertisedNickname
+                    advertisedNickname: req.advertisedNickname,
+                    signingPublicKeyHex: req.signingPublicKeyHex.isEmpty ? nil : req.signingPublicKeyHex
                 )
                 if updated != req.trustState {
                     req.trustState = updated
@@ -1248,7 +1273,8 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             if var sel = updatedSelected {
                 sel.trustState = rememberedPeers.evaluateTrust(
                     noisePublicKeyHex: sel.noisePublicKeyHex,
-                    advertisedNickname: sel.advertisedNickname
+                    advertisedNickname: sel.advertisedNickname,
+                    signingPublicKeyHex: sel.signingPublicKeyHex.isEmpty ? nil : sel.signingPublicKeyHex
                 )
                 updatedSelected = sel
             }
@@ -1256,7 +1282,8 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             if var off = updatedOffer {
                 off.trustState = rememberedPeers.evaluateTrust(
                     noisePublicKeyHex: off.noisePublicKeyHex,
-                    advertisedNickname: off.advertisedNickname
+                    advertisedNickname: off.advertisedNickname,
+                    signingPublicKeyHex: off.signingPublicKeyHex.isEmpty ? nil : off.signingPublicKeyHex
                 )
                 updatedOffer = off
             }

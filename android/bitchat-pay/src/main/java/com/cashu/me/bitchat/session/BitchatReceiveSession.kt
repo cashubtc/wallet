@@ -104,7 +104,7 @@ class BitchatReceiveSession(
     private val processingSlot = AtomicBoolean(false)
     private val processing: Boolean get() = processingSlot.get()
 
-    private val router = MeshPacketRouter(
+    private val router: MeshPacketRouter = MeshPacketRouter(
         identity = identity,
         transport = transport,
         callbacks = object : MeshRouterCallbacks {
@@ -143,6 +143,10 @@ class BitchatReceiveSession(
             override fun onPeerAnnounced(peer: VerifiedPeerInfo) {
                 // The sender's announcement can land after the handshake: name
                 // the connected sender then, but only for the key it proved.
+                val authSigning = router.authenticatedSigningKey(peer.peerId)
+                if (authSigning != null && !authSigning.contentEquals(peer.signingPublicKey)) {
+                    return
+                }
                 mutableState.update { current ->
                     if ((current.phase == BitchatReceivePhase.Connected || current.phase == BitchatReceivePhase.Verifying) &&
                         current.senderPeerId == peer.peerId &&
@@ -171,11 +175,18 @@ class BitchatReceiveSession(
     )
 
     /** The nickname [peerId] announced, if that announcement carried [noiseStaticPublicKey]. */
-    private fun announcedNickname(peerId: String, noiseStaticPublicKey: ByteArray): String? =
-        router.peerInfo(peerId)
+    private fun announcedNickname(peerId: String, noiseStaticPublicKey: ByteArray): String? {
+        val authSigning = router.authenticatedSigningKey(peerId)
+        val info = if (authSigning != null) {
+            router.peerInfoForSigningKey(peerId, BitchatHex.encode(authSigning))
+        } else {
+            router.peerInfo(peerId)
+        }
+        return info
             ?.takeIf { it.noisePublicKey.contentEquals(noiseStaticPublicKey) }
             ?.nickname
             ?.takeIf { it.isNotBlank() }
+    }
 
     fun start(
         requestId: String,
