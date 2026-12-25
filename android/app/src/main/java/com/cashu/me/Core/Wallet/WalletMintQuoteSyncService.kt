@@ -306,7 +306,7 @@ internal class WalletMintQuoteSyncService private constructor(
             message.contains("tokens already issued")
     }
 
-    private fun isMissingQuoteError(error: Throwable): Boolean {
+    fun isMissingQuoteError(error: Throwable): Boolean {
         val message = "${error.message.orEmpty()} $error".lowercase()
         return message.contains("not found") ||
             message.contains("no stored mint quote") ||

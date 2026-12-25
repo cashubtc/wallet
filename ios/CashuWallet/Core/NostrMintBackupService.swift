@@ -104,7 +104,7 @@ final class NostrMintBackupService: ObservableObject {
         }
     }
 
-    private static func isNoBackupFound(_ error: FfiError) -> Bool {
+    static func isNoBackupFound(_ error: FfiError) -> Bool {
         let message: String
         switch error {
         case .Cdk(_, let errorMessage): message = errorMessage

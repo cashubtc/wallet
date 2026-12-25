@@ -87,7 +87,7 @@ class NostrMintBackupService(
             // rather than an empty result. Fold it into the documented empty
             // return so call sites keep a single friendly "nothing found"
             // path instead of surfacing a raw FFI dump.
-            if (t.message?.contains("no backup event found", ignoreCase = true) == true) {
+            if (isNoBackupFound(t)) {
                 emptyList()
             } else {
                 throw t
@@ -119,6 +119,9 @@ class NostrMintBackupService(
     companion object {
         private const val BACKUP_CLIENT = "cashu.me"
         private val RESTORE_TIMEOUT_SECS = 4uL
+
+        internal fun isNoBackupFound(error: Throwable): Boolean =
+            error.message?.contains("no backup event found", ignoreCase = true) == true
 
         /** Trim, keep only ws(s):// relays, dedupe preserving order (iOS normalizedRelays). */
         fun normalizedNostrBackupRelays(relays: List<String>): List<String> = relays
