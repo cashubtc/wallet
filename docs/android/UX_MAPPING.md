@@ -82,7 +82,7 @@ Rule of thumb: when iOS uses a pattern Android also has natively (sheet, alert, 
 | iOS | Android | Divergence |
 |-----|---------|-------------|
 | `.sheet(item:)` from chooser → `SendView` (`.large` detent) | `ModalBottomSheet` hosting `UnifiedSendScreen` / `SendEcashScreen` at full height (`WalletFlowSheetHost`) | **Revised 2026-07:** originally pushed destinations; converted to native M3 modal sheets for iOS sheet parity. Send → Send Ecash swaps content inside the same open sheet. Dismissal is blocked while a payment is in flight. |
-| Two-face cross-fade (`AnyTransition.opacity` on `generatedToken`) | `AnimatedContent(targetState = face, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) })` | Same animation, M3 primitive. |
+| Two-face cross-fade (`AnyTransition.opacity` on `SendEcashFlow.step`) | `AnimatedContent(targetState = face, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) })` | Same animation, M3 primitive. |
 | Liquid Glass primary "Send" button | `FilledTonalButton`, full width | Closest native analog. |
 | Share via `.topBarTrailing` `ShareLink` | `IconButton(Icons.Outlined.Share)` in `TopAppBar.actions`, fires `Intent.ACTION_SEND` | Same place; native share sheet. |
 | `.contextMenu { Copy, Share }` on QR | `combinedClickable(onLongClick = ...)` → `DropdownMenu` with Copy / Share | Same idiom. |
