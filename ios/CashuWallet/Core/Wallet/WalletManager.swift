@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import Combine
 import Cdk
 
 // MARK: - Wallet Manager
@@ -39,18 +38,12 @@ class WalletManager: ObservableObject {
 
     var balance: UInt64 {
         get { balances.sat }
-        set {
-            objectWillChange.send()
-            balances.sat = newValue
-        }
+        set { balances.sat = newValue }
     }
 
     var balancesByUnit: [String: UInt64] {
         get { balances.byUnit }
-        set {
-            objectWillChange.send()
-            balances.byUnit = newValue
-        }
+        set { balances.byUnit = newValue }
     }
 
     // MARK: - Published Properties
@@ -188,14 +181,12 @@ class WalletManager: ObservableObject {
     /// When this process began managing the wallet. A transfer draft older than
     /// this belongs to a review screen that no longer exists.
     let startedAt = Date()
-    var serviceChangeCancellables: Set<AnyCancellable> = []
     
     // MARK: - Initialization
     
     init(walletStore: WalletStore = WalletStore()) {
         self.walletStore = walletStore
         processedQuotes = Set(walletStore.loadProcessedNPCQuotes())
-        bindServiceChanges()
         configureNWCManager()
     }
 
@@ -230,24 +221,6 @@ class WalletManager: ObservableObject {
             }
         )
     }
-
-    private func bindServiceChanges() {
-        [
-            mintService.objectWillChange.eraseToAnyPublisher(),
-            transactionService.objectWillChange.eraseToAnyPublisher()
-        ]
-        .forEach { publisher in
-            publisher
-                .receive(on: RunLoop.main)
-                .sink { [weak self] _ in
-                    Task { @MainActor in
-                        self?.objectWillChange.send()
-                    }
-                }
-                .store(in: &serviceChangeCancellables)
-        }
-    }
-    
 
     deinit {
         if let npcQuoteObserver {

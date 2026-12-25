@@ -77,26 +77,22 @@ final class WalletMints {
 /// Service responsible for mint management operations.
 /// Handles adding, removing, and updating mint configurations.
 @MainActor
-class MintService: ObservableObject {
+class MintService {
     
-    // MARK: - Published Properties
+    // MARK: - What the Screens Show
     
     let observable = WalletMints()
 
     /// List of configured mints
     var mints: [MintInfo] {
         get { observable.all }
-        set {
-            objectWillChange.send()
-            observable.all = newValue
-        }
+        set { observable.all = newValue }
     }
     
     /// Currently active mint
     var activeMint: MintInfo? {
         get { observable.active }
         set {
-            objectWillChange.send()
             observable.active = newValue
             persistActiveMint()
         }

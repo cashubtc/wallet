@@ -29,34 +29,25 @@ final class WalletHistory {
 /// on-chain quotes (a quote exists before any transaction does) and incoming
 /// ecash held for user approval ("Receive Later" / NUT-18).
 @MainActor
-class TransactionService: ObservableObject {
+class TransactionService {
 
-    // MARK: - Published Properties
+    // MARK: - What the Screens Show
 
     let observable = WalletHistory()
 
     var transactions: [WalletTransaction] {
         get { observable.transactions }
-        set {
-            objectWillChange.send()
-            observable.transactions = newValue
-        }
+        set { observable.transactions = newValue }
     }
 
     var pendingReceiveTokens: [PendingReceiveToken] {
         get { observable.pendingReceiveTokens }
-        set {
-            objectWillChange.send()
-            observable.pendingReceiveTokens = newValue
-        }
+        set { observable.pendingReceiveTokens = newValue }
     }
 
     private(set) var hasLoadedTransactions: Bool {
         get { observable.hasLoaded }
-        set {
-            objectWillChange.send()
-            observable.hasLoaded = newValue
-        }
+        set { observable.hasLoaded = newValue }
     }
 
     #if DEBUG

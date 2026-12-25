@@ -51,6 +51,24 @@ final class WalletObservationTests: XCTestCase {
         assertTold(reading: { manager.history.hasLoaded }, when: { service.clearState() }, now: false)
     }
 
+    /// Every screen that acts on the wallet observes the manager, so whatever it
+    /// publishes redraws them all.
+    func testTheManagerPublishesNothingTheStoresHold() {
+        var published = 0
+        let subscription = manager.objectWillChange.sink { published += 1 }
+        defer { subscription.cancel() }
+
+        manager.balance = 21
+        manager.balancesByUnit = ["sat": 21]
+        manager.mintService.mints = [MintInfo(url: "https://mint.example", name: "Example", isActive: true, balance: 0)]
+        manager.transactionService.publishCatalogTransactions([])
+        RunLoop.main.run(until: .now + 0.05)
+        XCTAssertEqual(published, 0)
+
+        manager.isRuntimeReady = true
+        XCTAssertEqual(published, 1)
+    }
+
     private func assertTold<Value: Equatable>(
         reading value: () -> Value,
         when change: () -> Void,
