@@ -161,30 +161,17 @@ class WalletManager(
         gateway = gateway,
         mints = mintRegistry,
     )
-    private val cashuRequestTopUps = CashuRequestTopUpEngine(
-        shortfall = ::cashuRequestShortfall,
+    private val cashuRequestPayments = CashuRequestPaymentCoordinator(
+        lane = lane,
+        ledger = ledger,
+        operations = operations,
+        ecash = gateway,
+        melts = gateway,
+        activeMintInputFeePpk = gateway::activeMintInputFeePpk,
+        mints = mintRegistry,
         createTopUpQuote = mintQuotes::createTopUpQuote,
-        fundingSource = { amountSats, targetMintUrl ->
-            selectCashuRequestFundingSource(
-                mints = lane.current.mints,
-                targetMintUrl = targetMintUrl,
-                requiredAmountSats = amountSats,
-            )
-        },
-        createFundingQuote = { request, sourceMintUrl ->
-            gateway.createMeltQuote(request = request, amountSats = null, preferredMintURL = sourceMintUrl)
-        },
-        fund = melts::melt,
-        fundingEndedUnpaid = gateway::meltEndedUnpaid,
-        issue = mintQuotes::issueOwnMintQuote,
-        pay = { encoded, amountSats, targetMintUrl ->
-            payCashuPaymentRequestAndRefresh(
-                encoded, amountSats, targetMintUrl,
-                payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
-                refreshBalance = { ledger.refreshBalance() },
-                loadTransactions = { ledger.loadTransactions(includeRemoteObservations = false) },
-            )
-        },
+        issueMintQuote = mintQuotes::issueOwnMintQuote,
+        melt = melts::melt,
     )
 
     // Foreground quote poll (started and stopped by `AppRuntime`). Re-checks pending
@@ -673,61 +660,6 @@ class WalletManager(
         }
     }
 
-    suspend fun estimateCashuPaymentRequestFee(amountSats: Long, mintUrl: String): Long =
-        gateway.estimateCashuPaymentRequestFee(amountSats, mintUrl)
-
-    suspend fun payCashuPaymentRequest(encoded: String, customAmountSats: Long?, preferredMintURL: String?) {
-        operations.outgoingPayment {
-            payCashuPaymentRequestAndRefresh(
-                encoded = encoded,
-                customAmountSats = customAmountSats,
-                preferredMintURL = preferredMintURL,
-                payCashuPaymentRequest = { request, amount, mintUrl ->
-                    gateway.payCashuPaymentRequest(request, amount, mintUrl)
-                },
-                refreshBalance = { ledger.refreshBalance() },
-                loadTransactions = { ledger.loadTransactions(includeRemoteObservations = false) },
-            )
-        }
-    }
-
-    /** Fund the requested mint with what it is missing, then pay the request: [CashuRequestTopUpEngine]. */
-    internal suspend fun acquireAndPayCashuPaymentRequest(
-        encoded: String,
-        amountSats: Long,
-        targetMintUrl: String,
-    ): CashuRequestAcquireResult = operations.outgoingPayment {
-        cashuRequestTopUps.acquireAndPay(encoded, amountSats, mintRegistry.ensureMintTracked(targetMintUrl))
-    }
-
-    /** Finish an externally-paid target quote, then pay the pending request. */
-    internal suspend fun finishCashuRequestTopUpAndPay(
-        encoded: String,
-        amountSats: Long,
-        targetMintUrl: String,
-        quoteId: String,
-    ) = operations.outgoingPayment { cashuRequestTopUps.finishAndPay(encoded, amountSats, targetMintUrl, quoteId) }
-
-    private suspend fun cashuRequestShortfall(amountSats: Long, targetMintUrl: String): Long {
-        // Refresh live balances before computing the shortfall so we neither
-        // under-fund from a stale-high cache nor mint an unnecessary 1 sat if
-        // the target mint already holds enough balance.
-        ledger.refreshBalance()
-        val inputFeePpk = try {
-            gateway.activeMintInputFeePpk(targetMintUrl)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Throwable) {
-            null
-        }
-        // Only the shortfall: a held target's balance counts toward the request.
-        val normalizedTarget = normalizedMintUrlForSelection(targetMintUrl)
-        val heldBalance = lane.current.mints
-            .firstOrNull { normalizedMintUrlForSelection(it.url) == normalizedTarget }
-            ?.balance ?: 0L
-        return cashuRequestTopUpShortfall(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
-    }
-
     // MARK: - Ecash tokens
 
     suspend fun sendTokens(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String?, unit: String = "sat"): SendTokenResult =
@@ -773,6 +705,27 @@ class WalletManager(
     suspend fun claimPendingReceiveToken(token: PendingReceiveToken): Long = ecash.claimPendingReceiveToken(token)
 
     internal suspend fun reconcileReceivedAccounts() = ecash.reconcileReceivedAccounts()
+
+    // MARK: - Cashu Request payments
+
+    suspend fun estimateCashuPaymentRequestFee(amountSats: Long, mintUrl: String): Long =
+        cashuRequestPayments.estimateCashuPaymentRequestFee(amountSats, mintUrl)
+
+    suspend fun payCashuPaymentRequest(encoded: String, customAmountSats: Long?, preferredMintURL: String?) =
+        cashuRequestPayments.payCashuPaymentRequest(encoded, customAmountSats, preferredMintURL)
+
+    internal suspend fun acquireAndPayCashuPaymentRequest(
+        encoded: String,
+        amountSats: Long,
+        targetMintUrl: String,
+    ): CashuRequestAcquireResult = cashuRequestPayments.acquireAndPayCashuPaymentRequest(encoded, amountSats, targetMintUrl)
+
+    internal suspend fun finishCashuRequestTopUpAndPay(
+        encoded: String,
+        amountSats: Long,
+        targetMintUrl: String,
+        quoteId: String,
+    ) = cashuRequestPayments.finishCashuRequestTopUpAndPay(encoded, amountSats, targetMintUrl, quoteId)
 
     // MARK: - Transfers between held mints
 
@@ -852,7 +805,7 @@ class WalletManager(
         pendingQuotePollJob?.cancelAndJoin()
         startupMaintenanceJob?.cancelAndJoin()
         melts.stopWaiting()
-        cashuRequestTopUps.reset()
+        cashuRequestPayments.forgetTopUps()
     }
 
     private suspend fun recoverWalletReplacement() = withContext(Dispatchers.IO) {
