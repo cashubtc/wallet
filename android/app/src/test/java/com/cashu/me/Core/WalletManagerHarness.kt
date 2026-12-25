@@ -61,23 +61,29 @@ internal class WalletManagerHarness private constructor(private val root: File) 
         seedProvider = { ByteArray(64) { 1 } },
         relayProvider = { listOf("wss://relay.test") },
     )
-    val manager = WalletManager(
+    private val npcService = NPCService(
+        prefs = context.getSharedPreferences("npc_store", Context.MODE_PRIVATE),
+        settingsState = settingsManager.state,
+        scope = npcScope,
+        deriveKeys = { error("The JVM has no CDK to derive a key with.") },
+    )
+    val manager = walletManager()
+
+    /** Another start of the app on the same stores. It has a manager that knows nothing yet. */
+    fun relaunched(runStartupMaintenance: Boolean): WalletManager = walletManager(runStartupMaintenance)
+
+    private fun walletManager(runStartupMaintenance: Boolean = false) = WalletManager(
         secureStorage = secureStorage,
         walletStore = walletStore,
         cashuRequestStore = cashuRequestStore,
         settingsManager = settingsManager,
         nostrService = NostrService(secureStorage, settingsStore),
-        npcService = NPCService(
-            prefs = context.getSharedPreferences("npc_store", Context.MODE_PRIVATE),
-            settingsState = settingsManager.state,
-            scope = npcScope,
-            deriveKeys = { error("The JVM has no CDK to derive a key with.") },
-        ),
+        npcService = npcService,
         nwcManager = nwcManager,
         nostrMintBackupService = NostrMintBackupService(settingsManager, settingsStore, gateway),
         databasePathManager = WalletDatabasePathManager(context),
         gateway = gateway,
-        runStartupMaintenance = false,
+        runStartupMaintenance = runStartupMaintenance,
         startNwc = false,
         pollQuotesInForeground = false,
         externalServicesEnabled = false,

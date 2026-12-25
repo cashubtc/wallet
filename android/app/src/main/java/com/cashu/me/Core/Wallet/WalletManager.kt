@@ -23,6 +23,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -316,53 +317,65 @@ class WalletManager(
                 // Ensure wallets that entered without initialize()'s local pass
                 // publish local balance and history before network recovery starts.
                 if (lane.current.transactionUpdateVersion == 0L) {
-                    runCatching { refreshBalance() }
-                        .onFailure { AppLogger.wallet.error("Deferred balance refresh failed", it) }
-                    runCatching { loadTransactions(includeRemoteObservations = false) }
-                        .onFailure { AppLogger.wallet.error("Deferred local transaction load failed", it) }
+                    maintenanceStep("Deferred balance refresh") { walletOperation { refreshBalance() } }
+                    maintenanceStep("Deferred local transaction load") {
+                        walletOperation { loadTransactions(includeRemoteObservations = false) }
+                    }
                 }
-                reconcileReceivedAccounts()
+                maintenanceStep("Receipt recovery") { walletOperation { reconcileReceivedAccounts() } }
 
                 // iOS startup maintenance parity: complete/compensate wallet
                 // sagas interrupted by a process death (e.g. mid-melt), then
                 // settle any melt/mint quotes that moved while the app was gone.
                 var recoveredAnySaga = false
                 lane.current.mints.forEach { mint ->
-                    runCatching { gateway.recoverIncompleteSagas(mint.url) }
-                        .onSuccess { report ->
-                            if (report.recovered > 0L || report.compensated > 0L) {
-                                recoveredAnySaga = true
-                            }
-                            if (report.hasActivity) {
-                                AppLogger.wallet.info(
-                                    "Recovered wallet sagas for mint ${mint.url}: " +
-                                        "recovered=${report.recovered} compensated=${report.compensated} " +
-                                        "skipped=${report.skipped} failed=${report.failed}",
-                                )
-                            }
+                    maintenanceStep("Wallet saga recovery for mint ${mint.url}") {
+                        val report = walletOperation { gateway.recoverIncompleteSagas(mint.url) }
+                        if (report.recovered > 0L || report.compensated > 0L) {
+                            recoveredAnySaga = true
                         }
-                        .onFailure { AppLogger.wallet.error("Wallet saga recovery failed for mint ${mint.url}", it) }
+                        if (report.hasActivity) {
+                            AppLogger.wallet.info(
+                                "Recovered wallet sagas for mint ${mint.url}: " +
+                                    "recovered=${report.recovered} compensated=${report.compensated} " +
+                                    "skipped=${report.skipped} failed=${report.failed}",
+                            )
+                        }
+                    }
                 }
                 if (recoveredAnySaga) {
-                    runCatching { refreshBalance() }
-                        .onFailure { AppLogger.wallet.error("Post-recovery balance refresh failed", it) }
-                    runCatching { loadTransactions(includeRemoteObservations = false) }
-                        .onFailure { AppLogger.wallet.error("Post-recovery transaction refresh failed", it) }
+                    maintenanceStep("Post-recovery balance refresh") { walletOperation { refreshBalance() } }
+                    maintenanceStep("Post-recovery transaction refresh") {
+                        walletOperation { loadTransactions(includeRemoteObservations = false) }
+                    }
                 }
                 // After saga recovery, so a transfer interrupted mid-melt is
                 // judged on its recovered state rather than mistaken for one
                 // that never started.
-                runCatching { mintTransferService.discardAbandonedDrafts(startedAtEpochMillis) }
-                    .onFailure { AppLogger.wallet.error("Abandoned transfer draft cleanup failed", it) }
-                runCatching { syncPendingMeltQuotes() }
-                    .onFailure { AppLogger.wallet.error("Startup pending melt sync failed", it) }
-                runCatching { syncPendingMintQuotes() }
-                    .onFailure { AppLogger.wallet.error("Startup pending mint quote sync failed", it) }
+                maintenanceStep("Abandoned transfer draft cleanup") {
+                    walletOperation { mintTransferService.discardAbandonedDrafts(startedAtEpochMillis) }
+                }
+                maintenanceStep("Startup pending melt sync") { syncPendingMeltQuotes() }
+                maintenanceStep("Startup pending mint quote sync") { syncPendingMintQuotes() }
             }
-            if (startNwc) {
-                runCatching { nwcManager.startIfEnabled() }
-                    .onFailure { AppLogger.wallet.error("Deferred NWC startup failed", it) }
-            }
+            if (startNwc) maintenanceStep("Deferred NWC startup") { walletOperation { nwcManager.startIfEnabled() } }
+        }
+    }
+
+    /**
+     * Each step is a wallet operation of its own. It writes to the wallet, so
+     * deleting or replacing the wallet has to wait for it, but only for the
+     * step that is running. The steps left over were meant for the wallet that
+     * is gone, so they end with it. Any other failure leaves the next step to run.
+     */
+    private suspend fun maintenanceStep(name: String, step: suspend () -> Unit) {
+        try {
+            step()
+        } catch (replaced: WalletReplaced) {
+            throw replaced
+        } catch (error: Throwable) {
+            currentCoroutineContext().ensureActive()
+            AppLogger.wallet.error("$name failed", error)
         }
     }
 
