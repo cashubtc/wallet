@@ -184,7 +184,7 @@ class WalletManager: ObservableObject {
                 return try await self.operationCoordinator.perform(
                     kind: .mintInfo,
                     resourceID: mintURL
-                ) {
+                ) { _ in
                     let parsedMintURL = MintUrl(url: mintURL)
                     try? await walletRepository.createWallet(
                         mintUrl: parsedMintURL,
