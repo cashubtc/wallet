@@ -48,7 +48,6 @@ import com.cashu.me.Models.SendTokenResult
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
-import com.cashu.me.Models.hasUnfinishedTransfer
 import org.bouncycastle.crypto.digests.SHA512Digest
 import org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator
 import org.bouncycastle.crypto.params.KeyParameter
@@ -116,13 +115,15 @@ class WalletManager(
         operations = operations,
         gateway = gateway,
     )
-    private val mintTransferService = WalletMintTransferService(
+    private val mintTransfers = MintTransferCoordinator(
+        lane = lane,
+        ledger = ledger,
+        operations = operations,
+        walletStore = walletStore,
         mintQuotes = gateway,
         melts = gateway,
-        walletStore = walletStore,
-        mints = { lane.current.mints },
         melt = melts::meltForMintTransfer,
-        issue = { quoteId -> mintQuotes.issueOwnMintQuote(quoteId, force = true)?.hasSettledPayment == true },
+        issueMintQuote = { quoteId -> mintQuotes.issueOwnMintQuote(quoteId, force = true)?.hasSettledPayment == true },
     )
     private val mintQuotes: MintQuoteCoordinator = MintQuoteCoordinator(
         lane = lane,
@@ -136,8 +137,8 @@ class WalletManager(
         useWebsockets = { settingsManager.state.value.useWebsockets },
         trackReceivedMint = mintRegistry::trackReceivedMintLocally,
         reconcileReceivedAccounts = ::reconcileReceivedAccounts,
-        noteTransferIssued = { quoteId -> mintTransferService.noteIssued(quoteId) },
-        failEndedTransfers = { mintTransferService.failEndedTransfers(excluding = mintTransfersInFlight) },
+        noteTransferIssued = { quoteId -> mintTransfers.noteIssued(quoteId) },
+        failEndedTransfers = { mintTransfers.failEndedTransfers() },
         backUpMints = ::backUpMints,
     )
     private val lightningAddressClaims = LightningAddressClaims(
@@ -176,14 +177,6 @@ class WalletManager(
             )
         },
     )
-
-    // Transfers between mints that are executing right now. Maintenance reads
-    // their quotes as untouched until the melt begins, so it leaves them be.
-    // Concurrent: the startup sweep runs on Dispatchers.IO.
-    private val mintTransfersInFlight = ConcurrentHashMap.newKeySet<String>()
-    // When this process began managing the wallet. A transfer draft older than
-    // this belongs to a review screen that no longer exists.
-    private val startedAtEpochMillis = System.currentTimeMillis()
 
     // Foreground quote poll (started and stopped by `AppRuntime`). Re-checks pending
     // mint + melt quotes while the app is active so a payment lands without
@@ -337,7 +330,7 @@ class WalletManager(
                 // judged on its recovered state rather than mistaken for one
                 // that never started.
                 maintenanceStep("Abandoned transfer draft cleanup") {
-                    operations.walletOperation { mintTransferService.discardAbandonedDrafts(startedAtEpochMillis) }
+                    operations.walletOperation { mintTransfers.discardAbandonedDrafts() }
                 }
                 maintenanceStep("Startup pending melt sync") { syncPendingMeltQuotes() }
                 maintenanceStep("Startup pending mint quote sync") { syncPendingMintQuotes() }
@@ -469,10 +462,6 @@ class WalletManager(
     fun updateWalletConnect(change: suspend NwcManager.() -> Unit) {
         scope.launch { runCatching { operations.walletOperation { nwcManager.change() } } }
     }
-
-    /** A transfer into or out of the mint has been paid for and not finished. */
-    fun hasUnfinishedMintTransfer(mintUrl: String): Boolean =
-        walletStore.loadMintTransfers().hasUnfinishedTransfer(referencing = mintUrl)
 
     // MARK: - Mints
 
@@ -1084,87 +1073,22 @@ class WalletManager(
         return cashuRequestTopUpShortfall(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
     }
 
-    // MARK: - Transfers between held mints (iOS WalletManager+MintTransfer parity)
+    // MARK: - Transfers between held mints
 
-    /**
-     * Quote moving [amount] from one held mint to another. [amount] is what
-     * arrives; the source pays it plus the fee reserve.
-     *
-     * The quotes exist at both mints from here on. Pass the plan to
-     * [executeMintTransfer], or to [discardMintTransferPlan] if the user backs
-     * out — never just drop it.
-     */
-    suspend fun prepareMintTransfer(
-        sourceMintUrl: String,
-        destinationMintUrl: String,
-        amount: Long,
-    ): MintTransferPlan = prepareMintTransferPlan {
-        mintTransferService.prepare(sourceMintUrl, destinationMintUrl, amount)
-    }
+    fun hasUnfinishedMintTransfer(mintUrl: String): Boolean = mintTransfers.hasUnfinishedMintTransfer(mintUrl)
 
-    /**
-     * Quote the largest amount the source can move to the destination in one
-     * payment. Makes several quotes at both mints to find it, so call it for
-     * an explicit request only.
-     */
-    suspend fun prepareMaxMintTransfer(
-        sourceMintUrl: String,
-        destinationMintUrl: String,
-    ): MintTransferPlan = prepareMintTransferPlan {
-        mintTransferService.prepareMax(sourceMintUrl, destinationMintUrl)
-    }
+    suspend fun prepareMintTransfer(sourceMintUrl: String, destinationMintUrl: String, amount: Long): MintTransferPlan =
+        mintTransfers.prepareMintTransfer(sourceMintUrl, destinationMintUrl, amount)
 
-    /**
-     * Run a prepared transfer: pay the destination's invoice from the source,
-     * then issue the ecash at the destination.
-     *
-     * Returns [MintTransferOutcome.Settling] when either leg is slow. Nothing
-     * more is needed from the caller then: the pending-quote sweeps finish it,
-     * across relaunches.
-     */
-    suspend fun executeMintTransfer(
-        plan: MintTransferPlan,
-        onStage: (MintTransferStage) -> Unit = {},
-    ): MintTransferOutcome = operations.walletOperation {
-        mintTransfersInFlight += plan.id
-        try {
-            mintTransferService.execute(plan, onStage).also {
-                AppLogger.wallet.info("Mint transfer ${it.logLabel}")
-            }
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (error: Throwable) {
-            // A failed transfer may have removed its quotes or changed its row.
-            runCatching { ledger.loadTransactions(includeRemoteObservations = false) }
-            throw error
-        } finally {
-            mintTransfersInFlight -= plan.id
-        }
-    }
+    suspend fun prepareMaxMintTransfer(sourceMintUrl: String, destinationMintUrl: String): MintTransferPlan =
+        mintTransfers.prepareMaxMintTransfer(sourceMintUrl, destinationMintUrl)
 
-    /**
-     * Forget a plan the user backed out of. Safe to call at any point: once
-     * the melt has started it removes nothing. Nobody waits for it, because
-     * backing out usually tears the caller down.
-     */
-    fun discardMintTransferPlan(plan: MintTransferPlan) {
-        scope.launch { runCatching { operations.walletOperation { mintTransferService.discard(plan) } } }
-    }
+    suspend fun executeMintTransfer(plan: MintTransferPlan, onStage: (MintTransferStage) -> Unit = {}): MintTransferOutcome =
+        mintTransfers.executeMintTransfer(plan, onStage)
 
-    /**
-     * Quoting creates state at both mints and always reaches the draft
-     * record. A caller that left meanwhile has nobody to hand the plan to, so
-     * the plan is discarded here.
-     */
-    private suspend fun prepareMintTransferPlan(prepare: suspend () -> MintTransferPlan): MintTransferPlan {
-        val preparation = operations.startWalletOperation(prepare)
-        try {
-            return preparation.await()
-        } catch (cancellation: CancellationException) {
-            scope.launch { runCatching { preparation.await() }.onSuccess(::discardMintTransferPlan) }
-            throw cancellation
-        }
-    }
+    fun discardMintTransferPlan(plan: MintTransferPlan) = mintTransfers.discardMintTransferPlan(plan)
+
+    // MARK: - Balances and history
 
     suspend fun refreshBalance() = ledger.refreshBalance()
 
@@ -1373,15 +1297,6 @@ class WalletManager(
         const val PENDING_QUOTE_POLL_INTERVAL_MS = 10_000L
     }
 }
-
-private val MintTransferOutcome.logLabel: String
-    get() = when (this) {
-        is MintTransferOutcome.Completed -> "completed"
-        is MintTransferOutcome.Settling -> when (leg) {
-            MintTransferOutcome.Leg.Payment -> "payment settling"
-            MintTransferOutcome.Leg.Issuance -> "issuance settling"
-        }
-    }
 
 /** BIP39 PBKDF2-HMAC-SHA512 seed, with the NFKD normalization required by BIP39. */
 internal fun walletBip39Seed(mnemonic: String, passphrase: String = ""): ByteArray {

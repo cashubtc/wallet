@@ -34,7 +34,7 @@ import kotlinx.coroutines.delay
  * runtime (iOS `MintTransferEngine.swift` parity).
  *
  * Everything here runs inside a wallet operation, so a caller that leaves
- * never interrupts it; [WalletManager] discards a plan nobody waited for.
+ * never interrupts it; [MintTransferCoordinator] discards a plan nobody waited for.
  */
 internal class WalletMintTransferService(
     private val mints: () -> List<MintInfo>,
