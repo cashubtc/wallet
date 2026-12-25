@@ -732,10 +732,14 @@ class MeshPacketRouter(
         val threshold = minOf(FragmentReassembler.DEFAULT_FRAGMENT_THRESHOLD_BYTES, attCap)
         val parts = fragmenter.fragmentIfNeeded(packet, mtuThresholdBytes = threshold)
         val encodedFrames = parts.mapNotNull { part ->
-            // Apply PKCS#7 padding on unfragmented Noise packets only when the negotiated ATT MTU
-            // can fit padded frames (256B+); skip padding on low-MTU links (e.g. 185B iOS peers).
-            val usePadding = parts.size == 1 && part.type == MessageType.NOISE_ENCRYPTED.value && attCap >= 256
-            BinaryProtocol.encode(part, padding = usePadding)
+            // Apply PKCS#7 padding on unfragmented Noise packets only when the resulting
+            // padded block fits within the negotiated ATT payload limit.
+            val usePadding = parts.size == 1 && part.type == MessageType.NOISE_ENCRYPTED.value
+            BinaryProtocol.encode(
+                packet = part,
+                padding = usePadding,
+                maxPaddedBytes = if (usePadding) attCap else null,
+            )
         }
         if (encodedFrames.isEmpty()) return false
         return transport.broadcastRawFrames(

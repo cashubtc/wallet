@@ -333,6 +333,31 @@ class BitchatProtocolAndCryptoTest {
     }
 
     @Test
+    fun `binary protocol maxPaddedBytes respects 509B ATT limit without breaking decode`() {
+        val alice = BitchatIdentity.generateRandom()
+        val bob = BitchatIdentity.generateRandom()
+        // Unpadded size ~320 bytes: optimal block size is 512, which exceeds a 509-byte ATT limit.
+        val payload = ByteArray(290) { ((it * 37) and 0xFF).toByte() }
+        val packet = BitchatPacket(
+            version = 1u,
+            type = MessageType.NOISE_ENCRYPTED.value,
+            senderID = alice.peerIdBytes,
+            recipientID = bob.peerIdBytes,
+            timestamp = 1_750_000_000_000uL,
+            payload = payload,
+            ttl = 7u,
+        )
+
+        val capped509 = BinaryProtocol.encode(packet, padding = true, maxPaddedBytes = 509)!!
+        assertTrue("Expected <= 509 bytes, got ${capped509.size}", capped509.size <= 509)
+        assertArrayEquals(payload, BinaryProtocol.decode(capped509)?.payload)
+
+        val capped514 = BinaryProtocol.encode(packet, padding = true, maxPaddedBytes = 514)!!
+        assertEquals(512, capped514.size)
+        assertArrayEquals(payload, BinaryProtocol.decode(capped514)?.payload)
+    }
+
+    @Test
     fun `authenticated peer state payload round trips and rejects invalid inputs`() {
         val alice = BitchatIdentity.generateRandom()
         val peerState = AuthenticatedPeerStatePayload(signingPublicKey = alice.signingPublicKey)

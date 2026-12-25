@@ -71,6 +71,11 @@ class BitchatReceiveSession(
         val unit: String,
     )
 
+    private class SelectedSession(
+        val handshakeHash: ByteArray,
+        val requestId: String,
+    )
+
     private val mutableState = MutableStateFlow(
         BitchatReceiveState(
             phase = BitchatReceivePhase.Inactive,
@@ -82,6 +87,7 @@ class BitchatReceiveSession(
 
     private val inFlightTokens = ConcurrentHashMap.newKeySet<String>()
     private val settledReceipts = ConcurrentHashMap<String, CashuPaymentReceiptPayload>()
+    private val selectedSessions = ConcurrentHashMap<String, SelectedSession>()
     private var scope: CoroutineScope? = null
     private var broadcastJob: Job? = null
     private var controlSender: RetryingPacketSender? = null
@@ -118,6 +124,7 @@ class BitchatReceiveSession(
             }
 
             override fun onPeerLeft(peerId: String) {
+                selectedSessions.remove(peerId.lowercase())
                 val req = activeRequest ?: return
                 if (processing) return
                 val wasChecking = verifyingPeerId?.equals(peerId, ignoreCase = true) == true
@@ -196,6 +203,9 @@ class BitchatReceiveSession(
             verifyingPeerId != null &&
             mutableState.value.phase == BitchatReceivePhase.Verifying
         if (!keepsCheck) endVerifyTracking()
+        if (previous != null && previous.requestId != requestId) {
+            selectedSessions.clear()
+        }
         activeRequest = req
         armed = true
 
@@ -286,6 +296,7 @@ class BitchatReceiveSession(
             }
         }
         endVerifyTracking()
+        selectedSessions.remove(peerId.lowercase())
         sendStopThenReset(peerId, req.requestId, stoppedHash)
         backToBroadcasting(req)
     }
@@ -323,6 +334,7 @@ class BitchatReceiveSession(
         router.stop(sendLeave = true)
         inFlightTokens.clear()
         settledReceipts.clear()
+        selectedSessions.clear()
         if (!processing) {
             mutableState.value = BitchatReceiveState(
                 phase = BitchatReceivePhase.Inactive,
@@ -335,6 +347,7 @@ class BitchatReceiveSession(
     private fun handleBluetoothDisabled() {
         endVerifyTracking()
         armed = false
+        selectedSessions.clear()
         controlSender?.cancelAll()
         controlSender = null
         broadcastJob?.cancel()
@@ -370,6 +383,11 @@ class BitchatReceiveSession(
             NoisePayloadType.CASHU_PAYMENT_SELECT -> {
                 val select = CashuPaymentSelectPayload.decode(payload.body) ?: return
                 if (select.requestId == req.requestId && armed && !processing) {
+                    val handshakeHash = router.handshakeHash(peerId) ?: return
+                    selectedSessions[peerId.lowercase()] = SelectedSession(
+                        handshakeHash = handshakeHash.copyOf(),
+                        requestId = req.requestId,
+                    )
                     sendAuthenticatedOffer(peerId, req)
                     val senderHex = BitchatHex.encode(remoteStaticPublicKey)
                     val senderNickname = announcedNickname(peerId, remoteStaticPublicKey)
@@ -616,15 +634,35 @@ class BitchatReceiveSession(
             )
             return
         }
-        // Reject obviously malformed/junk tokens BEFORE disarming or taking over the screen
-        // so an unauthenticated peer cannot DoS a broadcasting receiver.
-        if (!settlementHandler.isPlausibleToken(tokenPayload.token)) {
+        // Require an active SELECT/OFFER session on this exact Noise handshake before
+        // accepting a token or disarming the receiver.
+        val currentHash = router.handshakeHash(peerId)
+        val selected = selectedSessions[peerId.lowercase()]
+        if (currentHash == null ||
+            selected == null ||
+            selected.requestId != req.requestId ||
+            !selected.handshakeHash.contentEquals(currentHash)
+        ) {
             sendReceiptRedundantly(
                 peerId = peerId,
                 receipt = CashuPaymentReceiptPayload(
                     requestId = req.requestId,
                     status = PaymentReceiptStatus.REJECTED,
-                    reason = PaymentReceiptReason.INVALID_TOKEN,
+                    reason = PaymentReceiptReason.REQUEST_INACTIVE,
+                ),
+            )
+            return
+        }
+
+        // Validate token syntax, request terms, and mint policy BEFORE disarming or
+        // taking over the screen so invalid or unsupported tokens leave the receiver armed.
+        settlementHandler.prevalidateToken(req.requestId, tokenPayload.token)?.let { rejectionReason ->
+            sendReceiptRedundantly(
+                peerId = peerId,
+                receipt = CashuPaymentReceiptPayload(
+                    requestId = req.requestId,
+                    status = PaymentReceiptStatus.REJECTED,
+                    reason = rejectionReason,
                 ),
             )
             return
@@ -706,11 +744,28 @@ class BitchatReceiveSession(
                         )
                         settledReceipts[idempotencyKey] = receipt
                         sendReceiptRedundantly(peerId, receipt)
-                        mutableState.update { current ->
-                            current.copy(
-                                phase = BitchatReceivePhase.Failure,
-                                message = outcome.message,
-                            )
+                        val rearmWithoutOverlay = outcome.reason == PaymentReceiptReason.TERMS_NOT_MET ||
+                            outcome.reason == PaymentReceiptReason.INVALID_TOKEN ||
+                            outcome.reason == PaymentReceiptReason.REQUEST_INACTIVE
+                        if (rearmWithoutOverlay && activeRequest?.requestId == req.requestId) {
+                            armed = true
+                            mutableState.update { current ->
+                                BitchatReceiveState(
+                                    phase = BitchatReceivePhase.Broadcasting,
+                                    message = "Visible nearby",
+                                    localNickname = current.localNickname,
+                                    shortFingerprint = identity.shortFingerprint,
+                                    connectedPeers = transport.connectedLinkCount(),
+                                    unit = req.unit,
+                                )
+                            }
+                        } else {
+                            mutableState.update { current ->
+                                current.copy(
+                                    phase = BitchatReceivePhase.Failure,
+                                    message = outcome.message,
+                                )
+                            }
                         }
                     }
                 }

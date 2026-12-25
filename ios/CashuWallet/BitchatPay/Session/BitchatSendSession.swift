@@ -146,6 +146,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
     private var activeRequestId: String?
     private var pendingOfferGate: AsyncGate<AuthenticatedOffer>?
     private var pendingReceiptGate: AsyncGate<CashuPaymentReceiptPayload>?
+    private var pendingRejectionReason: PaymentReceiptReason?
     /// The offer whose emojis are on screen, while `.verifying`.
     private var verifyingOffer: AuthenticatedOffer?
     /// The offer matched in this session, until a token is sent for it: a
@@ -282,6 +283,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             let newGate = AsyncGate<AuthenticatedOffer>()
             let wasVerifying = verifyingOffer
             verifyingOffer = nil
+            pendingRejectionReason = nil
             justMatchedOffer = nil
             forgottenNamesakesOnMatch = []
             let pendingReset = stopResetTasks.removeValue(forKey: req.peerId.lowercased())
@@ -315,6 +317,9 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             current.message = "Securing Noise session…"
             current.error = nil
             current.rejection = nil
+            current.fundsReclaimed = false
+            current.fundsAlreadyClaimed = false
+            current.reclaimUnconfirmed = false
             current.emojiIndexes = []
             current.verificationStop = nil
         }
@@ -420,6 +425,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             let rg = pendingReceiptGate; pendingReceiptGate = nil
             let wasVerifying = verifyingOffer
             verifyingOffer = nil
+            pendingRejectionReason = nil
             justMatchedOffer = nil
             activeRequestId = nil
             activeHandshakePeerId = nil
@@ -441,6 +447,9 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             current.message = nil
             current.error = nil
             current.rejection = nil
+            current.fundsReclaimed = false
+            current.fundsAlreadyClaimed = false
+            current.reclaimUnconfirmed = false
             current.emojiIndexes = []
             current.verificationStop = nil
             current.nearbyRequests = nearby
@@ -698,13 +707,17 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
         token: String,
         amount: Int64,
         unit: String,
-        mintUrl: String?
+        mintUrl: String?,
+        deferRejection: Bool = false
     ) async throws -> Bool {
         guard let offer = currentState.confirmedOffer else {
             throw BitchatSendSessionError.noAuthenticatedOffer
         }
         // From here a receiver's late STOPPED no longer applies.
-        lock.withLock { justMatchedOffer = nil }
+        lock.withLock {
+            justMatchedOffer = nil
+            pendingRejectionReason = nil
+        }
         let peerId = offer.peerId
         guard router.hasEstablishedNoise(peerId), transport.connectedLinkCount() > 0 else {
             throw BitchatSendSessionError.receiverDisconnected
@@ -722,23 +735,27 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
         oldGate?.cancel()
 
         var tokenTransmitted = false
+        var deferredPeerRejection = false
         defer {
             lock.withLock {
                 if pendingReceiptGate === receiptGate { pendingReceiptGate = nil }
             }
-            // Invariant: deliverToken must never exit while leaving the UI locked in sending/waitingReceipt.
-            updateState { current in
-                if current.phase == .sending || current.phase == .waitingReceipt {
-                    if tokenTransmitted {
-                        current.phase = .success
-                        current.paidAmount = amount
-                        current.paidUnit = unit
-                        current.paidMintUrl = mintUrl
-                        current.receiptAcknowledged = false
-                        current.message = "Ecash sent. Check History if confirmation didn't return over Bluetooth."
-                    } else {
-                        current.phase = .failure
-                        current.error = current.error ?? "The payment could not be completed."
+            // Invariant: deliverToken must never exit while leaving the UI locked in sending/waitingReceipt,
+            // except when deferRejection hands finalization to the coordinator after wallet reclaim.
+            if !deferredPeerRejection {
+                updateState { current in
+                    if current.phase == .sending || current.phase == .waitingReceipt {
+                        if tokenTransmitted {
+                            current.phase = .success
+                            current.paidAmount = amount
+                            current.paidUnit = unit
+                            current.paidMintUrl = mintUrl
+                            current.receiptAcknowledged = false
+                            current.message = "Ecash sent. Check History if confirmation didn't return over Bluetooth."
+                        } else {
+                            current.phase = .failure
+                            current.error = current.error ?? "The payment could not be completed."
+                        }
                     }
                 }
             }
@@ -749,6 +766,9 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             current.message = "Sending encrypted ecash…"
             current.error = nil
             current.rejection = nil
+            current.fundsReclaimed = false
+            current.fundsAlreadyClaimed = false
+            current.reclaimUnconfirmed = false
         }
 
         let sent = router.sendNoisePayload(
@@ -756,9 +776,13 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             payload: BitchatNoisePayload(type: .cashuPaymentToken, body: tokenBody)
         )
         if !sent {
-            updateState { current in
-                current.phase = .failure
-                current.error = "The payment could not be sent."
+            if !deferRejection {
+                updateState { current in
+                    current.phase = .failure
+                    current.error = "The payment could not be sent."
+                }
+            } else {
+                deferredPeerRejection = true
             }
             return false
         }
@@ -824,10 +848,16 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
                 }
                 accepted = true
             } else {
-                updateState { current in
-                    current.phase = .failure
-                    current.error = nil
-                    current.rejection = receipt.reason ?? .unspecified
+                let reason = receipt.reason ?? .unspecified
+                if deferRejection {
+                    lock.withLock { pendingRejectionReason = reason }
+                    deferredPeerRejection = true
+                } else {
+                    updateState { current in
+                        current.phase = .failure
+                        current.error = nil
+                        current.rejection = reason
+                    }
                 }
                 accepted = false
             }
@@ -851,6 +881,45 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
         return accepted
     }
 
+    /// Finalizes a deferred delivery rejection once wallet revocation / proof-state verification
+    /// has completed. Only surfaces the peer's rejection reason if proofs were confirmed reclaimed.
+    func finalizeRejectedDelivery(
+        outcome: DeliveryReclaimOutcome,
+        fallbackError: String? = nil
+    ) {
+        let peerReason = lock.withLock { () -> PaymentReceiptReason? in
+            let r = pendingRejectionReason
+            pendingRejectionReason = nil
+            return r
+        }
+        updateState { current in
+            guard current.phase != .success else { return }
+            switch outcome {
+            case .reclaimed:
+                current.phase = .failure
+                current.error = peerReason == nil ? (fallbackError ?? "The payment could not be sent.") : nil
+                current.rejection = peerReason
+                current.fundsReclaimed = true
+                current.fundsAlreadyClaimed = false
+                current.reclaimUnconfirmed = false
+            case .alreadyClaimed:
+                current.phase = .failure
+                current.error = nil
+                current.rejection = nil
+                current.fundsReclaimed = false
+                current.fundsAlreadyClaimed = true
+                current.reclaimUnconfirmed = false
+            case .unconfirmed:
+                current.phase = .failure
+                current.error = nil
+                current.rejection = nil
+                current.fundsReclaimed = false
+                current.fundsAlreadyClaimed = false
+                current.reclaimUnconfirmed = true
+            }
+        }
+    }
+
     func updateNickname(_ nickname: String) {
         let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanNick = trimmed.isEmpty ? identity.defaultNickname : trimmed
@@ -863,12 +932,16 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
         }
     }
 
-    func markSendFailed(reason: String) {
+    func markSendFailed(reason: String, fundsReclaimed: Bool = false) {
+        lock.withLock { pendingRejectionReason = nil }
         updateState { current in
             guard current.phase != .success && current.phase != .failure else { return }
             current.phase = .failure
             current.error = reason
             current.rejection = nil
+            current.fundsReclaimed = fundsReclaimed
+            current.fundsAlreadyClaimed = false
+            current.reclaimUnconfirmed = false
         }
     }
 
@@ -878,6 +951,7 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             running = false
             let wasVerifying = verifyingOffer
             verifyingOffer = nil
+            pendingRejectionReason = nil
             justMatchedOffer = nil
             forgottenNamesakesOnMatch = []
             let resets = Array(stopResetTasks.values)

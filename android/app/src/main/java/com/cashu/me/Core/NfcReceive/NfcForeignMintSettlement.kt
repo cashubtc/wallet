@@ -29,6 +29,7 @@ internal suspend fun settleForeignNfcTokenWithCdk(
     val sourceMint = normalizeMint(token.mintUrl().url)
     val targetMint = normalizeMint(settlementMintUrl)
     require(sourceMint != targetMint) { "Source and settlement mint are the same." }
+    validateForeignMintUrl(sourceMint, allowLocalTestHost = isLocalTestMintUrl(targetMint))
     require(token.unit() == CurrencyUnit.Sat) { "Foreign-mint conversion supports sat tokens only." }
     val gross = token.value().value.toLong()
     require(gross > 1L) { "Payment is too small to convert." }
