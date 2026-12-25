@@ -54,17 +54,9 @@ struct BitchatPacket: Equatable, Sendable {
         BitchatHex.bytesToPeerId(senderID)
     }
 
-    var recipientPeerId: String? {
-        recipientID.map(BitchatHex.bytesToPeerId)
-    }
-
     var isBroadcast: Bool {
         guard let recipientID else { return true }
         return recipientID == BitchatSpecialRecipients.broadcast
-    }
-
-    func toBinaryData(padding: Bool = true) -> Data? {
-        BitchatBinaryProtocol.encode(self, padding: padding)
     }
 
     /// Canonical binary representation for Ed25519 signing/verification:

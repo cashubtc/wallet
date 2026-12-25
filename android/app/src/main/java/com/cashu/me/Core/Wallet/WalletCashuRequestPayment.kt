@@ -29,9 +29,14 @@ internal class CashuRequestMintSettling(
 )
 
 /**
- * Returns how many sats are missing at the target mint to cover
- * [requestedAmountSats] plus the input-fee buffer, or `0` when
- * [heldBalanceSats] already covers the total.
+ * How much to mint at a Cashu Request's target mint before paying it. A mint
+ * the wallet already holds only needs what its balance is missing, so the
+ * top-up covers the shortfall, not the whole request; a new mint holds nothing
+ * and gets the whole amount. The buffer covers the target's input fee across a
+ * bounded number of proofs; virtually all mints charge none.
+ *
+ * Returns `0` when [heldBalanceSats] already covers the total, so the caller
+ * can pay directly without an unnecessary 1-sat top-up.
  */
 internal fun cashuRequestTopUpShortfall(
     requestedAmountSats: Long,
@@ -50,29 +55,6 @@ internal fun cashuRequestTopUpShortfall(
         Math.addExact(requestedAmountSats, feeBuffer.coerceAtLeast(1L))
     }
     return (needed - heldBalanceSats.coerceAtLeast(0L)).coerceAtLeast(0L)
-}
-
-/**
- * How much to mint at a Cashu Request's target mint before paying it. A mint
- * the wallet already holds only needs what its balance is missing, so the
- * top-up covers the shortfall, not the whole request; a new mint holds nothing
- * and gets the whole amount. The buffer covers the target's input fee across a
- * bounded number of proofs; virtually all mints charge none.
- */
-internal fun cashuRequestTopUpAmount(
-    requestedAmountSats: Long,
-    inputFeePpk: Long?,
-    heldBalanceSats: Long = 0L,
-    maximumInputProofs: Long = CASHU_REQUEST_MAX_INPUT_PROOFS,
-): Long {
-    // A mint can't issue zero, and the route only funds a mint whose balance
-    // falls short, so at least one sat is always minted.
-    return cashuRequestTopUpShortfall(
-        requestedAmountSats = requestedAmountSats,
-        inputFeePpk = inputFeePpk,
-        heldBalanceSats = heldBalanceSats,
-        maximumInputProofs = maximumInputProofs,
-    ).coerceAtLeast(1L)
 }
 
 internal fun selectCashuRequestFundingSource(

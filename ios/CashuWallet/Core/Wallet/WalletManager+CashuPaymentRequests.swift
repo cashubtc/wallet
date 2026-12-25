@@ -86,7 +86,7 @@ enum CashuRequestRouteExplanation: Equatable, Sendable {
 /// Progress checkpoints for the "Add mint & pay" flow, driven back to the
 /// confirm screen's overlay so the user sees what's happening.
 enum AddMintPayStage: Equatable {
-    case addingMint, preparingTransfer, waitingForPayment, minting, paying
+    case addingMint, preparingTransfer, waitingForPayment, minting
 }
 
 /// Thrown by the acquire-then-pay flow when no held mint can bankroll the
@@ -155,12 +155,6 @@ enum CashuRequestTopUp {
         let sum = requested.addingReportingOverflow(feeBuffer)
         let needed = sum.overflow ? UInt64.max : sum.partialValue
         return needed > heldBalance ? needed - heldBalance : 0
-    }
-
-    static func mintAmount(requested: UInt64, inputFeePpk: UInt64, heldBalance: UInt64) -> UInt64 {
-        // A mint can't issue zero, and the route only funds a mint whose
-        // balance falls short, so at least one sat is always minted.
-        return max(1, shortfall(requested: requested, inputFeePpk: inputFeePpk, heldBalance: heldBalance))
     }
 }
 
@@ -369,13 +363,6 @@ extension WalletManager {
             .filter { $0.supportedMeltMethods.contains(.bolt11) }
             .filter { $0.balance >= amount }
             .max { $0.balance < $1.balance }
-    }
-
-    /// Whether some held mint could fund an `amount`-sat transfer into `targetMintURL`.
-    /// Lets the confirm screen choose between the cross-mint path and a top-up QR
-    /// (and word the fee row) before committing.
-    func hasFundingSource(excluding targetMintURL: String, amount: UInt64) -> Bool {
-        fundingSourceMint(excluding: targetMintURL, amount: amount) != nil
     }
 
     /// Add the required mint, acquire `amount` sats of ecash there, then pay the

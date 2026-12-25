@@ -12,10 +12,6 @@ object TokenParser {
         return withoutScheme.takeIf { tokenPrefixes.any { prefix -> it.startsWith(prefix, ignoreCase = true) } }
     }
 
-    fun normalizedToken(raw: String): String? = extractToken(raw)
-
-    fun isCashuToken(raw: String): Boolean = extractToken(raw) != null
-
     fun malformedTokenMessage(raw: String): String? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
@@ -50,17 +46,6 @@ object TokenParser {
         val token = extractToken(from) ?: return emptyList()
         val decoded = runCatching { CdkToken.decode(token) }.getOrNull() ?: return emptyList()
         return runCatching { decoded.p2pkPubkeys() }.getOrDefault(emptyList())
-    }
-
-    /**
-     * Decode only the token's mint URL — enough to scope a NUT-07 spent check
-     * without expanding proofs (`proofsSimple()` can fail for IDv2 keysets even
-     * though the token itself is valid).
-     */
-    fun mintUrl(from: String): String? {
-        val token = extractToken(from) ?: return null
-        val decoded = runCatching { CdkToken.decode(token) }.getOrNull() ?: return null
-        return runCatching { decoded.mintUrl().url }.getOrNull()
     }
 
     private fun stripCashuScheme(token: String): String = when {

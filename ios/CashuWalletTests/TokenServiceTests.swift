@@ -72,14 +72,19 @@ final class TokenServiceTests: XCTestCase {
         }
     }
 
-    // MARK: - checkTokenSpendable — wallet not initialised
+    // MARK: - checkTokenSpent — wallet not initialised
 
-    func testCheckTokenSpendableReturnsFalseWhenNoRepository() async {
-        let result = await service.checkTokenSpendable(
-            token: "cashuAtest",
-            mintUrl: "https://mint.example.com"
-        )
-        XCTAssertFalse(result)
+    func testCheckTokenSpentThrowsNotInitializedWhenNoRepository() async {
+        do {
+            _ = try await service.checkTokenSpent(token: "cashuAtest", mintUrl: "https://mint.example.com")
+            XCTFail("Expected WalletError.notInitialized")
+        } catch let err as WalletError {
+            guard case .notInitialized = err else {
+                XCTFail("Expected .notInitialized, got \(err)"); return
+            }
+        } catch {
+            XCTFail("Expected WalletError.notInitialized, got \(error)")
+        }
     }
 
     // MARK: - P2PK pubkey validation (normalizedP2PKPubkey)

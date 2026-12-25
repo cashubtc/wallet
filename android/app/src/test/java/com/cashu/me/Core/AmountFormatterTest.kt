@@ -2,6 +2,7 @@ package com.cashu.me.Core
 
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
+import com.cashu.me.Core.Protocols.WalletCurrencies
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -326,17 +327,17 @@ class AmountFormatterTest {
 
     @Test
     fun currencyAmountCachedFormattersRespectLocaleAndDecimals() {
-        assertEquals("₿12,345", CurrencyAmount.sats(12_345).formatted(locale = Locale.US))
-        assertEquals("₿12.345", CurrencyAmount.sats(12_345).formatted(locale = Locale.GERMANY))
-        assertEquals("$1,234.56", CurrencyAmount.usdCents(123_456).formatted(locale = Locale.US))
-        assertEquals("1.234,56\u00A0$", CurrencyAmount.usdCents(123_456).formatted(locale = Locale.GERMANY))
-        assertEquals("1.234,56", CurrencyAmount.usdCents(123_456).formatted(showSymbol = false, locale = Locale.GERMANY))
+        assertEquals("₿12,345", CurrencyAmount(12_345, WalletCurrencies.Satoshi).formatted(locale = Locale.US))
+        assertEquals("₿12.345", CurrencyAmount(12_345, WalletCurrencies.Satoshi).formatted(locale = Locale.GERMANY))
+        assertEquals("$1,234.56", CurrencyAmount(123_456, WalletCurrencies.Usd).formatted(locale = Locale.US))
+        assertEquals("1.234,56\u00A0$", CurrencyAmount(123_456, WalletCurrencies.Usd).formatted(locale = Locale.GERMANY))
+        assertEquals("1.234,56", CurrencyAmount(123_456, WalletCurrencies.Usd).formatted(showSymbol = false, locale = Locale.GERMANY))
         assertEquals(
             "4,200 PTS",
             CurrencyAmount(4_200, CurrencyRegistry.currencyForMintUnit("pts")).formatted(locale = Locale.US),
         )
         // Re-check earlier cached entries after interleaved locales and fraction digits.
-        assertEquals("$1,234.56", CurrencyAmount.usdCents(123_456).formatted(locale = Locale.US))
-        assertEquals("₿12,345", CurrencyAmount.sats(12_345).formatted(locale = Locale.US))
+        assertEquals("$1,234.56", CurrencyAmount(123_456, WalletCurrencies.Usd).formatted(locale = Locale.US))
+        assertEquals("₿12,345", CurrencyAmount(12_345, WalletCurrencies.Satoshi).formatted(locale = Locale.US))
     }
 }

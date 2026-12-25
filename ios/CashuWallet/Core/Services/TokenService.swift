@@ -282,20 +282,6 @@ class TokenService {
         return spentStates.contains(true)
     }
 
-    /// Passive checks keep their historical non-throwing contract. Interactive
-    /// checks call `checkTokenSpent` so failures can be shown instead of being
-    /// misreported as a definitive "not claimed" result.
-    func checkTokenSpendable(token: String, mintUrl: String) async -> Bool {
-        do {
-            return try await checkTokenSpent(token: token, mintUrl: mintUrl)
-        } catch {
-            AppLogger.wallet.error(
-                "token spent status failed error_type=\(String(reflecting: type(of: error)), privacy: .public)"
-            )
-            return false
-        }
-    }
-
     /// Normalize and validate a P2PK pubkey.
     ///
     /// `nil`/empty/whitespace → `nil` (no P2PK lock). A bare 64-char hex key is

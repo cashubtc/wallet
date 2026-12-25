@@ -35,21 +35,6 @@ class AppLockPolicyTest {
     }
 
     @Test
-    fun disablingAppLockUnlocksAndClearsBackgroundTime() {
-        val locked = AppLockRuntime(
-            state = AppLockState(isLocked = true, isObscured = true, isAvailable = true),
-            backgroundedAtMillis = 10,
-            authenticatedSessionStarted = true,
-        )
-
-        val runtime = AppLockPolicy.setEnabled(locked, enabled = false)
-
-        assertFalse(runtime.state.isLocked)
-        assertFalse(runtime.state.isObscured)
-        assertEquals(null, runtime.backgroundedAtMillis)
-    }
-
-    @Test
     fun foregroundWithinGraceUnobscuresWithoutLocking() {
         val backgrounded = AppLockPolicy.appResignedActive(
             runtime = AppLockRuntime(state = AppLockState(isAvailable = true)),

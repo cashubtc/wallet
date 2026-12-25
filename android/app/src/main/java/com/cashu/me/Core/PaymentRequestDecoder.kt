@@ -108,13 +108,6 @@ object PaymentRequestDecoder {
     @Volatile
     private var invoiceDecoder: (String) -> DecodedInvoiceSnapshot? = ::defaultDecodeInvoice
 
-    internal fun resetInvoiceCacheForTesting() {
-        synchronized(invoiceCacheLock) {
-            invoiceCache.clear()
-            invoiceCacheGeneration += 1L
-        }
-    }
-
     internal fun setInvoiceDecoderForTesting(override: ((String) -> DecodedInvoiceSnapshot?)?) {
         synchronized(invoiceCacheLock) {
             invoiceCache.clear()
@@ -286,21 +279,6 @@ object PaymentRequestDecoder {
         return offer?.let { PaymentRequestDecodeResult.Bolt12(it.amountSats, it.description) }
     }
 
-    fun amountLocked(result: PaymentRequestDecodeResult): Boolean = when (result) {
-        is PaymentRequestDecodeResult.Bolt11 -> result.amountSats != null
-        is PaymentRequestDecodeResult.Bolt12 -> result.amountSats != null
-        else -> false
-    }
-
-    fun typeLabel(result: PaymentRequestDecodeResult): String = when (result) {
-        is PaymentRequestDecodeResult.LightningAddress -> "Lightning address"
-        is PaymentRequestDecodeResult.Bolt11 -> "BOLT11 invoice"
-        is PaymentRequestDecodeResult.Bolt12 -> "BOLT12 offer"
-        is PaymentRequestDecodeResult.Onchain -> "Bitcoin address"
-        is PaymentRequestDecodeResult.CashuPaymentRequest -> "Cashu request"
-        PaymentRequestDecodeResult.Unrecognized -> "Unrecognized"
-    }
-
     /**
      * How a request reads in the Send "To" row: a fixed `take(8)…takeLast(6)` cut,
      * with Lightning addresses whole (iOS parity). BOLT11, BOLT12 and bech32
@@ -327,13 +305,6 @@ object PaymentRequestDecoder {
     fun middleTruncated(raw: String): String {
         val trimmed = raw.trim()
         return if (trimmed.length > 16) "${trimmed.take(8)}…${trimmed.takeLast(6)}" else trimmed
-    }
-
-    fun shortRepresentation(raw: String, result: PaymentRequestDecodeResult): String = when (result) {
-        is PaymentRequestDecodeResult.LightningAddress -> result.address
-        is PaymentRequestDecodeResult.CashuPaymentRequest ->
-            result.summary.description ?: amountLabel(result.summary) ?: "Cashu payment request"
-        else -> middleTruncated(raw)
     }
 
     fun amountLabel(summary: CashuPaymentRequestSummary): String? =

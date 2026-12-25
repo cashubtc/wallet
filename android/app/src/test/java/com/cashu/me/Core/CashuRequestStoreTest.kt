@@ -22,7 +22,7 @@ class CashuRequestStoreTest {
         store.upsert(plain.copy(id = "other-unit", quoteId = "other-unit", unit = "usd", memo = "USD", createdAtEpochMillis = 3))
         store.upsert(plain.copy(id = "fixed", quoteId = "fixed", amount = 21, memo = "Fixed", createdAtEpochMillis = 4))
         assertEquals("described", store.lastPresentedAmountlessOffer("https://mint.example", "sat")?.id)
-        store.attachPaymentByQuoteId("plain", "payment", 21)
+        store.attachPayment("plain", "payment", 21)
         store.markQuotePresented("plain")
         val reloaded = CashuRequestStore(persistence)
         val restored = reloaded.lastPresentedAmountlessOffer("https://mint.example", "SAT")!!
@@ -34,7 +34,7 @@ class CashuRequestStoreTest {
     }
 
     @Test
-    fun quoteIntentAttachmentUsesQuoteIdAndSuppressesDuplicatePayments() {
+    fun quoteIntentAttachmentSuppressesDuplicatePayments() {
         val persistence = MemoryCashuRequestPersistence()
         val store = CashuRequestStore(persistence)
 
@@ -48,8 +48,8 @@ class CashuRequestStoreTest {
             memo = "coffee",
             encoded = "creq-a",
         )
-        store.attachPaymentByQuoteId("quote-a", transactionId = "tx-a", amount = 21)
-        store.attachPaymentByQuoteId("quote-a", transactionId = "tx-a", amount = 21)
+        store.attachPayment("request-a", transactionId = "tx-a", amount = 21)
+        store.attachPayment("request-a", transactionId = "tx-a", amount = 21)
 
         val request = store.request("request-a")!!
         assertEquals("request-a", store.state.value.currentRequestId)
@@ -75,7 +75,7 @@ class CashuRequestStoreTest {
             mints = listOf("https://mint.example"),
             encoded = "lno-original",
         )
-        store.attachPaymentByQuoteId("quote-a", transactionId = "tx-a", amount = 21)
+        store.attachPayment("request-a", transactionId = "tx-a", amount = 21)
 
         val reopened = store.upsertQuoteIntent(
             id = "request-b",

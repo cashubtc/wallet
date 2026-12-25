@@ -545,7 +545,6 @@ struct SendView: View {
 
     /// Compact, removable indicator that the token will be P2PK-locked. Tapping
     /// the body reopens the scanner to change the key; the × clears the lock.
-    /// Mirrors `ClipboardPaymentChip`'s visual language.
     private func lockedKeyChip(key: String) -> some View {
         HStack(spacing: 12) {
             Button(action: {
@@ -829,10 +828,6 @@ struct SendView: View {
     private func presentError(_ message: String, severity: ErrorSeverity = .error) {
         errorMessage = message
         errorSeverity = severity
-    }
-
-    private func extractMintHost(_ url: String) -> String {
-        URL(string: url)?.host ?? url
     }
 
     // MARK: - Actions
@@ -2805,10 +2800,6 @@ struct UnifiedSendView: View {
             ?? (walletManager.activeMint?.url == quote.mintUrl ? walletManager.activeMint : nil)
     }
 
-    private func mintDisplayName(for quote: MeltQuoteInfo) -> String {
-        mintInfo(for: quote)?.name ?? URL(string: quote.mintUrl)?.host ?? quote.mintUrl
-    }
-
     private func hasSufficientBalance(for quote: MeltQuoteInfo) -> Bool {
         guard let balance = mintInfo(for: quote)?.balance else { return true }
         return balance >= quote.totalAmount
@@ -3563,15 +3554,6 @@ struct UnifiedSendView: View {
 enum MeltMode: String, CaseIterable {
     case lightning
     case onchain
-
-    var displayName: String {
-        switch self {
-        case .lightning:
-            return "Lightning"
-        case .onchain:
-            return "On-chain"
-        }
-    }
 }
 
 // MARK: - Mint Selector Sheet (for Send/Receive flows)

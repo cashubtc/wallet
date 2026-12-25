@@ -56,22 +56,6 @@ enum PaymentRequestParser {
         return !user.isEmpty && domain.contains(".") && !domain.hasPrefix(".") && !domain.hasSuffix(".")
     }
 
-    static func paymentMethod(for request: String) -> PaymentMethodKind? {
-        if isHumanReadableLightningAddress(request) {
-            return nil
-        }
-
-        if let method = PaymentRequestDecoder.lightningPaymentMethod(from: request) {
-            return method
-        }
-
-        if isBitcoinAddress(request) {
-            return .onchain
-        }
-
-        return nil
-    }
-
     /// Parses the BOLT12 text envelope and the small subset of offer TLVs the
     /// send flow needs. CDK currently rejects valid amountless offers with an
     /// empty description, even though BOLT12 permits them, so this standards-

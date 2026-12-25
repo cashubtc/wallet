@@ -252,6 +252,3 @@ private val TopTab.iconFilled: ImageVector
         TopTab.History -> Icons.Filled.History
         TopTab.Mints -> Icons.Filled.AccountBalance
     }
-
-@Suppress("unused")
-internal val DefaultStartTabRoute = Routes.HOME

@@ -24,37 +24,13 @@ class KeychainService: SecureStorageProtocol {
         try deleteSecret(forKey: mnemonicKey)
     }
     
-    /// Check if mnemonic exists
-    func hasMnemonic() -> Bool {
-        do {
-            return try loadMnemonic() != nil
-        } catch {
-            return false
-        }
-    }
-    
     // MARK: - Nostr Private Key Operations
-    
-    /// Save Nostr private key to Keychain (hex format)
-    func saveNostrPrivateKey(_ privateKeyHex: String) throws {
-        try saveSecret(privateKeyHex, forKey: Self.nostrPrivateKeyKey)
-    }
-    
-    /// Load Nostr private key from Keychain
-    func loadNostrPrivateKey() throws -> String? {
-        try loadSecret(forKey: Self.nostrPrivateKeyKey)
-    }
     
     /// Delete Nostr private key from Keychain
     func deleteNostrPrivateKey() throws {
         try deleteSecret(forKey: Self.nostrPrivateKeyKey)
     }
     
-    /// Check if custom Nostr private key exists
-    func hasNostrPrivateKey() -> Bool {
-        hasSecret(forKey: Self.nostrPrivateKeyKey)
-    }
-
     // MARK: - Generic Secure Storage
 
     func saveSecret(_ secret: String, forKey key: String) throws {

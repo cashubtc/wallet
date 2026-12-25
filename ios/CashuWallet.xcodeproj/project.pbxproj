@@ -192,7 +192,6 @@
 		EE00000000000003 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000013 /* SettingsStore.swift */; };
 		EE00000000000004 /* TokenParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000014 /* TokenParser.swift */; };
 		EE00000000000005 /* AmountFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000015 /* AmountFormatter.swift */; };
-		EE00000000000006 /* LightningRequestParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000016 /* LightningRequestParser.swift */; };
 		F100000000000001 /* NDEFTextRecordCoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200000000000001 /* NDEFTextRecordCoder.swift */; };
 		F100000000000002 /* NFCReaderDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200000000000002 /* NFCReaderDelegate.swift */; };
 		F100000000000003 /* NFCPaymentService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200000000000003 /* NFCPaymentService.swift */; };
@@ -201,7 +200,6 @@
 		F300000000000001 /* CurrencyAmountDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000001 /* CurrencyAmountDisplay.swift */; };
 		F300000000000002 /* NumberPadAmountInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000002 /* NumberPadAmountInput.swift */; };
 		F300000000000003 /* AuthorizingOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000003 /* AuthorizingOverlay.swift */; };
-		F300000000000004 /* ClipboardPaymentChip.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000004 /* ClipboardPaymentChip.swift */; };
 		F300000000000006 /* PaymentRequestDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000006 /* PaymentRequestDecoder.swift */; };
 		F300000000000007 /* MintQuoteDomain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000007 /* MintQuoteDomain.swift */; };
 		F300000000000008 /* MintTransferEligibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000008 /* MintTransferEligibility.swift */; };
@@ -509,7 +507,6 @@
 		EE00000000000013 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		EE00000000000014 /* TokenParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenParser.swift; sourceTree = "<group>"; };
 		EE00000000000015 /* AmountFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountFormatter.swift; sourceTree = "<group>"; };
-		EE00000000000016 /* LightningRequestParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightningRequestParser.swift; sourceTree = "<group>"; };
 		F1CF8C0C2E1379BCD23CF8C6 /* IntegrationTestBase.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = IntegrationTestBase.swift; path = ../CI/IntegrationTests/Tests/IntegrationTestBase.swift; sourceTree = "<group>"; };
 		F200000000000001 /* NDEFTextRecordCoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NDEFTextRecordCoder.swift; sourceTree = "<group>"; };
 		F200000000000002 /* NFCReaderDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NFCReaderDelegate.swift; sourceTree = "<group>"; };
@@ -520,7 +517,6 @@
 		F400000000000001 /* CurrencyAmountDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrencyAmountDisplay.swift; sourceTree = "<group>"; };
 		F400000000000002 /* NumberPadAmountInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumberPadAmountInput.swift; sourceTree = "<group>"; };
 		F400000000000003 /* AuthorizingOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthorizingOverlay.swift; sourceTree = "<group>"; };
-		F400000000000004 /* ClipboardPaymentChip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardPaymentChip.swift; sourceTree = "<group>"; };
 		F400000000000006 /* PaymentRequestDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentRequestDecoder.swift; sourceTree = "<group>"; };
 		F400000000000007 /* MintQuoteDomain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintQuoteDomain.swift; sourceTree = "<group>"; };
 		F400000000000008 /* MintTransferEligibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintTransferEligibility.swift; sourceTree = "<group>"; };
@@ -805,7 +801,6 @@
 				EE00000000000014 /* TokenParser.swift */,
 				EE00000000000015 /* AmountFormatter.swift */,
 				AV00000000000011 /* AppVersion.swift */,
-				EE00000000000016 /* LightningRequestParser.swift */,
 				EE00000000000013 /* SettingsStore.swift */,
 				EE00000000000012 /* WalletStore.swift */,
 				DD00000000000011 /* AppLogger.swift */,
@@ -1188,7 +1183,6 @@
 				F400000000000001 /* CurrencyAmountDisplay.swift */,
 				F400000000000002 /* NumberPadAmountInput.swift */,
 				F400000000000003 /* AuthorizingOverlay.swift */,
-				F400000000000004 /* ClipboardPaymentChip.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -1720,7 +1714,6 @@
 				EE00000000000004 /* TokenParser.swift in Sources */,
 				EE00000000000005 /* AmountFormatter.swift in Sources */,
 				AV00000000000001 /* AppVersion.swift in Sources */,
-				EE00000000000006 /* LightningRequestParser.swift in Sources */,
 				EE00000000000003 /* SettingsStore.swift in Sources */,
 				EE00000000000002 /* WalletStore.swift in Sources */,
 				264054F18D12335595328FBC /* LiquidGlassModifiers.swift in Sources */,
@@ -1732,7 +1725,6 @@
 				F300000000000001 /* CurrencyAmountDisplay.swift in Sources */,
 				F300000000000002 /* NumberPadAmountInput.swift in Sources */,
 				F300000000000003 /* AuthorizingOverlay.swift in Sources */,
-				F300000000000004 /* ClipboardPaymentChip.swift in Sources */,
 				F300000000000006 /* PaymentRequestDecoder.swift in Sources */,
 				F300000000000007 /* MintQuoteDomain.swift in Sources */,
 				F300000000000008 /* MintTransferEligibility.swift in Sources */,

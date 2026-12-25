@@ -31,8 +31,6 @@ data class WalletMessage(
     val awaitsMintConfirmation: Boolean = false,
     val retryNeedsFreshQuote: Boolean = false,
 ) {
-    val isRetryable: Boolean get() = !isTerminal
-
     /**
      * The {what broke} sentence alone, for a slot that holds one line. The
      * whole text when there is no second sentence.
@@ -107,16 +105,6 @@ object WalletErrorMessages {
         // a sentence, otherwise fall back to clean generic copy instead of leaking
         // `code=11001, errorMessage=…` FFI wrappers.
         val extracted = WalletFailureClassifier.reportedText(raw).trim()
-        if (extracted.isNotEmpty() && !looksLikeRawCdkError(extracted)) {
-            return WalletMessage(extracted)
-        }
-        return WalletMessage(GENERIC_FALLBACK)
-    }
-
-    /** Convenience for call sites holding a raw message string instead of a Throwable. */
-    fun classifyMessage(rawMessage: String): WalletMessage {
-        classifyRawMessage(rawMessage)?.let { return it }
-        val extracted = WalletFailureClassifier.reportedText(rawMessage).trim()
         if (extracted.isNotEmpty() && !looksLikeRawCdkError(extracted)) {
             return WalletMessage(extracted)
         }

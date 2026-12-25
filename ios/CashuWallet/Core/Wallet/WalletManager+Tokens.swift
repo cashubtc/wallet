@@ -269,10 +269,6 @@ extension WalletManager {
         transactionService.savePendingReceiveToken(token)
     }
 
-    func loadPendingReceiveTokens() {
-        transactionService.loadPendingReceiveTokens()
-    }
-
     func removePendingReceiveToken(tokenId: String) {
         transactionService.removePendingReceiveToken(tokenId: tokenId)
     }
@@ -298,21 +294,6 @@ extension WalletManager {
     }
 
     // MARK: - Token Status Checks
-
-    func checkTokenSpendable(token: String, mintUrl: String? = nil) async -> Bool {
-        let resolvedMintUrl = mintUrl ?? activeMint?.url ?? ""
-        guard !resolvedMintUrl.isEmpty else { return false }
-        do {
-            return try await operationCoordinator.perform(
-                kind: .tokenStatus,
-                resourceID: resolvedMintUrl
-            ) { _ in
-                await self.tokenService.checkTokenSpendable(token: token, mintUrl: resolvedMintUrl)
-            }
-        } catch {
-            return false
-        }
-    }
 
     func checkTokenSpent(token: String, mintUrl: String) async throws -> Bool {
         try await operationCoordinator.perform(kind: .tokenStatus, resourceID: mintUrl) { _ in
@@ -367,16 +348,6 @@ extension WalletManager {
             // elsewhere): probe the proofs directly.
             return try await self.tokenService.checkTokenSpent(token: token, mintUrl: mintUrl)
         }
-    }
-
-    /// Reclaim an unclaimed sent token: CDK swaps the proofs back and marks the
-    /// transaction failed/revoked, so no local bookkeeping remains.
-    func reclaimPendingSend(transaction: WalletTransaction) async throws -> UInt64 {
-        guard let sagaId = transaction.sagaId else {
-            throw WalletError.notInitialized
-        }
-        let mintUrl = transaction.mintUrl ?? activeMint?.url ?? ""
-        return try await reclaimPendingSend(operationID: sagaId, mintURL: mintUrl, unit: transaction.unit)
     }
 
     func checkAllPendingTokens() async {

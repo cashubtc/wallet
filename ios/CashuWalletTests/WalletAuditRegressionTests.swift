@@ -8,15 +8,19 @@ import SQLite3
 final class WalletAuditRegressionTests: XCTestCase {
     func testRestoreIgnoresOtherMintsButPreservesSameMintReservations() {
         let mint = "https://mint.example"
-        let otherSend = #"{"kind":"send","mint_url":"https://other.example"}"#
-        let issue = #"{"kind":"mint","mint_url":"https://mint.example"}"#
-        XCTAssertTrue(MintRestoreSafety.allows(sagas: [otherSend, issue], mintURL: mint, hasProtectedProofs: false))
-        for kind in ["send", "melt", "swap", "receive", "unknown"] {
-            let saga = "{\"kind\":\"\(kind)\",\"mint_url\":\"https://MINT.example/\"}"
-            XCTAssertFalse(MintRestoreSafety.allows(sagas: [saga], mintURL: mint, hasProtectedProofs: false))
+        func saga(_ kind: String, mint: String) -> String {
+            #"{"id":"\#(kind)","kind":"\#(kind)","mint_url":"\#(mint)","unit":"sat"}"#
         }
-        XCTAssertFalse(MintRestoreSafety.allows(sagas: [issue], mintURL: mint, hasProtectedProofs: true))
-        XCTAssertFalse(MintRestoreSafety.allows(sagas: ["invalid"], mintURL: mint, hasProtectedProofs: false))
+        let issue = saga("mint", mint: mint)
+        let otherSend = saga("send", mint: "https://other.example")
+        XCTAssertNil(MintRestoreSafety.blocker(sagas: [otherSend, issue], proofs: [], mintURL: mint))
+        for kind in ["send", "melt", "swap", "receive", "unknown"] {
+            let own = saga(kind, mint: "https://MINT.example/")
+            XCTAssertNotNil(MintRestoreSafety.blocker(sagas: [own], proofs: [], mintURL: mint), kind)
+        }
+        let reserved = MintRestoreSafety.ProofSnapshot(mintURL: mint, state: .reserved, usedByOperation: nil)
+        XCTAssertNotNil(MintRestoreSafety.blocker(sagas: [issue], proofs: [reserved], mintURL: mint))
+        XCTAssertNotNil(MintRestoreSafety.blocker(sagas: ["invalid"], proofs: [], mintURL: mint))
     }
 
     private enum Failure: Error { case offline }

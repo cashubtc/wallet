@@ -385,8 +385,7 @@ final class PaymentRequestDecoderCachingTests: XCTestCase {
             PaymentRequestDecoder.description(from: specBolt11Invoice),
             "Please consider supporting this project"
         )
-        XCTAssertEqual(PaymentRequestParser.paymentMethod(for: specBolt11Invoice), .bolt11)
-        XCTAssertEqual(counter.value, 1, "repeated decode/description/paymentMethod calls must hit cache")
+        XCTAssertEqual(counter.value, 1, "repeated decode/description calls must hit cache")
     }
 
     func testCdkRuntimeLightningMetadataSharesSingleDecodeCache() async {

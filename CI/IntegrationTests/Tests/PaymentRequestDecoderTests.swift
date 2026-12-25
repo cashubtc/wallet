@@ -7,65 +7,6 @@ final class PaymentRequestDecoderTests: XCTestCase {
     private let amountlessBolt12Offer =
         "lno1pgqpvggr25nht4nyqrgtnhxltctkdsfrf3myhj008f6fyulf4tplmarx8hxq"
 
-    // MARK: - iconName
-
-    func testIconNameLightningAddress() {
-        XCTAssertEqual(PaymentRequestDecoder.iconName(.lightningAddress("user@example.com")), "at")
-    }
-
-    func testIconNameBolt11() {
-        XCTAssertEqual(PaymentRequestDecoder.iconName(.bolt11(amountSats: nil, description: nil)), "bolt.fill")
-    }
-
-    func testIconNameBolt11WithAmount() {
-        XCTAssertEqual(PaymentRequestDecoder.iconName(.bolt11(amountSats: 1000, description: "test")), "bolt.fill")
-    }
-
-    func testIconNameBolt12() {
-        XCTAssertEqual(PaymentRequestDecoder.iconName(.bolt12(amountSats: nil, description: nil)), "bolt.fill")
-    }
-
-    func testIconNameOnchain() {
-        XCTAssertEqual(PaymentRequestDecoder.iconName(.onchain("1A1zP1eP5")), "bitcoinsign.circle")
-    }
-
-    func testIconNameUnrecognized() {
-        XCTAssertEqual(PaymentRequestDecoder.iconName(.unrecognized), "questionmark.circle")
-    }
-
-    func testIconNameCashuPaymentRequest() {
-        let summary = CashuPaymentRequestSummary(
-            encoded: "creqAtest",
-            amount: 100,
-            unit: "sat",
-            description: nil,
-            mints: []
-        )
-        XCTAssertEqual(PaymentRequestDecoder.iconName(.cashuPaymentRequest(summary)), "banknote")
-    }
-
-    // MARK: - typeLabel
-
-    func testTypeLabelLightningAddress() {
-        XCTAssertEqual(PaymentRequestDecoder.typeLabel(.lightningAddress("user@example.com")), "Lightning address")
-    }
-
-    func testTypeLabelBolt11() {
-        XCTAssertEqual(PaymentRequestDecoder.typeLabel(.bolt11(amountSats: nil, description: nil)), "BOLT11 invoice")
-    }
-
-    func testTypeLabelBolt12() {
-        XCTAssertEqual(PaymentRequestDecoder.typeLabel(.bolt12(amountSats: nil, description: nil)), "BOLT12 offer")
-    }
-
-    func testTypeLabelOnchain() {
-        XCTAssertEqual(PaymentRequestDecoder.typeLabel(.onchain("1A1z")), "Bitcoin address")
-    }
-
-    func testTypeLabelUnrecognized() {
-        XCTAssertEqual(PaymentRequestDecoder.typeLabel(.unrecognized), "Unrecognized")
-    }
-
     // MARK: - carriesAmount (opens Send on confirm instead of amount entry)
 
     func testCarriesAmountBolt11WithAmount() {
@@ -100,57 +41,33 @@ final class PaymentRequestDecoderTests: XCTestCase {
         XCTAssertFalse(SendAmountDestination.melt(request: "request", mode: .lightning, decoded: .unrecognized).carriesAmount)
     }
 
-    // MARK: - shortRepresentation
+    // MARK: - displayRequest
 
-    func testShortRepresentationLightningAddressFullValue() {
+    func testDisplayRequestLightningAddressFullValue() {
         let address = "user@example.com"
-        let result = PaymentRequestDecoder.shortRepresentation(address, result: .lightningAddress(address))
+        let result = PaymentRequestDecoder.displayRequest(address, result: .lightningAddress(address))
         XCTAssertEqual(result, address)
     }
 
-    func testShortRepresentationShortStringNotTruncated() {
+    func testDisplayRequestShortStringNotTruncated() {
         let short = "lnbc123"
-        let result = PaymentRequestDecoder.shortRepresentation(short, result: .bolt11(amountSats: nil, description: nil))
+        let result = PaymentRequestDecoder.displayRequest(short, result: .bolt11(amountSats: nil, description: nil))
         XCTAssertEqual(result, short)
     }
 
-    func testShortRepresentationLongStringTruncated() {
+    func testDisplayRequestLongStringTruncated() {
         let long = "lnbc1234567890abcdefghijklmnopqrstuvwxyz0123456789"
-        let result = PaymentRequestDecoder.shortRepresentation(long, result: .bolt11(amountSats: nil, description: nil))
+        let result = PaymentRequestDecoder.displayRequest(long, result: .bolt11(amountSats: nil, description: nil))
         XCTAssertTrue(result.contains("…"), "Long string should be truncated with ellipsis")
         XCTAssertTrue(result.hasPrefix(String(long.prefix(8))), "Should start with first 8 chars")
         XCTAssertTrue(result.hasSuffix(String(long.suffix(6))), "Should end with last 6 chars")
     }
 
-    func testShortRepresentationExactly16CharsNotTruncated() {
+    func testDisplayRequestExactly16CharsNotTruncated() {
         let exact16 = "1234567890123456"
         XCTAssertEqual(exact16.count, 16)
-        let result = PaymentRequestDecoder.shortRepresentation(exact16, result: .unrecognized)
+        let result = PaymentRequestDecoder.displayRequest(exact16, result: .unrecognized)
         XCTAssertEqual(result, exact16)
-    }
-
-    func testShortRepresentationCashuPaymentRequestUsesDescription() {
-        let summary = CashuPaymentRequestSummary(
-            encoded: "creqAtest",
-            amount: nil,
-            unit: nil,
-            description: "Pay for coffee",
-            mints: []
-        )
-        let result = PaymentRequestDecoder.shortRepresentation("creqAtest", result: .cashuPaymentRequest(summary))
-        XCTAssertEqual(result, "Pay for coffee")
-    }
-
-    func testShortRepresentationCashuPaymentRequestFallsBackToAmount() {
-        let summary = CashuPaymentRequestSummary(
-            encoded: "creqAtest",
-            amount: 42,
-            unit: "sat",
-            description: nil,
-            mints: []
-        )
-        let result = PaymentRequestDecoder.shortRepresentation("creqAtest", result: .cashuPaymentRequest(summary))
-        XCTAssertEqual(result, "42 sat")
     }
 
     // MARK: - decode — empty / whitespace
@@ -245,41 +162,6 @@ final class PaymentRequestDecoderTests: XCTestCase {
         } else {
             XCTFail("Expected .onchain, got \(result)")
         }
-    }
-
-    // MARK: - amountLabel
-
-    func testAmountLabelWithAmount() {
-        let summary = CashuPaymentRequestSummary(
-            encoded: "creqAtest",
-            amount: 21,
-            unit: "sat",
-            description: nil,
-            mints: []
-        )
-        XCTAssertEqual(PaymentRequestDecoder.amountLabel(for: summary), "21 sat")
-    }
-
-    func testAmountLabelWithAmountNoUnit() {
-        let summary = CashuPaymentRequestSummary(
-            encoded: "creqAtest",
-            amount: 100,
-            unit: nil,
-            description: nil,
-            mints: []
-        )
-        XCTAssertEqual(PaymentRequestDecoder.amountLabel(for: summary), "100 sat")
-    }
-
-    func testAmountLabelNilWhenNoAmount() {
-        let summary = CashuPaymentRequestSummary(
-            encoded: "creqAtest",
-            amount: nil,
-            unit: "sat",
-            description: nil,
-            mints: []
-        )
-        XCTAssertNil(PaymentRequestDecoder.amountLabel(for: summary))
     }
 
     // MARK: - Locked receive request (NUT-10 P2PK lock in a NUT-18 request)

@@ -73,7 +73,7 @@ class WalletErrorMessagesTest {
      */
     @Test
     fun `cdk amount limit wording maps to mint limits copy`() {
-        val message = WalletErrorMessages.classifyMessage("Amount must be between `0` and `0` is `0`")
+        val message = classifyRaw("Amount must be between `0` and `0` is `0`")
 
         assertEquals(mintLimitsCopy, message.text)
         assertEquals(WalletMessageSeverity.Caution, message.severity)
@@ -90,7 +90,7 @@ class WalletErrorMessagesTest {
             "Amount is outside of allowed range",
             "amount is outside the allowed limits",
         ).forEach { raw ->
-            assertEquals(raw, mintLimitsCopy, WalletErrorMessages.classifyMessage(raw).text)
+            assertEquals(raw, mintLimitsCopy, classifyRaw(raw).text)
         }
     }
 
@@ -104,14 +104,14 @@ class WalletErrorMessagesTest {
             "Amount Less Invoice is not allowed",
             "Amountless invoices are not supported for unit `sat` and method `bolt11`",
         ).forEach { raw ->
-            val message = WalletErrorMessages.classifyMessage(raw)
+            val message = classifyRaw(raw)
             assertEquals(raw, "This mint can't pay invoices without an amount. Choose another mint.", message.text)
             assertEquals(raw, WalletMessageSeverity.Caution, message.severity)
         }
 
         assertEquals(
             "This invoice doesn't set an amount. Ask the sender for one with the amount set.",
-            WalletErrorMessages.classifyMessage("Invoice Amount undefined").text,
+            classifyRaw("Invoice Amount undefined").text,
         )
     }
 
@@ -123,7 +123,7 @@ class WalletErrorMessagesTest {
     @Test
     fun `cdk unbalanced wording maps to fee disagreement copy`() {
         val message =
-            WalletErrorMessages.classifyMessage("Inputs: `0`, Outputs: `0`, Expected Fee: `0`")
+            classifyRaw("Inputs: `0`, Outputs: `0`, Expected Fee: `0`")
 
         assertEquals(
             "The wallet and mint disagreed on the fee. Try again or use another mint.",
@@ -138,7 +138,7 @@ class WalletErrorMessagesTest {
      */
     @Test
     fun `resolved copy never leaks the zeroed bounds`() {
-        val text = WalletErrorMessages.classifyMessage("Amount must be between `0` and `0` is `0`").text
+        val text = classifyRaw("Amount must be between `0` and `0` is `0`").text
 
         assertFalse(text.contains("`0`"))
         assertFalse(text.lowercase().contains("must be between"))
@@ -151,11 +151,11 @@ class WalletErrorMessagesTest {
      */
     @Test
     fun `cdk paused mint wording maps to paused copy`() {
-        val deposits = WalletErrorMessages.classifyMessage("Minting is disabled")
+        val deposits = classifyRaw("Minting is disabled")
         assertEquals("This mint has paused deposits. Choose another mint.", deposits.text)
         assertEquals(WalletMessageSeverity.Caution, deposits.severity)
 
-        val payments = WalletErrorMessages.classifyMessage("Melting is disabled")
+        val payments = classifyRaw("Melting is disabled")
         assertEquals("This mint has paused payments. Choose another mint.", payments.text)
         assertEquals(WalletMessageSeverity.Caution, payments.severity)
     }
@@ -164,11 +164,14 @@ class WalletErrorMessagesTest {
     fun `legacy paused mint wordings still map to paused copy`() {
         assertEquals(
             "This mint has paused deposits. Choose another mint.",
-            WalletErrorMessages.classifyMessage("Minting disabled").text,
+            classifyRaw("Minting disabled").text,
         )
         assertEquals(
             "This mint has paused payments. Choose another mint.",
-            WalletErrorMessages.classifyMessage("Melting disabled").text,
+            classifyRaw("Melting disabled").text,
         )
     }
+
+    /** What the UI shows for an error that carries only the mint's or CDK's text. */
+    private fun classifyRaw(raw: String): WalletMessage = WalletErrorMessages.classify(Exception(raw))
 }

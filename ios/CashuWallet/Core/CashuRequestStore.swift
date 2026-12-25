@@ -12,11 +12,6 @@ class CashuRequestStore: ObservableObject {
     private let currentIdKey = StorageKeys.cashuRequestsCurrentId
     private let userDefaults: UserDefaults
 
-    var currentRequest: CashuRequest? {
-        guard let id = currentRequestId else { return nil }
-        return requests.first(where: { $0.id == id })
-    }
-
     /// Requests a detail screen is showing. That screen confirms their
     /// payments itself, so home leaves out its haptic and announcement.
     private var watchedRequestCounts: [String: Int] = [:]

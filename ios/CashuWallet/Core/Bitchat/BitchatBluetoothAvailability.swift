@@ -77,14 +77,6 @@ final class BluetoothStateMonitor: NSObject, CBCentralManagerDelegate, @unchecke
         #endif
     }
 
-    func stop() {
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.manager?.delegate = nil
-            self.manager = nil
-        }
-    }
-
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let state = central.state
         lock.withLock { _state = state }

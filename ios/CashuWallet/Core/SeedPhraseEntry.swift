@@ -185,8 +185,4 @@ struct SeedPhraseEntry: Equatable {
         index = Self.wordCount - 1
         return .filled
     }
-
-    mutating func reset() {
-        self = SeedPhraseEntry()
-    }
 }

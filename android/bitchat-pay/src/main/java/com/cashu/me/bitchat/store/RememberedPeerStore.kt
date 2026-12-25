@@ -1,7 +1,6 @@
 package com.cashu.me.bitchat.store
 
 import com.cashu.me.bitchat.crypto.BitchatIdentity
-import com.cashu.me.bitchat.protocol.BitchatHex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,12 +21,6 @@ data class RememberedBitchatPeer(
     val createdAtEpochMs: Long,
     val lastPaidAtEpochMs: Long? = null,
 ) {
-    val peerId: String
-        get() = BitchatHex.decode(noisePublicKeyHex)
-            ?.takeIf { it.size == 32 }
-            ?.let(BitchatIdentity::derivePeerId)
-            ?: noisePublicKeyHex.take(16)
-
     val shortFingerprint: String
         get() = BitchatIdentity.formatShortFingerprint(noisePublicKeyHex)
 }

@@ -151,47 +151,6 @@ final class MintTransferEligibilityTests: XCTestCase {
         XCTAssertFalse(MintTransferEligibility.canReceive(paused))
     }
 
-    // MARK: - Amount range
-
-    func testAmountRangeIntersectsDestinationMintAndSourceMeltLimits() {
-        let source = mint("https://a.example", capability: capable(meltMin: 10, meltMax: 250_000))
-        let destination = mint("https://b.example", capability: capable(mintMin: 100, mintMax: 500_000))
-
-        XCTAssertEqual(
-            MintTransferEligibility.amountRange(source: source, destination: destination),
-            100...250_000
-        )
-    }
-
-    /// The other mint's limits are irrelevant: a source's mint limits and a
-    /// destination's melt limits do not constrain this direction.
-    func testAmountRangeIgnoresTheOppositeDirectionsLimits() {
-        let source = mint("https://a.example", capability: capable(mintMin: 5_000, mintMax: 6_000))
-        let destination = mint("https://b.example", capability: capable(meltMin: 7_000, meltMax: 8_000))
-
-        XCTAssertEqual(
-            MintTransferEligibility.amountRange(source: source, destination: destination),
-            1...UInt64.max
-        )
-    }
-
-    func testAmountRangeIsOpenWhenLimitsAreUnknown() {
-        XCTAssertEqual(
-            MintTransferEligibility.amountRange(
-                source: mint("https://a.example"),
-                destination: mint("https://b.example")
-            ),
-            1...UInt64.max
-        )
-    }
-
-    func testAmountRangeIsNilWhenLimitsDoNotOverlap() {
-        let source = mint("https://a.example", capability: capable(meltMax: 50))
-        let destination = mint("https://b.example", capability: capable(mintMin: 100))
-
-        XCTAssertNil(MintTransferEligibility.amountRange(source: source, destination: destination))
-    }
-
     // MARK: - Fixtures
 
     private func mint(
@@ -204,18 +163,8 @@ final class MintTransferEligibilityTests: XCTestCase {
         return mint
     }
 
-    private func capable(
-        canMint: Bool = true,
-        canMelt: Bool = true,
-        mintMin: UInt64? = nil,
-        mintMax: UInt64? = nil,
-        meltMin: UInt64? = nil,
-        meltMax: UInt64? = nil
-    ) -> Bolt11SatCapability {
-        Bolt11SatCapability(
-            canMint: canMint, canMelt: canMelt,
-            mintMin: mintMin, mintMax: mintMax, meltMin: meltMin, meltMax: meltMax
-        )
+    private func capable(canMint: Bool = true, canMelt: Bool = true) -> Bolt11SatCapability {
+        Bolt11SatCapability(canMint: canMint, canMelt: canMelt)
     }
 }
 

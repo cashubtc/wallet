@@ -157,11 +157,6 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
         }
     }
 
-    private struct PendingNotification {
-        let data: Data
-        let central: CBCentral
-    }
-
     private static let bleQueueKey = DispatchSpecificKey<Bool>()
 
     private let bleQueue: DispatchQueue

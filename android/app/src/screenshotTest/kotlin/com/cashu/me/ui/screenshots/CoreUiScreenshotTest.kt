@@ -35,12 +35,12 @@ import com.cashu.me.Core.NostrSignerType
 import com.cashu.me.Views.Send.ContactlessAvailability
 import com.cashu.me.Views.Send.ContactlessPayContent
 import com.cashu.me.ui.components.AmountEntryHero
+import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.BalanceDisplay
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.CompactSheetContent
 import com.cashu.me.ui.components.MethodActionRow
 import com.cashu.me.ui.components.MintAvatar
-import com.cashu.me.ui.components.MintSelectorRow
 import com.cashu.me.ui.components.MintSelectorDirection
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.NumberPad
@@ -481,17 +481,17 @@ private val ScreenshotLongMint = MintInfo(
 )
 
 /**
- * Every state of the flow-top selector in one frame: source and destination,
- * with and without Send Max, the single-mint variant with no picker, and a
- * name long enough to truncate. This row has no test tag and no instrumented
- * coverage, so the golden is the regression net.
+ * The amount-entry selector in one frame: a source with its balance and Max, a
+ * destination with only its picker, the single-mint variant with no picker, and
+ * a name long enough to wrap. The selector has no instrumented coverage, so the
+ * golden is the regression net.
  */
 @PreviewTest
-@Preview(name = "mint-selector-light", widthDp = 390, heightDp = 320, showBackground = true)
+@Preview(name = "mint-selector-light", widthDp = 390, heightDp = 460, showBackground = true)
 @Composable
-fun mintSelectorRowLightScreenshot() {
+fun amountEntryMintSelectorLightScreenshot() {
     PreviewFrame {
-        MintSelectorRowCatalog()
+        AmountEntryMintSelectorCatalog()
     }
 }
 
@@ -499,34 +499,32 @@ fun mintSelectorRowLightScreenshot() {
 @Preview(
     name = "mint-selector-dark",
     widthDp = 390,
-    heightDp = 320,
+    heightDp = 460,
     uiMode = Configuration.UI_MODE_NIGHT_YES,
 )
 @Composable
-fun mintSelectorRowDarkScreenshot() {
+fun amountEntryMintSelectorDarkScreenshot() {
     PreviewFrame(darkTheme = true) {
-        MintSelectorRowCatalog()
+        AmountEntryMintSelectorCatalog()
     }
 }
 
 @PreviewTest
 @Preview(name = "mint-selector-large-font", widthDp = 390, heightDp = 560, fontScale = 2f)
 @Composable
-fun mintSelectorRowLargeFontScreenshot() {
+fun amountEntryMintSelectorLargeFontScreenshot() {
     PreviewFrame {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MintSelectorRow(
+            AmountEntryMintSelector(
                 direction = MintSelectorDirection.Source,
                 mint = ScreenshotLongMint,
                 balanceText = "\u20bf27,096",
-                showBalance = true,
                 onPickMint = {},
                 onUseMax = {},
             )
-            MintSelectorRow(
+            AmountEntryMintSelector(
                 direction = MintSelectorDirection.Destination,
                 mint = ScreenshotLongMint,
-                balanceText = null,
                 onPickMint = {},
             )
         }
@@ -534,34 +532,31 @@ fun mintSelectorRowLargeFontScreenshot() {
 }
 
 @Composable
-private fun MintSelectorRowCatalog() {
+private fun AmountEntryMintSelectorCatalog() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Multi-mint source with a spendable balance, Max, and chevron.
-        MintSelectorRow(
+        AmountEntryMintSelector(
             direction = MintSelectorDirection.Source,
             mint = ScreenshotMint,
             balanceText = "\u20bf27,096",
-            showBalance = true,
             onPickMint = {},
             onUseMax = {},
         )
-        // Destination with an empty balance and no Max action.
-        MintSelectorRow(
+        // Destination: the mint alone, as Receive shows it.
+        AmountEntryMintSelector(
             direction = MintSelectorDirection.Destination,
             mint = ScreenshotMint,
-            balanceText = "\u20bf0",
-            showBalance = true,
             onPickMint = {},
         )
         // Single mint: no chevron, not a control.
-        MintSelectorRow(
+        AmountEntryMintSelector(
             direction = MintSelectorDirection.Source,
             mint = ScreenshotMint,
             balanceText = "\u20bf27,096",
             onUseMax = {},
         )
-        // Long name truncates.
-        MintSelectorRow(
+        // A long name wraps instead of pushing the chevron out.
+        AmountEntryMintSelector(
             direction = MintSelectorDirection.Source,
             mint = ScreenshotLongMint,
             balanceText = "\u20bf27,096",
