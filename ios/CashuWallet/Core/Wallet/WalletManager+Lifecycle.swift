@@ -17,13 +17,6 @@ private enum WalletStartupInstrumentation {
     static let signposter = OSSignposter(subsystem: "com.cashu.me", category: "wallet.startup")
 }
 
-private func walletMoveDisplacedURL(_ destinationURL: URL) -> URL {
-    destinationURL.deletingLastPathComponent()
-        .appendingPathComponent(
-            "\(destinationURL.lastPathComponent).move-displaced.\(UUID().uuidString)"
-        )
-}
-
 enum WalletStartupPolicy {
     /// Keysets are persisted by CDK. Refresh them periodically in the
     /// background instead of making every cold launch depend on every mint.
@@ -153,13 +146,9 @@ extension WalletManager {
 
             // Inspect both database locations before opening CDK, which would
             // create an empty database and hide evidence of a reinstall.
-            let databaseURLs = [
-                try walletDirectoryURL(create: false).appendingPathComponent(walletDatabaseFilename),
-                legacyWalletDatabaseURL()
-            ]
             let shouldLoadStoredWallet = OnboardingCompletionState.shouldLoadStoredWallet(
                 hasStoredMnemonic: storedMnemonic != nil,
-                hasLocalDatabase: databaseURLs.contains { FileManager.default.fileExists(atPath: $0.path) }
+                hasLocalDatabase: try WalletDatabaseLocation.hasDatabase()
             )
 
             if let storedMnemonic, shouldLoadStoredWallet {
@@ -186,18 +175,12 @@ extension WalletManager {
                 // launch and can stall on its IPC handshake. Run it as its own
                 // task instead of sequencing it before the repository open, so
                 // it never gates isRuntimeReady.
-                let directoryName = walletDatabaseDirectoryName
-                let databaseFilename = walletDatabaseFilename
                 Task.detached(priority: .utility) {
                     NSUbiquitousKeyValueStore.default.synchronize()
                 }
                 let runtime = try await Task.detached(priority: .userInitiated) {
                     Cdk.initLogging(level: "info")
-                    return try Self.prepareLaunchRuntime(
-                        mnemonic: storedMnemonic,
-                        directoryName: directoryName,
-                        databaseFilename: databaseFilename
-                    )
+                    return try Self.prepareLaunchRuntime(mnemonic: storedMnemonic)
                 }.value
 
                 await lightningService.captureAbandonedReservations(database: runtime.db)
@@ -370,7 +353,7 @@ extension WalletManager {
         startupFailureMessage = nil
         do {
             try await operationCoordinator.perform(kind: .recovery, priority: .recovery) { _ in
-                let replacement = DurableWalletReplacement(storage: keychainService, urls: try walletDatabaseBoundaryURLs())
+                let replacement = DurableWalletReplacement(storage: keychainService, urls: try WalletDatabaseLocation.boundaryURLs())
                 try replacement.finishRestore()
                 try await recoverWalletReplacement()
                 completeOnboarding()
@@ -414,7 +397,7 @@ extension WalletManager {
                 await self.operationCoordinator.cancelPendingOperations(holding: lease)
                 resetRuntimeState()
                 try await recoverWalletReplacement()
-                try DurableWalletReplacement(storage: keychainService, urls: walletDatabaseBoundaryURLs()).finishRestore()
+                try DurableWalletReplacement(storage: keychainService, urls: WalletDatabaseLocation.boundaryURLs()).finishRestore()
                 try await recoverWalletReplacement()
                 try walletScopedRegistry.delete(holding: lease)
                 processedQuotes.removeAll()
@@ -434,8 +417,8 @@ extension WalletManager {
     var walletScopedRegistry: WalletScopedRegistry {
         CashuWallet.walletScopedRegistry(
             keychainService: keychainService,
-            databaseFileNames: ((try? walletDatabaseBoundaryURLs()) ?? []).map(\.lastPathComponent),
-            removeDatabaseFiles: removeWalletDatabaseFiles,
+            databaseFileNames: ((try? WalletDatabaseLocation.boundaryURLs()) ?? []).map(\.lastPathComponent),
+            removeDatabaseFiles: WalletDatabaseLocation.removeBoundaryFiles,
             walletStore: walletStore,
             setRestoreIncomplete: setICloudRestoreIncomplete,
             resumeCashuRequestListener: resumeCashuRequestListener
@@ -454,7 +437,7 @@ extension WalletManager {
     }
 
     private func recoverWalletReplacement() async throws {
-        let urls = try walletDatabaseBoundaryURLs()
+        let urls = try WalletDatabaseLocation.boundaryURLs()
         let restored = try await Task.detached(priority: .userInitiated) {
             let storage = KeychainService()
             var restored = false
@@ -525,7 +508,7 @@ extension WalletManager {
             }
             return
         }
-        try DurableWalletReplacement(storage: keychainService, urls: walletDatabaseBoundaryURLs()).requireNoStagedRestore()
+        try DurableWalletReplacement(storage: keychainService, urls: WalletDatabaseLocation.boundaryURLs()).requireNoStagedRestore()
         await operationCoordinator.cancelPendingOperations(holding: lease)
         let defaultsSnapshot = walletBoundaryDefaultsSnapshot()
         var secrets: [String: String] = [:]
@@ -540,7 +523,7 @@ extension WalletManager {
             ),
             secrets: secrets
         )
-        let replacementURLs = try walletDatabaseBoundaryURLs()
+        let replacementURLs = try WalletDatabaseLocation.boundaryURLs()
         let snapshotData = try PropertyListEncoder().encode(snapshot)
         // Release CDK and its SQLite connection before copying any database files.
         resetRuntimeState()
@@ -659,7 +642,7 @@ extension WalletManager {
     #endif
 
     private func initializeWalletRepository(mnemonic: String) throws {
-        let databaseURL = try walletDatabaseURL()
+        let databaseURL = try WalletDatabaseLocation.preparedDatabaseURL()
         let repository = try initializeRepositoryWithRecovery(mnemonic: mnemonic, databaseURL: databaseURL)
         
         db = repository.db
@@ -673,13 +656,13 @@ extension WalletManager {
         _ = try Cdk.mnemonicToEntropy(mnemonic: mnemonic)
 
         let fileManager = FileManager.default
-        let temporaryDirectory = try temporaryWalletDirectoryURL()
+        let temporaryDirectory = try WalletDatabaseLocation.temporaryDirectoryURL()
         try fileManager.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
         defer {
             try? fileManager.removeItem(at: temporaryDirectory)
         }
 
-        let temporaryDatabaseURL = temporaryDirectory.appendingPathComponent(walletDatabaseFilename)
+        let temporaryDatabaseURL = temporaryDirectory.appendingPathComponent(WalletDatabaseLocation.filename)
         _ = try createRepository(mnemonic: mnemonic, databaseURL: temporaryDatabaseURL)
     }
 
@@ -716,59 +699,6 @@ extension WalletManager {
         try Cdk.generateMnemonic()
     }
 
-    func walletDatabaseURL() throws -> URL {
-        let walletDirectoryURL = try walletDirectoryURL(create: true)
-        let currentDatabaseURL = walletDirectoryURL.appendingPathComponent(walletDatabaseFilename)
-        try migrateLegacyWalletDatabaseIfNeeded(to: currentDatabaseURL)
-        return currentDatabaseURL
-    }
-
-    private func applicationSupportURL(create: Bool = true) throws -> URL {
-        try FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: create
-        )
-    }
-
-    private func walletDirectoryURL(create: Bool) throws -> URL {
-        let applicationSupportURL = try FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: create
-        )
-        
-        let walletDirectoryURL = applicationSupportURL.appendingPathComponent(walletDatabaseDirectoryName, isDirectory: true)
-        if create && !FileManager.default.fileExists(atPath: walletDirectoryURL.path) {
-            try FileManager.default.createDirectory(at: walletDirectoryURL, withIntermediateDirectories: true)
-        }
-
-        return walletDirectoryURL
-    }
-
-    func temporaryWalletDirectoryURL() throws -> URL {
-        let applicationSupportURL = try applicationSupportURL()
-        return applicationSupportURL.appendingPathComponent(
-            "\(walletDatabaseDirectoryName).restore.\(UUID().uuidString)",
-            isDirectory: true
-        )
-    }
-
-    private func legacyWalletDatabaseURL() -> URL {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return documentsPath.appendingPathComponent("cashu_wallet.db")
-    }
-
-    private func migrateLegacyWalletDatabaseIfNeeded(to currentDatabaseURL: URL) throws {
-        try Self.migrateLegacyWalletDatabaseIfNeeded(
-            from: legacyWalletDatabaseURL(),
-            to: currentDatabaseURL,
-            fileManager: .default
-        )
-    }
-
     private func walletBoundaryDefaultsSnapshot() -> UserDefaultsSnapshot {
         let defaults = UserDefaults.standard
         let prefixKeys = defaults.dictionaryRepresentation().keys.filter {
@@ -792,30 +722,11 @@ extension WalletManager {
         }
     }
 
-    func walletDatabaseBoundaryURLs() throws -> [URL] {
-        let walletDirectoryURL = try walletDirectoryURL(create: false)
-        let legacyDatabaseURL = legacyWalletDatabaseURL()
-        let legacySidecars = ["-wal", "-shm", "-journal"].map {
-            URL(fileURLWithPath: legacyDatabaseURL.path + $0)
-        }
-
-        return [walletDirectoryURL, legacyDatabaseURL] + legacySidecars
-    }
-
-    private func removeWalletDatabaseFiles() throws {
-        let fileManager = FileManager.default
-
-        for url in try walletDatabaseBoundaryURLs() {
-            guard fileManager.fileExists(atPath: url.path) else { continue }
-            try fileManager.removeItem(at: url)
-        }
-    }
-
     private func initializeRepositoryWithRecovery(
         mnemonic: String,
         databaseURL: URL
     ) throws -> (db: WalletSqliteDatabase, repository: WalletRepository) {
-        let runtime = try Self.initializeLaunchRuntimeWithRecovery(mnemonic: mnemonic, databaseURL: databaseURL, databaseFilename: walletDatabaseFilename)
+        let runtime = try Self.initializeLaunchRuntimeWithRecovery(mnemonic: mnemonic, databaseURL: databaseURL)
         return (runtime.db, runtime.repository)
     }
 
@@ -827,43 +738,13 @@ extension WalletManager {
         return (runtime.db, runtime.repository)
     }
 
-    nonisolated private static func prepareLaunchRuntime(
-        mnemonic: String,
-        directoryName: String,
-        databaseFilename: String
-    ) throws -> WalletLaunchRuntime {
-        let fileManager = FileManager.default
-        let applicationSupportURL = try fileManager.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        let walletDirectoryURL = applicationSupportURL.appendingPathComponent(
-            directoryName,
-            isDirectory: true
-        )
-        if !fileManager.fileExists(atPath: walletDirectoryURL.path) {
-            try fileManager.createDirectory(
-                at: walletDirectoryURL,
-                withIntermediateDirectories: true
-            )
-        }
-
-        let databaseURL = walletDirectoryURL.appendingPathComponent(databaseFilename)
-        let legacyURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("cashu_wallet.db")
-        try migrateLegacyWalletDatabaseIfNeeded(
-            from: legacyURL,
-            to: databaseURL,
-            fileManager: fileManager
-        )
-
-        return try initializeLaunchRuntimeWithRecovery(mnemonic: mnemonic, databaseURL: databaseURL, databaseFilename: databaseFilename)
+    nonisolated private static func prepareLaunchRuntime(mnemonic: String) throws -> WalletLaunchRuntime {
+        let databaseURL = try WalletDatabaseLocation.preparedDatabaseURL()
+        return try initializeLaunchRuntimeWithRecovery(mnemonic: mnemonic, databaseURL: databaseURL)
     }
 
     nonisolated private static func initializeLaunchRuntimeWithRecovery(
-        mnemonic: String, databaseURL: URL, databaseFilename: String
+        mnemonic: String, databaseURL: URL
     ) throws -> WalletLaunchRuntime {
         let fileManager = FileManager.default
         do {
@@ -877,11 +758,7 @@ extension WalletManager {
                 throw error
             }
 
-            _ = try backupLaunchDatabase(
-                at: databaseURL,
-                databaseFilename: databaseFilename,
-                fileManager: fileManager
-            )
+            try WalletDatabaseLocation.moveCorruptDatabaseAside(databaseURL)
             AppLogger.wallet.info("Wallet DB recovery: moved corrupted launch database")
             return try createLaunchRuntime(mnemonic: mnemonic, databaseURL: databaseURL)
         }
@@ -899,36 +776,6 @@ extension WalletManager {
         return WalletLaunchRuntime(db: database, repository: repository)
     }
 
-    nonisolated private static func migrateLegacyWalletDatabaseIfNeeded(
-        from legacyURL: URL,
-        to databaseURL: URL,
-        fileManager: FileManager
-    ) throws {
-        guard fileManager.fileExists(atPath: legacyURL.path) else { return }
-        guard !fileManager.fileExists(atPath: databaseURL.path) else { return }
-        var moves = [
-            WalletFileMove(sourceURL: legacyURL, destinationURL: databaseURL)
-        ]
-
-        for suffix in ["-wal", "-shm", "-journal"] {
-            let legacySidecarURL = URL(fileURLWithPath: legacyURL.path + suffix)
-            guard fileManager.fileExists(atPath: legacySidecarURL.path) else { continue }
-            let currentSidecarURL = URL(fileURLWithPath: databaseURL.path + suffix)
-            moves.append(
-                WalletFileMove(
-                    sourceURL: legacySidecarURL,
-                    destinationURL: currentSidecarURL
-                )
-            )
-        }
-
-        try WalletFileMoves.move(
-            moves,
-            operations: .using(fileManager),
-            displacedURL: walletMoveDisplacedURL
-        )
-    }
-
     nonisolated private static func shouldRecoverLaunchDatabase(
         after error: Error,
         databaseURL: URL,
@@ -936,38 +783,6 @@ extension WalletManager {
     ) -> Bool {
         guard fileManager.fileExists(atPath: databaseURL.path) else { return false }
         return WalletFailureClassifier.databaseOpenKind(of: error) == .databaseCorrupt
-    }
-
-    nonisolated private static func backupLaunchDatabase(
-        at databaseURL: URL,
-        databaseFilename: String,
-        fileManager: FileManager
-    ) throws -> URL {
-        let timestamp = Int(Date().timeIntervalSince1970)
-        let backupURL = databaseURL.deletingLastPathComponent()
-            .appendingPathComponent("\(databaseFilename).corrupt.\(timestamp)")
-        var moves = [
-            WalletFileMove(sourceURL: databaseURL, destinationURL: backupURL)
-        ]
-
-        for suffix in ["-wal", "-shm", "-journal"] {
-            let sidecarURL = URL(fileURLWithPath: databaseURL.path + suffix)
-            guard fileManager.fileExists(atPath: sidecarURL.path) else { continue }
-            let backupSidecarURL = URL(fileURLWithPath: backupURL.path + suffix)
-            moves.append(
-                WalletFileMove(
-                    sourceURL: sidecarURL,
-                    destinationURL: backupSidecarURL
-                )
-            )
-        }
-
-        try WalletFileMoves.move(
-            moves,
-            operations: .using(fileManager),
-            displacedURL: walletMoveDisplacedURL
-        )
-        return backupURL
     }
 
     func trackedMintUrlsForWalletAccess() -> [String] {

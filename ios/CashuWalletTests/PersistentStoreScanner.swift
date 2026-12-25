@@ -118,6 +118,10 @@ final class PersistentStoreScanner {
         if let call = Self.wholeMatch(#"(\w+)\([\s\S]*\)"#, directory), let body = functionBody(call[0]!, in: file) {
             return place(of: body, in: file, before: offset, depth: depth + 1)
         }
+        if let call = Self.wholeMatch(#"(\w+)\.(\w+)\([\s\S]*\)"#, directory),
+           let (source, body) = functionBody(call[1]!, of: call[0]!, in: file) {
+            return place(of: body, in: source, before: source.units.count, depth: depth + 1)
+        }
         let value = value(of: directory, in: file, before: offset)
         return value.isEmpty || value == directory ? nil : place(of: value, in: file, before: offset, depth: depth + 1)
     }
@@ -157,9 +161,8 @@ final class PersistentStoreScanner {
             guard let owner = call[0] else {
                 return functionBody(call[1]!, in: file).flatMap { resolve($0, in: file, at: offset, depth: depth + 1) }
             }
-            return member(call[1]!, of: owner, in: file) { source, function in
-                Self.firstMatch(#"\bfunc\s+\#(function)\("#, in: source).map { ($0, self.body(of: $0, in: source)) }
-            }.flatMap { resolve($0.1, in: $0.0, at: $0.0.units.count, depth: depth + 1) }
+            return functionBody(call[1]!, of: owner, in: file)
+                .flatMap { resolve($0.1, in: $0.0, at: $0.0.units.count, depth: depth + 1) }
         }
         if let list = Self.wholeMatch(#"\[([^\[\]]*)\]"#, expression) {
             var found: Set<Name> = []
@@ -321,6 +324,12 @@ final class PersistentStoreScanner {
 
     private func functionBody(_ name: String, in file: Source) -> String? {
         Self.firstMatch(#"\bfunc\s+\#(name)\("#, in: file).map { body(of: $0, in: file) }
+    }
+
+    private func functionBody(_ name: String, of owner: String, in file: Source) -> (Source, String)? {
+        member(name, of: owner, in: file) { source, function in
+            Self.firstMatch(#"\bfunc\s+\#(function)\("#, in: source).map { ($0, self.body(of: $0, in: source)) }
+        }
     }
 
     /// What the function returns, when it is a single expression.

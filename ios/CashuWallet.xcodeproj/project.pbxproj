@@ -322,6 +322,7 @@
 		WMF0000000000301 /* WalletMnemonicRollback.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000302 /* WalletMnemonicRollback.swift */; };
 		WMF0000000000401 /* WalletReplacementCheckpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000402 /* WalletReplacementCheckpoint.swift */; };
 		WMF0000000000501 /* WalletDatabaseLocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000502 /* WalletDatabaseLocationTests.swift */; };
+		WMF0000000000601 /* WalletDatabaseLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000602 /* WalletDatabaseLocation.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -657,6 +658,7 @@
 		WMF0000000000302 /* WalletMnemonicRollback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletMnemonicRollback.swift; sourceTree = "<group>"; };
 		WMF0000000000402 /* WalletReplacementCheckpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletReplacementCheckpoint.swift; sourceTree = "<group>"; };
 		WMF0000000000502 /* WalletDatabaseLocationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletDatabaseLocationTests.swift; path = CashuWalletTests/WalletDatabaseLocationTests.swift; sourceTree = "<group>"; };
+		WMF0000000000602 /* WalletDatabaseLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletDatabaseLocation.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1348,6 +1350,7 @@
 			isa = PBXGroup;
 			children = (
 				WMF0000000000102 /* DurableWalletReplacement.swift */,
+				WMF0000000000602 /* WalletDatabaseLocation.swift */,
 				WMF0000000000202 /* WalletFileMoves.swift */,
 				WMF0000000000302 /* WalletMnemonicRollback.swift */,
 				WMF0000000000402 /* WalletReplacementCheckpoint.swift */,
@@ -1815,6 +1818,7 @@
 				WMF0000000000201 /* WalletFileMoves.swift in Sources */,
 				WMF0000000000301 /* WalletMnemonicRollback.swift in Sources */,
 				WMF0000000000401 /* WalletReplacementCheckpoint.swift in Sources */,
+				WMF0000000000601 /* WalletDatabaseLocation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

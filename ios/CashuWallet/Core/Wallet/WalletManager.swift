@@ -163,8 +163,6 @@ class WalletManager: ObservableObject {
     /// this belongs to a review screen that no longer exists.
     let startedAt = Date()
     var serviceChangeCancellables: Set<AnyCancellable> = []
-    let walletDatabaseDirectoryName = "cashu-swift"
-    let walletDatabaseFilename = "wallet.db"
     
     // MARK: - Initialization
     
