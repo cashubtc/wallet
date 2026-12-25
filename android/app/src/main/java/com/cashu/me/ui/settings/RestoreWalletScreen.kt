@@ -183,14 +183,14 @@ fun RestoreWalletScreen(
                         walletManager = walletManager,
                         mintUrls = current.mintUrls,
                         stagedPreviews = current.previews,
-                        onContinue = {
+                        onContinue = { progress ->
                             scope.launch {
                                 try {
                                     walletManager.completeRestore()
                                     onClose()
                                 } catch (t: Throwable) {
                                     if (t is CancellationException) throw t
-                                    walletManager.reportRestoreCompletionFailure()
+                                    progress.finishingFailed()
                                 }
                             }
                         },
