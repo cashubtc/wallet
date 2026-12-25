@@ -436,9 +436,7 @@ extension WalletManager {
                 }) ?? false
             },
             issue: { quoteID, force in
-                await self.refreshPendingMintQuote(
-                    quoteId: quoteID, confirmationOwner: nil, force: force
-                )?.quote
+                await self.refreshPendingMintQuote(quoteId: quoteID, confirmationOwner: nil, force: force)
             },
             pay: { encoded, amount, targetMintURL in
                 try await self.payCashuPaymentRequest(

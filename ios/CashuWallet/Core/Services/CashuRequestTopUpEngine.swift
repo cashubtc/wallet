@@ -39,7 +39,7 @@ struct CashuRequestTopUpEngine {
     var fundingEndedUnpaid: (_ meltQuoteID: String) async -> Bool
     /// Check the top-up quote and issue what has been paid. Nil when its state
     /// is not known.
-    var issue: (_ quoteID: String, _ force: Bool) async -> MintQuoteInfo?
+    var issue: (_ quoteID: String, _ force: Bool) async -> MintQuoteReconciliationResult?
     var pay: (_ encoded: String, _ amount: UInt64, _ targetMintURL: String) async throws -> Void
     var pause: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
@@ -62,17 +62,15 @@ struct CashuRequestTopUpEngine {
         var earlierFunding: MeltPaymentResult?
         if let earlier = topUps.byRequest[key] {
             onStage(.minting)
-            let quote = await issue(earlier.quote.id, true) ?? earlier.quote
+            let result = await issue(earlier.quote.id, true)
+            let quote = result?.quote ?? earlier.quote
             if quote.hasSettledPayment {
-                // Its ecash is in the balance the shortfall is measured against.
-                earlierFunding = earlier.funding
                 topUps.byRequest[key] = nil
+                earlierFunding = earlier.funding
             } else if await (quote.mintableAmount > 0 ? true : isStillFunding(earlier)) {
-                try await finishAndPay(
-                    encoded: encoded, amount: amount, targetMintURL: targetMintURL, quoteID: earlier.quote.id
-                )
-                return earlier.funding
-            } else if quote.isExpired {
+                try await waitUntilIssued(quoteID: earlier.quote.id)
+                earlierFunding = earlier.funding
+            } else if result?.wasChecked == true, quote.isExpired {
                 topUps.byRequest[key] = nil
             } else {
                 // Nobody has paid this invoice, so it can still be the one that is.
@@ -80,6 +78,8 @@ struct CashuRequestTopUpEngine {
             }
         }
 
+        // The ecash of an earlier top-up counts from here on, and covers the
+        // request unless its amount has grown since.
         let missing = await shortfall(amount, targetMintURL)
         if missing == 0 {
             try await pay(encoded, amount, targetMintURL)
@@ -128,13 +128,17 @@ struct CashuRequestTopUpEngine {
     /// Issue a top-up that has been paid for, then pay the request. Throws
     /// `MintSettling` while the mint has not issued its ecash.
     func finishAndPay(encoded: String, amount: UInt64, targetMintURL: String, quoteID: String) async throws {
-        guard try await waitForIssuance(quoteID: quoteID) else {
+        try await waitUntilIssued(quoteID: quoteID)
+        try await pay(encoded, amount, targetMintURL)
+    }
+
+    /// The top-up is forgotten once it is issued, before anything else can fail:
+    /// its ecash is balance now, and a later failure is not one still settling.
+    private func waitUntilIssued(quoteID: String) async throws {
+        guard try await issueWithRetries(quoteID: quoteID) else {
             throw MintSettling(funding: topUps.byRequest.values.first { $0.quote.id == quoteID }?.funding)
         }
-        // Issued: from here the ecash is balance. Forgetting the top-up first
-        // keeps a later failure from being mistaken for one still settling.
         topUps.byRequest = topUps.byRequest.filter { $0.value.quote.id != quoteID }
-        try await pay(encoded, amount, targetMintURL)
     }
 
     private func isStillFunding(_ topUp: TopUp) async -> Bool {
@@ -145,7 +149,7 @@ struct CashuRequestTopUpEngine {
     /// The user is waiting, so the first and the last attempt are made even when
     /// an earlier failure has put the next one off. The ones between leave a
     /// failing mint its backoff.
-    private func waitForIssuance(quoteID: String) async throws -> Bool {
+    private func issueWithRetries(quoteID: String) async throws -> Bool {
         for attempt in 1...Self.issuanceAttempts {
             let force = attempt == 1 || attempt == Self.issuanceAttempts
             if await issue(quoteID, force)?.hasSettledPayment == true { return true }

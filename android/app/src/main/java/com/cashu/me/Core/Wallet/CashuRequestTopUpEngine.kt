@@ -33,7 +33,7 @@ internal class CashuRequestTopUpEngine(
     private val fundingEndedUnpaid: suspend (meltQuoteId: String) -> Boolean,
     // Check the top-up quote and issue what has been paid. Null when its state
     // is not known.
-    private val issue: suspend (quoteId: String, force: Boolean) -> MintQuoteInfo?,
+    private val issue: suspend (quoteId: String, force: Boolean) -> MintQuoteSyncResult?,
     private val pay: suspend (encoded: String, amountSats: Long, targetMintUrl: String) -> Unit,
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
@@ -61,23 +61,25 @@ internal class CashuRequestTopUpEngine(
         val key = Key(encoded, normalizedMintUrlForSelection(targetMintUrl))
         var earlierFunding: MeltPaymentResult? = null
         topUps[key]?.let { earlier ->
-            val quote = issue(earlier.quote.id, true) ?: earlier.quote
+            val result = issue(earlier.quote.id, true)
+            val quote = result?.quote ?: earlier.quote
             when {
-                // Its ecash is in the balance the shortfall is measured against.
                 quote.hasSettledPayment -> {
-                    earlierFunding = earlier.funding
                     topUps -= key
+                    earlierFunding = earlier.funding
                 }
                 quote.mintableAmount > 0 || isStillFunding(earlier) -> {
-                    finishAndPay(encoded, amountSats, targetMintUrl, earlier.quote.id)
-                    return CashuRequestAcquireResult.Paid(earlier.funding)
+                    waitUntilIssued(earlier.quote.id)
+                    earlierFunding = earlier.funding
                 }
-                quote.isExpired -> topUps -= key
+                result?.wasChecked == true && quote.isExpired -> topUps -= key
                 // Nobody has paid this invoice, so it can still be the one that is.
                 else -> topUps[key] = TopUp(earlier.quote)
             }
         }
 
+        // The ecash of an earlier top-up counts from here on, and covers the
+        // request unless its amount has grown since.
         val missing = shortfall(amountSats, targetMintUrl)
         if (missing == 0L) {
             pay(encoded, amountSats, targetMintUrl)
@@ -123,13 +125,19 @@ internal class CashuRequestTopUpEngine(
      * [CashuRequestMintSettling] while the mint has not issued its ecash.
      */
     suspend fun finishAndPay(encoded: String, amountSats: Long, targetMintUrl: String, quoteId: String) {
-        if (!waitForIssuance(quoteId)) {
+        waitUntilIssued(quoteId)
+        pay(encoded, amountSats, targetMintUrl)
+    }
+
+    /**
+     * The top-up is forgotten once it is issued, before anything else can fail:
+     * its ecash is balance now, and a later failure is not one still settling.
+     */
+    private suspend fun waitUntilIssued(quoteId: String) {
+        if (!issueWithRetries(quoteId)) {
             throw CashuRequestMintSettling(topUps.values.firstOrNull { it.quote.id == quoteId }?.funding)
         }
-        // Issued: from here the ecash is balance. Forgetting the top-up first
-        // keeps a later failure from being mistaken for one still settling.
         topUps.values.removeAll { it.quote.id == quoteId }
-        pay(encoded, amountSats, targetMintUrl)
     }
 
     private suspend fun isStillFunding(topUp: TopUp): Boolean =
@@ -140,7 +148,7 @@ internal class CashuRequestTopUpEngine(
      * an earlier failure has put the next one off. The ones between leave a
      * failing mint its backoff.
      */
-    private suspend fun waitForIssuance(quoteId: String): Boolean {
+    private suspend fun issueWithRetries(quoteId: String): Boolean {
         for (attempt in 1..ISSUANCE_ATTEMPTS) {
             val force = attempt == 1 || attempt == ISSUANCE_ATTEMPTS
             if (issue(quoteId, force)?.hasSettledPayment == true) return true

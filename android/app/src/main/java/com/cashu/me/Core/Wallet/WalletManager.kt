@@ -1838,8 +1838,8 @@ class WalletManager(
      * verify lane, so it cannot race a sweep or a screen into a second issuance
      * attempt, and it is no payment received. Null when the state is not known.
      */
-    private suspend fun issueOwnMintQuote(quoteId: String, force: Boolean): MintQuoteInfo? = try {
-        refreshPendingMintQuote(quoteId, confirmationOwner = null, force = force).quote
+    private suspend fun issueOwnMintQuote(quoteId: String, force: Boolean): MintQuoteSyncResult? = try {
+        refreshPendingMintQuote(quoteId, confirmationOwner = null, force = force)
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (error: Throwable) {

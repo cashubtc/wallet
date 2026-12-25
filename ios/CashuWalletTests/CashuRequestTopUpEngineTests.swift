@@ -95,6 +95,11 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
         XCTAssertEqual(reopened?.targetQuote.id, "top-up-0")
 
         wallet.expire("top-up-0")
+        wallet.mintAnswers = false
+        let unknown = await wallet.failure() as? NeedsExternalTopUp
+        XCTAssertEqual(unknown?.targetQuote.id, "top-up-0", "Someone may have paid it in time")
+
+        wallet.mintAnswers = true
         let renewed = await wallet.failure() as? NeedsExternalTopUp
         XCTAssertEqual(renewed?.targetQuote.id, "top-up-1")
 
@@ -115,6 +120,19 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
         XCTAssertNil(funding)
         XCTAssertEqual(wallet.topUpQuotes.count, 1)
         XCTAssertEqual(wallet.payments, [100])
+    }
+
+    func testAResumedTopUpLeavesOnlyTheRestOfALargerAmountToFund() async throws {
+        wallet.mintIssues = false
+        _ = await wallet.failure()
+        wallet.mintIssues = true
+
+        _ = try await wallet.engine.acquireAndPay(
+            encoded: "request", amount: 500, targetMintURL: FakeWallet.target
+        )
+
+        XCTAssertEqual(wallet.topUpQuotes.values.compactMap(\.amount).sorted(), [100, 400])
+        XCTAssertEqual(wallet.payments, [500])
     }
 
     /// Its ecash is spent or still at the mint; either way it is no longer the
@@ -167,6 +185,7 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
         var sourceBalance: UInt64 = 1_000
         var targetBalance: UInt64 = 0
         var mintIssues = true
+        var mintAnswers = true
         var fundingFailure: MeltPaymentRecoveryError?
         var endedUnpaid = false
         var paymentFailure: Error?
@@ -207,7 +226,9 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
                 fundingEndedUnpaid: { _ in self.endedUnpaid },
                 issue: { quoteID, force in
                     self.forced.append(force)
-                    return self.issue(quoteID)
+                    return self.issue(quoteID).map {
+                        MintQuoteReconciliationResult(observed: $0, wasChecked: self.mintAnswers)
+                    }
                 },
                 pay: { _, amount, _ in
                     if let failure = self.paymentFailure { throw failure }
@@ -233,7 +254,8 @@ final class CashuRequestTopUpEngineTests: XCTestCase {
         }
 
         func markPaid(_ quoteID: String) {
-            topUpQuotes[quoteID]?.amountPaid = 100
+            let amount = topUpQuotes[quoteID]?.amount ?? 0
+            topUpQuotes[quoteID]?.amountPaid = amount
             topUpQuotes[quoteID]?.state = .paid
         }
 

@@ -107,6 +107,11 @@ class CashuRequestTopUpEngineTest {
         assertEquals(first.quote.id, reopened.quote.id)
 
         wallet.expire(first.quote.id)
+        wallet.mintAnswers = false
+        val unknown = wallet.pay() as CashuRequestAcquireResult.NeedsExternalTopUp
+        assertEquals("Someone may have paid it in time", first.quote.id, unknown.quote.id)
+
+        wallet.mintAnswers = true
         val renewed = wallet.pay() as CashuRequestAcquireResult.NeedsExternalTopUp
         assertEquals(2, wallet.topUpQuotes.size)
 
@@ -124,6 +129,18 @@ class CashuRequestTopUpEngineTest {
         assertEquals(CashuRequestAcquireResult.Paid(null), wallet.pay())
         assertEquals(1, wallet.topUpQuotes.size)
         assertEquals(listOf(100L), wallet.payments)
+    }
+
+    @Test
+    fun `a resumed top-up leaves only the rest of a larger amount to fund`() = runBlocking {
+        wallet.mintIssues = false
+        wallet.failure()
+        wallet.mintIssues = true
+
+        wallet.engine.acquireAndPay("request", 500, TARGET)
+
+        assertEquals(listOf(100L, 400L), wallet.topUpQuotes.values.map { it.amount })
+        assertEquals(listOf(500L), wallet.payments)
     }
 
     /** Its ecash is spent or still at the mint; either way it is no longer the top-up's failure. */
@@ -169,6 +186,7 @@ class CashuRequestTopUpEngineTest {
         var sourceBalance = 1_000L
         var targetBalance = 0L
         var mintIssues = true
+        var mintAnswers = true
         var fundingFailure: Throwable? = null
         var endedUnpaid = false
         var paymentFailure: Throwable? = null
@@ -201,7 +219,7 @@ class CashuRequestTopUpEngineTest {
             fundingEndedUnpaid = { endedUnpaid },
             issue = { quoteId, force ->
                 forced += force
-                issue(quoteId)
+                MintQuoteSyncResult(quote = issue(quoteId), wasChecked = mintAnswers)
             },
             pay = { _, amount, _ ->
                 paymentFailure?.let { throw it }
