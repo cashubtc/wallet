@@ -46,7 +46,7 @@ class WalletManager(
     pollQuotesInForeground: Boolean = true,
     private val externalServicesEnabled: Boolean = true,
     allowCleartextLocalTestMints: Boolean = false,
-) : NPCQuoteClaimHandler, MintTransferFlowWallet {
+) : NPCQuoteClaimHandler, MintTransferFlowWallet, SendEcashFlowWallet {
     @Serializable
     internal data class WalletReplacementSnapshot(
         val mnemonic: String?,
@@ -241,7 +241,7 @@ class WalletManager(
 
     suspend fun storedAccountUnits(mintUrl: String): List<String> = mintRegistry.storedAccountUnits(mintUrl)
 
-    suspend fun unitBalance(mintUrl: String, unit: String): Long? = mintRegistry.unitBalance(mintUrl, unit)
+    override suspend fun unitBalance(mintUrl: String, unit: String): Long? = mintRegistry.unitBalance(mintUrl, unit)
 
     suspend fun fetchLiveMintInfo(mintUrl: String): MintInfo? = mintRegistry.fetchLiveMintInfo(mintUrl)
 
@@ -319,7 +319,7 @@ class WalletManager(
 
     // MARK: - Ecash tokens
 
-    suspend fun sendTokens(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String?, unit: String = "sat"): SendTokenResult =
+    override suspend fun sendTokens(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String?, unit: String): SendTokenResult =
         ecash.sendTokens(amount, memo, p2pkPubkey, mintUrl, unit)
 
     /** The one payment that stays with its caller: see [EcashTokenCoordinator.sendContactlessToken]. */
@@ -328,7 +328,7 @@ class WalletManager(
 
     suspend fun checkPendingTokenStatus(transaction: WalletTransaction): Boolean = ecash.checkPendingTokenStatus(transaction)
 
-    suspend fun checkSentTokenClaim(token: String, mintUrl: String, unit: String = "sat"): Boolean =
+    override suspend fun checkSentTokenClaim(token: String, mintUrl: String, unit: String): Boolean =
         ecash.checkSentTokenClaim(token, mintUrl, unit)
 
     suspend fun checkAllPendingTokens(): Int = ecash.checkAllPendingTokens()

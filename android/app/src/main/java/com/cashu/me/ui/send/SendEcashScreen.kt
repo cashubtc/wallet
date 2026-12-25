@@ -13,12 +13,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,15 +81,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.PendingTokenClaimCheckResult
 import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.Wallet.isInsufficientBalance
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.rememberWalletHaptics
-import com.cashu.me.Core.runPendingTokenClaimCheck
-import com.cashu.me.Models.SendTokenResult
 import com.cashu.me.Views.Components.ScannerQuickAction
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.AmountEntryHero
@@ -112,25 +105,20 @@ import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.TwoFaceScreen
 import com.cashu.me.ui.components.UnitPickerSheet
 import com.cashu.me.ui.components.neutralActionButtonColors
-import com.cashu.me.ui.components.rememberAmountEntry
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.components.amountHeroHeight
 import com.cashu.me.ui.components.entryNoteRoom
 import com.cashu.me.ui.components.fittingEntryScale
 import com.cashu.me.ui.components.leavingRoomAbove
+import com.cashu.me.ui.send.SendEcashFlow.Step
 import com.cashu.me.ui.settings.P2PKKeyDisplay
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.statusSwap
 import com.cashu.me.ui.theme.AmountScale
-import com.cashu.me.Core.PendingSendRecovery
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.rememberAccessibilityAnnouncer
-import com.cashu.me.ui.components.spokenText
 import com.cashu.me.ui.components.NoteRevealSpec
 import com.cashu.me.ui.components.NoteDismissSpec
 import androidx.compose.runtime.getValue
@@ -171,21 +159,6 @@ data class SendEcashDraft(
     val p2pkOn: Boolean,
     val p2pkInput: String,
 )
-
-private sealed interface SendFace {
-    data object Input : SendFace
-
-    data class Failure(val detail: String, val recovery: PendingSendRecovery? = null) : SendFace
-
-    // Unit and amount are captured at generation time so the token face keeps
-    // rendering correctly after the entry state resets.
-    data class Generated(
-        val result: SendTokenResult,
-        val mintUrl: String,
-        val unit: String,
-        val amount: Long,
-    ) : SendFace
-}
 
 internal data class P2PKRecipientKeyValidation(
     val normalizedKey: String?,
@@ -231,99 +204,48 @@ fun SendEcashScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val haptics = rememberWalletHaptics()
+    val announce = rememberAccessibilityAnnouncer()
 
-    var face: SendFace by remember { mutableStateOf(SendFace.Input) }
-    var sending by remember { mutableStateOf(false) }
-    var sendGeneration by remember { mutableStateOf(0L) }
-    var errorText by remember { mutableStateOf<String?>(null) }
     var pickerOpen by remember { mutableStateOf(false) }
-    var selectedMintUrl by remember { mutableStateOf(initialDraft?.mintUrl) }
     var unitPickerOpen by remember { mutableStateOf(false) }
-    var selectedUnit by remember { mutableStateOf(initialDraft?.unit) }
-    var nonSatBalance by remember { mutableStateOf<Long?>(null) }
-    var p2pkOn by remember { mutableStateOf(initialDraft?.p2pkOn ?: false) }
-    var p2pkInput by remember { mutableStateOf(initialDraft?.p2pkInput ?: "") }
 
-    val activeMintUrl = selectedMintUrl ?: walletState.activeMint?.url
-    val activeMint = walletState.mints.firstOrNull { it.url == activeMintUrl } ?: walletState.activeMint
-
-    // Effective send unit: explicit pick when the mint offers it, else the
-    // default unit that actually holds balance (a USD-only wallet opens on USD).
-    val effectiveUnit = run {
-        val units = activeMint?.units ?: listOf("sat")
-        val explicit = selectedUnit?.takeIf { units.contains(it) }
-        explicit ?: run {
-            fun holdsBalance(unit: String): Boolean = if (unit.equals("sat", ignoreCase = true)) {
-                (activeMint?.balance ?: 0L) > 0L
-            } else {
-                (walletState.balancesByUnit[unit] ?: 0L) > 0L
-            }
-            val fallback = activeMint?.defaultUnit ?: "sat"
-            if (holdsBalance(fallback)) fallback
-            else units.firstOrNull(::holdsBalance) ?: fallback
-        }
-    }
-    // Picks the balance, so it is the exact account name and not an alias.
-    val isSatUnit = effectiveUnit.equals("sat", ignoreCase = true)
     val amountDisplay = AmountDisplayContext.of(settings, priceState)
-    var amount by rememberAmountEntry(effectiveUnit, amountDisplay) {
-        initialDraft?.amount ?: AmountEntry(unit = effectiveUnit, display = amountDisplay)
+    val flow = remember {
+        SendEcashFlow(
+            wallet = walletManager,
+            scope = scope,
+            walletState = { walletState },
+            display = amountDisplay,
+            draft = initialDraft,
+            haptics = haptics::perform,
+            announce = announce,
+        )
     }
+    val activeMint = flow.mint
+    val effectiveUnit = flow.unit
+    LaunchedEffect(effectiveUnit, amountDisplay) { flow.entryContextChanged(amountDisplay) }
+    LaunchedEffect(flow.mintUrl, effectiveUnit) { flow.loadUnitBalance() }
 
-    // Per-(mint, unit) spendable balance. Sat answers from cache; non-sat loads
-    // through the CDK unit wallet on demand.
-    LaunchedEffect(activeMintUrl, effectiveUnit) {
-        nonSatBalance = null
-        if (!isSatUnit && activeMintUrl != null) {
-            nonSatBalance = walletManager.unitBalance(activeMintUrl, effectiveUnit)
-        }
-    }
-    val mintBalance = if (isSatUnit) activeMint?.balance ?: 0L else nonSatBalance ?: 0L
-    val balanceLoading = !isSatUnit && nonSatBalance == null
-
-    // Scan, paste, and the own-key shortcut all update [p2pkInput], so
-    // normalization and error copy cannot diverge by source.
-    val p2pkValidation = remember(p2pkInput) { validateP2PKRecipientKey(p2pkInput) }
-    val validatedP2pkPubkey = p2pkValidation.normalizedKey.takeIf { p2pkOn }
+    val lockKey = flow.lockKey
     val primaryP2pkPublicKey = settingsManager.primaryP2PKKeyInfo()?.publicKey
-    val p2pkRecipientIsPrimaryKey = validatedP2pkPubkey?.let { recipient ->
+    val p2pkRecipientIsPrimaryKey = lockKey?.let { recipient ->
         isPrimaryP2pkRecipient(
             recipient = recipient,
             primaryPublicKey = primaryP2pkPublicKey,
         )
     } == true
-    fun selectP2pkRecipient(raw: String) {
-        val validation = validateP2PKRecipientKey(raw)
-        val normalized = validation.normalizedKey
-        if (normalized != null) {
-            p2pkInput = normalized
-            p2pkOn = true
-            errorText = null
-            haptics.perform(WalletHaptic.Success)
-        } else {
-            errorText = validation.errorMessage ?: LockEcashCopy.InvalidRecipientKey
-            haptics.perform(WalletHaptic.Error)
-        }
-    }
 
     // The key scanned (or shortcut-picked) on the shell's full-screen scanner
     // arrives here when the flow reopens — the single validation path judges
     // it, so an invalid code surfaces as the usual inline error.
     LaunchedEffect(prefilledP2pkKey) {
         val key = prefilledP2pkKey?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        selectP2pkRecipient(key)
+        flow.lockTo(key)
         onPrefilledP2pkConsumed()
     }
 
-    fun currentDraft() = SendEcashDraft(
-        amount = amount,
-        mintUrl = selectedMintUrl,
-        unit = selectedUnit,
-        p2pkOn = p2pkOn,
-        p2pkInput = p2pkInput,
-    )
-
     // Generation counts as money-in-motion: block sheet dismissal.
+    val sending = flow.isSending
     LaunchedEffect(sending) { onDismissLockChanged(sending) }
 
     // Dismissal contract: system back = swipe = abandon to the wallet, so the
@@ -332,42 +254,38 @@ fun SendEcashScreen(
     // Swallow back while a token is being generated.
     BackHandler(enabled = sending) {}
 
+    val step = flow.step
     Column(
         modifier = Modifier
             .fillMaxHeight()
             .testTag(UiTestTags.SendEcashScreen),
     ) {
+        // A failure that never left the wallet goes back to the amount.
+        val canGoBack = (step as? Step.Failed)?.let { it.failure.recovery == null } == true
         SheetHeader(
-            title = when (face) {
-                SendFace.Input -> "Send Ecash"
-                is SendFace.Generated -> "Pending Ecash"
-                is SendFace.Failure -> "Send Ecash"
+            title = when (step) {
+                is Step.Generated, is Step.Claimed -> "Pending Ecash"
+                Step.Input, is Step.Failed -> "Send Ecash"
             },
-            navigationIcon = if ((face as? SendFace.Failure)?.recovery == null && face is SendFace.Failure) {
-                Icons.AutoMirrored.Outlined.ArrowBack
-            } else {
-                Icons.Outlined.Close
-            },
-            navigationContentDescription = if ((face as? SendFace.Failure)?.recovery == null && face is SendFace.Failure) "Back" else "Close",
+            navigationIcon = if (canGoBack) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Close,
+            navigationContentDescription = if (canGoBack) "Back" else "Close",
             onNavigationClick = {
-                if (!sending) when (face) {
-                    SendFace.Input -> onClose()
-                    is SendFace.Generated -> onClose()
-                    is SendFace.Failure -> if ((face as SendFace.Failure).recovery != null) onClose() else { face = SendFace.Input }
+                if (!flow.isSending) {
+                    if (canGoBack) flow.returnToInput() else onClose()
                 }
             },
             actions = {
-                val current = face
-                if (current is SendFace.Generated) {
+                val sent = step.sentEcash
+                if (sent != null) {
                     IconButton(onClick = {
-                        context.shareText(current.result.token, subject = "Cashu token")
+                        context.shareText(sent.token, subject = "Cashu token")
                     }) {
                         ToolbarIcon(Icons.Outlined.IosShare, contentDescription = "Share")
                     }
-                } else if (current is SendFace.Input) {
+                } else if (step == Step.Input) {
                     // iOS toolbar order: lock, then unit (unit sits to the lock's right).
                     LockEcashToolbarAction(
-                        onClick = { onScanP2pk(currentDraft()) },
+                        onClick = { onScanP2pk(flow.draft()) },
                     )
                     if (activeMint?.supportsMultipleUnits == true) {
                         // A toolbar action: the shared compact text action.
@@ -382,146 +300,78 @@ fun SendEcashScreen(
             },
         )
         TwoFaceScreen(
-            targetState = face,
+            // Claimed fades in over the token's own face, not beside it.
+            targetState = step.sentEcash?.let(Step::Generated) ?: step,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            forward = { initial, target ->
-                initial is SendFace.Input &&
-                    (target is SendFace.Generated || target is SendFace.Failure)
-            },
+            forward = { initial, target -> initial == Step.Input && target != Step.Input },
             label = "send-ecash-face",
         ) { current ->
             when (current) {
-                is SendFace.Input -> InputFace(
-                    amount = amount,
-                    onAmountChange = {
-                        amount = amount.withRaw(it)
-                        errorText = null
-                    },
+                Step.Input -> InputFace(
+                    amount = flow.amount,
+                    onAmountChange = flow::type,
                     activeMint = activeMint,
                     // One mint means nothing to choose between, so the row drops
                     // its chevron and stops opening a single-row picker.
                     onPickMint = { pickerOpen = true }.takeIf { walletState.mints.size > 1 },
-                    onUseMax = {
-                        if (mintBalance > 0L) amount = amount.filledMax(mintBalance)
-                    },
-                    canUseMax = mintBalance > 0L,
-                    mintBalance = mintBalance,
-                    balanceLoading = balanceLoading,
+                    onUseMax = flow::useMax,
+                    canUseMax = flow.balance > 0L,
+                    mintBalance = flow.balance,
+                    balanceLoading = flow.isBalanceLoading,
                     // Per-mint spendable balance. No longer rendered in the
                     // selector row — it feeds the row's accessibility label and
                     // the insufficient-balance notice.
-                    balanceText = if (balanceLoading) {
+                    balanceText = if (flow.isBalanceLoading) {
                         "…"
                     } else {
-                        formatter.mintUnitText(mintBalance, effectiveUnit, settings.useBitcoinSymbol)
+                        formatter.mintUnitText(flow.balance, effectiveUnit, settings.useBitcoinSymbol)
                     },
                     onFlipEntryPrimary = {
                         settingsManager.setAmountDisplayPrimary(it.rawValue)
                     },
                     sending = sending,
-                    errorText = errorText,
-                    confirmedP2pkPubkey = validatedP2pkPubkey,
+                    errorText = flow.inputError,
+                    confirmedP2pkPubkey = lockKey,
                     p2pkRecipientIsPrimaryKey = p2pkRecipientIsPrimaryKey,
-                    onEditP2pkRecipient = { onScanP2pk(currentDraft()) },
-                    onRemoveP2pkRecipient = {
-                        p2pkInput = ""
-                        p2pkOn = false
-                        errorText = null
-                    },
-                    canSendWithP2pk = !p2pkOn || validatedP2pkPubkey != null,
-                    onSend = {
-                        // One read of the entry, so the amount checked, sent and
-                        // shown on the receipt is the same, in the same unit.
-                        val sent = amount
-                        val mintUrl = activeMintUrl ?: walletState.activeMint?.url
-                        if (mintUrl == null) {
-                            errorText = "Add a mint first."
-                            return@InputFace
-                        }
-                        if (sent.isZero) {
-                            errorText = "Enter an amount."
-                            return@InputFace
-                        }
-                        if (p2pkOn && validatedP2pkPubkey == null) {
-                            errorText = LockEcashCopy.InvalidRecipientKey
-                            return@InputFace
-                        }
-                        if (sending) return@InputFace
-                        val generation = ++sendGeneration
-                        sending = true
-                        scope.launch {
-                            try {
-                                val result = walletManager.sendTokens(
-                                    amount = sent.baseUnits,
-                                    // iOS Send Ecash has no memo field — always nil.
-                                    memo = null,
-                                    p2pkPubkey = validatedP2pkPubkey,
-                                    mintUrl = mintUrl,
-                                    unit = sent.unit,
-                                )
-                                if (sendGeneration == generation) {
-                                    face = SendFace.Generated(result, mintUrl, sent.unit, sent.baseUnits)
-                                    amount = amount.withRaw("")
-                                }
-                            } catch (t: Throwable) {
-                                if (t is CancellationException) throw t
-                                if (sendGeneration == generation) {
-                                    val detail = if (t.isInsufficientBalance && !sent.exceeds(mintBalance)) {
-                                        // The balance covers the amount, but the
-                                        // swap that makes change for it carries a
-                                        // fee the remainder can't absorb — the
-                                        // plain "Not enough balance." reads as a
-                                        // wallet bug when the user typed exactly
-                                        // what the screen says they hold.
-                                        "Not enough balance to cover the mint fee. Try Send Max."
-                                    } else {
-                                        t.userFacingWalletMessage
-                                    }
-                                    errorText = null
-                                    face = SendFace.Failure(detail, t as? PendingSendRecovery)
-                                }
-                            } finally {
-                                if (sendGeneration == generation) {
-                                    sending = false
-                                }
-                            }
-                        }
-                    },
+                    onEditP2pkRecipient = { onScanP2pk(flow.draft()) },
+                    onRemoveP2pkRecipient = flow::removeLock,
+                    canSendWithP2pk = flow.isLockReady,
+                    onSend = flow::send,
                 )
 
-                is SendFace.Generated -> GeneratedFace(
-                    walletManager = walletManager,
-                    result = current.result,
-                    mintUrl = current.mintUrl,
-                    mintName = com.cashu.me.Core.mintDisplayName(current.mintUrl, walletState.mints),
-                    unit = current.unit,
-                    pollingEnabled = settings.checkSentTokens,
-                    amountPresentation = paymentConfirmationAmountPresentation(
-                        amount = current.amount,
-                        unit = current.unit,
-                        display = amountDisplay,
-                        formatter = formatter,
-                    ),
-                    fiatLabel = formatter.fiatText(current.amount, current.unit, amountDisplay),
-                    onDone = onClose,
-                )
+                is Step.Generated, is Step.Claimed -> current.sentEcash?.let { sent ->
+                    GeneratedFace(
+                        flow = flow,
+                        sent = sent,
+                        mintName = com.cashu.me.Core.mintDisplayName(sent.mintUrl, walletState.mints),
+                        pollingEnabled = settings.checkSentTokens,
+                        amountPresentation = paymentConfirmationAmountPresentation(
+                            amount = sent.amount,
+                            unit = sent.unit,
+                            display = amountDisplay,
+                            formatter = formatter,
+                        ),
+                        fiatLabel = formatter.fiatText(sent.amount, sent.unit, amountDisplay),
+                        onDone = onClose,
+                    )
+                }
 
-                is SendFace.Failure -> if (current.recovery != null) {
+                is Step.Failed -> if (current.failure.recovery != null) {
                     PendingSendRecoveryContent(
-                        current.recovery, walletManager, settingsManager, priceService,
+                        current.failure.recovery, walletManager, settingsManager, priceService,
                         // Stopped before sending: back to the entered amount.
                         // After a real attempt, closing keeps it from being sent twice.
-                        onDone = { if (current.recovery.preventedNewSend) face = SendFace.Input else onClose() },
-                        onWorkingChanged = { sending = it },
+                        onDone = { if (current.failure.recovery.preventedNewSend) flow.returnToInput() else onClose() },
+                        onWorkingChanged = flow::recoveryIsWorking,
                     )
                 } else PaymentStatusScreen(
                     phase = PaymentStatusPhase.Failure,
                     title = "Couldn't Create Ecash",
-                    detail = current.detail,
+                    detail = current.failure.message,
                     doneLabel = "Try Again",
-                    onDone = { face = SendFace.Input },
+                    onDone = flow::returnToInput,
                 )
             }
         }
@@ -530,14 +380,8 @@ fun SendEcashScreen(
     if (pickerOpen) {
         MintPickerSheet(
             mints = walletState.mints,
-            activeMintUrl = activeMintUrl,
-            onSelect = { mint ->
-                mint?.let { selectedMintUrl = it.url }
-                selectedUnit = null
-                amount = amount.withRaw("")
-                nonSatBalance = null
-                errorText = null
-            },
+            activeMintUrl = flow.mintUrl,
+            onSelect = flow::selectMint,
             onDismiss = { pickerOpen = false },
         )
     }
@@ -546,15 +390,7 @@ fun SendEcashScreen(
         UnitPickerSheet(
             units = activeMint?.units ?: listOf("sat"),
             selectedUnit = effectiveUnit,
-            onSelect = {
-                val changedUnit = it != effectiveUnit
-                selectedUnit = it
-                if (changedUnit) {
-                    amount = amount.withRaw("")
-                    nonSatBalance = null
-                    errorText = null
-                }
-            },
+            onSelect = flow::selectUnit,
             onDismiss = { unitPickerOpen = false },
         )
     }
@@ -893,64 +729,31 @@ internal fun P2pkRecipientConfirmation(
 
 @Composable
 private fun GeneratedFace(
-    walletManager: com.cashu.me.Core.WalletManager,
-    result: SendTokenResult,
-    mintUrl: String,
+    flow: SendEcashFlow,
+    sent: SentEcash,
     mintName: String,
-    unit: String,
     pollingEnabled: Boolean,
     amountPresentation: PaymentConfirmationAmountPresentation,
     fiatLabel: String?,
     onDone: () -> Unit,
 ) {
     val copyAction = rememberCopyAction()
-    val scope = rememberCoroutineScope()
-    var claimState: ClaimState by remember(result.token) { mutableStateOf(ClaimState.Pending) }
-    val announce = rememberAccessibilityAnnouncer()
-    var manualCheckResult: PendingTokenClaimCheckResult? by remember(result.token) {
-        mutableStateOf(null)
-    }
-    // Poll the mint to detect when the recipient redeems the token. Mirrors
-    // iOS startClaimPolling: the spinner shows for the whole watch session
-    // (flipping Pending↔Checking per probe made the row flicker), and intervals
-    // back off 5s → 15s until claimed or the screen leaves composition.
-    LaunchedEffect(result.token, mintUrl, pollingEnabled) {
-        if (!pollingEnabled) {
-            if (claimState != ClaimState.Claimed) claimState = ClaimState.Pending
-            return@LaunchedEffect
-        }
-        claimState = ClaimState.Checking
-        var interval = 5_000L
-        while (true) {
-            delay(interval)
-            // A spent proof moves the tracked token to Claimed. Probe failures
-            // keep Checking and the automatic watcher keeps trying.
-            when (checkGeneratedTokenClaim(walletManager, result.token, mintUrl)) {
-                PendingTokenClaimCheckResult.Claimed -> {
-                    claimState = ClaimState.Claimed
-                    return@LaunchedEffect
-                }
-                PendingTokenClaimCheckResult.NotClaimed -> Unit
-                is PendingTokenClaimCheckResult.Failed -> Unit
-            }
-            interval = (interval + 1_000L).coerceAtMost(15_000L)
-        }
-    }
+    LaunchedEffect(sent.token, sent.mintUrl, pollingEnabled) { flow.watchClaim(polls = pollingEnabled) }
 
     // Claimed resolves to the shared full-screen terminal (iOS parity), with
     // the same Amount/Fee/Mint facts shown while the token is pending. The QR
     // face fades into it instead of hard-cutting.
     AnimatedContent(
-        targetState = claimState == ClaimState.Claimed,
+        targetState = flow.step is Step.Claimed,
         transitionSpec = { statusSwap() },
         label = "send-ecash-claimed-terminal",
     ) { claimed ->
         if (claimed) {
             val receipt = buildSendEcashReceiptDetails(
                 amountLabel = amountPresentation.primary,
-                fee = result.fee,
-                unit = unit,
-                mintUrl = mintUrl,
+                fee = sent.fee,
+                unit = sent.unit,
+                mintUrl = sent.mintUrl,
             )
             com.cashu.me.ui.components.PaymentStatusScreen(
                 phase = com.cashu.me.ui.components.PaymentStatusPhase.Success,
@@ -990,7 +793,7 @@ private fun GeneratedFace(
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.loose),
         ) {
             QrCard(
-                content = result.token,
+                content = sent.token,
                 shareSubject = "Cashu token",
                 confirmationMessage = "Copied ecash token",
             )
@@ -1004,7 +807,7 @@ private fun GeneratedFace(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 PaymentConfirmationAmount(presentation = amountPresentation, generatedReceipt = true)
                 AnimatedVisibility(
-                    visible = pollingEnabled && claimState == ClaimState.Checking,
+                    visible = pollingEnabled && flow.isCheckingClaim,
                     // The notes' reveal: it opens on the effects fade and
                     // closes faster than it came, as a note after rows does.
                     enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
@@ -1014,16 +817,16 @@ private fun GeneratedFace(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(CashuTheme.spacing.loose))
-                        ClaimStatusRow(claimState = ClaimState.Checking)
+                        ClaimCheckingRow()
                     }
                 }
             }
             if (!pollingEnabled) {
-                PendingTokenClaimNotice(manualCheckResult)
+                PendingTokenClaimNotice(flow.claimCheckResult)
             }
             // Detail rows: Fee -> Unit -> Fiat (sat-only) -> Mint (iOS order).
             com.cashu.me.ui.components.DetailRowGroup {
-                formatSendEcashFee(result.fee, unit)?.let { feeLabel ->
+                formatSendEcashFee(sent.fee, sent.unit)?.let { feeLabel ->
                     com.cashu.me.ui.components.InspectorRow(
                         label = "Fee",
                         value = feeLabel,
@@ -1032,7 +835,7 @@ private fun GeneratedFace(
                 }
                 com.cashu.me.ui.components.InspectorRow(
                     label = "Unit",
-                    value = unit.uppercase(),
+                    value = sent.unit.uppercase(),
                 )
                 if (fiatLabel != null) {
                     com.cashu.me.ui.components.InspectorRow(
@@ -1059,7 +862,7 @@ private fun GeneratedFace(
             // iOS's non-prominent glass capsule; adapts to light/dark.
             PrimaryButton(
                 text = "Copy",
-                onClick = { copyAction.copy(result.token, "Copied ecash token", label = "Cashu token") },
+                onClick = { copyAction.copy(sent.token, "Copied ecash token", label = "Cashu token") },
                 colors = neutralActionButtonColors(),
             )
             if (!pollingEnabled) {
@@ -1068,32 +871,9 @@ private fun GeneratedFace(
                 // Keep manual status checks with the pinned actions, rather
                 // than inline beneath the QR code.
                 PrimaryButton(
-                    text = if (claimState == ClaimState.Checking) "Checking…" else "Check Status",
-                    onClick = {
-                        claimState = ClaimState.Checking
-                        // The last result stays on screen until the new one
-                        // arrives, so nothing hops while the check runs.
-                        scope.launch {
-                            val outcome = checkGeneratedTokenClaim(
-                                walletManager = walletManager,
-                                token = result.token,
-                                mintUrl = mintUrl,
-                            )
-                            if (outcome == manualCheckResult) outcome.spokenText()?.let(announce)
-                            manualCheckResult = outcome
-                            // The watcher may have seen the claim while this
-                            // check was out: its late "not yet" must not take
-                            // the Claimed receipt back to the token.
-                            if (claimState != ClaimState.Claimed) {
-                                claimState = if (outcome == PendingTokenClaimCheckResult.Claimed) {
-                                    ClaimState.Claimed
-                                } else {
-                                    ClaimState.Pending
-                                }
-                            }
-                        }
-                    },
-                    loading = claimState == ClaimState.Checking,
+                    text = if (flow.isCheckingClaim) "Checking…" else "Check Status",
+                    onClick = flow::checkClaimNow,
+                    loading = flow.isCheckingClaim,
                     modifier = Modifier.testTag(UiTestTags.SendEcashCheckStatus),
                 )
             }
@@ -1104,49 +884,21 @@ private fun GeneratedFace(
     }
 }
 
-private enum class ClaimState { Pending, Checking, Claimed }
-
 @Composable
-private fun ClaimStatusRow(
-    claimState: ClaimState,
-    modifier: Modifier = Modifier,
-) {
-    AnimatedContent(
-        targetState = claimState,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) },
-        label = "claim-state",
-    ) { state ->
-        when (state) {
-            ClaimState.Pending -> Unit
-            ClaimState.Checking -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight),
-                ) {
-                    LoadingIndicator(
-                        modifier = Modifier.size(CHECKING_PROGRESS_SIZE),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "Checking…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            ClaimState.Claimed -> Unit
-        }
+private fun ClaimCheckingRow() {
+    Row(
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight),
+    ) {
+        LoadingIndicator(
+            modifier = Modifier.size(CHECKING_PROGRESS_SIZE),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = "Checking…",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
-}
-
-private suspend fun checkGeneratedTokenClaim(
-    walletManager: WalletManager,
-    token: String,
-    mintUrl: String,
-): PendingTokenClaimCheckResult = runPendingTokenClaimCheck {
-    // CDK flips the send transaction to completed when the mint reports the
-    // proofs spent; the token-string probe covers tokens this install did not
-    // send itself (iOS SendView parity).
-    walletManager.checkSentTokenClaim(token, mintUrl)
 }

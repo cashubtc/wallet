@@ -5,48 +5,21 @@ struct SendView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
     @Environment(WalletMints.self) private var walletMints
-    @Environment(WalletBalances.self) private var walletBalances
     @ObservedObject private var settings = SettingsManager.shared
 
-    @State private var typedAmount = AmountEntry()
-    @State private var memo = ""
-    @State private var generatedToken: String?
-    @State private var generatedTokenMintURL: String?
-    @State private var tokenFee: UInt64 = 0
-    @State private var isGenerating = false
-    @State private var errorMessage: String?
-    @State private var sendRecovery: PendingSendRecovery?
-    @State private var tokenCreationFailure: String?
-    @State private var errorSeverity: ErrorSeverity = .error
+    @State private var flow: SendEcashFlow
     @State private var showMintPicker = false
-    @State private var selectedSendMint: MintInfo?
-
-    // Multi-unit send: the user's explicit unit choice for this flow (nil = use
-    // the mint's default), the picker sheet flag, and the async-loaded balance
-    // for the active non-sat unit (sat uses the cached mint balance instead).
-    @State private var selectedSendUnit: String?
     @State private var showUnitPicker = false
-    @State private var selectedUnitBalance: UInt64?
-    // Unit + amount captured at generation time so the pending-token screen keeps
-    // showing the right denomination even if the live selection later changes.
-    @State private var generatedTokenUnit: String = "sat"
-    @State private var generatedAmount: UInt64 = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    // Token claim detection
-    @State private var isCheckingClaim = false
-    @State private var tokenClaimed = false
-    @State private var checkingTask: Task<Void, Never>?
-    @State private var manualClaimCheckResult: PendingTokenClaimCheckResult?
-
     @State private var showShareSheet = false
-    @State private var lockWithP2PK = false
-    @State private var p2pkPubkeyInput = ""
-
     // Lock-ecash flow (scan a public key to lock the token to)
     @State private var showLockScanner = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ObservedObject private var priceService = PriceService.shared
+
+    init(walletManager: WalletManager) {
+        _flow = State(initialValue: SendEcashFlow(wallet: walletManager))
+    }
 
     var body: some View {
         NavigationStack {
@@ -55,54 +28,55 @@ struct SendView: View {
             // transitions, so every swap below fell back to a plain cross-fade
             // (the keypad's amount over the token's QR).
             ZStack {
-                if let sendRecovery {
-                    PendingSendRecoveryView(recovery: sendRecovery, onDone: {
-                        // Blocked before sending: back to the keypad with the
-                        // amount kept, rather than closing Send.
-                        if sendRecovery.preventedNewSend {
-                            withAnimation(CashuMotion.reflow) { self.sendRecovery = nil }
-                        } else {
-                            dismiss()
-                        }
-                    }, onWorkingChanged: { isGenerating = $0 })
-                } else if let failure = tokenCreationFailure {
-                    tokenCreationFailureView(failure)
-                        .transition(AnyTransition.opacity.combined(with: .leavesInert))
-                } else if let token = generatedToken {
-                    if tokenClaimed {
-                        // Recipient claimed → the same full-screen success the
-                        // pay/receive flows use, replacing the QR entirely.
-                        claimedSuccessView
-                            .transition(.opacity)
+                switch flow.step {
+                case .failed(let failure):
+                    if let recovery = failure.recovery {
+                        PendingSendRecoveryView(recovery: recovery, onDone: {
+                            // Blocked before sending: back to the keypad with the
+                            // amount kept, rather than closing Send.
+                            if recovery.preventedNewSend {
+                                withAnimation(CashuMotion.reflow) { flow.returnToInput() }
+                            } else {
+                                dismiss()
+                            }
+                        }, onWorkingChanged: { flow.recoveryIsWorking($0) })
                     } else {
-                        tokenDisplayView(token: token)
-                            .transition(.asymmetric(
-                                // The keypad face hands over with the shared
-                                // axis (Android's TwoFaceScreen): staged fades,
-                                // so the outgoing amount never lies over the QR.
-                                insertion: reduceMotion ? SharedAxis.fadeThrough
-                                    : SharedAxis.transition(forward: true, reduceMotion: false),
-                                // Fast opacity exit (DESIGN.md's subtler-exits
-                                // rule): when the claim lands, the QR clears
-                                // quickly so the success terminal's staged
-                                // check owns the moment. Copy and Share sit
-                                // where Done lands, so the QR face stops
-                                // taking touches as it goes.
-                                removal: AnyTransition.opacity.animation(CashuMotion.crossFade)
-                                    .combined(with: .leavesInert)
-                            ))
+                        tokenCreationFailureView(failure.message)
+                            .transition(AnyTransition.opacity.combined(with: .leavesInert))
                     }
-                } else {
+                case .claimed(let sent):
+                    // Recipient claimed → the same full-screen success the
+                    // pay/receive flows use, replacing the QR entirely.
+                    claimedSuccessView(sent)
+                        .transition(.opacity)
+                case .generated(let sent):
+                    tokenDisplayView(sent)
+                        .transition(.asymmetric(
+                            // The keypad face hands over with the shared
+                            // axis (Android's TwoFaceScreen): staged fades,
+                            // so the outgoing amount never lies over the QR.
+                            insertion: reduceMotion ? SharedAxis.fadeThrough
+                                : SharedAxis.transition(forward: true, reduceMotion: false),
+                            // Fast opacity exit (DESIGN.md's subtler-exits
+                            // rule): when the claim lands, the QR clears
+                            // quickly so the success terminal's staged
+                            // check owns the moment. Copy and Share sit
+                            // where Done lands, so the QR face stops
+                            // taking touches as it goes.
+                            removal: AnyTransition.opacity.animation(CashuMotion.crossFade)
+                                .combined(with: .leavesInert)
+                        ))
+                case .input:
                     sendInputView
                         .transition(reduceMotion ? SharedAxis.fadeThrough
                             : SharedAxis.transition(forward: true, reduceMotion: false))
                 }
             }
-            .animation(CashuMotion.reflow, value: generatedToken != nil)
-            .animation(CashuMotion.reflow, value: tokenClaimed)
-            .animation(CashuMotion.reflow, value: tokenCreationFailure != nil)
+            .animation(CashuMotion.reflow, value: sentEcash != nil)
+            .animation(CashuMotion.reflow, value: flow.step.isClaimed)
+            .animation(CashuMotion.reflow, value: hasPlainFailure)
             .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle(generatedToken != nil ? "Pending Ecash" : "Send Ecash")
+            .navigationTitle(sentEcash != nil ? "Pending Ecash" : "Send Ecash")
             // Match the Lightning Invoice screen: float the title + chrome
             // over the black canvas, no secondary gray strip.
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -113,10 +87,10 @@ struct SendView: View {
                 // the way out. Leaving lands on the wallet, so the glyph says so.
                 ToolbarItem(placement: .topBarLeading) {
                     SheetCloseButton()
-                        .disabled(isGenerating)
+                        .disabled(flow.isSending)
                 }
 
-                if generatedToken == nil && tokenCreationFailure == nil && sendRecovery == nil {
+                if isEntering {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             HapticFeedback.selection()
@@ -132,22 +106,21 @@ struct SendView: View {
 
                 // Unit selector — only when the active mint offers more than one
                 // unit. Declared after the lock so it sits to the lock's right.
-                if generatedToken == nil, tokenCreationFailure == nil, sendRecovery == nil,
-                   let mint = unitContextMint, mint.supportsMultipleUnits {
+                if isEntering, let mint = flow.unitContextMint, mint.supportsMultipleUnits {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             HapticFeedback.selection()
                             showUnitPicker = true
                         } label: {
-                            Text(effectiveSendUnit.uppercased())
+                            Text(flow.unit.uppercased())
                                 .font(.subheadline.weight(.semibold))
                         }
-                        .accessibilityLabel("Unit: \(effectiveSendUnit.uppercased())")
+                        .accessibilityLabel("Unit: \(flow.unit.uppercased())")
                         .accessibilityHint("Choose the unit for this ecash")
                     }
                 }
 
-                if generatedToken != nil && !tokenClaimed {
+                if sentEcash != nil && !flow.step.isClaimed {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(action: { showShareSheet = true }) {
                             Image(systemName: "square.and.arrow.up")
@@ -160,46 +133,55 @@ struct SendView: View {
             .sheet(isPresented: $showMintPicker) {
                 MintSelectorSheet(
                     selectedMint: sendMintSelection,
-                    minimumAmount: amountSats > 0 ? amountSats : nil,
-                    onSelect: selectSendMint
+                    minimumAmount: flow.amountSats > 0 ? flow.amountSats : nil,
+                    onSelect: { flow.selectMint($0) }
                 )
                     .wallet(walletManager)
             }
             .sheet(isPresented: $showUnitPicker) {
                 UnitSelectorSheet(
-                    units: unitContextMint?.units ?? ["sat"],
-                    selectedUnit: effectiveSendUnit,
-                    onSelect: selectSendUnit
+                    units: flow.unitContextMint?.units ?? ["sat"],
+                    selectedUnit: flow.unit,
+                    onSelect: { flow.selectUnit($0) }
                 )
             }
             .sheet(isPresented: $showShareSheet) {
-                if let token = generatedToken {
-                    CashuTokenShareSheet(token: token)
+                if let sentEcash {
+                    CashuTokenShareSheet(token: sentEcash.token)
                 }
             }
             .sheet(isPresented: $showLockScanner) {
                 ScannerWrapperView(
-                    onScanned: handleScannedPubkey,
+                    onScanned: { flow.lock(to: $0) },
                     promptText: "Scan a public key to lock to",
                     quickFills: lockQuickFills
                 )
                 .wallet(walletManager)
                 .canvasSheetBackground()
             }
-            .onDisappear {
-                checkingTask?.cancel()
-                checkingTask = nil
-                isCheckingClaim = false
-            }
-            .keepsAmountEntry($typedAmount, as: amount)
-            .task(id: unitBalanceKey) {
-                await loadUnitBalance()
+            .onDisappear { flow.stopCheckingClaim() }
+            .keepsAmountEntry($flow.typedAmount, as: flow.amount)
+            .task(id: flow.unitBalanceKey) {
+                await flow.loadUnitBalance()
             }
         }
         // A stray swipe must not tear down the flow while proofs are being
         // swapped into the locked/pending token.
-        .interactiveDismissDisabled(isGenerating)
+        .interactiveDismissDisabled(flow.isSending)
         .walletSheetSurface(fillsScreen: true)
+    }
+
+    private var sentEcash: SentEcash? { flow.step.sentEcash }
+
+    private var isEntering: Bool {
+        if case .input = flow.step { return true }
+        return false
+    }
+
+    /// A failure other than earlier ecash that has to be settled first.
+    private var hasPlainFailure: Bool {
+        if case .failed(let failure) = flow.step { return failure.recovery == nil }
+        return false
     }
 
     // MARK: - Send Input View
@@ -209,15 +191,15 @@ struct SendView: View {
             details: [],
             phase: .failure(message: message),
             failureTitle: "Couldn't Create Ecash",
-            onDone: { tokenCreationFailure = nil },
-            onRetry: { tokenCreationFailure = nil }
+            onDone: { flow.returnToInput() },
+            onRetry: { flow.returnToInput() }
         )
     }
 
     private var sendInputView: some View {
         AmountEntryColumn {
             // Locked-to-key indicator (when the token will be P2PK-locked)
-            if lockWithP2PK, let locked = normalizedP2PKPubkeyInput {
+            if let locked = flow.lockKey {
                 lockedKeyChip(key: locked)
                     .padding(.horizontal)
                     .padding(.top, 10)
@@ -227,9 +209,9 @@ struct SendView: View {
             // it (Android InputFace weight spacers). A note takes the
             // conversion line under the amount.
             CurrencyAmountDisplay(
-                entry: amount,
+                entry: flow.amount,
                 primary: $settings.amountDisplayPrimary,
-                isDimmed: isInsufficientBalance,
+                isDimmed: flow.isOverBalance,
                 note: sendInputNote,
                 holdsNoteLine: true
             )
@@ -243,49 +225,49 @@ struct SendView: View {
             // while it creates: removing it re-centred the hero amount 27pt
             // lower in a single frame. Disabled rather than stripped of Max and
             // the picker, which would re-centre the row itself.
-            if let mint = displaySendMint {
+            if let mint = flow.mint {
                 mintSelector(mint: mint)
-                    .disabled(isGenerating)
+                    .disabled(flow.isSending)
                     // Aligned to the number pad below, not the CTA: the pad is
                     // the block this row reads against.
                     .padding(.horizontal, NumberPadMetrics.gutter)
                     .padding(.bottom, 8)
             }
 
-            NumberPadAmountInput(entry: Binding(get: { amount }, set: { typedAmount = $0 }))
+            NumberPadAmountInput(entry: Binding(get: { flow.amount }, set: { flow.typedAmount = $0 }))
                 .padding(.horizontal, NumberPadMetrics.gutter)
 
             Button(action: {
                 HapticFeedback.impact(.light)
-                generateToken()
+                flow.send()
             }) {
-                LoadingButtonLabel(title: "Send", isLoading: isGenerating)
+                LoadingButtonLabel(title: "Send", isLoading: flow.isSending)
             }
             // Quiet tonal fill, not the white primary — Android's keypad CTA
             // is the gray neutral, and the white ink stays reserved for the
             // pay-confirm commit.
             .flatSheetSecondaryButton()
-            .disabled(!canSend || isGenerating)
+            .disabled(!flow.canSend || flow.isSending)
             .accessibilityLabel("Send")
             .accessibilityIdentifier("cashu.send.ecash.submit")
-            .accessibilityValue(isGenerating ? "In progress" : "")
+            .accessibilityValue(flow.isSending ? "In progress" : "")
             .padding(.horizontal)
             .padding(.top, 16)
             .padding(.bottom, 16)
         }
         // The lock chip is a block arriving under the amount, so it rides
         // the reflow role rather than a one-off spring.
-        .animation(CashuMotion.reflow, value: lockWithP2PK)
+        .animation(CashuMotion.reflow, value: flow.isLocked)
     }
 
     /// The send amount face's note, said in the conversion line's place.
     private var sendInputNote: AmountNote? {
-        if isInsufficientBalance {
+        if flow.isOverBalance {
             // The mint selector states the available balance, so repeating it
             // here would add visual noise.
             return AmountNote(text: "Insufficient balance", severity: .caution)
         }
-        return errorMessage.map { AmountNote(text: $0, severity: errorSeverity) }
+        return flow.inputError.map { AmountNote(text: $0, severity: .error) }
     }
 
     // MARK: - Mint Selector
@@ -297,7 +279,7 @@ struct SendView: View {
             balanceText: sendBalanceText,
             // Gated on a spendable balance: an empty mint offered a Max that
             // filled in zero.
-            onUseMax: effectiveSendBalance > 0 ? { useMax(mint: mint) } : nil,
+            onUseMax: flow.balance > 0 ? { flow.useMax() } : nil,
             onChooseMint: canChangeMint ? { showMintPicker = true } : nil
         )
     }
@@ -306,178 +288,27 @@ struct SendView: View {
         AmountDisplayContext(settings: settings, price: priceService)
     }
 
-    /// The typed amount in the active unit, at the current price.
-    private var amount: AmountEntry {
-        typedAmount.reexpressed(unit: effectiveSendUnit, display: amountDisplay)
-    }
-
-    /// Satoshis typed. Zero outside sat mode (a non-sat amount has no sat
-    /// value) — this keeps `displaySendMint`'s balance-minimum from filtering
-    /// on a garbage value while the keypad holds a eur/usd amount.
-    private var amountSats: UInt64 { isSatSend ? amount.baseUnits : 0 }
-
-    // MARK: - Active unit
-
-    /// The mint whose supported units drive the selector. Uses no sat-minimum,
-    /// so resolving the active unit never (recursively) depends on the entered
-    /// amount. Equals `displaySendMint` whenever a mint is explicitly chosen or
-    /// the unit is non-sat.
-    private var unitContextMint: MintInfo? {
-        resolvedSelectedSendMint ?? recommendedSendMint(minimumAmount: nil)
-    }
-
-    /// The unit this send is denominated in — the user's pick when the mint
-    /// supports it, otherwise a unit the wallet can actually spend. Auto-resets
-    /// when the mint changes to one lacking the selected unit.
-    private var effectiveSendUnit: String {
-        guard let mint = unitContextMint else { return "sat" }
-        if let selectedSendUnit, mint.units.contains(selectedSendUnit) {
-            return selectedSendUnit
-        }
-        return defaultSpendableUnit(for: mint)
-    }
-
-    /// The unit to default to when the user hasn't chosen one: the mint's
-    /// preferred unit while it holds a balance, otherwise the first supported
-    /// unit the wallet can spend — so a USD-only wallet lands on USD instead of
-    /// an empty sat form.
-    private func defaultSpendableUnit(for mint: MintInfo) -> String {
-        let preferred = mint.defaultUnit
-        if unitHasSpendableBalance(preferred, mint: mint) { return preferred }
-        return mint.units.first { unitHasSpendableBalance($0, mint: mint) } ?? preferred
-    }
-
-    /// Whether `unit` currently holds a spendable balance. Sat reads the cached
-    /// per-mint balance; other units use the wallet-wide per-unit totals (the
-    /// same source as the home hero) since non-sat per-mint balances load async.
-    private func unitHasSpendableBalance(_ unit: String, mint: MintInfo) -> Bool {
-        if unit.lowercased() == "sat" { return mint.balance > 0 }
-        return (walletBalances.byUnit[unit] ?? 0) > 0
-    }
-
-    /// Which balance pays: the mint's own, or a unit account's.
-    private var isSatSend: Bool { effectiveSendUnit.lowercased() == "sat" }
-
-    /// The active unit's spendable balance: sat from the cached mint balance,
-    /// other units from the async-loaded `selectedUnitBalance`.
-    private var effectiveSendBalance: UInt64 {
-        isSatSend ? (displaySendMint?.balance ?? 0) : (selectedUnitBalance ?? 0)
-    }
-
     /// One mint means nothing to choose between, so the row drops its chevron
     /// and stops opening a picker that would list a single row.
     private var canChangeMint: Bool { walletMints.all.count > 1 }
 
     /// The mint-row balance line, in the active unit ("…" while non-sat loads).
     private var sendBalanceText: String {
-        if !isSatSend && selectedUnitBalance == nil { return "…" }
-        return formatAmount(effectiveSendBalance, unit: effectiveSendUnit)
-    }
-
-    /// Re-loads `selectedUnitBalance` whenever the (mint, unit) pair changes.
-    private var unitBalanceKey: String { "\(displaySendMint?.url ?? "")|\(effectiveSendUnit)" }
-
-    private func selectSendUnit(_ unit: String) {
-        let previousUnit = effectiveSendUnit
-        selectedSendUnit = unit
-        // Selecting the current unit does not restart the balance task. Keep
-        // its loaded balance and amount instead of leaving Send disabled.
-        guard unit != previousUnit else { return }
-        // The typed amount clears itself with the unit; its balance is stale too.
-        selectedUnitBalance = nil
-        errorMessage = nil
-        HapticFeedback.selection()
-    }
-
-    private func loadUnitBalance() async {
-        guard !isSatSend, let mint = displaySendMint else {
-            selectedUnitBalance = nil
-            return
-        }
-        let unit = effectiveSendUnit
-        let balance = await walletManager.unitBalance(mintURL: mint.url, unit: unit)
-        // Ignore a result that arrived after the user moved on to another unit/mint.
-        guard effectiveSendUnit == unit, displaySendMint?.url == mint.url else { return }
-        selectedUnitBalance = balance
-    }
-
-    private func useMax(mint: MintInfo) {
-        HapticFeedback.impact(.light)
-        // The gross balance is always sendable: sends don't include fees
-        // (TokenService includeFee: false), and a full-balance send matches
-        // the proof set exactly — no swap, no fee, also on fee-charging mints.
-        typedAmount = amount.filledMax(effectiveSendBalance)
-    }
-
-    private var canSend: Bool {
-        guard !amount.isZero else { return false }
-        guard displaySendMint != nil else { return false }
-        if lockWithP2PK && normalizedP2PKPubkeyInput == nil { return false }
-        return !amount.exceeds(effectiveSendBalance)
-    }
-
-    /// Live over-balance while typing — drives amount dimming + the caution notice
-    /// above the keypad (mirrors Android Send Ecash / AmountEntryView).
-    private var isInsufficientBalance: Bool {
-        // Non-sat balances load async; don't flash "insufficient" at 0 while pending.
-        if !isSatSend && selectedUnitBalance == nil { return false }
-        return amount.exceeds(effectiveSendBalance)
-    }
-
-    private var availableSendMints: [MintInfo] {
-        var mints = walletMints.all
-        if let activeMint = walletMints.active,
-           !mints.contains(where: { $0.id == activeMint.id }) {
-            mints.insert(activeMint, at: 0)
-        }
-        return mints
-    }
-
-    private var resolvedSelectedSendMint: MintInfo? {
-        guard let selectedSendMint else { return nil }
-        return availableSendMints.first { $0.id == selectedSendMint.id } ?? selectedSendMint
-    }
-
-    private var displaySendMint: MintInfo? {
-        resolvedSelectedSendMint ?? recommendedSendMint(minimumAmount: amountSats > 0 ? amountSats : nil)
+        if flow.isBalanceLoading { return "…" }
+        return formatAmount(flow.balance, unit: flow.unit)
     }
 
     private var sendMintSelection: Binding<MintInfo?> {
         Binding(
-            get: { displaySendMint },
+            get: { flow.mint },
             set: { newMint in
                 if let newMint {
-                    selectSendMint(newMint)
+                    flow.selectMint(newMint)
                 } else {
-                    selectedSendMint = nil
+                    flow.clearSelectedMint()
                 }
             }
         )
-    }
-
-    private func recommendedSendMint(minimumAmount: UInt64?) -> MintInfo? {
-        guard !availableSendMints.isEmpty else { return nil }
-
-        let candidates: [MintInfo]
-        if let minimumAmount, minimumAmount > 0 {
-            let affordable = availableSendMints.filter { $0.balance >= minimumAmount }
-            candidates = affordable.isEmpty ? availableSendMints : affordable
-        } else {
-            candidates = availableSendMints
-        }
-
-        if let activeMint = walletMints.active,
-           let activeCandidate = candidates.first(where: { $0.id == activeMint.id }) {
-            return activeCandidate
-        }
-
-        return MintSelection.sorted(candidates).first
-    }
-
-    private func selectSendMint(_ mint: MintInfo) {
-        selectedSendMint = mint
-        errorMessage = nil
-        HapticFeedback.selection()
     }
 
     /// Compact, removable indicator that the token will be P2PK-locked. Tapping
@@ -517,8 +348,7 @@ struct SendView: View {
 
             Button(action: {
                 HapticFeedback.selection()
-                lockWithP2PK = false
-                p2pkPubkeyInput = ""
+                flow.removeLock()
             }) {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.bold))
@@ -554,7 +384,7 @@ struct SendView: View {
 
     // MARK: - Token Display View
 
-    private func tokenDisplayView(token: String) -> some View {
+    private func tokenDisplayView(_ sent: SentEcash) -> some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 24) {
@@ -564,9 +394,9 @@ struct SendView: View {
                     // UR encoding stays on, but the SPEED/SIZE dev HUD is
                     // suppressed from production.
                     QRCodeView(
-                        content: token,
+                        content: sent.token,
                         showControls: false,
-                        onCopy: { copyToken(token) },
+                        onCopy: { copyToken(sent.token) },
                         onShare: { showShareSheet = true }
                     )
                         .frame(width: 280, height: 280)
@@ -574,7 +404,7 @@ struct SendView: View {
                         .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
                         .padding(.top, 8)
                         .contextMenu {
-                            Button(action: { copyToken(token) }) {
+                            Button(action: { copyToken(sent.token) }) {
                                 Label("Copy", systemImage: "doc.on.doc")
                             }
                             Button(action: { showShareSheet = true }) {
@@ -583,8 +413,8 @@ struct SendView: View {
                         }
 
                     CurrencyAmountDisplay(
-                        amount: generatedAmount,
-                        unit: generatedTokenUnit,
+                        amount: sent.amount,
+                        unit: sent.unit,
                         primary: $settings.amountDisplayPrimary,
                         role: .amountCompact
                     )
@@ -600,7 +430,7 @@ struct SendView: View {
                     // second line here pushed the rows down, then gave way to
                     // the result notice, so they moved twice.
                     Group {
-                        if isCheckingClaim && settings.checkSentTokens {
+                        if flow.isCheckingClaim && settings.checkSentTokens {
                             HStack(spacing: 6) {
                                 ProgressView().scaleEffect(0.8)
                                 Text("Checking…")
@@ -610,11 +440,11 @@ struct SendView: View {
                             .transition(.opacity)
                         }
                     }
-                    .animation(reduceMotion ? CashuMotion.crossFade : CashuMotion.celebration, value: tokenClaimed)
-                    .animation(CashuMotion.crossFade, value: isCheckingClaim)
+                    .animation(reduceMotion ? CashuMotion.crossFade : CashuMotion.celebration, value: flow.step.isClaimed)
+                    .animation(CashuMotion.crossFade, value: flow.isCheckingClaim)
 
                     if !settings.checkSentTokens {
-                        switch manualClaimCheckResult {
+                        switch flow.claimCheckResult {
                         case .notClaimed:
                             InlineNotice(
                                 message: "This token has not been claimed yet.",
@@ -638,20 +468,18 @@ struct SendView: View {
                         // Sender's send fee — zero unless the send needed a
                         // change swap. The receiver's redeem fee is shown on
                         // their side, so a "0 sat" row here only misleads.
-                        if tokenFee > 0 {
-                            detailRow(label: "Fee", value: generatedFeeText)
+                        if sent.fee > 0 {
+                            detailRow(label: "Fee", value: feeText(of: sent))
                         }
-                        detailRow(label: "Unit", value: generatedTokenUnit.uppercased())
+                        detailRow(label: "Unit", value: sent.unit.uppercased())
                         // Only for sats, only when the user opted into fiat
                         // balances, and only for amounts worth at least a cent.
                         if let fiatValue = AmountFormatter.fiatText(
-                            amount: generatedAmount, unit: generatedTokenUnit, display: amountDisplay
+                            amount: sent.amount, unit: sent.unit, display: amountDisplay
                         ) {
                             detailRow(label: "Fiat", value: fiatValue)
                         }
-                        if let mintURL = generatedTokenMintURL {
-                            detailRow(label: "Mint", value: MintInfo.displayName(for: mintURL, in: walletMints.all))
-                        }
+                        detailRow(label: "Mint", value: MintInfo.displayName(for: sent.mintURL, in: walletMints.all))
                     }
                     .padding(.top, 8)
                 }
@@ -661,21 +489,21 @@ struct SendView: View {
             VStack(spacing: 12) {
                 // Both are helper actions on an already-created token — gray
                 // tonal fill like Android's, never the inverted-ink primary.
-                Button(action: { copyToken(token) }) {
+                Button(action: { copyToken(sent.token) }) {
                     Text("Copy")
                 }
                 .flatSheetSecondaryButton()
 
                 if !settings.checkSentTokens {
-                    Button(action: { startManualClaimCheck(token: token) }) {
+                    Button(action: { flow.checkClaimNow() }) {
                         // Holds the label's size while the spinner stands in,
                         // so Copy above it doesn't move.
-                        LoadingButtonLabel(title: "Check Status", isLoading: isCheckingClaim)
+                        LoadingButtonLabel(title: "Check Status", isLoading: flow.isCheckingClaim)
                     }
                     .flatSheetSecondaryButton()
-                    .disabled(isCheckingClaim)
+                    .disabled(flow.isCheckingClaim)
                     .accessibilityIdentifier("cashu.send.ecash.check-status")
-                    .accessibilityLabel(isCheckingClaim ? "Checking claim status" : "Check Status")
+                    .accessibilityLabel(flow.isCheckingClaim ? "Checking claim status" : "Check Status")
                     .accessibilityInputLabels(["Check Status"])
                 }
             }
@@ -686,24 +514,19 @@ struct SendView: View {
             .padding(.bottom, 16)
         }
         .onAppear {
-            guard settings.checkSentTokens,
-                  let mintUrl = generatedTokenMintURL else { return }
-            startClaimPolling(token: token, mintUrl: mintUrl)
+            guard settings.checkSentTokens else { return }
+            flow.watchClaim()
         }
-        .onDisappear {
-            checkingTask?.cancel()
-            checkingTask = nil
-            isCheckingClaim = false
-        }
+        .onDisappear { flow.stopCheckingClaim() }
     }
 
     /// Full-screen success shown once the recipient claims the token — the exact
     /// same `PaymentStatusView` the pay/receive flows use, so "Claimed" reads
     /// identically to a sent payment (checkmark → title → detail block → Done).
     /// Stays until the user taps Done.
-    private var claimedSuccessView: some View {
+    private func claimedSuccessView(_ sent: SentEcash) -> some View {
         PaymentStatusView(
-            details: claimedSuccessRows,
+            details: claimedSuccessRows(sent),
             phase: .success,
             successTitle: "Claimed",
             onDone: { dismiss() },
@@ -711,26 +534,24 @@ struct SendView: View {
         )
     }
 
-    private var claimedSuccessRows: [PaymentStatusView.DetailRow] {
+    private func claimedSuccessRows(_ sent: SentEcash) -> [PaymentStatusView.DetailRow] {
         var rows: [PaymentStatusView.DetailRow] = [
-            .init(label: "Amount", isAmount: true, value: formatAmount(generatedAmount, unit: generatedTokenUnit)),
+            .init(label: "Amount", isAmount: true, value: formatAmount(sent.amount, unit: sent.unit)),
         ]
-        if tokenFee > 0 {
-            rows.append(.init(label: "Fee", value: generatedFeeText))
+        if sent.fee > 0 {
+            rows.append(.init(label: "Fee", value: feeText(of: sent)))
         }
-        if let mintURL = generatedTokenMintURL {
-            rows.append(.init(
-                label: "Mint",
-                value: MintInfo.displayName(for: mintURL, in: walletMints.all)
-            ))
-        }
+        rows.append(.init(
+            label: "Mint",
+            value: MintInfo.displayName(for: sent.mintURL, in: walletMints.all)
+        ))
         return rows
     }
 
     // MARK: - Generated-token display helpers
 
-    private var generatedFeeText: String {
-        AmountFormatter.mintUnitText(tokenFee, unit: generatedTokenUnit, useBitcoinSymbol: false)
+    private func feeText(of sent: SentEcash) -> String {
+        AmountFormatter.mintUnitText(sent.fee, unit: sent.unit, useBitcoinSymbol: false)
     }
 
     private func detailRow(label: String, value: String) -> some View {
@@ -746,104 +567,7 @@ struct SendView: View {
         AmountFormatter.mintUnitText(amount, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
-    private func presentError(_ message: String, severity: ErrorSeverity = .error) {
-        errorMessage = message
-        errorSeverity = severity
-    }
-
-    // MARK: - Actions
-
-    private func generateToken() {
-        let amount = amount.baseUnits
-        guard amount > 0 else { return }
-        guard let mint = displaySendMint else {
-            presentError("No mint available.")
-            return
-        }
-        let unit = effectiveSendUnit
-        let selectedP2PKPubkey = lockWithP2PK ? normalizedP2PKPubkeyInput : nil
-        guard !lockWithP2PK || selectedP2PKPubkey != nil else {
-            presentError("Choose a valid key to lock to.")
-            return
-        }
-
-        isGenerating = true
-        errorMessage = nil
-        tokenCreationFailure = nil
-
-        Task { @MainActor in
-            do {
-                let result = try await walletManager.sendTokens(
-                    amount: amount,
-                    memo: memo.isEmpty ? nil : memo,
-                    p2pkPubkey: selectedP2PKPubkey,
-                    mintUrl: mint.url,
-                    unit: unit
-                )
-                // Every body-read change of the landing goes inside one
-                // animation. `isGenerating` cleared after the do/catch landed
-                // outside it in the same update and cut the swap as well.
-                withAnimation(CashuMotion.reflow) {
-                    generatedToken = result.token
-                    generatedTokenMintURL = mint.url
-                    generatedTokenUnit = unit
-                    generatedAmount = amount
-                    tokenFee = result.fee
-                    isGenerating = false
-                }
-                HapticFeedback.notification(.success)
-            } catch let recovery as PendingSendRecovery {
-                withAnimation(CashuMotion.reflow) {
-                    sendRecovery = recovery
-                    isGenerating = false
-                }
-            } catch {
-                let walletMessage = error.walletMessage
-                let failure: String
-                if error.isInsufficientBalanceError, amount <= effectiveSendBalance {
-                    // The balance covers the amount, but the swap that makes
-                    // change for it carries a fee the remainder can't absorb —
-                    // the plain "Not enough balance." reads as a wallet bug when
-                    // the user typed exactly what the screen says they hold.
-                    failure = "Not enough balance to cover the mint fee. Try Send Max."
-                } else {
-                    failure = walletMessage.text
-                }
-                withAnimation(CashuMotion.reflow) {
-                    tokenCreationFailure = failure
-                    errorMessage = nil
-                    isGenerating = false
-                }
-            }
-        }
-    }
-
-    private var normalizedP2PKPubkeyInput: String? {
-        Self.normalizeP2PKPubkey(p2pkPubkeyInput)
-    }
-
-    /// Normalizes a P2PK public key string: accepts a 66-char `02`/`03`-prefixed
-    /// hex key, or bare 64-char hex (auto-prefixed `02`). Returns nil for anything
-    /// else — including Nostr `npub`s, which this scheme can't lock to.
-    static func normalizeP2PKPubkey(_ raw: String) -> String? {
-        P2PKPublicKey.validatedCompressed(raw)
-    }
-
     // MARK: - Lock Ecash
-
-    /// Lock-flow intake: a scanned/pasted public key arms P2PK locking for the
-    /// next send; invalid input (junk, or an `npub`) is rejected.
-    private func handleScannedPubkey(_ scanned: String) {
-        guard let normalized = Self.normalizeP2PKPubkey(scanned) else {
-            presentError("That's not a valid public key.")
-            HapticFeedback.notification(.error)
-            return
-        }
-        p2pkPubkeyInput = normalized
-        lockWithP2PK = true
-        errorMessage = nil
-        HapticFeedback.notification(.success)
-    }
 
     private func lockQuickFills() -> [ScannerWrapperView.ScannerQuickFill] {
         Self.makeLockQuickFills(
@@ -878,118 +602,6 @@ struct SendView: View {
 
     private func copyToken(_ token: String) {
         Clipboard.copy(token, confirmation: "Copied ecash token")
-    }
-
-    // MARK: - Token Claim Detection
-
-    private func startClaimPolling(token: String, mintUrl: String) {
-        // Cancel any existing task
-        checkingTask?.cancel()
-
-        isCheckingClaim = true
-
-        checkingTask = Task { @MainActor in
-            let maxInterval = 15
-            var interval = 5
-
-            while !Task.isCancelled && !tokenClaimed {
-                do {
-                    try await Task.sleep(for: .seconds(interval))
-                } catch {
-                    break
-                }
-
-                let outcome: PendingTokenClaimCheckResult
-                do {
-                    outcome = try await runPendingTokenClaimCheck {
-                        try await checkGeneratedTokenClaim(token: token, mintUrl: mintUrl)
-                    }
-                } catch {
-                    break
-                }
-
-                if case .claimed = outcome {
-                    // Flipping `tokenClaimed` swaps the body to the full-screen
-                    // success (owns its own success haptic on appear, so don't
-                    // buzz here). It stays until the user taps Done. Both flags
-                    // change inside one animation, or the swap renders as a cut.
-                    guard !Task.isCancelled else { break }
-                    withAnimation(CashuMotion.reflow) {
-                        tokenClaimed = true
-                        isCheckingClaim = false
-                    }
-                    break
-                }
-
-                interval = min(interval + 1, maxInterval)
-            }
-
-            if !Task.isCancelled {
-                isCheckingClaim = false
-            }
-        }
-    }
-
-    private func startManualClaimCheck(token: String) {
-        guard let mintUrl = generatedTokenMintURL else {
-            let message = WalletError.notInitialized.walletMessage
-            manualClaimCheckResult = .failed(message)
-            announceClaimCheckResult(.failed(message))
-            return
-        }
-
-        checkingTask?.cancel()
-        checkingTask = Task {
-            isCheckingClaim = true
-            manualClaimCheckResult = nil
-
-            do {
-                let outcome = try await runPendingTokenClaimCheck {
-                    try await checkGeneratedTokenClaim(token: token, mintUrl: mintUrl)
-                }
-                guard !Task.isCancelled else {
-                    isCheckingClaim = false
-                    return
-                }
-
-                // The checking flag clears inside the same animation as the
-                // claimed swap; a `defer` would clear it outside and cut the swap.
-                withAnimation(CashuMotion.reflow) {
-                    manualClaimCheckResult = outcome
-                    if case .claimed = outcome {
-                        tokenClaimed = true
-                    }
-                    isCheckingClaim = false
-                }
-                announceClaimCheckResult(outcome)
-            } catch is CancellationError {
-                isCheckingClaim = false
-                return
-            } catch {
-                isCheckingClaim = false
-                return
-            }
-        }
-    }
-
-    private func checkGeneratedTokenClaim(token: String, mintUrl: String) async throws -> Bool {
-        // CDK flips the send transaction to completed when the mint reports the
-        // proofs spent; the token-string probe covers tokens this install did
-        // not send itself.
-        try await walletManager.checkSentTokenClaim(token: token, mintUrl: mintUrl)
-    }
-
-    private func announceClaimCheckResult(_ outcome: PendingTokenClaimCheckResult) {
-        let announcement: String
-        switch outcome {
-        case .claimed:
-            announcement = "Token claimed."
-        case .notClaimed:
-            announcement = "Status checked. This token has not been claimed yet."
-        case .failed(let message):
-            announcement = "Couldn't check status. \(message.text)"
-        }
-        AccessibilityNotification.Announcement(announcement).post()
     }
 }
 
@@ -3985,6 +3597,6 @@ struct CashuTokenShareSheet: UIViewControllerRepresentable {
 }
 
 #Preview {
-    SendView()
+    SendView(walletManager: WalletManager())
         .wallet(WalletManager())
 }

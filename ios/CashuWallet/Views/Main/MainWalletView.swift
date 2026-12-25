@@ -898,7 +898,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         case .sendEcash:
             // Swapped into the sheet from Send's method row, so there is no
             // stack to pop: X and swipe-down both abandon to the wallet.
-            SendView()
+            SendView(walletManager: walletManager)
                 .wallet(walletManager)
                 .presentationDetents([.large])
         case .nearbyPay:
