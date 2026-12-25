@@ -86,6 +86,7 @@ class P2PKKeyStoreTest {
             LegacySettingsSecretParser.p2pkKeys(
                 """[{"id":"key","publicKey":"${key.publicKey}","privateKey":"$secret"}]""",
             ).single().also { assertEquals(secret, it.privateKey) },
+            LegacySettingsSecretMigration(listOf(key), pendingLegacySecrets = mapOf(key.id to secret)),
             keyStore.state.value,
         ).joinToString()
 

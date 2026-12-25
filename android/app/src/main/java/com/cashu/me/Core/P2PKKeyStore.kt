@@ -24,7 +24,10 @@ data class P2PKKeyStoreState(
 internal data class LegacySettingsSecretMigration(
     val p2pkKeysToPersist: List<P2PKKeyInfo>?,
     val pendingLegacySecrets: Map<String, String>,
-)
+) {
+    /** Leaves the private keys out of logs and crash reports. */
+    override fun toString(): String = "LegacySettingsSecretMigration(p2pkKeysToPersist=$p2pkKeysToPersist)"
+}
 
 internal interface P2PKMetadataStore {
     val keys: List<P2PKKeyInfo>
@@ -299,9 +302,10 @@ class P2PKKeyStore internal constructor(
         }
     }
 
-    /** Reads the restored keys. */
+    /** Reads the restored keys, also a private key that could not leave the metadata yet. */
     @Synchronized
     internal fun reload() {
+        migrateLegacyStoredSecrets()
         mutableState.value = loadState()
     }
 
