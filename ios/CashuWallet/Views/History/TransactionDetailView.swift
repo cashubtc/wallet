@@ -201,11 +201,9 @@ struct TransactionDetailView: View {
                     TransactionReceiptAmountPair(
                         transaction: transaction,
                         role: showsQR ? .amountCompact : .amountConfirm,
-                        preferredPrimary: settings.homeBalancePrimary,
-                        showFiat: settings.showFiatBalance,
-                        btcPrice: priceService.btcPriceUSD,
-                        currencyCode: settings.bitcoinPriceCurrency,
-                        useBitcoinSymbol: settings.useBitcoinSymbol
+                        display: AmountDisplayContext(
+                            settings: settings, price: priceService, preferredPrimary: settings.homeBalancePrimary
+                        )
                     )
                     // A deposit on its way says what it is waiting on under its
                     // amount, as the Receive sheet does, in place of a Status row.
@@ -478,16 +476,8 @@ struct TransactionDetailView: View {
         return rows
     }
 
-    private var isSatUnit: Bool {
-        CurrencyRegistry.isSatoshiUnit(transaction.unit)
-    }
-
     private var formattedNativeFee: String {
-        if isSatUnit { return AmountFormatter.sats(transaction.fee, useBitcoinSymbol: false) }
-        return CurrencyAmount(
-            value: transaction.fee,
-            currency: CurrencyRegistry.currency(forMintUnit: transaction.unit)
-        ).formatted()
+        AmountFormatter.mintUnitText(transaction.fee, unit: transaction.unit, useBitcoinSymbol: false)
     }
 
     // MARK: - Helpers
@@ -569,53 +559,21 @@ struct TransactionDetailView: View {
 struct TransactionReceiptAmountPair: View {
     let transaction: WalletTransaction
     let role: CashuTextRole
-    let preferredPrimary: AmountDisplayPrimary
-    let showFiat: Bool
-    let btcPrice: Double?
-    let currencyCode: String
-    let useBitcoinSymbol: Bool
-
-    static func display(
-        transaction: WalletTransaction,
-        preferredPrimary: AmountDisplayPrimary,
-        showFiat: Bool,
-        btcPrice: Double?,
-        currencyCode: String,
-        useBitcoinSymbol: Bool
-    ) -> AmountDisplayText {
-        AmountFormatter.displayMintUnitAmount(
-            amount: transaction.amount,
-            unit: transaction.unit,
-            preferredPrimary: preferredPrimary,
-            showFiat: showFiat,
-            btcPrice: btcPrice,
-            currencyCode: currencyCode,
-            useBitcoinSymbol: useBitcoinSymbol
-        )
-    }
-
-    private var amountDisplay: AmountDisplayText {
-        Self.display(
-            transaction: transaction,
-            preferredPrimary: preferredPrimary,
-            showFiat: showFiat,
-            btcPrice: btcPrice,
-            currencyCode: currencyCode,
-            useBitcoinSymbol: useBitcoinSymbol
-        )
-    }
+    let display: AmountDisplayContext
 
     var body: some View {
-        let display = amountDisplay
+        let amount = AmountFormatter.displayMintUnitAmount(
+            amount: transaction.amount, unit: transaction.unit, display: display
+        )
         VStack(spacing: AmountPairMetrics.spacing) {
             AmountLockup(
-                parts: display.primaryParts,
+                parts: amount.primaryParts,
                 role: role,
                 value: Double(transaction.amount),
                 accessibilityPrefix: "Amount"
             )
 
-            if let secondary = display.secondary {
+            if let secondary = amount.secondary {
                 Text(secondary)
                     .cashuText(.bodyEmphasis)
                     .monospacedDigit()

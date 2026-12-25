@@ -91,11 +91,9 @@ struct TransactionAmountColumn: View {
         AmountFormatter.displayMintUnitAmount(
             amount: transaction.amount,
             unit: transaction.unit,
-            preferredPrimary: settings.homeBalancePrimary,
-            showFiat: settings.showFiatBalance,
-            btcPrice: priceService.btcPriceUSD,
-            currencyCode: settings.bitcoinPriceCurrency,
-            useBitcoinSymbol: settings.useBitcoinSymbol
+            display: AmountDisplayContext(
+                settings: settings, price: priceService, preferredPrimary: settings.homeBalancePrimary
+            )
         )
     }
 

@@ -1151,13 +1151,10 @@ final class MultiUnitSupportTests: XCTestCase {
             status: .completed
         )
 
-        let display = TransactionReceiptAmountPair.display(
-            transaction: transaction,
-            preferredPrimary: .fiat,
-            showFiat: true,
-            btcPrice: 20_000,
-            currencyCode: "USD",
-            useBitcoinSymbol: false
+        let display = AmountFormatter.displayMintUnitAmount(
+            amount: transaction.amount,
+            unit: transaction.unit,
+            display: AmountDisplayContext(preferredPrimary: .fiat, btcPrice: 20_000)
         )
 
         XCTAssertEqual(display.primary, "<$0.01")
