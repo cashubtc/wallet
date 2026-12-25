@@ -12,11 +12,14 @@ import com.cashu.me.bitchat.protocol.BitchatPacket
 import com.cashu.me.bitchat.protocol.CashuPaymentOfferPayload
 import com.cashu.me.bitchat.protocol.CashuPaymentRequestBroadcast
 import com.cashu.me.bitchat.protocol.CashuPaymentSelectPayload
+import com.cashu.me.bitchat.protocol.CashuPaymentTokenPayload
 import com.cashu.me.bitchat.protocol.CashuPaymentVerifyPayload
+import com.cashu.me.bitchat.protocol.IdentityAnnouncement
 import com.cashu.me.bitchat.protocol.MessageType
 import com.cashu.me.bitchat.protocol.NoisePayload
 import com.cashu.me.bitchat.protocol.NoisePayloadType
 import com.cashu.me.bitchat.protocol.Nut18BitchatCodec
+import com.cashu.me.bitchat.protocol.PaymentReceiptReason
 import com.cashu.me.bitchat.protocol.PaymentVerifyStatus
 import com.cashu.me.bitchat.protocol.SpecialRecipients
 import com.cashu.me.bitchat.session.BitchatReceivePhase
@@ -24,6 +27,7 @@ import com.cashu.me.bitchat.session.BitchatReceiveSession
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendSession
 import com.cashu.me.bitchat.session.BitchatTokenSettlementHandler
+import com.cashu.me.bitchat.session.DeliveryReclaimOutcome
 import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.TokenSettlementResult
 import com.cashu.me.bitchat.store.InMemoryRememberedPeerPersistence
@@ -100,6 +104,7 @@ class BitchatEndToEndSessionTest {
         override fun sendToAll(data: ByteArray, excludeLinkId: String?): Boolean {
             if (!started) return false
             if (data.size > maxObservedFrameBytes) maxObservedFrameBytes = data.size
+            if (data.size > maxFrameLimitBytes) return false
             if (dropOutbound?.invoke(data) == true) return true
             var sent = false
             links.forEach { link ->
@@ -114,6 +119,7 @@ class BitchatEndToEndSessionTest {
         override fun sendToLink(linkId: String, data: ByteArray): Boolean {
             if (!started) return false
             if (data.size > maxObservedFrameBytes) maxObservedFrameBytes = data.size
+            if (data.size > maxFrameLimitBytes) return false
             if (dropOutbound?.invoke(data) == true) return true
             val link = links.firstOrNull { it.id == linkId } ?: return false
             link.peerTransport?.deliver(link.peerLinkId, data, link.rssi)
@@ -1090,6 +1096,374 @@ class BitchatEndToEndSessionTest {
     }
 
     @Test
+    fun `509B ATT limit never pads encrypted offers past link MTU and completes payment`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport(maxFrameLimitBytes = 509)
+        val senderTransport = FakeMeshTransport(maxFrameLimitBytes = 509)
+        receiverTransport.connectTo(senderTransport, rssi = -50)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult = TokenSettlementResult.Accepted(
+                    amountReceived = 100L,
+                    unit = "sat",
+                    sourceMint = "https://testnut.cashu.space",
+                    settlementMint = "https://testnut.cashu.space",
+                    transactionId = "tx-mtu-509",
+                )
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 40L,
+        )
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+            handshakeRetryIntervalMs = 150L,
+            tokenRetryIntervalMs = 200L,
+            controlRetryDelayMs = 40L,
+        )
+
+        val reqId = "req-mtu-509-offer-test"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 100L,
+            unit = "sat",
+            mints = listOf("https://mint.example.com/bitcoin"),
+            description = "Espresso and croissant",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        sendSession.startScanning("Bob")
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Cafe iOS")
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+
+        selectAndMatch(sendSession, reqId)
+        assertTrue(sendSession.deliverToken("cashuBo2F0_509_test", 100L, "sat", "https://mint.example.com/bitcoin"))
+        waitUntil(2_000) { receiveSession.state.value.phase == BitchatReceivePhase.Success }
+        assertTrue(
+            "Receiver frame ${receiverTransport.maxObservedFrameBytes} exceeded 509B ATT limit",
+            receiverTransport.maxObservedFrameBytes in 1..509,
+        )
+        assertTrue(
+            "Sender frame ${senderTransport.maxObservedFrameBytes} exceeded 509B ATT limit",
+            senderTransport.maxObservedFrameBytes in 1..509,
+        )
+        receiveSession.stop()
+        sendSession.stop()
+    }
+
+    private suspend fun waitUntil(timeoutMs: Long, predicate: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (predicate()) return
+            delay(25)
+        }
+        assertTrue("Condition timed out after ${timeoutMs}ms", predicate())
+    }
+
+    @Test
+    fun `deferRejection waits for wallet reclaim outcome and never surfaces peer rejection when already claimed`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val senderTransport = FakeMeshTransport()
+        receiverTransport.connectTo(senderTransport, rssi = -50)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult = TokenSettlementResult.Rejected(
+                    message = "Could not claim",
+                    reason = PaymentReceiptReason.NOT_CLAIMED,
+                )
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 40L,
+        )
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+            handshakeRetryIntervalMs = 150L,
+            tokenRetryIntervalMs = 200L,
+            controlRetryDelayMs = 40L,
+        )
+
+        val reqId = "req-defer-reclaim"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 50L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        sendSession.startScanning("Payer")
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Merchant")
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+        selectAndMatch(sendSession, reqId)
+
+        val accepted = sendSession.deliverToken(
+            token = "cashuB_claimed_then_rejected",
+            amount = 50L,
+            unit = "sat",
+            mintUrl = "https://mint.example",
+            deferRejection = true,
+        )
+        assertFalse(accepted)
+        assertEquals(BitchatSendPhase.WaitingReceipt, sendSession.state.value.phase)
+        assertNull(sendSession.state.value.rejection)
+
+        sendSession.finalizeRejectedDelivery(DeliveryReclaimOutcome.AlreadyClaimed)
+        assertEquals(BitchatSendPhase.Failure, sendSession.state.value.phase)
+        assertTrue(sendSession.state.value.fundsAlreadyClaimed)
+        assertFalse(sendSession.state.value.fundsReclaimed)
+        assertNull(sendSession.state.value.rejection)
+
+        sendSession.finalizeRejectedDelivery(DeliveryReclaimOutcome.Unconfirmed)
+        assertEquals(BitchatSendPhase.Failure, sendSession.state.value.phase)
+        assertTrue(sendSession.state.value.reclaimUnconfirmed)
+        assertFalse(sendSession.state.value.fundsAlreadyClaimed)
+        assertFalse(sendSession.state.value.fundsReclaimed)
+
+        receiveSession.stop()
+        sendSession.stop()
+    }
+
+    @Test
+    fun `receiver rejects unsolicited token without prior SELECT and stays armed for legitimate payer`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val unsolicitedId = BitchatIdentity.generateRandom()
+        val legitSenderId = BitchatIdentity.generateRandom()
+
+        val receiverTransport = FakeMeshTransport()
+        val unsolicitedTransport = FakeMeshTransport()
+        val legitTransport = FakeMeshTransport()
+        receiverTransport.connectTo(unsolicitedTransport, rssi = -50)
+
+        val settleCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override fun prevalidateToken(requestId: String, token: String): PaymentReceiptReason? =
+                    if (token.contains("unknown-mint")) PaymentReceiptReason.TERMS_NOT_MET else null
+
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ): TokenSettlementResult {
+                    settleCalls.incrementAndGet()
+                    return TokenSettlementResult.Accepted(50L, "sat", "https://mint.example", "https://mint.example", "tx-ok")
+                }
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 40L,
+        )
+
+        val unsolicitedReceipts = CopyOnWriteArrayList<PaymentReceiptReason?>()
+        val unsolicitedRouter = MeshPacketRouter(
+            identity = unsolicitedId,
+            transport = unsolicitedTransport,
+            callbacks = object : MeshRouterCallbacks {
+                override fun onNoisePayloadReceived(
+                    peerId: String,
+                    remoteStaticPublicKey: ByteArray,
+                    payload: NoisePayload,
+                ) {
+                    if (payload.type == NoisePayloadType.CASHU_PAYMENT_RECEIPT) {
+                        val r = com.cashu.me.bitchat.protocol.CashuPaymentReceiptPayload.decode(payload.body)
+                        if (r != null) unsolicitedReceipts += r.reason
+                    }
+                }
+            },
+        )
+
+        val reqId = "req-unsolicited-guard"
+        val creq = Nut18BitchatCodec.buildRequest(
+            id = reqId,
+            amount = 50L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        receiveSession.start(reqId, creq, unit = "sat", nickname = "Shop")
+        unsolicitedRouter.start()
+        unsolicitedRouter.initiateNoiseHandshake(receiverId.peerId)
+        waitUntil(2_000) { unsolicitedRouter.hasEstablishedNoise(receiverId.peerId) }
+
+        val tokenBody = CashuPaymentTokenPayload(reqId, "cashuB_unsolicited").encode()!!
+        unsolicitedRouter.sendNoisePayload(receiverId.peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_TOKEN, tokenBody))
+        waitUntil(2_000) { unsolicitedReceipts.contains(PaymentReceiptReason.REQUEST_INACTIVE) }
+        assertEquals(0, settleCalls.get())
+        assertEquals(BitchatReceivePhase.Broadcasting, receiveSession.state.value.phase)
+
+        val selectBody = CashuPaymentSelectPayload(reqId).encode()!!
+        unsolicitedRouter.sendNoisePayload(receiverId.peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_SELECT, selectBody))
+        delay(100)
+        val badMintBody = CashuPaymentTokenPayload(reqId, "cashuB_unknown-mint").encode()!!
+        unsolicitedRouter.sendNoisePayload(receiverId.peerId, NoisePayload(NoisePayloadType.CASHU_PAYMENT_TOKEN, badMintBody))
+        waitUntil(2_000) { unsolicitedReceipts.contains(PaymentReceiptReason.TERMS_NOT_MET) }
+        assertEquals(0, settleCalls.get())
+        assertTrue(
+            receiveSession.state.value.phase == BitchatReceivePhase.Broadcasting ||
+                receiveSession.state.value.phase == BitchatReceivePhase.Connected,
+        )
+
+        val sendSession = BitchatSendSession(
+            identity = legitSenderId,
+            transport = legitTransport,
+            rememberedPeers = RememberedPeerStore(InMemoryRememberedPeerPersistence()),
+            dispatcher = Dispatchers.Default,
+            handshakeRetryIntervalMs = 150L,
+            tokenRetryIntervalMs = 200L,
+            controlRetryDelayMs = 40L,
+        )
+        sendSession.startScanning("Legit")
+        receiverTransport.connectTo(legitTransport, rssi = -52)
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == reqId } }
+        selectAndMatch(sendSession, reqId)
+        assertTrue(sendSession.deliverToken("cashuB_legit", 50L, "sat", "https://mint.example"))
+        waitUntil(2_000) { receiveSession.state.value.phase == BitchatReceivePhase.Success }
+        assertEquals(1, settleCalls.get())
+
+        unsolicitedRouter.stop()
+        sendSession.stop()
+        receiveSession.stop()
+    }
+
+    @Test
+    fun `mismatched signing key announce and LEAVE do not disrupt authenticated peer`() = runBlocking {
+        val receiverId = BitchatIdentity.generateRandom()
+        val otherSigner = BitchatIdentity.generateRandom()
+        val senderId = BitchatIdentity.generateRandom()
+        val receiverTransport = FakeMeshTransport()
+        val senderTransport = FakeMeshTransport()
+        receiverTransport.connectTo(senderTransport, rssi = -50)
+
+        val receiveSession = BitchatReceiveSession(
+            identity = receiverId,
+            transport = receiverTransport,
+            settlementHandler = object : BitchatTokenSettlementHandler {
+                override suspend fun settleToken(
+                    requestId: String,
+                    token: String,
+                    onStage: (BitchatReceivePhase, String) -> Unit,
+                ) = TokenSettlementResult.Accepted(33L, "sat", "https://mint.example", "https://mint.example", "tx-real")
+            },
+            dispatcher = Dispatchers.Default,
+            controlRetryDelayMs = 40L,
+        )
+        val store = RememberedPeerStore(InMemoryRememberedPeerPersistence())
+        val sendSession = BitchatSendSession(
+            identity = senderId,
+            transport = senderTransport,
+            rememberedPeers = store,
+            dispatcher = Dispatchers.Default,
+            handshakeRetryIntervalMs = 150L,
+            tokenRetryIntervalMs = 200L,
+            controlRetryDelayMs = 40L,
+        )
+
+        sendSession.startScanning("Payer")
+
+        val mismatchedAnnouncePayload = IdentityAnnouncement(
+            nickname = "Other Peer",
+            noisePublicKey = receiverId.noisePublicKey,
+            signingPublicKey = otherSigner.signingPublicKey,
+        ).encode()!!
+        val mismatchedAnnounceUnsigned = BitchatPacket(
+            version = 1u,
+            type = MessageType.ANNOUNCE.value,
+            senderID = receiverId.peerIdBytes,
+            recipientID = null,
+            timestamp = System.currentTimeMillis().toULong(),
+            payload = mismatchedAnnouncePayload,
+            ttl = 7u,
+        )
+        val mismatchedAnnounce = mismatchedAnnounceUnsigned.copy(
+            signature = otherSigner.sign(mismatchedAnnounceUnsigned.toBinaryDataForSigning()!!),
+        )
+        senderTransport.deliver("other-link", BinaryProtocol.encode(mismatchedAnnounce, padding = false)!!, -45)
+        delay(80)
+
+        val realReqId = "req-real-peer"
+        val realCreq = Nut18BitchatCodec.buildRequest(
+            id = realReqId,
+            amount = 33L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = receiverId.signingPublicKeyHex,
+        )
+        receiveSession.start(realReqId, realCreq, unit = "sat", nickname = "Real Peer")
+        waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == realReqId } }
+
+        selectAndMatch(sendSession, realReqId)
+        assertEquals("Real Peer", sendSession.state.value.confirmedOffer?.displayName)
+
+        val mismatchedLeaveUnsigned = BitchatPacket(
+            version = 1u,
+            type = MessageType.LEAVE.value,
+            senderID = receiverId.peerIdBytes,
+            recipientID = null,
+            timestamp = System.currentTimeMillis().toULong(),
+            payload = ByteArray(0),
+            ttl = 7u,
+        )
+        val mismatchedLeave = mismatchedLeaveUnsigned.copy(
+            signature = otherSigner.sign(mismatchedLeaveUnsigned.toBinaryDataForSigning()!!),
+        )
+        senderTransport.deliver("other-link", BinaryProtocol.encode(mismatchedLeave, padding = false)!!, -45)
+        delay(100)
+
+        assertTrue(sendSession.deliverToken("cashuB_after_leave", 33L, "sat", "https://mint.example"))
+        waitUntil(2_000) { receiveSession.state.value.phase == BitchatReceivePhase.Success }
+
+        sendSession.returnToNearbyList()
+        val mismatchedReqId = "req-mismatched-remembered"
+        val mismatchedCreq = Nut18BitchatCodec.buildRequest(
+            id = mismatchedReqId,
+            amount = 9999L,
+            unit = "sat",
+            noisePublicKeyHex = receiverId.noisePublicKeyHex,
+            signingPublicKeyHex = otherSigner.signingPublicKeyHex,
+        )
+        val mismatchedReqUnsigned = BitchatPacket(
+            version = 1u,
+            type = MessageType.CASHU_PAYMENT_REQUEST.value,
+            senderID = receiverId.peerIdBytes,
+            recipientID = SpecialRecipients.BROADCAST,
+            timestamp = (System.currentTimeMillis() + 10L).toULong(),
+            payload = CashuPaymentRequestBroadcast(mismatchedReqId, mismatchedCreq).encode()!!,
+            ttl = 7u,
+        )
+        val mismatchedReq = mismatchedReqUnsigned.copy(
+            signature = otherSigner.sign(mismatchedReqUnsigned.toBinaryDataForSigning()!!),
+        )
+        senderTransport.deliver("other-link", BinaryProtocol.encode(mismatchedReq, padding = false)!!, -45)
+        delay(100)
+        assertTrue(sendSession.state.value.nearbyRequests.none { it.requestId == mismatchedReqId })
+
+        sendSession.stop()
+        receiveSession.stop()
+    }
+
+    @Test
     fun `receiver rejects VERIFY STARTED without prior SELECT or on stale session`() = runBlocking {
         var nowMs = 10_000L
         val receiverId = BitchatIdentity.generateRandom()
@@ -1309,14 +1683,5 @@ class BitchatEndToEndSessionTest {
 
         fakeRouter.stop()
         sendSession.stop()
-    }
-
-    private suspend fun waitUntil(timeoutMs: Long, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (predicate()) return
-            delay(25)
-        }
-        assertTrue("Condition timed out after ${timeoutMs}ms", predicate())
     }
 }

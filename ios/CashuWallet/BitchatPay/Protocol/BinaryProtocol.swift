@@ -147,7 +147,7 @@ enum BitchatBinaryProtocol {
         }
     }
 
-    static func encode(_ packet: BitchatPacket, padding: Bool = true) -> Data? {
+    static func encode(_ packet: BitchatPacket, padding: Bool = true, maxPaddedBytes: Int? = nil) -> Data? {
         guard packet.payload.count <= maxPayloadBytes else { return nil }
 
         var payload = packet.payload
@@ -189,7 +189,8 @@ enum BitchatBinaryProtocol {
         if padding {
             let optimal = BitchatMessagePadding.optimalBlockSize(for: unpaddedSize)
             let padNeeded = optimal - unpaddedSize
-            finalSize = (1...255).contains(padNeeded) ? optimal : unpaddedSize
+            let fitsLimit = maxPaddedBytes.map { optimal <= $0 } ?? true
+            finalSize = ((1...255).contains(padNeeded) && fitsLimit) ? optimal : unpaddedSize
         } else {
             finalSize = unpaddedSize
         }

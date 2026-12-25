@@ -46,6 +46,7 @@ extension MeshRouterCallbacks {
 /// - Noise XX handshake & authenticated encrypted payload dispatch
 final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
     private static let maxTrackedPeers = 128
+    private static let maxUnauthenticatedCandidatesPerPeer = 4
     private static let timestampCheckedTypes: Set<BitchatMessageType> = [
         .announce,
         .leave,
@@ -53,11 +54,19 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         .cashuPaymentCancel,
     ]
 
+    private struct AuthenticatedKeyBinding {
+        let noisePublicKey: Data
+        let signingPublicKey: Data
+
+        var signingPublicKeyHex: String { BitchatHex.encode(signingPublicKey) }
+    }
+
     let identity: BitchatIdentity
     private let transport: MeshTransport
     private weak var callbacks: MeshRouterCallbacks?
     private let enableRelay: Bool
     private let acceptInboundHandshakes: Bool
+    private let trustedSigningKeyProvider: (@Sendable (String) -> String?)?
     private let isProtectedNoisePeer: @Sendable (String) -> Bool
     private let clockMs: @Sendable () -> Int64
 
@@ -66,6 +75,10 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
 
     private let stateLock = NSLock()
     private var peers: [String: VerifiedPeerInfo] = [:]
+    private var unauthenticatedCandidates: [String: [String: VerifiedPeerInfo]] = [:]
+    private var authenticatedSigningKeys: [String: AuthenticatedKeyBinding] = [:]
+    private var authenticatedSigningOrder: [String] = []
+    private var peerStateEchoedHash: [String: Data] = [:]
     private var peerLinkMap: [String: String] = [:]
     private var seenPackets: [String: Int64] = [:]
     private var seenOrder: [String] = []
@@ -78,6 +91,7 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         callbacks: MeshRouterCallbacks,
         enableRelay: Bool = true,
         acceptInboundHandshakes: Bool = true,
+        trustedSigningKeyProvider: (@Sendable (String) -> String?)? = nil,
         maxActiveNoiseSessions: Int = NoiseSessionManager.defaultMaxActiveSessions,
         isProtectedNoisePeer: @escaping @Sendable (String) -> Bool = { _ in false },
         clockMs: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -87,6 +101,7 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         self.callbacks = callbacks
         self.enableRelay = enableRelay
         self.acceptInboundHandshakes = acceptInboundHandshakes
+        self.trustedSigningKeyProvider = trustedSigningKeyProvider
         self.isProtectedNoisePeer = isProtectedNoisePeer
         self.clockMs = clockMs
         self.noiseSessions = NoiseSessionManager(
@@ -132,6 +147,10 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         stateLock.withLock {
             started = false
             peers.removeAll()
+            unauthenticatedCandidates.removeAll()
+            authenticatedSigningKeys.removeAll()
+            authenticatedSigningOrder.removeAll()
+            peerStateEchoedHash.removeAll()
             peerLinkMap.removeAll()
             seenPackets.removeAll()
             seenOrder.removeAll()
@@ -144,7 +163,84 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
 
     func peerInfo(_ peerId: String) -> VerifiedPeerInfo? {
         let normalized = peerId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return stateLock.withLock { peers[normalized] }
+        return stateLock.withLock {
+            peers[normalized] ?? unauthenticatedCandidates[normalized]?.values.max(by: { $0.lastSeenMs < $1.lastSeenMs })
+        }
+    }
+
+    func peerInfoForSigningKey(peerId: String, signingPublicKeyHex: String) -> VerifiedPeerInfo? {
+        let normalized = peerId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let targetSigning = signingPublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return stateLock.withLock {
+            if let existing = peers[normalized],
+               existing.signingPublicKeyHex.caseInsensitiveCompare(targetSigning) == .orderedSame {
+                return existing
+            }
+            return unauthenticatedCandidates[normalized]?[targetSigning]
+        }
+    }
+
+    func authenticatedSigningKey(_ peerId: String) -> Data? {
+        let normalized = peerId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return stateLock.withLock { authenticatedSigningKeys[normalized]?.signingPublicKey }
+    }
+
+    /// Records a Noise-authenticated `(noisePublicKey, signingPublicKey)` binding (from Noise
+    /// `PEER_STATE` or an authenticated `CASHU_PAYMENT_OFFER`). Purges any conflicting
+    /// unauthenticated announcement candidates for `peerId`. Returns `false` if `peerId` is
+    /// already authenticated to a different signing key.
+    @discardableResult
+    func recordAuthenticatedSigningKey(
+        peerId: String,
+        remoteStaticPublicKey: Data,
+        signingPublicKey: Data
+    ) -> Bool {
+        let normalized = peerId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard remoteStaticPublicKey.count == 32,
+              signingPublicKey.count == 32,
+              BitchatIdentity.matchesPeerId(normalized, noiseStaticPublicKey: remoteStaticPublicKey)
+        else { return false }
+
+        let signingHex = BitchatHex.encode(signingPublicKey)
+        var promotedPeer: VerifiedPeerInfo?
+        let accepted: Bool = stateLock.withLock {
+            if let existingBinding = authenticatedSigningKeys[normalized] {
+                return existingBinding.noisePublicKey == remoteStaticPublicKey &&
+                    existingBinding.signingPublicKey == signingPublicKey
+            }
+            while authenticatedSigningKeys.count >= Self.maxTrackedPeers {
+                guard let victim = authenticatedSigningOrder.first(where: { key in
+                    !noiseSessions.hasEstablishedSession(peerId: key)
+                }) else { break }
+                authenticatedSigningKeys.removeValue(forKey: victim)
+                if let idx = authenticatedSigningOrder.firstIndex(of: victim) {
+                    authenticatedSigningOrder.remove(at: idx)
+                }
+            }
+            authenticatedSigningKeys[normalized] = AuthenticatedKeyBinding(
+                noisePublicKey: remoteStaticPublicKey,
+                signingPublicKey: signingPublicKey
+            )
+            if let idx = authenticatedSigningOrder.firstIndex(of: normalized) {
+                authenticatedSigningOrder.remove(at: idx)
+            }
+            authenticatedSigningOrder.append(normalized)
+
+            let candidates = unauthenticatedCandidates.removeValue(forKey: normalized)
+            let matchingCandidate = candidates?[signingHex]
+            let currentPeer = peers[normalized]
+            if let matchingCandidate {
+                peers[normalized] = matchingCandidate
+                promotedPeer = matchingCandidate
+            } else if let currentPeer, currentPeer.signingPublicKey != signingPublicKey {
+                peers.removeValue(forKey: normalized)
+            }
+            return true
+        }
+        if let promotedPeer {
+            callbacks?.onPeerAnnounced(promotedPeer)
+        }
+        return accepted
     }
 
     func hasEstablishedNoise(_ peerId: String) -> Bool {
@@ -264,7 +360,11 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
     }
 
     func resetNoiseSession(peerId: String) {
-        noiseSessions.removeSession(peerId: peerId)
+        let normalized = peerId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        stateLock.withLock {
+            peerStateEchoedHash.removeValue(forKey: normalized)
+        }
+        noiseSessions.removeSession(peerId: normalized)
     }
 
     // MARK: - MeshTransportListener
@@ -286,6 +386,10 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         stateLock.withLock {
             started = false
             peers.removeAll()
+            unauthenticatedCandidates.removeAll()
+            authenticatedSigningKeys.removeAll()
+            authenticatedSigningOrder.removeAll()
+            peerStateEchoedHash.removeAll()
             peerLinkMap.removeAll()
         }
         noiseSessions.clearAll()
@@ -353,7 +457,7 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
 
         let hops = max(0, Int(BitchatBleConstants.defaultTTLHops) - Int(normalizedPacket.ttl))
         stateLock.withLock {
-            let existingPeer = peers[senderPeerId]
+            let existingPeer = peers[senderPeerId] ?? unauthenticatedCandidates[senderPeerId]?.values.max(by: { $0.lastSeenMs < $1.lastSeenMs })
             if existingPeer == nil || hops <= existingPeer!.hops {
                 peerLinkMap[senderPeerId] = linkId
             }
@@ -413,18 +517,34 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
               BitchatIdentity.verifyEd25519(signature: signature, data: preimage, publicKey: announcement.signingPublicKey)
         else { return false }
 
-        // 3. Prevent key replacement on an already-known peerId during the session
+        let noiseHex = BitchatHex.encode(announcement.noisePublicKey)
+        let signingHex = BitchatHex.encode(announcement.signingPublicKey)
+        let rawTrusted = trustedSigningKeyProvider?(noiseHex)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trustedSigningHex = (rawTrusted?.isEmpty == false) ? rawTrusted : nil
+        if let trustedSigningHex, trustedSigningHex.caseInsensitiveCompare(signingHex) != .orderedSame {
+            return false
+        }
+
         let info: VerifiedPeerInfo? = stateLock.withLock {
-            if let existing = peers[senderPeerId] {
-                if existing.noisePublicKey != announcement.noisePublicKey ||
-                    existing.signingPublicKey != announcement.signingPublicKey {
+            let authBinding = authenticatedSigningKeys[senderPeerId]
+            if let authBinding {
+                if authBinding.noisePublicKey != announcement.noisePublicKey ||
+                    authBinding.signingPublicKey != announcement.signingPublicKey {
                     return nil
                 }
             }
-            let existing = peers[senderPeerId]
+
+            let isAuthoritative = authBinding != nil || trustedSigningHex != nil
+            let existing = isAuthoritative
+                ? peers[senderPeerId]
+                : unauthenticatedCandidates[senderPeerId]?[signingHex]
+            if let existing, existing.noisePublicKey != announcement.noisePublicKey {
+                return nil
+            }
+
             let trimmedNick = announcement.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
             let resolvedNick = trimmedNick.isEmpty ? BitchatIdentity.defaultNicknameForPeerId(senderPeerId) : trimmedNick
-            let info = VerifiedPeerInfo(
+            let built = VerifiedPeerInfo(
                 peerId: senderPeerId,
                 nickname: resolvedNick,
                 noisePublicKey: announcement.noisePublicKey,
@@ -434,15 +554,33 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
                 hops: hops,
                 lastSeenMs: clockMs()
             )
-            if peers.count >= Self.maxTrackedPeers && peers[senderPeerId] == nil {
-                if let oldest = peers.min(by: { $0.value.lastSeenMs < $1.value.lastSeenMs })?.key {
-                    peers.removeValue(forKey: oldest)
-                    peerLinkMap.removeValue(forKey: oldest)
+            if isAuthoritative {
+                if peers.count >= Self.maxTrackedPeers && peers[senderPeerId] == nil {
+                    evictOldestPeerLocked()
                 }
+                peers[senderPeerId] = built
+                unauthenticatedCandidates.removeValue(forKey: senderPeerId)
+            } else {
+                if unauthenticatedCandidates.count >= Self.maxTrackedPeers && unauthenticatedCandidates[senderPeerId] == nil {
+                    if let oldestPeer = unauthenticatedCandidates.min(by: { lhs, rhs in
+                        let lMax = lhs.value.values.map(\.lastSeenMs).max() ?? 0
+                        let rMax = rhs.value.values.map(\.lastSeenMs).max() ?? 0
+                        return lMax < rMax
+                    })?.key {
+                        unauthenticatedCandidates.removeValue(forKey: oldestPeer)
+                    }
+                }
+                var candidates = unauthenticatedCandidates[senderPeerId] ?? [:]
+                if candidates.count >= Self.maxUnauthenticatedCandidatesPerPeer && candidates[signingHex] == nil {
+                    if let oldestSigning = candidates.min(by: { $0.value.lastSeenMs < $1.value.lastSeenMs })?.key {
+                        candidates.removeValue(forKey: oldestSigning)
+                    }
+                }
+                candidates[signingHex] = built
+                unauthenticatedCandidates[senderPeerId] = candidates
             }
-            peers[senderPeerId] = info
             peerLinkMap[senderPeerId] = linkId
-            return info
+            return built
         }
 
         guard let info else { return false }
@@ -451,15 +589,71 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
     }
 
     private func handleLeave(_ packet: BitchatPacket, senderPeerId: String) -> Bool {
-        guard let peer = stateLock.withLock({ peers[senderPeerId] }) else { return false }
-        guard verifySignedPacket(packet, signingPublicKey: peer.signingPublicKey) else { return false }
-        stateLock.withLock {
-            peers.removeValue(forKey: senderPeerId)
-            peerLinkMap.removeValue(forKey: senderPeerId)
+        var shouldNotifyLeft = false
+        var shouldDropNoise = false
+        let accepted: Bool = stateLock.withLock {
+            let authBinding = authenticatedSigningKeys[senderPeerId]
+            let authoritativePeer = peers[senderPeerId]
+            let hasEstablishedNoise = noiseSessions.hasEstablishedSession(peerId: senderPeerId)
+
+            if let authBinding {
+                guard verifySignedPacket(packet, signingPublicKey: authBinding.signingPublicKey) else { return false }
+                peers.removeValue(forKey: senderPeerId)
+                unauthenticatedCandidates.removeValue(forKey: senderPeerId)
+                peerLinkMap.removeValue(forKey: senderPeerId)
+                peerStateEchoedHash.removeValue(forKey: senderPeerId)
+                shouldDropNoise = true
+                shouldNotifyLeft = true
+                return true
+            }
+
+            if let authoritativePeer {
+                let rawTrusted = trustedSigningKeyProvider?(authoritativePeer.noisePublicKeyHex)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                let isTrusted = rawTrusted.map { !$0.isEmpty && $0.caseInsensitiveCompare(authoritativePeer.signingPublicKeyHex) == .orderedSame } ?? false
+                guard verifySignedPacket(packet, signingPublicKey: authoritativePeer.signingPublicKey) else { return false }
+                if hasEstablishedNoise && !isTrusted {
+                    return false
+                }
+                peers.removeValue(forKey: senderPeerId)
+                unauthenticatedCandidates.removeValue(forKey: senderPeerId)
+                peerLinkMap.removeValue(forKey: senderPeerId)
+                if isTrusted || !hasEstablishedNoise {
+                    peerStateEchoedHash.removeValue(forKey: senderPeerId)
+                    shouldDropNoise = true
+                }
+                shouldNotifyLeft = true
+                return true
+            }
+
+            guard var candidates = unauthenticatedCandidates[senderPeerId] else { return false }
+            guard let matchingKey = candidates.first(where: { verifySignedPacket(packet, signingPublicKey: $0.value.signingPublicKey) })?.key else {
+                return false
+            }
+            candidates.removeValue(forKey: matchingKey)
+            if candidates.isEmpty {
+                unauthenticatedCandidates.removeValue(forKey: senderPeerId)
+            } else {
+                unauthenticatedCandidates[senderPeerId] = candidates
+            }
+            if hasEstablishedNoise {
+                return false
+            }
+            if candidates.isEmpty {
+                peerLinkMap.removeValue(forKey: senderPeerId)
+                shouldNotifyLeft = true
+            }
+            return true
         }
-        noiseSessions.removeSession(peerId: senderPeerId)
-        callbacks?.onPeerLeft(peerId: senderPeerId)
-        return true
+
+        if shouldDropNoise {
+            noiseSessions.removeSession(peerId: senderPeerId)
+        }
+        if shouldNotifyLeft {
+            callbacks?.onPeerLeft(peerId: senderPeerId)
+        }
+        return accepted
     }
 
     private func handleCashuBroadcast(
@@ -469,20 +663,60 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         rssi: Int?,
         isCancel: BooleanLiteralType
     ) -> Bool {
-        guard let peer = stateLock.withLock({ peers[senderPeerId] }) else { return false }
-        guard verifySignedPacket(packet, signingPublicKey: peer.signingPublicKey) else { return false }
-
-        let updatedPeer = VerifiedPeerInfo(
-            peerId: peer.peerId,
-            nickname: peer.nickname,
-            noisePublicKey: peer.noisePublicKey,
-            signingPublicKey: peer.signingPublicKey,
-            lastLinkId: peer.lastLinkId,
-            rssi: rssi ?? peer.rssi,
-            hops: min(peer.hops, hops),
-            lastSeenMs: clockMs()
-        )
-        stateLock.withLock { peers[senderPeerId] = updatedPeer }
+        let updatedPeer: VerifiedPeerInfo? = stateLock.withLock {
+            let authBinding = authenticatedSigningKeys[senderPeerId]
+            let authoritative = peers[senderPeerId]
+            if let authBinding {
+                guard let peer = authoritative,
+                      peer.signingPublicKey == authBinding.signingPublicKey,
+                      verifySignedPacket(packet, signingPublicKey: authBinding.signingPublicKey)
+                else { return nil }
+                let updated = VerifiedPeerInfo(
+                    peerId: peer.peerId,
+                    nickname: peer.nickname,
+                    noisePublicKey: peer.noisePublicKey,
+                    signingPublicKey: peer.signingPublicKey,
+                    lastLinkId: peer.lastLinkId,
+                    rssi: rssi ?? peer.rssi,
+                    hops: min(peer.hops, hops),
+                    lastSeenMs: clockMs()
+                )
+                peers[senderPeerId] = updated
+                return updated
+            } else if let authoritative {
+                guard verifySignedPacket(packet, signingPublicKey: authoritative.signingPublicKey) else { return nil }
+                let updated = VerifiedPeerInfo(
+                    peerId: authoritative.peerId,
+                    nickname: authoritative.nickname,
+                    noisePublicKey: authoritative.noisePublicKey,
+                    signingPublicKey: authoritative.signingPublicKey,
+                    lastLinkId: authoritative.lastLinkId,
+                    rssi: rssi ?? authoritative.rssi,
+                    hops: min(authoritative.hops, hops),
+                    lastSeenMs: clockMs()
+                )
+                peers[senderPeerId] = updated
+                return updated
+            } else {
+                guard var candidates = unauthenticatedCandidates[senderPeerId],
+                      let matched = candidates.first(where: { verifySignedPacket(packet, signingPublicKey: $0.value.signingPublicKey) })
+                else { return nil }
+                let updated = VerifiedPeerInfo(
+                    peerId: matched.value.peerId,
+                    nickname: matched.value.nickname,
+                    noisePublicKey: matched.value.noisePublicKey,
+                    signingPublicKey: matched.value.signingPublicKey,
+                    lastLinkId: matched.value.lastLinkId,
+                    rssi: rssi ?? matched.value.rssi,
+                    hops: min(matched.value.hops, hops),
+                    lastSeenMs: clockMs()
+                )
+                candidates[matched.key] = updated
+                unauthenticatedCandidates[senderPeerId] = candidates
+                return updated
+            }
+        }
+        guard let updatedPeer else { return false }
 
         if isCancel {
             callbacks?.onCashuPaymentCancelBroadcast(peer: updatedPeer, payload: packet.payload)
@@ -504,10 +738,14 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
                 sendNoiseHandshake(peerId: senderPeerId, handshakeBytes: reply)
             }
             if result.establishedNow, let remoteStatic = result.remoteStaticPublicKey {
+                stateLock.withLock {
+                    peerStateEchoedHash.removeValue(forKey: senderPeerId)
+                }
+                sendLocalPeerState(peerId: senderPeerId)
                 callbacks?.onNoiseEstablished(peerId: senderPeerId, remoteStaticPublicKey: remoteStatic)
             }
         } catch {
-            // Drop malformed/spoofed handshake frames without tearing down active sessions.
+            // Drop invalid handshake frames without tearing down active sessions.
         }
     }
 
@@ -518,13 +756,61 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         do {
             let decrypted = try noiseSessions.decrypt(peerId: senderPeerId, ciphertext: packet.payload)
             guard let noisePayload = BitchatNoisePayload.decode(decrypted) else { return }
+            if noisePayload.type == .peerState {
+                guard let state = AuthenticatedPeerStatePayload.decode(noisePayload.body) else { return }
+                guard recordAuthenticatedSigningKey(
+                    peerId: senderPeerId,
+                    remoteStaticPublicKey: remoteStatic,
+                    signingPublicKey: state.signingPublicKey
+                ) else { return }
+                if let currentHash = noiseSessions.handshakeHash(peerId: senderPeerId) {
+                    let shouldEcho = stateLock.withLock { () -> Bool in
+                        if peerStateEchoedHash[senderPeerId] == currentHash {
+                            return false
+                        }
+                        peerStateEchoedHash[senderPeerId] = currentHash
+                        return true
+                    }
+                    if shouldEcho {
+                        sendLocalPeerState(peerId: senderPeerId)
+                    }
+                }
+                return
+            }
             callbacks?.onNoisePayloadReceived(
                 peerId: senderPeerId,
                 remoteStaticPublicKey: remoteStatic,
                 payload: noisePayload
             )
         } catch {
-            // Silently drop spoofed/corrupted/replayed encrypted packets on the open BLE mesh.
+            // Silently drop invalid/replayed encrypted packets on the open BLE mesh.
+        }
+    }
+
+    private func sendLocalPeerState(peerId: String) {
+        guard let body = AuthenticatedPeerStatePayload(signingPublicKey: identity.signingPublicKey).encode() else {
+            return
+        }
+        _ = sendNoisePayload(peerId: peerId, payload: BitchatNoisePayload(type: .peerState, body: body))
+    }
+
+    private func evictOldestPeerLocked() {
+        let preferred = peers
+            .filter { key, _ in
+                !noiseSessions.hasEstablishedSession(peerId: key) &&
+                    authenticatedSigningKeys[key] == nil
+            }
+            .min(by: { $0.value.lastSeenMs < $1.value.lastSeenMs })?
+            .key
+        let fallback = peers
+            .filter { key, _ in
+                !noiseSessions.hasEstablishedSession(peerId: key)
+            }
+            .min(by: { $0.value.lastSeenMs < $1.value.lastSeenMs })?
+            .key
+        if let victim = preferred ?? fallback {
+            peers.removeValue(forKey: victim)
+            peerLinkMap.removeValue(forKey: victim)
         }
     }
 
@@ -567,8 +853,14 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         let threshold = min(BitchatFragmentReassembler.defaultFragmentThresholdBytes, attCap)
         let parts = fragmenter.fragmentIfNeeded(packet, mtuThresholdBytes: threshold)
         let encodedFrames: [Data] = parts.compactMap { part in
-            let usePadding = parts.count == 1 && part.type == BitchatMessageType.noiseEncrypted.rawValue && attCap >= 256
-            return BitchatBinaryProtocol.encode(part, padding: usePadding)
+            // Apply PKCS#7 padding on unfragmented Noise packets only when the resulting
+            // padded block fits within the negotiated ATT payload limit.
+            let usePadding = parts.count == 1 && part.type == BitchatMessageType.noiseEncrypted.rawValue
+            return BitchatBinaryProtocol.encode(
+                part,
+                padding: usePadding,
+                maxPaddedBytes: usePadding ? attCap : nil
+            )
         }
         guard !encodedFrames.isEmpty else { return false }
         return transport.broadcastRawFrames(

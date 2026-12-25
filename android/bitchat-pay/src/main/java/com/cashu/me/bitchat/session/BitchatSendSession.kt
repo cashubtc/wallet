@@ -111,6 +111,7 @@ class BitchatSendSession(
     @Volatile private var pendingOfferGate: CompletableDeferred<AuthenticatedOffer>? = null
     private var pendingSelectContext: PendingSelectContext? = null
     @Volatile private var pendingReceiptGate: CompletableDeferred<CashuPaymentReceiptPayload>? = null
+    @Volatile private var pendingRejectionReason: PaymentReceiptReason? = null
     private val verifyLock = Any()
     /** The receiver whose emojis are on screen, while [BitchatSendPhase.Verifying]. */
     @Volatile private var verifyingOffer: NearbyPaymentRequest? = null
@@ -177,6 +178,9 @@ class BitchatSendSession(
             }
         },
         acceptInboundHandshakes = false,
+        trustedSigningKeyProvider = { noiseHex ->
+            rememberedPeers.findByNoiseKey(noiseHex)?.signingPublicKeyHex
+        },
         clockMs = clockMs,
     )
 
@@ -269,6 +273,7 @@ class BitchatSendSession(
         activeHandshakePeerId = selected.peerId
         activeExpectedNoiseKeyHex = selected.noisePublicKeyHex
         activeRequestId = selected.requestId
+        pendingRejectionReason = null
         val offerGate = CompletableDeferred<AuthenticatedOffer>()
         pendingOfferGate?.cancel()
         pendingOfferGate = offerGate
@@ -281,6 +286,9 @@ class BitchatSendSession(
                 message = "Securing Noise session…",
                 error = null,
                 rejection = null,
+                fundsReclaimed = false,
+                fundsAlreadyClaimed = false,
+                reclaimUnconfirmed = false,
                 emojiCode = null,
                 stoppedBy = null,
             )
@@ -461,7 +469,11 @@ class BitchatSendSession(
         }
 
         val trusted = offer.copy(
-            trustState = rememberedPeers.evaluateTrust(offer.noisePublicKeyHex, offer.advertisedNickname),
+            trustState = rememberedPeers.evaluateTrust(
+                noisePublicKeyHex = offer.noisePublicKeyHex,
+                advertisedNickname = offer.advertisedNickname,
+                signingPublicKeyHex = offer.signingPublicKeyHex,
+            ),
         )
         var moved = false
         mutableState.update { current ->
@@ -536,6 +548,7 @@ class BitchatSendSession(
         }
         verifyJob?.cancel()
         verifyJob = null
+        pendingRejectionReason = null
         abandonedOffer?.let { offer ->
             sendStopThenReset(offer.peerId, offer.requestId)
         }
@@ -556,6 +569,9 @@ class BitchatSendSession(
                 message = null,
                 error = null,
                 rejection = null,
+                fundsReclaimed = false,
+                fundsAlreadyClaimed = false,
+                reclaimUnconfirmed = false,
                 emojiCode = null,
                 stoppedBy = null,
                 nearbyRequests = sortedNearby(),
@@ -576,11 +592,13 @@ class BitchatSendSession(
         amount: Long,
         unit: String,
         mintUrl: String?,
+        deferRejection: Boolean = false,
     ): Boolean {
         val offer = mutableState.value.confirmedOffer
             ?: throw IllegalStateException("No authenticated receiver offer to pay.")
         // From here a late STOPPED no longer undoes the match.
         matchedNoiseKeyHex = null
+        pendingRejectionReason = null
         val peerId = offer.peerId
         if (!router.hasEstablishedNoise(peerId) || transport.connectedLinkCount() <= 0) {
             throw IllegalStateException("Receiver is no longer connected over Bluetooth.")
@@ -594,6 +612,7 @@ class BitchatSendSession(
         pendingReceiptGate = receiptGate
 
         var tokenTransmitted = false
+        var deferredPeerRejection = false
         try {
             mutableState.update { current ->
                 current.copy(
@@ -601,6 +620,9 @@ class BitchatSendSession(
                     message = "Sending encrypted ecash…",
                     error = null,
                     rejection = null,
+                    fundsReclaimed = false,
+                    fundsAlreadyClaimed = false,
+                    reclaimUnconfirmed = false,
                 )
             }
 
@@ -609,11 +631,15 @@ class BitchatSendSession(
                 payload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_TOKEN, tokenBody),
             )
             if (!sent) {
-                mutableState.update { current ->
-                    current.copy(
-                        phase = BitchatSendPhase.Failure,
-                        error = "The payment could not be sent.",
-                    )
+                if (!deferRejection) {
+                    mutableState.update { current ->
+                        current.copy(
+                            phase = BitchatSendPhase.Failure,
+                            error = "The payment could not be sent.",
+                        )
+                    }
+                } else {
+                    deferredPeerRejection = true
                 }
                 return false
             }
@@ -682,12 +708,18 @@ class BitchatSendSession(
                     true
                 }
                 else -> {
-                    mutableState.update { current ->
-                        current.copy(
-                            phase = BitchatSendPhase.Failure,
-                            error = null,
-                            rejection = receipt.reason ?: PaymentReceiptReason.UNSPECIFIED,
-                        )
+                    val reason = receipt.reason ?: PaymentReceiptReason.UNSPECIFIED
+                    if (deferRejection) {
+                        pendingRejectionReason = reason
+                        deferredPeerRejection = true
+                    } else {
+                        mutableState.update { current ->
+                            current.copy(
+                                phase = BitchatSendPhase.Failure,
+                                error = null,
+                                rejection = reason,
+                            )
+                        }
                     }
                     false
                 }
@@ -702,25 +734,73 @@ class BitchatSendSession(
             return accepted
         } finally {
             if (pendingReceiptGate === receiptGate) pendingReceiptGate = null
-            mutableState.update { current ->
-                if (current.phase == BitchatSendPhase.Sending || current.phase == BitchatSendPhase.WaitingReceipt) {
-                    if (tokenTransmitted) {
-                        current.copy(
-                            phase = BitchatSendPhase.Success,
-                            paidAmount = amount,
-                            paidUnit = unit,
-                            paidMintUrl = mintUrl,
-                            receiptAcknowledged = false,
-                            message = "Ecash sent. Check History if confirmation didn't return over Bluetooth.",
-                        )
+            // Invariant: deliverToken must never exit while leaving the UI locked in Sending/WaitingReceipt,
+            // except when deferRejection hands finalization to the coordinator after wallet reclaim.
+            if (!deferredPeerRejection) {
+                mutableState.update { current ->
+                    if (current.phase == BitchatSendPhase.Sending || current.phase == BitchatSendPhase.WaitingReceipt) {
+                        if (tokenTransmitted) {
+                            current.copy(
+                                phase = BitchatSendPhase.Success,
+                                paidAmount = amount,
+                                paidUnit = unit,
+                                paidMintUrl = mintUrl,
+                                receiptAcknowledged = false,
+                                message = "Ecash sent. Check History if confirmation didn't return over Bluetooth.",
+                            )
+                        } else {
+                            current.copy(
+                                phase = BitchatSendPhase.Failure,
+                                error = current.error ?: "The payment could not be completed.",
+                            )
+                        }
                     } else {
-                        current.copy(
-                            phase = BitchatSendPhase.Failure,
-                            error = current.error ?: "The payment could not be completed.",
-                        )
+                        current
                     }
-                } else {
-                    current
+                }
+            }
+        }
+    }
+
+    /**
+     * Finalizes a deferred delivery rejection once wallet revocation / proof-state verification
+     * has completed. Only surfaces the peer's rejection reason if proofs were confirmed reclaimed.
+     */
+    fun finalizeRejectedDelivery(
+        outcome: DeliveryReclaimOutcome,
+        fallbackError: String? = null,
+    ) {
+        val peerReason = pendingRejectionReason
+        pendingRejectionReason = null
+        mutableState.update { current ->
+            if (current.phase == BitchatSendPhase.Success) {
+                current
+            } else {
+                when (outcome) {
+                    DeliveryReclaimOutcome.Reclaimed -> current.copy(
+                        phase = BitchatSendPhase.Failure,
+                        error = if (peerReason == null) (fallbackError ?: "The payment could not be sent.") else null,
+                        rejection = peerReason,
+                        fundsReclaimed = true,
+                        fundsAlreadyClaimed = false,
+                        reclaimUnconfirmed = false,
+                    )
+                    DeliveryReclaimOutcome.AlreadyClaimed -> current.copy(
+                        phase = BitchatSendPhase.Failure,
+                        error = null,
+                        rejection = null,
+                        fundsReclaimed = false,
+                        fundsAlreadyClaimed = true,
+                        reclaimUnconfirmed = false,
+                    )
+                    DeliveryReclaimOutcome.Unconfirmed -> current.copy(
+                        phase = BitchatSendPhase.Failure,
+                        error = null,
+                        rejection = null,
+                        fundsReclaimed = false,
+                        fundsAlreadyClaimed = false,
+                        reclaimUnconfirmed = true,
+                    )
                 }
             }
         }
@@ -740,7 +820,8 @@ class BitchatSendSession(
      * directly in session state so it stays the single source of truth and never overwrites
      * an already-completed [BitchatSendPhase.Success].
      */
-    fun markSendFailed(reason: String) {
+    fun markSendFailed(reason: String, fundsReclaimed: Boolean = false) {
+        pendingRejectionReason = null
         mutableState.update { current ->
             if (current.phase == BitchatSendPhase.Success || current.phase == BitchatSendPhase.Failure) {
                 current
@@ -749,6 +830,9 @@ class BitchatSendSession(
                     phase = BitchatSendPhase.Failure,
                     error = reason,
                     rejection = null,
+                    fundsReclaimed = fundsReclaimed,
+                    fundsAlreadyClaimed = false,
+                    reclaimUnconfirmed = false,
                 )
             }
         }
@@ -769,6 +853,7 @@ class BitchatSendSession(
         }
         verifyJob?.cancel()
         verifyJob = null
+        pendingRejectionReason = null
         controlSender?.cancelAll()
         controlSender = null
         stopResetJobs.values.forEach(Job::cancel)
@@ -886,7 +971,11 @@ class BitchatSendSession(
             hops
         }
         val bestRssi = rssi ?: existing?.takeIf { it.peerId.equals(peer.peerId, ignoreCase = true) }?.rssi
-        val trust = rememberedPeers.evaluateTrust(peer.noisePublicKeyHex, peer.nickname)
+        val trust = rememberedPeers.evaluateTrust(
+            noisePublicKeyHex = peer.noisePublicKeyHex,
+            advertisedNickname = peer.nickname,
+            signingPublicKeyHex = peer.signingPublicKeyHex,
+        )
         val item = NearbyPaymentRequest(
             requestId = broadcast.requestId,
             encodedRequest = broadcast.encodedRequest,
@@ -937,21 +1026,42 @@ class BitchatSendSession(
                     )
                     return
                 }
-                val peer = router.peerInfo(peerId)
+                val authSigningHex = router.authenticatedSigningKey(peerId)?.let(BitchatHex::encode)
                 if (bt.signingPublicKeyHex != null &&
-                    peer != null &&
-                    !bt.signingPublicKeyHex.equals(peer.signingPublicKeyHex, ignoreCase = true)
+                    authSigningHex != null &&
+                    !bt.signingPublicKeyHex.equals(authSigningHex, ignoreCase = true)
                 ) {
                     pendingOfferGate?.completeExceptionally(
-                        SecurityException("Receiver's signing key did not match announced identity."),
+                        SecurityException("Receiver's signing key did not match Noise-authenticated identity."),
                     )
                     return
                 }
+                val resolvedSigningHex = bt.signingPublicKeyHex ?: authSigningHex
+                if (resolvedSigningHex != null) {
+                    val signingBytes = BitchatHex.decode(resolvedSigningHex)
+                    if (signingBytes == null ||
+                        !router.recordAuthenticatedSigningKey(peerId, remoteStaticPublicKey, signingBytes)
+                    ) {
+                        pendingOfferGate?.completeExceptionally(
+                            SecurityException("Receiver's signing key did not match Noise-authenticated identity."),
+                        )
+                        return
+                    }
+                }
                 if (decoded.id != offer.requestId) return
 
+                val signingHex = resolvedSigningHex.orEmpty()
+                val peer = if (signingHex.isNotEmpty()) {
+                    router.peerInfoForSigningKey(peerId, signingHex)
+                } else {
+                    router.peerInfo(peerId)
+                }
                 val advertisedNickname = peer?.nickname ?: BitchatIdentity.defaultNicknameForPeerId(peerId)
-                val signingHex = peer?.signingPublicKeyHex ?: bt.signingPublicKeyHex.orEmpty()
-                val trust = rememberedPeers.evaluateTrust(remoteNoiseHex, advertisedNickname)
+                val trust = rememberedPeers.evaluateTrust(
+                    noisePublicKeyHex = remoteNoiseHex,
+                    advertisedNickname = advertisedNickname,
+                    signingPublicKeyHex = signingHex.takeIf { it.isNotEmpty() },
+                )
                 val authenticated = NearbyPaymentRequest(
                     requestId = offer.requestId,
                     encodedRequest = offer.encodedRequest,
@@ -1221,7 +1331,11 @@ class BitchatSendSession(
     private fun refreshTrustStates() {
         var listChanged = false
         discoveredByRequestId.entries.forEach { (id, req) ->
-            val updatedTrust = rememberedPeers.evaluateTrust(req.noisePublicKeyHex, req.advertisedNickname)
+            val updatedTrust = rememberedPeers.evaluateTrust(
+                noisePublicKeyHex = req.noisePublicKeyHex,
+                advertisedNickname = req.advertisedNickname,
+                signingPublicKeyHex = req.signingPublicKeyHex.takeIf { it.isNotEmpty() },
+            )
             if (updatedTrust != req.trustState) {
                 discoveredByRequestId[id] = req.copy(trustState = updatedTrust)
                 listChanged = true
@@ -1232,10 +1346,22 @@ class BitchatSendSession(
         // never clobber concurrent phase/status transitions (e.g. WaitingReceipt -> Success).
         mutableState.update { current ->
             val updatedSelected = current.selectedRequest?.let { req ->
-                req.copy(trustState = rememberedPeers.evaluateTrust(req.noisePublicKeyHex, req.advertisedNickname))
+                req.copy(
+                    trustState = rememberedPeers.evaluateTrust(
+                        noisePublicKeyHex = req.noisePublicKeyHex,
+                        advertisedNickname = req.advertisedNickname,
+                        signingPublicKeyHex = req.signingPublicKeyHex.takeIf { it.isNotEmpty() },
+                    ),
+                )
             }
             val updatedOffer = current.confirmedOffer?.let { req ->
-                req.copy(trustState = rememberedPeers.evaluateTrust(req.noisePublicKeyHex, req.advertisedNickname))
+                req.copy(
+                    trustState = rememberedPeers.evaluateTrust(
+                        noisePublicKeyHex = req.noisePublicKeyHex,
+                        advertisedNickname = req.advertisedNickname,
+                        signingPublicKeyHex = req.signingPublicKeyHex.takeIf { it.isNotEmpty() },
+                    ),
+                )
             }
             if (nearby != null || updatedSelected != current.selectedRequest || updatedOffer != current.confirmedOffer) {
                 current.copy(

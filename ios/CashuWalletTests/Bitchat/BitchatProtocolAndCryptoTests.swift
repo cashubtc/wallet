@@ -137,6 +137,14 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
         let offer = CashuPaymentOfferPayload(requestId: "r1", encodedRequest: "creqAabc")
         XCTAssertEqual(CashuPaymentOfferPayload.decode(try XCTUnwrap(offer.encode())), offer)
 
+        let alice = BitchatIdentity.generateRandom()
+        let peerState = AuthenticatedPeerStatePayload(signingPublicKey: alice.signingPublicKey)
+        let peerStateBody = try XCTUnwrap(peerState.encode())
+        XCTAssertEqual(AuthenticatedPeerStatePayload.decode(peerStateBody), peerState)
+        let peerStateEnv = BitchatNoisePayload(type: .peerState, body: peerStateBody).encode()
+        XCTAssertEqual(peerStateEnv.first, 0x21)
+        XCTAssertEqual(BitchatNoisePayload.decode(peerStateEnv)?.type, .peerState)
+
         let bigToken = "cashuB" + String(repeating: "A", count: 2500)
         let tok = CashuPaymentTokenPayload(requestId: "r1", token: bigToken)
         XCTAssertEqual(CashuPaymentTokenPayload.decode(try XCTUnwrap(tok.encode())), tok)
@@ -420,6 +428,30 @@ final class BitchatProtocolAndCryptoTests: XCTestCase {
 
         wait(for: [exp], timeout: 2.0)
         withExtendedLifetime(listener) {}
+    }
+
+    func testBinaryProtocolMaxPaddedBytesRespects509AttLimit() throws {
+        let alice = BitchatIdentity.generateRandom()
+        let bob = BitchatIdentity.generateRandom()
+        // Unpadded size ~320 bytes: optimal block size is 512, which exceeds a 509-byte ATT limit.
+        let payload = Data((0..<290).map { UInt8(($0 &* 37) & 0xFF) })
+        let packet = BitchatPacket(
+            version: 1,
+            type: BitchatMessageType.noiseEncrypted.rawValue,
+            senderID: alice.peerIdBytes,
+            recipientID: bob.peerIdBytes,
+            timestamp: 1_750_000_000_000,
+            payload: payload,
+            ttl: 7
+        )
+
+        let capped509 = try XCTUnwrap(BitchatBinaryProtocol.encode(packet, padding: true, maxPaddedBytes: 509))
+        XCTAssertLessThanOrEqual(capped509.count, 509)
+        XCTAssertEqual(BitchatBinaryProtocol.decode(capped509)?.payload, payload)
+
+        let capped514 = try XCTUnwrap(BitchatBinaryProtocol.encode(packet, padding: true, maxPaddedBytes: 514))
+        XCTAssertEqual(capped514.count, 512)
+        XCTAssertEqual(BitchatBinaryProtocol.decode(capped514)?.payload, payload)
     }
 
     func testNoiseSessionManagerCapsActiveSessionsAndPrunesIdleSessions() throws {

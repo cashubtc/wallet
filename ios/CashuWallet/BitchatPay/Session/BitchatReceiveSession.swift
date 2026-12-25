@@ -341,6 +341,10 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     func onPeerAnnounced(_ peer: VerifiedPeerInfo) {
         // The sender's announcement can land after the handshake: name
         // the connected sender then, but only for the key it proved.
+        if let authSigning = router.authenticatedSigningKey(peer.peerId),
+           authSigning != peer.signingPublicKey {
+            return
+        }
         let trimmed = peer.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         updateState { current in
@@ -516,14 +520,36 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
             return
         }
 
-        // Reject obviously malformed/junk tokens BEFORE disarming or taking over the screen
-        if !settlementHandler.isPlausibleToken(tokenPayload.token) {
+        // Require an active SELECT/OFFER session on this exact Noise handshake before
+        // accepting a token or disarming the receiver.
+        let currentHash = router.handshakeHash(peerId)
+        let hasActiveSelection = lock.withLock { () -> Bool in
+            guard let currentHash,
+                  let selected = selectedSessions[peerId.lowercased()]
+            else { return false }
+            return selected.requestId == req.requestId && selected.handshakeHash == currentHash
+        }
+        if !hasActiveSelection {
             sendReceiptRedundantly(
                 peerId: peerId,
                 receipt: CashuPaymentReceiptPayload(
                     requestId: req.requestId,
                     status: .rejected,
-                    reason: .invalidToken
+                    reason: .requestInactive
+                )
+            )
+            return
+        }
+
+        // Validate token syntax, request terms, and mint policy BEFORE disarming or
+        // taking over the screen so invalid or unsupported tokens leave the receiver armed.
+        if let rejectionReason = settlementHandler.prevalidateToken(requestId: req.requestId, token: tokenPayload.token) {
+            sendReceiptRedundantly(
+                peerId: peerId,
+                receipt: CashuPaymentReceiptPayload(
+                    requestId: req.requestId,
+                    status: .rejected,
+                    reason: rejectionReason
                 )
             )
             return
@@ -612,11 +638,35 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
                     status: .rejected,
                     reason: reason
                 )
-                self.lock.withLock { self.settledReceipts[idempotencyKey] = receipt }
+                let rearmWithoutOverlay = reason == .termsNotMet ||
+                    reason == .invalidToken ||
+                    reason == .requestInactive
+                let shouldRearm = self.lock.withLock { () -> Bool in
+                    self.settledReceipts[idempotencyKey] = receipt
+                    if rearmWithoutOverlay && self.activeRequest?.requestId == req.requestId {
+                        self.armed = true
+                        return true
+                    }
+                    return false
+                }
                 self.sendReceiptRedundantly(peerId: peerId, receipt: receipt)
-                self.updateState { current in
-                    current.phase = .failure
-                    current.message = message
+                if shouldRearm {
+                    let links = self.transport.connectedLinkCount()
+                    self.updateState { current in
+                        current = BitchatReceiveState(
+                            phase: .broadcasting,
+                            message: "Visible nearby",
+                            localNickname: current.localNickname,
+                            shortFingerprint: self.identity.shortFingerprint,
+                            connectedPeers: links,
+                            unit: req.unit
+                        )
+                    }
+                } else {
+                    self.updateState { current in
+                        current.phase = .failure
+                        current.message = message
+                    }
                 }
             }
         }
@@ -893,7 +943,13 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     // MARK: - Helpers
 
     private func announcedNickname(peerId: String, noiseStaticPublicKey: Data) -> String? {
-        guard let info = router.peerInfo(peerId),
+        let info: VerifiedPeerInfo?
+        if let authSigning = router.authenticatedSigningKey(peerId) {
+            info = router.peerInfoForSigningKey(peerId: peerId, signingPublicKeyHex: BitchatHex.encode(authSigning))
+        } else {
+            info = router.peerInfo(peerId)
+        }
+        guard let info,
               info.noisePublicKey == noiseStaticPublicKey
         else { return nil }
         let trimmed = info.nickname.trimmingCharacters(in: .whitespacesAndNewlines)

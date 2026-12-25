@@ -105,4 +105,31 @@ class RememberedPeerStoreTest {
         assertEquals(0, store.forgetNamesakes("Coffee Cart", keepNoisePublicKeyHex = newKey.noisePublicKeyHex))
         assertEquals(0, store.forgetNamesakes("  ", keepNoisePublicKeyHex = newKey.noisePublicKeyHex))
     }
+
+    @Test
+    fun `evaluateTrust checks signingPublicKeyHex for remembered noise keys`() {
+        val store = RememberedPeerStore(InMemoryRememberedPeerPersistence())
+        val alice = BitchatIdentity.generateRandom()
+        val other = BitchatIdentity.generateRandom()
+        store.remember(
+            noisePublicKeyHex = alice.noisePublicKeyHex,
+            signingPublicKeyHex = alice.signingPublicKeyHex,
+            label = "Alice Cafe",
+            lastSeenNickname = "Alice",
+        )
+
+        val matched = store.evaluateTrust(
+            noisePublicKeyHex = alice.noisePublicKeyHex,
+            advertisedNickname = "Alice",
+            signingPublicKeyHex = alice.signingPublicKeyHex,
+        )
+        assertTrue(matched is PeerTrustState.Remembered)
+
+        val mismatched = store.evaluateTrust(
+            noisePublicKeyHex = alice.noisePublicKeyHex,
+            advertisedNickname = "Alice",
+            signingPublicKeyHex = other.signingPublicKeyHex,
+        )
+        assertEquals(PeerTrustState.PossibleImpersonation("Alice Cafe"), mismatched)
+    }
 }

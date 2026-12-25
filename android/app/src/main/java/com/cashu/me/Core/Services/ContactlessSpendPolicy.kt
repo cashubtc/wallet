@@ -93,9 +93,16 @@ class ContactlessSpendPolicy(
     }
 }
 
+enum class ContactlessReclaimOutcome {
+    Reclaimed,
+    AlreadyClaimed,
+    Unconfirmed,
+}
+
 class ContactlessSendCallbacks(
     val approve: suspend (Long) -> Unit,
     val deliver: suspend (String) -> Unit,
+    val onReclaimOutcome: (suspend (ContactlessReclaimOutcome) -> Unit)? = null,
 )
 
 internal suspend fun <T> completeContactlessSend(
@@ -104,6 +111,8 @@ internal suspend fun <T> completeContactlessSend(
     cancel: suspend () -> Unit,
     reclaim: suspend () -> Unit,
     deliver: suspend (T) -> Unit,
+    checkClaimed: suspend () -> Boolean = { false },
+    onReclaimOutcome: (suspend (ContactlessReclaimOutcome) -> Unit)? = null,
 ): T {
     var confirmationStarted = false
     try {
@@ -115,8 +124,27 @@ internal suspend fun <T> completeContactlessSend(
         deliver(token)
         return token
     } catch (error: Throwable) {
-        withContext(NonCancellable) {
-            runCatching { if (confirmationStarted) reclaim() else cancel() }
+        if (confirmationStarted) {
+            val outcome = withContext(NonCancellable) {
+                val reclaimed = runCatching { reclaim() }.isSuccess
+                if (reclaimed) {
+                    ContactlessReclaimOutcome.Reclaimed
+                } else {
+                    val alreadyClaimed = runCatching { checkClaimed() }.getOrDefault(false)
+                    if (alreadyClaimed) {
+                        ContactlessReclaimOutcome.AlreadyClaimed
+                    } else {
+                        ContactlessReclaimOutcome.Unconfirmed
+                    }
+                }
+            }
+            withContext(NonCancellable) {
+                runCatching { onReclaimOutcome?.invoke(outcome) }
+            }
+        } else {
+            withContext(NonCancellable) {
+                runCatching { cancel() }
+            }
         }
         throw error
     }
