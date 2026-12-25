@@ -83,7 +83,7 @@ internal val Throwable.walletFailureKind: WalletFailureKind?
  * CDK reports most failures as a sentence: its code is 50000 for everything it
  * has no number for, and several numbers stand for more than one failure (11005
  * is an empty balance as well as an unbalanced transaction). So the texts
- * decide, and a code counts only when it means exactly one failure.
+ * decide, and a code counts only where they say nothing.
  */
 internal object WalletFailureClassifier {
     /**
@@ -102,8 +102,10 @@ internal object WalletFailureClassifier {
         }
 
         addressKind(message)?.let { return it }
-        val code = (error as? FfiException.Cdk)?.code
-        if (reportsIssuedQuote(error, code)) return WalletFailureKind.QuoteAlreadyIssued
+
+        val issueText = "${error.message.orEmpty()} $error".lowercase()
+        val issueDenied = deniesIssue(issueText)
+        if (!issueDenied && claimsIssue(issueText)) return WalletFailureKind.QuoteAlreadyIssued
 
         val normalized = message.lowercase()
         // Mints word this differently: "Duplicate outputs" (Nutshell), "Blinded
@@ -113,7 +115,11 @@ internal object WalletFailureClassifier {
         }
         if ("no backup event found" in normalized) return WalletFailureKind.MintBackupNotFound
 
-        return kindOfMessage(message, code).takeIf { it != WalletFailureKind.QuoteAlreadyIssued }
+        // 20002 has meant "already issued", and only that, in CDK since 0.4 and
+        // in the Cashu protocol. No other code the wallet could act on is that clear.
+        val kind = kindOfMessage(message)
+            ?: WalletFailureKind.QuoteAlreadyIssued.takeIf { (error as? FfiException.Cdk)?.code == 20002u }
+        return kind.takeUnless { it == WalletFailureKind.QuoteAlreadyIssued && issueDenied }
     }
 
     /**
@@ -154,40 +160,25 @@ internal object WalletFailureClassifier {
      * A quote marked as minted is never claimed again, so a text that denies it or
      * says it is still under way does not count, whatever else it says.
      */
-    private fun reportsIssuedQuote(error: Throwable, code: UInt?): Boolean {
-        val text = "${error.message.orEmpty()} $error".lowercase()
-        if (
-            "already being minted" in text ||
+    private fun deniesIssue(text: String): Boolean =
+        "already being minted" in text ||
             "not issued" in text ||
             "not yet" in text ||
             "unissued" in text
-        ) {
-            return false
-        }
-        return kindOfCode(code) == WalletFailureKind.QuoteAlreadyIssued ||
-            "already issued" in text ||
+
+    private fun claimsIssue(text: String): Boolean =
+        "already issued" in text ||
             "already minted" in text ||
             "quote is issued" in text ||
             "state=issued" in text
-    }
-
-    /**
-     * The codes that stand for one failure only and have never been renumbered, in
-     * CDK or in the Cashu protocol. Check both before adding another.
-     */
-    private fun kindOfCode(code: UInt?): WalletFailureKind? = when (code) {
-        11001u -> WalletFailureKind.TokenSpent
-        20002u -> WalletFailureKind.QuoteAlreadyIssued
-        else -> null
-    }
 
     /**
      * The failure a reported text describes, for wording it. The first match wins,
      * so the order matters.
      */
-    fun kindOfMessage(rawMessage: String, code: UInt? = null): WalletFailureKind? {
+    fun kindOfMessage(rawMessage: String): WalletFailureKind? {
         val message = reportedText(rawMessage)
-        return addressKind(message) ?: mintKind(message) ?: kindOfCode(code)
+        return addressKind(message) ?: mintKind(message)
     }
 
     /** What the error reports, without the wrapper the binding prints around it. */

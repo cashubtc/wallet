@@ -178,22 +178,35 @@ final class WalletFailureKindTests: XCTestCase {
         [.lightningAddressNotFound, .lightningAddressServiceFailed, .invalidLightningAddress].contains(decision)
     }
 
-    /// Two codes stand for one failure each, so they hold when CDK or a mint
-    /// rewords the text. A text that denies the issue still wins: marking a paid
-    /// quote as minted gives up its ecash.
-    func testOnlyUnambiguousCodesCount() {
+    /// 20002 stands for one failure, so it holds when CDK or a mint rewords the
+    /// text. A text that says something else still wins: marking a paid quote as
+    /// minted gives up its ecash.
+    func testOnlyTheUnambiguousCodeCountsAndOnlyWithoutAKnownText() {
         func kind(_ code: UInt32, _ text: String) -> WalletFailureKind? {
             FfiError.Cdk(code: code, errorMessage: text).walletFailureKind
         }
         XCTAssertEqual(kind(20002, "Reworded"), .quoteAlreadyIssued)
         XCTAssertNil(kind(20002, "Quote is not issued"))
-        XCTAssertEqual(kind(11001, "Reworded"), .tokenSpent)
-        XCTAssertEqual(FfiError.Cdk(code: 11001, errorMessage: "Reworded").userFacingWalletMessage, "This token was already redeemed.")
-        // The text says more than the code.
-        XCTAssertEqual(kind(11001, "Insufficient funds"), .insufficientBalance)
-        for code: UInt32 in [0, 10002, 11003, 11005, 11008, 20001, 20005, 50000] {
+        XCTAssertNil(kind(20002, "Quote already issued, but not yet signed"))
+        XCTAssertEqual(kind(20002, "Insufficient funds"), .insufficientBalance)
+        XCTAssertEqual(kind(20002, "Blinded Message is already signed"), .outputsAlreadySigned)
+        for code: UInt32 in [0, 10002, 11001, 11003, 11005, 11008, 20001, 20005, 50000] {
             XCTAssertNil(kind(code, "Reworded"), "\(code)")
         }
+        // Messages never rest on a code.
+        XCTAssertEqual(FfiError.Cdk(code: 20002, errorMessage: "Reworded").userFacingWalletMessage, "Reworded")
+    }
+
+    /// An error has one kind, so a text that names two takes the first of these.
+    func testATextThatNamesTwoFailures() {
+        func kind(_ text: String) -> WalletFailureKind? {
+            FfiError.Cdk(code: 50000, errorMessage: text).walletFailureKind
+        }
+        XCTAssertEqual(kind("Failed to parse Lightning address: quote already issued"), .invalidLightningAddress)
+        XCTAssertEqual(kind("state=ISSUED, already signed, insufficient"), .quoteAlreadyIssued)
+        XCTAssertEqual(kind("Insufficient funds: outputs already signed"), .outputsAlreadySigned)
+        XCTAssertEqual(kind("Payment failed: insufficient balance"), .paymentFailed)
+        XCTAssertEqual(kind("Http transport error Some(404): Not Found"), .mintUnreachable)
     }
 
     func testTypedErrorsKeepTheirMeaning() {

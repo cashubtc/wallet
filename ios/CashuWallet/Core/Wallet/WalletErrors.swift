@@ -225,10 +225,9 @@ enum WalletErrorMessage {
         // maintain our own numeric code -> message table: it drifts from the CDK /
         // Cashu spec and produced wrong copy (see issue #40). Surface CDK's own
         // message, lightly normalised for friendlier phrasing where we recognise it.
-        // `WalletFailureClassifier` knows the few codes that are safe to read.
         switch ffiError {
-        case .Cdk(let code, let errorMessage):
-            return classified(forRawMessage: errorMessage, code: code)
+        case .Cdk(_, let errorMessage):
+            return classified(forRawMessage: errorMessage)
                 ?? cleanedCDKMessage(errorMessage)
         case .Internal(let errorMessage):
             return classified(forRawMessage: errorMessage)
@@ -249,8 +248,8 @@ enum WalletErrorMessage {
         return .error("The mint rejected the request. Try again or choose another mint.")
     }
 
-    private static func classified(forRawMessage rawMessage: String, code: UInt32? = nil) -> WalletMessage? {
-        guard let kind = WalletFailureClassifier.kind(ofMessage: rawMessage, code: code) else { return nil }
+    private static func classified(forRawMessage rawMessage: String) -> WalletMessage? {
+        guard let kind = WalletFailureClassifier.kind(ofMessage: rawMessage) else { return nil }
         return message(for: kind, rawMessage: rawMessage)
     }
 

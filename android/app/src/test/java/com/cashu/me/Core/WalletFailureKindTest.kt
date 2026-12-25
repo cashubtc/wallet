@@ -180,22 +180,34 @@ class WalletFailureKindTest {
     }
 
     /**
-     * Two codes stand for one failure each, so they hold when CDK or a mint
-     * rewords the text. A text that denies the issue still wins: marking a paid
-     * quote as minted gives up its ecash.
+     * 20002 stands for one failure, so it holds when CDK or a mint rewords the
+     * text. A text that says something else still wins: marking a paid quote as
+     * minted gives up its ecash.
      */
     @Test
-    fun `only unambiguous codes count`() {
+    fun `only the unambiguous code counts and only without a known text`() {
         fun kind(code: UInt, text: String) = FfiException.Cdk(code, text).walletFailureKind
         assertEquals(WalletFailureKind.QuoteAlreadyIssued, kind(20002u, "Reworded"))
         assertNull(kind(20002u, "Quote is not issued"))
-        assertEquals(WalletFailureKind.TokenSpent, kind(11001u, "Reworded"))
-        assertEquals(terminal("This token was already redeemed."), FfiException.Cdk(11001u, "Reworded").walletMessage)
-        // The text says more than the code.
-        assertEquals(WalletFailureKind.InsufficientBalance, kind(11001u, "Insufficient funds"))
-        for (code in listOf(0u, 10002u, 11003u, 11005u, 11008u, 20001u, 20005u, 50000u)) {
+        assertNull(kind(20002u, "Quote already issued, but not yet signed"))
+        assertEquals(WalletFailureKind.InsufficientBalance, kind(20002u, "Insufficient funds"))
+        assertEquals(WalletFailureKind.OutputsAlreadySigned, kind(20002u, "Blinded Message is already signed"))
+        for (code in listOf(0u, 10002u, 11001u, 11003u, 11005u, 11008u, 20001u, 20005u, 50000u)) {
             assertNull("$code", kind(code, "Reworded"))
         }
+        // Messages never rest on a code.
+        assertEquals(WalletMessage("Reworded"), FfiException.Cdk(20002u, "Reworded").walletMessage)
+    }
+
+    /** An error has one kind, so a text that names two takes the first of these. */
+    @Test
+    fun `a text that names two failures`() {
+        fun kind(text: String) = FfiException.Cdk(50000u, text).walletFailureKind
+        assertEquals(WalletFailureKind.InvalidLightningAddress, kind("Failed to parse Lightning address: quote already issued"))
+        assertEquals(WalletFailureKind.QuoteAlreadyIssued, kind("state=ISSUED, already signed, insufficient"))
+        assertEquals(WalletFailureKind.OutputsAlreadySigned, kind("Insufficient funds: outputs already signed"))
+        assertEquals(WalletFailureKind.PaymentFailed, kind("Payment failed: insufficient balance"))
+        assertEquals(WalletFailureKind.MintUnreachable, kind("Http transport error Some(404): Not Found"))
     }
 
     @Test

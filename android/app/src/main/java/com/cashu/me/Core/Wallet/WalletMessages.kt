@@ -101,7 +101,7 @@ object WalletErrorMessages {
         }
         val raw = WalletFailureClassifier.reportedMessage(error)
 
-        classifyRawMessage(raw, (error as? org.cashudevkit.FfiException.Cdk)?.code)?.let { return it }
+        classifyRawMessage(raw)?.let { return it }
 
         // No mapping matched: surface the CDK/mint's own message if it reads like
         // a sentence, otherwise fall back to clean generic copy instead of leaking
@@ -146,8 +146,8 @@ object WalletErrorMessages {
             error("The transfer didn't go through. Your funds were not moved.")
     }
 
-    private fun classifyRawMessage(rawMessage: String, code: UInt? = null): WalletMessage? =
-        WalletFailureClassifier.kindOfMessage(rawMessage, code)?.let { messageFor(it, rawMessage) }
+    private fun classifyRawMessage(rawMessage: String): WalletMessage? =
+        WalletFailureClassifier.kindOfMessage(rawMessage)?.let { messageFor(it, rawMessage) }
 
     /** The copy for a failure. Null when the reported text is shown instead. */
     private fun messageFor(kind: WalletFailureKind, rawMessage: String): WalletMessage? = when (kind) {

@@ -74,7 +74,7 @@ extension Error {
 /// CDK reports most failures as a sentence: its code is 50000 for everything it
 /// has no number for, and several numbers stand for more than one failure
 /// (11005 is an empty balance as well as an unbalanced transaction). So the
-/// texts decide, and a code counts only when it means exactly one failure.
+/// texts decide, and a code counts only where they say nothing.
 enum WalletFailureClassifier {
     /// The failure to act on. Stricter than the message lookup where acting on a
     /// wrong answer costs money.
@@ -102,7 +102,10 @@ enum WalletFailureClassifier {
         }
 
         if let kind = addressKind(ofMessage: message) { return kind }
-        if reportsIssuedQuote(error, code: code) { return .quoteAlreadyIssued }
+
+        let issueText = "\(error.localizedDescription) \(String(describing: error))".lowercased()
+        let issueDenied = deniesIssue(issueText)
+        if !issueDenied, claimsIssue(issueText) { return .quoteAlreadyIssued }
 
         let description = String(describing: error).lowercased()
         // Mints word this differently: "Duplicate outputs" (Nutshell), "Blinded
@@ -112,8 +115,10 @@ enum WalletFailureClassifier {
         }
         if description.contains("no backup event found") { return .mintBackupNotFound }
 
-        let kind = kind(ofMessage: message, code: code)
-        return kind == .quoteAlreadyIssued ? nil : kind
+        // 20002 has meant "already issued", and only that, in CDK since 0.4 and
+        // in the Cashu protocol. No other code the wallet could act on is that clear.
+        let kind = kind(ofMessage: message) ?? (code == 20002 ? .quoteAlreadyIssued : nil)
+        return kind == .quoteAlreadyIssued && issueDenied ? nil : kind
     }
 
     /// Whether the wallet database that would not open is damaged. Moving the
@@ -139,38 +144,25 @@ enum WalletFailureClassifier {
 
     /// A quote marked as minted is never claimed again, so a text that denies it
     /// or says it is still under way does not count, whatever else it says.
-    private static func reportsIssuedQuote(_ error: Error, code: UInt32?) -> Bool {
-        let text = "\(error.localizedDescription) \(String(describing: error))".lowercased()
-
-        if text.contains("already being minted")
+    private static func deniesIssue(_ text: String) -> Bool {
+        text.contains("already being minted")
             || text.contains("not issued")
             || text.contains("not yet")
-            || text.contains("unissued") {
-            return false
-        }
+            || text.contains("unissued")
+    }
 
-        return code.flatMap(kind(ofCode:)) == .quoteAlreadyIssued
-            || text.contains("already issued")
+    private static func claimsIssue(_ text: String) -> Bool {
+        text.contains("already issued")
             || text.contains("already minted")
             || text.contains("quote is issued")
             || text.contains("state=issued")
     }
 
-    /// The codes that stand for one failure only and have never been renumbered,
-    /// in CDK or in the Cashu protocol. Check both before adding another.
-    private static func kind(ofCode code: UInt32) -> WalletFailureKind? {
-        switch code {
-        case 11001: return .tokenSpent
-        case 20002: return .quoteAlreadyIssued
-        default: return nil
-        }
-    }
-
     /// The failure a reported text describes, for wording it. The first match
     /// wins, so the order matters.
-    static func kind(ofMessage rawMessage: String, code: UInt32? = nil) -> WalletFailureKind? {
+    static func kind(ofMessage rawMessage: String) -> WalletFailureKind? {
         let message = reportedText(in: rawMessage)
-        return addressKind(ofMessage: message) ?? mintKind(ofMessage: message) ?? code.flatMap(kind(ofCode:))
+        return addressKind(ofMessage: message) ?? mintKind(ofMessage: message)
     }
 
     /// CDK flattens address resolver errors into text. Only a 404 or 410 from the
