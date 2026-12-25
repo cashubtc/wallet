@@ -1108,12 +1108,15 @@ enum SendPaymentCopy {
 /// large amount sheet appears, matching the native Send Ecash handoff.
 enum SendAmountDestination: Equatable {
     case melt(request: String, mode: MeltMode, decoded: PaymentRequestDecodeResult)
-    case cashuRequest(CashuPaymentRequestSummary)
+    /// `fromScan` changes only the chrome (Android `LockedRail.Creq` parity):
+    /// a request scanned from home names itself in the title and has no "To"
+    /// row, since nobody typed a recipient to show or edit.
+    case cashuRequest(CashuPaymentRequestSummary, fromScan: Bool = false)
 
     var rawInput: String {
         switch self {
         case .melt(let request, _, _): request
-        case .cashuRequest(let summary): summary.encoded
+        case .cashuRequest(let summary, _): summary.encoded
         }
     }
 
@@ -1128,7 +1131,7 @@ enum SendAmountDestination: Equatable {
             case .bolt11(let amount, _), .bolt12(let amount, _): return amount != nil
             default: return false
             }
-        case .cashuRequest(let summary):
+        case .cashuRequest(let summary, _):
             return summary.amount != nil
         }
     }
@@ -1209,12 +1212,12 @@ struct UnifiedSendView: View {
     /// An asynchronously accepted melt is still processing after the sheet returns.
     private var meltSettlementPending: Bool { meltResult?.settlement == .pending }
 
-    // Cashu-request live fee (ported from CashuPaymentRequestPayView)
+    // Cashu-request live fee
     @State private var feeState: FeeState = .idle
     @State private var feePpkByMint: [String: UInt64] = [:]
     @State private var feeTask: Task<Void, Never>?
 
-    // Cashu-request "add mint & pay" recovery (mirrors CashuPaymentRequestPayView)
+    // Cashu-request "add mint & pay" recovery
     @State private var selectedAddMintURL: String?
     @State private var addMintChooserPresented = false
     @State private var topUpContext: TopUpContext?
@@ -1320,7 +1323,7 @@ struct UnifiedSendView: View {
 
     /// Secondary line under an insufficient-balance notice: what's actually here.
     private var meltInsufficientDetail: String? {
-        guard let mint = activeMeltMint else { return nil }
+        guard let mint = currentAmountMint else { return nil }
         return "You have \(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)) in \(mint.name)."
     }
 
@@ -1463,7 +1466,7 @@ struct UnifiedSendView: View {
                 // content below it changes. (It used to be re-rendered inside
                 // confirm's header, which read as the row escaping upward and
                 // reappearing lower down.)
-                if let locked, step == .amount || step == .confirm, statusPhase == nil, !isLoadingMeltQuote {
+                if let locked, !isScannedCreq, step == .amount || step == .confirm, statusPhase == nil, !isLoadingMeltQuote {
                     toRow(locked)
                         .padding(.horizontal)
                         .padding(.top, 8)
@@ -1540,7 +1543,7 @@ struct UnifiedSendView: View {
             .animation(CashuMotion.reflow, value: step)
             .animation(CashuMotion.reflow, value: locked != nil)
             .animation(CashuMotion.reflow, value: amountlessMeltBlock)
-            .navigationTitle(connectMintRoute?.navigationTitle ?? "Send")
+            .navigationTitle(connectMintRoute?.navigationTitle ?? (isScannedCreq ? "Pay Cashu Request" : "Send"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if connectMintRoute != nil {
@@ -1551,11 +1554,12 @@ struct UnifiedSendView: View {
                             }
                         }
                     }
-                } else if routedPresentation, statusPhase == nil {
+                } else if routedPresentation, statusPhase == nil || sendRecovery != nil {
                     // Receive-modal chrome: X abandons to the wallet; confirm
                     // reached from the amount step gets a back arrow instead.
                     // The status faces drop the leading control — Done owns
                     // dismissal there, and a swipe stays disabled mid-melt.
+                    // Pending ecash keeps the X: it has no Done of its own.
                     ToolbarItem(placement: .topBarLeading) {
                         if step == .confirm && !startedAtConfirm {
                             ConnectMintBackButton { backToAmount() }
@@ -1594,7 +1598,9 @@ struct UnifiedSendView: View {
                 cachedMaxMeltQuote = nil
                 maxFeedback = nil
                 if step == .amount { errorMessage = nil }
+                repriceCreq()
             }
+            .onChange(of: paymentAmountForCreq) { _, _ in repriceCreq() }
             .onChange(of: step) { _, _ in
                 cancelMax()
                 maxFeedback = nil
@@ -1661,8 +1667,9 @@ struct UnifiedSendView: View {
         // The routed payment sheet wears the Receive convention: the X is the
         // dismiss affordance, so no grabber competes with it.
         .presentationDragIndicator(routedPresentation ? .hidden : .visible)
-        // A stray swipe must not tear down the flow while the melt is executing.
-        .interactiveDismissDisabled(step == .sending)
+        // A stray swipe must not tear down the flow while the melt is executing,
+        // or while pending ecash is being checked or reclaimed.
+        .interactiveDismissDisabled(step == .sending || (sendRecovery != nil && isWorking))
         .walletSheetSurface(fillsScreen: !prefersCompactSheet)
     }
 
@@ -1848,7 +1855,7 @@ struct UnifiedSendView: View {
         switch locked {
         case .melt(let request, _, let decoded):
             return PaymentRequestDecoder.displayRequest(request, result: decoded)
-        case .cashuRequest(let summary):
+        case .cashuRequest(let summary, _):
             // Mirror the Lightning row: show the opaque request string, truncated. The
             // memo still surfaces in the confirm's dedicated Memo detail row.
             return PaymentRequestDecoder.middleTruncated(summary.encoded)
@@ -2009,8 +2016,14 @@ struct UnifiedSendView: View {
 
                     Spacer(minLength: 0)
 
+                    if let creq = currentCreq, creq.isSatUnit {
+                        creqAmountEntryRows(creq)
+                            .padding(.horizontal, NumberPadMetrics.gutter)
+                            .padding(.bottom, 8)
+                    }
+
                     // Keep the source selector in the same pre-keypad slot as Receive.
-                    if let mint = currentAmountMint {
+                    if let mint = currentAmountMint, !creqUnitUnsupported {
                         amountMintRow(mint)
                             // Aligned to the number pad below, not the CTA.
                             .padding(.horizontal, NumberPadMetrics.gutter)
@@ -2035,7 +2048,7 @@ struct UnifiedSendView: View {
                     // Quiet tonal fill, matching Android's gray keypad CTA —
                     // the white ink stays reserved for the pay-confirm commit.
                     .flatSheetSecondaryButton()
-                    .disabled(amountSats == 0 || amountExceedsMintBalance || isFindingMax)
+                    .disabled(amountSats == 0 || amountExceedsMintBalance || isFindingMax || creqUnitUnsupported)
                     // Confirm's Pay and Change Amount take this spot, so
                     // each arriving button waits out the swap.
                     .settlesBeforeTaps()
@@ -2140,7 +2153,7 @@ struct UnifiedSendView: View {
     }
 
     private func continueFromAmount() {
-        guard amountSats > 0, !amountExceedsMintBalance, !isFindingMax else { return }
+        guard amountSats > 0, !amountExceedsMintBalance, !isFindingMax, !creqUnitUnsupported else { return }
         maxTask?.cancel()
         isFindingMax = false
         HapticFeedback.selection()
@@ -2154,32 +2167,28 @@ struct UnifiedSendView: View {
                 fetchMeltQuote(allowCachedMaxQuote: true)
             }
         case .cashuRequest:
-            withAnimation(CashuMotion.reflow) {
-                step = .confirm
-                recomputeFee()
-            }
+            // The fee is already live: the keypad priced it as it was typed.
+            withAnimation(CashuMotion.reflow) { step = .confirm }
         case nil:
             break
         }
     }
 
-    /// Confirm's back arrow. The quote/fee preflight belongs to the confirm
-    /// face, so it is dropped on the way out — Continue re-runs it against
-    /// whatever amount the user settles on.
+    /// Confirm's back arrow. The melt quote belongs to the confirm face, so it
+    /// is dropped on the way out — Continue re-runs it against whatever amount
+    /// the user settles on. A Cashu Request's fee stays: the keypad shows it.
     private func backToAmount() {
         HapticFeedback.selection()
-        feeTask?.cancel()
         // Everything this tap changes rides in the one animation: a change made
         // outside it in the same update turns the cross-fade into a cut. The
-        // error goes now, since the amount screen says it too; the quote and
-        // fee are cleared once the confirm face has faded out as it was.
+        // error goes now, since the amount screen says it too; the quote is
+        // cleared once the confirm face has faded out as it was.
         withAnimation(CashuMotion.reflow) {
             cancelMeltQuote()
             errorMessage = nil
             step = .amount
         } completion: {
             guard step == .amount else { return }
-            feeState = .idle
             meltQuote = nil
         }
     }
@@ -2194,6 +2203,9 @@ struct UnifiedSendView: View {
     }
 
     private var amountStepNote: AmountNote? {
+        if creqUnitUnsupported {
+            return AmountNote(text: SendPaymentCopy.unsupportedCashuRequestUnit, severity: .caution)
+        }
         if amountExceedsMintBalance {
             // The mint row states the available balance, so repeating it
             // here would add visual noise.
@@ -2254,7 +2266,7 @@ struct UnifiedSendView: View {
         switch locked {
         case .melt:
             meltConfirmBody
-        case .cashuRequest(let summary):
+        case .cashuRequest(let summary, _):
             creqConfirmBody(summary)
         case nil:
             EmptyView()
@@ -2525,8 +2537,8 @@ struct UnifiedSendView: View {
                     value: AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)
                 ))
             }
-        case .cashuRequest(let creq):
-            // Fixed slot order (matches CashuPaymentRequestPayView) so a late-resolving
+        case .cashuRequest(let creq, _):
+            // Fixed slot order so a late-resolving
             // value (the mint in the acquire path) fills its reserved slot in place
             // instead of inserting mid-list and shoving the rows below down. A
             // payment that cost nothing has no Fees row.
@@ -2825,7 +2837,6 @@ struct UnifiedSendView: View {
                 onSelect: { mint in
                     selectedMint = mint
                     errorMessage = nil
-                    recomputeFee()
                 }
             )
             .environmentObject(walletManager)
@@ -2834,11 +2845,23 @@ struct UnifiedSendView: View {
         }
     }
 
-    // MARK: Cashu-request confirm (ported from CashuPaymentRequestPayView)
+    // MARK: Cashu-request confirm
 
     private var currentCreq: CashuPaymentRequestSummary? {
-        if case .cashuRequest(let summary) = locked { return summary }
+        if case .cashuRequest(let summary, _) = locked { return summary }
         return nil
+    }
+
+    /// A request scanned from home (`SendAmountDestination.cashuRequest`).
+    private var isScannedCreq: Bool {
+        if case .cashuRequest(_, fromScan: true) = locked { return true }
+        return false
+    }
+
+    /// A Cashu Request in a unit this wallet can't pay: nothing about it is in
+    /// sats, so it shows no sat amount, mint or fee, only why it can't be paid.
+    private var creqUnitUnsupported: Bool {
+        currentCreq.map { !$0.isSatUnit } ?? false
     }
 
     private func creqConfirmBody(_ creq: CashuPaymentRequestSummary) -> some View {
@@ -2846,11 +2869,15 @@ struct UnifiedSendView: View {
         // processing / success screens.
         PayFlowScaffold {
             VStack(spacing: 8) {
-                CurrencyAmountDisplay(
-                    sats: paymentAmountForCreq ?? 0,
-                    primary: $settings.amountDisplayPrimary
-                )
-                confirmMintSelector(mint: creqTopMint(creq))
+                if creq.isSatUnit {
+                    CurrencyAmountDisplay(
+                        sats: paymentAmountForCreq ?? 0,
+                        primary: $settings.amountDisplayPrimary
+                    )
+                    confirmMintSelector(mint: creqTopMint(creq))
+                } else {
+                    creqForeignAmount(creq)
+                }
             }
         } details: {
             VStack(spacing: 0) {
@@ -2899,6 +2926,22 @@ struct UnifiedSendView: View {
         }
     }
 
+    /// The amount in the request's own unit, never read out as sats.
+    private func creqForeignAmount(_ creq: CashuPaymentRequestSummary) -> some View {
+        VStack(spacing: 6) {
+            if let amount = creq.amount {
+                Text(AmountFormatter.grouped(amount))
+                    .cashuAmount(.amountHero, value: Double(amount))
+            }
+            if let unit = creq.unit {
+                Text(unit)
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func payCreq() {
         // One payment at a time: a fast second tap before redraw must not start
         // a second Cashu Request payment over the first.
@@ -2919,6 +2962,7 @@ struct UnifiedSendView: View {
         HapticFeedback.impact(.medium)
         errorMessage = nil
         withAnimation(CashuMotion.reflow) {
+            selectedMint = mint   // the receipt names the mint that paid
             fundingFee = nil
             step = .sending
         }
@@ -2969,6 +3013,9 @@ struct UnifiedSendView: View {
         HapticFeedback.impact(.medium)
         errorMessage = nil
         withAnimation(CashuMotion.reflow) {
+            // Balances move while the mint is funded and paid from, so the
+            // recommendation would drift. Nil when the mint is still to be added.
+            selectedMint = selectedPaymentMint
             fundingFee = .awaiting
             step = .sending
         }
@@ -3123,6 +3170,17 @@ struct UnifiedSendView: View {
     }
 
     // creq fee
+
+    /// The mint or amount changed, so the fee did too. A payment under way or
+    /// done keeps the fee it was confirmed with, and the compact input only
+    /// hands the request on.
+    private func repriceCreq() {
+        guard currentCreq != nil else { return }
+        switch step {
+        case .amount, .confirm, .failed: recomputeFee()
+        case .input, .sending, .sent: break
+        }
+    }
 
     private func recomputeFee() {
         feeTask?.cancel()
@@ -3334,11 +3392,38 @@ struct UnifiedSendView: View {
     }
 
     private var creqFeesRow: some View {
-        PaymentDetailPair(label: "Fees") {
+        creqFeeRow(label: "Fees")
+    }
+
+    private func creqFeeRow(label: String) -> some View {
+        PaymentDetailPair(label: label) {
             creqFeeValueText
         }
         .paymentDetailRow()
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(creqFeeAccessibilityValue)
+    }
+
+    /// Bare rows over the keypad: the fee as it is typed, and the mint the
+    /// request asks for while the wallet holds none it accepts (a held one has
+    /// the selector below). The fee holds its row while the estimate loads, so
+    /// neither the selector nor the keypad jumps.
+    @ViewBuilder
+    private func creqAmountEntryRows(_ creq: CashuPaymentRequestSummary) -> some View {
+        VStack(spacing: 0) {
+            if selectedPaymentMint == nil {
+                let hosts = creq.mints.map(extractMintHost)
+                if hosts.isEmpty {
+                    creqActionableMintRow(host: "Any mint", subtitle: "Add a mint to pay")
+                } else if hosts.count == 1 {
+                    creqActionableMintRow(host: hosts[0], subtitle: "Not in your wallet")
+                } else {
+                    creqActionableMintRow(host: "Multiple mints", subtitle: "You hold none of these")
+                }
+            }
+            creqFeeRow(label: "Estimated fee")
+        }
     }
 
     @ViewBuilder
@@ -3359,9 +3444,21 @@ struct UnifiedSendView: View {
             case .loading:
                 ProgressView().controlSize(.mini)
             case .free:
-                // No row (`creqShowsFeesRow`).
-                EmptyView()
+                // Only over the keypad; confirm has no row (`creqShowsFeesRow`).
+                Text("No fee").fontWeight(.regular)
             }
+        }
+    }
+
+    private var creqFeeAccessibilityValue: String {
+        if needsAcquire { return "Network fee" }
+        switch feeState {
+        case .idle: return "Not yet calculated"
+        case .loading: return "Calculating"
+        case .free: return "No fee"
+        case .amount(let fee):
+            return AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol)
+        case .unavailable: return "Unavailable"
         }
     }
 
