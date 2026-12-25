@@ -46,7 +46,7 @@ class WalletManager(
     pollQuotesInForeground: Boolean = true,
     private val externalServicesEnabled: Boolean = true,
     allowCleartextLocalTestMints: Boolean = false,
-) : NPCQuoteClaimHandler, MintTransferFlowWallet, SendEcashFlowWallet {
+) : NPCQuoteClaimHandler, MintTransferFlowWallet, SendEcashFlowWallet, SendFlowWallet {
     @Serializable
     internal data class WalletReplacementSnapshot(
         val mnemonic: String?,
@@ -243,7 +243,7 @@ class WalletManager(
 
     override suspend fun unitBalance(mintUrl: String, unit: String): Long? = mintRegistry.unitBalance(mintUrl, unit)
 
-    suspend fun fetchLiveMintInfo(mintUrl: String): MintInfo? = mintRegistry.fetchLiveMintInfo(mintUrl)
+    override suspend fun fetchLiveMintInfo(mintUrl: String): MintInfo? = mintRegistry.fetchLiveMintInfo(mintUrl)
 
     fun isMintKnown(url: String): Boolean = mintRegistry.isMintKnown(url)
 
@@ -273,7 +273,7 @@ class WalletManager(
         force: Boolean = false,
     ): MintQuoteSyncResult = mintQuotes.refreshPendingMintQuote(quoteId, confirmationOwner, force)
 
-    internal fun watchMintQuote(
+    override fun watchMintQuote(
         quoteId: String,
         confirmationOwner: ReceiveConfirmationOwner?,
     ): Flow<WatchedMintQuote> = mintQuotes.watchMintQuote(quoteId, confirmationOwner)
@@ -291,12 +291,12 @@ class WalletManager(
 
     // MARK: - Melts
 
-    suspend fun createMeltQuote(request: String, amountSats: Long? = null, preferredMintURL: String? = null): MeltQuoteInfo =
+    override suspend fun createMeltQuote(request: String, amountSats: Long?, preferredMintURL: String?): MeltQuoteInfo =
         melts.createMeltQuote(request, amountSats, preferredMintURL)
 
-    suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltPaymentResult = melts.meltTokens(quoteId, mintUrl)
+    override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltPaymentResult = melts.meltTokens(quoteId, mintUrl)
 
-    suspend fun syncPendingMeltQuotes() = melts.syncPendingMeltQuotes()
+    override suspend fun syncPendingMeltQuotes() = melts.syncPendingMeltQuotes()
 
     // MARK: - Foreground quote polling
 
@@ -365,19 +365,19 @@ class WalletManager(
 
     // MARK: - Cashu Request payments
 
-    suspend fun estimateCashuPaymentRequestFee(amountSats: Long, mintUrl: String): Long =
+    override suspend fun estimateCashuPaymentRequestFee(amountSats: Long, mintUrl: String): Long =
         cashuRequestPayments.estimateCashuPaymentRequestFee(amountSats, mintUrl)
 
-    suspend fun payCashuPaymentRequest(encoded: String, customAmountSats: Long?, preferredMintURL: String?) =
+    override suspend fun payCashuPaymentRequest(encoded: String, customAmountSats: Long?, preferredMintURL: String?) =
         cashuRequestPayments.payCashuPaymentRequest(encoded, customAmountSats, preferredMintURL)
 
-    internal suspend fun acquireAndPayCashuPaymentRequest(
+    override suspend fun acquireAndPayCashuPaymentRequest(
         encoded: String,
         amountSats: Long,
         targetMintUrl: String,
     ): CashuRequestAcquireResult = cashuRequestPayments.acquireAndPayCashuPaymentRequest(encoded, amountSats, targetMintUrl)
 
-    internal suspend fun finishCashuRequestTopUpAndPay(
+    override suspend fun finishCashuRequestTopUpAndPay(
         encoded: String,
         amountSats: Long,
         targetMintUrl: String,
@@ -403,7 +403,7 @@ class WalletManager(
 
     suspend fun refreshBalance() = ledger.refreshBalance()
 
-    suspend fun loadTransactions(includeRemoteObservations: Boolean = true) =
+    override suspend fun loadTransactions(includeRemoteObservations: Boolean) =
         ledger.loadTransactions(includeRemoteObservations)
 
     suspend fun refreshOnchainDepositObservations() = ledger.refreshOnchainDepositObservations()

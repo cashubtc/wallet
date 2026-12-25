@@ -7,6 +7,7 @@ import com.cashu.me.Models.MeltSettlement
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.ui.send.SendFlow.Step
 
 /** How often a waiting Send status asks the mint again, the foreground poll's pace. */
 internal const val SEND_SETTLEMENT_RECHECK_MS = 10_000L
@@ -15,11 +16,11 @@ internal const val SEND_SETTLEMENT_RECHECK_MS = 10_000L
  * The melt quote a status still waits on: a payment the mint accepted and is
  * settling, or one whose outcome the mint hasn't confirmed. Null once final.
  */
-internal val SendStatus.awaitedMeltQuoteId: String?
+internal val Step.Status.awaitedMeltQuoteId: String?
     get() = when (this) {
-        is SendStatus.Sent -> meltQuoteId.takeIf { result?.settlement == MeltSettlement.Pending }
-        is SendStatus.Failed -> meltQuoteId.takeIf { message.awaitsMintConfirmation }
-        is SendStatus.Sending -> null
+        is Step.Sent -> meltQuoteId.takeIf { result?.settlement == MeltSettlement.Pending }
+        is Step.Failed -> failure.awaitedQuoteId.takeIf { failure.message.awaitsMintConfirmation }
+        is Step.Sending -> null
     }
 
 /**
@@ -28,7 +29,7 @@ internal val SendStatus.awaitedMeltQuoteId: String?
  * on the success face; one it failed lands on the same face an immediate
  * failure gets, since the mint has returned the funds by then.
  */
-internal fun SendStatus.resolvedBy(transactions: List<WalletTransaction>): SendStatus? {
+internal fun Step.Status.resolvedBy(transactions: List<WalletTransaction>): Step.Status? {
     val quoteId = awaitedMeltQuoteId ?: return null
     val transaction = transactions.firstOrNull {
         it.type == TransactionType.Outgoing && it.quoteId == quoteId && it.transfer == null
@@ -36,7 +37,7 @@ internal fun SendStatus.resolvedBy(transactions: List<WalletTransaction>): SendS
     return when (transaction.status) {
         TransactionStatus.Pending -> null
         TransactionStatus.Completed -> {
-            val pending = (this as? SendStatus.Sent)?.result
+            val pending = (this as? Step.Sent)?.result
             val result = MeltPaymentResult(
                 preimage = transaction.preimage ?: pending?.preimage,
                 amount = transaction.amount,
@@ -46,11 +47,11 @@ internal fun SendStatus.resolvedBy(transactions: List<WalletTransaction>): SendS
                 request = transaction.invoice ?: pending?.request,
                 settlement = MeltSettlement.Settled,
             )
-            SendStatus.Sent(details.withMeltResult(result), result, meltQuoteId = quoteId)
+            Step.Sent(details.withMeltResult(result), result, meltQuoteId = quoteId)
         }
-        TransactionStatus.Failed, TransactionStatus.Expired -> SendStatus.Failed(
+        TransactionStatus.Failed, TransactionStatus.Expired -> Step.Failed(
             details = details.resolvingFailed(),
-            message = MeltPaymentRecoveryException(quoteId, null, unresolved = false).walletMessage,
+            failure = SendFailure(MeltPaymentRecoveryException(quoteId, null, unresolved = false).walletMessage),
         )
     }
 }
