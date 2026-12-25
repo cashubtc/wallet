@@ -5,8 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.WalletState
 import com.cashu.me.Core.recentPaymentTransactions
 import com.cashu.me.Models.TransactionType
@@ -425,12 +423,7 @@ internal fun homeReceiptAnnouncement(
     if (hideBalances) return "Payment received"
     val totals = LinkedHashMap<String, Long>()
     receipts.forEach { totals[it.unitKey] = (totals[it.unitKey] ?: 0L) + it.amount }
-    val amounts = totals.map { (unit, amount) ->
-        if (unit == "sat") {
-            formatter.satsParts(amount, useBitcoinSymbol = false).spoken
-        } else {
-            CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
-        }
-    }
+    // The word "sat" even with the symbol on: ₿ is not read aloud.
+    val amounts = totals.map { (unit, amount) -> formatter.mintUnitText(amount, unit, useBitcoinSymbol = false) }
     return "Received " + amounts.joinToString(" and ")
 }

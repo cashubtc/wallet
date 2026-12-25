@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.displayMintUnitAmount
@@ -31,26 +32,14 @@ import com.cashu.me.ui.theme.withMonoDigits
 fun requestRowDisplay(
     request: CashuRequest,
     formatter: AmountFormatter,
-    preferredPrimary: String,
-    showFiat: Boolean,
-    btcPrice: Double?,
-    currencyCode: String,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
 ): AmountDisplayText? {
     val amount = when {
         request.totalReceived > 0L -> request.totalReceived
         request.amount != null && request.amount > 0L -> request.amount
         else -> return null
     }
-    return formatter.displayMintUnitAmount(
-        amount = amount,
-        unit = request.unit,
-        preferredPrimary = preferredPrimary,
-        showFiat = showFiat,
-        btcPrice = btcPrice,
-        currencyCode = currencyCode,
-        useBitcoinSymbol = useBitcoinSymbol,
-    )
+    return formatter.displayMintUnitAmount(amount, request.unit, display)
 }
 
 /**

@@ -121,6 +121,7 @@
 		WS00000000000004 /* WalletScopedStoresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000014 /* WalletScopedStoresTests.swift */; };
 		WS00000000000005 /* WalletScopedRegistryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS00000000000015 /* WalletScopedRegistryTests.swift */; };
 		AG00000000000002 /* AmountGlyphTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AG00000000000012 /* AmountGlyphTests.swift */; };
+		AE00000000000002 /* AmountEntryPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE00000000000012 /* AmountEntryPolicyTests.swift */; };
 		WE00000000000002 /* WalletErrorMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WE00000000000012 /* WalletErrorMessageTests.swift */; };
 		WK00000000000002 /* WalletFailureKindTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WK00000000000012 /* WalletFailureKindTests.swift */; };
 		SE00000000000003 /* SeedPhraseEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SE00000000000013 /* SeedPhraseEntryTests.swift */; };
@@ -196,6 +197,8 @@
 		EE00000000000002 /* WalletStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000012 /* WalletStore.swift */; };
 		EE00000000000003 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000013 /* SettingsStore.swift */; };
 		EE00000000000004 /* TokenParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000014 /* TokenParser.swift */; };
+		AE00000000000003 /* AmountDisplayContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE00000000000013 /* AmountDisplayContext.swift */; };
+		AE00000000000004 /* AmountEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE00000000000014 /* AmountEntry.swift */; };
 		EE00000000000005 /* AmountFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000015 /* AmountFormatter.swift */; };
 		F100000000000001 /* NDEFTextRecordCoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200000000000001 /* NDEFTextRecordCoder.swift */; };
 		F100000000000002 /* NFCReaderDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200000000000002 /* NFCReaderDelegate.swift */; };
@@ -445,6 +448,7 @@
 		WS00000000000014 /* WalletScopedStoresTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletScopedStoresTests.swift; path = CashuWalletTests/WalletScopedStoresTests.swift; sourceTree = "<group>"; };
 		WS00000000000015 /* WalletScopedRegistryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletScopedRegistryTests.swift; path = CashuWalletTests/WalletScopedRegistryTests.swift; sourceTree = "<group>"; };
 		AG00000000000012 /* AmountGlyphTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AmountGlyphTests.swift; path = CashuWalletTests/AmountGlyphTests.swift; sourceTree = "<group>"; };
+		AE00000000000012 /* AmountEntryPolicyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AmountEntryPolicyTests.swift; path = CashuWalletTests/AmountEntryPolicyTests.swift; sourceTree = "<group>"; };
 		WE00000000000012 /* WalletErrorMessageTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletErrorMessageTests.swift; path = CashuWalletTests/WalletErrorMessageTests.swift; sourceTree = "<group>"; };
 		WK00000000000012 /* WalletFailureKindTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletFailureKindTests.swift; path = CashuWalletTests/WalletFailureKindTests.swift; sourceTree = "<group>"; };
 		SE00000000000013 /* SeedPhraseEntryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SeedPhraseEntryTests.swift; path = CashuWalletTests/SeedPhraseEntryTests.swift; sourceTree = "<group>"; };
@@ -516,6 +520,8 @@
 		EE00000000000012 /* WalletStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletStore.swift; sourceTree = "<group>"; };
 		EE00000000000013 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		EE00000000000014 /* TokenParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenParser.swift; sourceTree = "<group>"; };
+		AE00000000000013 /* AmountDisplayContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountDisplayContext.swift; sourceTree = "<group>"; };
+		AE00000000000014 /* AmountEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountEntry.swift; sourceTree = "<group>"; };
 		EE00000000000015 /* AmountFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountFormatter.swift; sourceTree = "<group>"; };
 		F1CF8C0C2E1379BCD23CF8C6 /* IntegrationTestBase.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = IntegrationTestBase.swift; path = ../CI/IntegrationTests/Tests/IntegrationTestBase.swift; sourceTree = "<group>"; };
 		F200000000000001 /* NDEFTextRecordCoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NDEFTextRecordCoder.swift; sourceTree = "<group>"; };
@@ -726,6 +732,7 @@
 				WS00000000000014 /* WalletScopedStoresTests.swift */,
 				WS00000000000015 /* WalletScopedRegistryTests.swift */,
 				AG00000000000012 /* AmountGlyphTests.swift */,
+				AE00000000000012 /* AmountEntryPolicyTests.swift */,
 				WE00000000000012 /* WalletErrorMessageTests.swift */,
 				WK00000000000012 /* WalletFailureKindTests.swift */,
 				AA9600000000000000000002 /* NPCServiceTests.swift */,
@@ -812,6 +819,8 @@
 				D300000000000101 /* Wallet */,
 				2100000000000005 /* KeychainService.swift */,
 				EE00000000000014 /* TokenParser.swift */,
+				AE00000000000013 /* AmountDisplayContext.swift */,
+				AE00000000000014 /* AmountEntry.swift */,
 				EE00000000000015 /* AmountFormatter.swift */,
 				AV00000000000011 /* AppVersion.swift */,
 				EE00000000000013 /* SettingsStore.swift */,
@@ -1531,6 +1540,7 @@
 				WS00000000000004 /* WalletScopedStoresTests.swift in Sources */,
 				WS00000000000005 /* WalletScopedRegistryTests.swift in Sources */,
 				AG00000000000002 /* AmountGlyphTests.swift in Sources */,
+				AE00000000000002 /* AmountEntryPolicyTests.swift in Sources */,
 				WE00000000000002 /* WalletErrorMessageTests.swift in Sources */,
 				WK00000000000002 /* WalletFailureKindTests.swift in Sources */,
 				AA9600000000000000000001 /* NPCServiceTests.swift in Sources */,
@@ -1732,6 +1742,8 @@
 				693D7F582CF45BC09A125F2E /* NearbyCatalogView.swift in Sources */,
 				AD5E00000000000000000004 /* CashuRequestCatalogView.swift in Sources */,
 				EE00000000000004 /* TokenParser.swift in Sources */,
+				AE00000000000003 /* AmountDisplayContext.swift in Sources */,
+				AE00000000000004 /* AmountEntry.swift in Sources */,
 				EE00000000000005 /* AmountFormatter.swift in Sources */,
 				AV00000000000001 /* AppVersion.swift in Sources */,
 				EE00000000000003 /* SettingsStore.swift in Sources */,

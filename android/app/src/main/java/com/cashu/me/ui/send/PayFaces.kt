@@ -36,12 +36,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.FiatDecimals
+import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.PayFlowTopSpacer
 import com.cashu.me.ui.components.AmountEntryMintSelector
-import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.MintSelectorDirection
@@ -175,7 +174,7 @@ internal fun PayReviewScaffold(
  */
 @Composable
 internal fun AmountFace(
-    amount: String,
+    amount: AmountEntry,
     onAmountChange: (String) -> Unit,
     mint: MintInfo?,
     balanceText: String?,
@@ -184,22 +183,14 @@ internal fun AmountFace(
     isFindingMax: Boolean,
     notice: String?,
     maxFeedback: String?,
-    amountSats: Long,
-    entryPrimary: AmountDisplayPrimary,
     onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit,
-    btcPrice: Double?,
-    fiatCurrencyCode: String,
-    useBitcoinSymbol: Boolean,
-    formatter: AmountFormatter,
     cashuRequestFeePresentation: CashuRequestFeePresentation?,
     onContinue: () -> Unit,
 ) {
     val mintBalance = mint?.balance ?: 0L
-    val validation = UnifiedSendAmountEntry.validation(amountSats, mintBalance)
-    val insufficient = validation == UnifiedSendAmountValidation.InsufficientBalance
+    val insufficient = amount.exceeds(mintBalance)
     // A Max that couldn't settle explains why; otherwise the balance check.
     val noticeText = notice ?: "Insufficient balance".takeIf { insufficient } ?: maxFeedback
-    val isFiatEntry = entryPrimary == AmountDisplayPrimary.Fiat
     // The mint selector states the available balance, so repeating it in the
     // note would add visual noise.
     val note = noticeText?.let {
@@ -221,16 +212,11 @@ internal fun AmountFace(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                AmountFlipDisplay(
-                    amountSats = amountSats,
-                    primary = entryPrimary,
+                AmountEntryHero(
+                    entry = amount,
                     onFlip = onFlipEntryPrimary,
-                    btcPrice = btcPrice,
-                    currencyCode = fiatCurrencyCode,
-                    useBitcoinSymbol = useBitcoinSymbol,
-                    entryRaw = amount,
-                    entryScale = fittingEntryScale(maxHeight, noteRoom),
-                    primaryAccessibilityPrefix = "Send amount",
+                    scale = fittingEntryScale(maxHeight, noteRoom),
+                    accessibilityPrefix = "Send amount",
                     note = note,
                     holdsNoteLine = true,
                 )
@@ -256,13 +242,13 @@ internal fun AmountFace(
                 Spacer(Modifier.height(CashuTheme.spacing.snug))
             }
             NumberPadFooter(
-                amount = amount,
+                amount = amount.raw,
                 onAmountChange = onAmountChange,
                 buttonText = "Continue",
                 onButtonClick = onContinue,
                 modifier = Modifier.leavingRoomAbove(amountHeroHeight(AmountScale.Compact) + noteRoom),
-                decimals = if (isFiatEntry) FiatDecimals.of(fiatCurrencyCode) else 0,
-                buttonEnabled = validation == UnifiedSendAmountValidation.Valid && !isFindingMax,
+                decimals = amount.decimals,
+                buttonEnabled = !amount.isZero && !insufficient && !isFindingMax,
                 // Arrives where Change Amount was tapped on the confirm face.
                 buttonModifier = Modifier.settlesBeforePresses(),
             )

@@ -132,10 +132,6 @@ struct ReceiveTokenDetailView: View {
         walletManager.isMintKnown(url: mintUrl)
     }
 
-    /// Whether the token is denominated in sats (the common path — keep the
-    /// sats↔fiat hero) versus a mint account unit (eur/usd/custom).
-    private var isSatUnit: Bool { tokenUnit.lowercased() == "sat" }
-
     /// Whether the first row is there: the Amount while the fee can't be
     /// fetched, the Fee's spinner while it loads, a fee the mint charges, or
     /// Fee unavailable. Only a fee known to be zero has no row, so a fee not
@@ -153,22 +149,10 @@ struct ReceiveTokenDetailView: View {
     /// the async fee preview lands.
     private var netReceiveAmount: UInt64 { tokenAmount - min(receiveFee ?? 0, tokenAmount) }
 
-    private var unitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: tokenUnit) }
-
-    /// Format a base-unit amount in the token's unit: sats keep the existing
-    /// style; other units render via their `Currency` (e.g. "€5.00", "500 EUR").
+    /// An amount or fee in the token's unit (e.g. "€5.00"). Both honor the
+    /// ₿-symbol setting: a screen must never pair "₿1" with "1 sat".
     private func formatAmount(_ base: UInt64) -> String {
-        isSatUnit
-            ? AmountFormatter.sats(base, useBitcoinSymbol: settings.useBitcoinSymbol)
-            : CurrencyAmount(value: base, currency: unitCurrency).formatted()
-    }
-
-    /// Fee formatted in the token's unit, honoring the ₿-symbol setting exactly
-    /// as `formatAmount` does — a screen must never pair "₿1" with "1 sat".
-    private func formatFee(_ base: UInt64) -> String {
-        isSatUnit
-            ? AmountFormatter.sats(base, useBitcoinSymbol: settings.useBitcoinSymbol)
-            : CurrencyAmount(value: base, currency: unitCurrency).formatted()
+        AmountFormatter.mintUnitText(base, unit: tokenUnit, useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
     var body: some View {
@@ -241,22 +225,14 @@ struct ReceiveTokenDetailView: View {
                             AccessibilityNotification.Announcement(feeFailure.title + ". " + feeFailure.message).post()
                         }
                         .transition(feeWarningTransition)
-                } else if isSatUnit {
+                } else {
                     CurrencyAmountDisplay(
-                        sats: netReceiveAmount,
+                        amount: netReceiveAmount,
+                        unit: tokenUnit,
                         primary: $settings.amountDisplayPrimary
                     )
                     // A nine-digit amount scales down before it reaches the screen's
                     // edges, as on Android (`spacing.page`).
-                    .padding(.horizontal, 28)
-                    .transition(feeAnswerTransition)
-                } else {
-                    // Non-sat account unit: show it directly, no BTC-price flip.
-                    AmountLockup(
-                        parts: AmountParts.parse(formatAmount(netReceiveAmount)),
-                        role: .amountHero,
-                        value: Double(netReceiveAmount)
-                    )
                     .padding(.horizontal, 28)
                     .transition(feeAnswerTransition)
                 }
@@ -281,7 +257,7 @@ struct ReceiveTokenDetailView: View {
                                 .accessibilityLabel("Fee")
                                 .accessibilityValue("Calculating")
                             } else if let receiveFee {
-                                detailRow(label: "Fee", value: formatFee(receiveFee))
+                                detailRow(label: "Fee", value: formatAmount(receiveFee))
                                     .transition(feeAnswerTransition)
                             } else {
                                 PaymentDetailPair(label: feeFailure?.title ?? "Fee unavailable") {
@@ -395,7 +371,7 @@ struct ReceiveTokenDetailView: View {
         ]
         let settledFee = paidFee ?? receiveFee ?? 0
         if settledFee > 0 {
-            rows.append(.init(label: "Fee", value: formatFee(settledFee)))
+            rows.append(.init(label: "Fee", value: formatAmount(settledFee)))
         }
         if !mintUrl.isEmpty {
             rows.append(.init(

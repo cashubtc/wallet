@@ -1,7 +1,11 @@
 package com.cashu.me.ui.history
 
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.PriceState
+import com.cashu.me.Core.SettingsState
+import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
@@ -20,15 +24,17 @@ class TransactionReceiptAmountTest {
             dateEpochMillis = 0,
             status = TransactionStatus.Completed,
         )
-
-        val display = transactionReceiptAmountDisplay(
-            transaction = transaction,
-            formatter = AmountFormatter(),
-            preferredPrimary = "fiat",
-            showFiat = true,
-            btcPrice = 20_000.0,
-            currencyCode = "USD",
+        val settings = SettingsState(
             useBitcoinSymbol = false,
+            showFiatBalance = true,
+            amountDisplayPrimary = "sats",
+            homeBalancePrimary = "fiat",
+        )
+
+        val display = AmountFormatter().displayMintUnitAmount(
+            amount = transaction.amount,
+            unit = transaction.unit,
+            display = AmountDisplayContext.of(settings, PriceState(btcPrice = 20_000.0), settings.homeBalancePrimary),
         )
 
         assertEquals("<$0.01", display.primary)

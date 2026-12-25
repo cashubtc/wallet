@@ -302,21 +302,13 @@ struct PendingSendRecoveryView: View {
         }
     }
 
-    @ViewBuilder
     private func amount(_ send: PendingSend) -> some View {
-        if isSat {
-            CurrencyAmountDisplay(
-                sats: send.amount,
-                primary: $settings.amountDisplayPrimary,
-                role: .amountCompact
-            )
-        } else {
-            AmountLockup(
-                parts: AmountParts.parse(CurrencyAmount(value: send.amount, currency: unitCurrency).formatted()),
-                role: .amountCompact,
-                value: Double(send.amount)
-            )
-        }
+        CurrencyAmountDisplay(
+            amount: send.amount,
+            unit: recovery.unit,
+            primary: $settings.amountDisplayPrimary,
+            role: .amountCompact
+        )
     }
 
     private var tokenActions: some View {
@@ -422,17 +414,13 @@ struct PendingSendRecoveryView: View {
             ? "Check whether these have been claimed, or reclaim them back to your wallet."
             : "Check whether this ecash has been claimed, or reclaim it back to your wallet."
     }
-    private var isSat: Bool { recovery.unit.lowercased() == "sat" }
-    private var unitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: recovery.unit) }
 
     private var mintName: String {
         MintInfo.displayName(for: recovery.mintURL, in: walletManager.mints)
     }
 
     private func formatted(_ amount: UInt64) -> String {
-        isSat
-            ? AmountFormatter.sats(amount, useBitcoinSymbol: settings.useBitcoinSymbol)
-            : CurrencyAmount(value: amount, currency: unitCurrency).formatted()
+        AmountFormatter.mintUnitText(amount, unit: recovery.unit, useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
     private func copy(_ token: String) {

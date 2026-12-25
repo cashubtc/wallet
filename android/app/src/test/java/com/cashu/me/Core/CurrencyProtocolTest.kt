@@ -49,11 +49,7 @@ class CurrencyProtocolTest {
         val display = AmountFormatter().displayMintUnitAmount(
             amount = 500,
             unit = "usd",
-            preferredPrimary = "fiat",
-            showFiat = true,
-            btcPrice = 20_000.0,
-            currencyCode = "EUR",
-            useBitcoinSymbol = false,
+            display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 20_000.0, currencyCode = "EUR"),
         )
 
         assertEquals("\$5.00", display.primary)
@@ -66,11 +62,7 @@ class CurrencyProtocolTest {
             val display = AmountFormatter().displayMintUnitAmount(
                 amount = 300_000,
                 unit = unit,
-                preferredPrimary = "fiat",
-                showFiat = true,
-                btcPrice = 20_000.0,
-                currencyCode = "USD",
-                useBitcoinSymbol = false,
+                display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 20_000.0),
             )
 
             assertEquals("Failed for unit: $unit", "\$60.00", display.primary)

@@ -103,7 +103,7 @@ struct CashuTopUpInvoiceSheet: View {
                         // The invoice's own amount: a held mint is topped up
                         // only by what its balance is missing, not the request.
                         CurrencyAmountDisplay(
-                            sats: context.quote.amount ?? context.amount,
+                            amount: context.quote.amount ?? context.amount,
                             primary: $settings.amountDisplayPrimary
                         )
 

@@ -35,14 +35,7 @@ class AmountFormatterTest {
 
     @Test
     fun fiatPrimaryFallsBackToSatsWhenPriceIsUnavailable() {
-        val display = formatter.displayText(
-            amountSats = 25_000,
-            preferredPrimary = AmountDisplayPrimary.Fiat.rawValue,
-            showFiat = true,
-            btcPrice = 0.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
-        )
+        val display = formatter.displayText(25_000, AmountDisplayContext(AmountDisplayPrimary.Fiat))
 
         assertEquals("25,000 sat", display.primary)
         assertNull(display.secondary)
@@ -51,14 +44,7 @@ class AmountFormatterTest {
 
     @Test
     fun fiatPrimaryShowsSatsAsSecondaryWhenPriceIsAvailable() {
-        val display = formatter.displayText(
-            amountSats = 100_000_000,
-            preferredPrimary = AmountDisplayPrimary.Fiat.rawValue,
-            showFiat = true,
-            btcPrice = 20_000.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = true,
-        )
+        val display = formatter.displayText(100_000_000, AmountDisplayContext(AmountDisplayPrimary.Fiat, useBitcoinSymbol = true, btcPrice = 20_000.0))
 
         assertEquals("$20,000.00", display.primary)
         assertEquals("₿100,000,000", display.secondary)
@@ -67,14 +53,7 @@ class AmountFormatterTest {
 
     @Test
     fun satsPrimaryShowsFiatAsSecondaryWhenPriceIsAvailable() {
-        val display = formatter.displayText(
-            amountSats = 100_000_000,
-            preferredPrimary = AmountDisplayPrimary.Sats.rawValue,
-            showFiat = true,
-            btcPrice = 20_000.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
-        )
+        val display = formatter.displayText(100_000_000, AmountDisplayContext(AmountDisplayPrimary.Sats, btcPrice = 20_000.0))
 
         assertEquals("100,000,000 sat", display.primary)
         assertEquals("$20,000.00", display.secondary)
@@ -83,14 +62,7 @@ class AmountFormatterTest {
 
     @Test
     fun satsPrimaryHidesFiatWhenDisplayIsDisabled() {
-        val display = formatter.displayText(
-            amountSats = 100_000_000,
-            preferredPrimary = AmountDisplayPrimary.Sats.rawValue,
-            showFiat = false,
-            btcPrice = 20_000.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
-        )
+        val display = formatter.displayText(100_000_000, AmountDisplayContext(AmountDisplayPrimary.Sats))
 
         assertEquals("100,000,000 sat", display.primary)
         assertNull(display.secondary)
@@ -246,21 +218,70 @@ class AmountFormatterTest {
 
     @Test
     fun entryPartsSeparateTheMintUnitCode() {
-        val parts = formatter.entryParts(
-            raw = "12.50",
-            isSat = false,
-            unit = "usd",
-            useBitcoinSymbol = false,
-        )
+        val parts = formatter.entryParts(AmountEntry("12.50", unit = "usd"))
         assertEquals("12.50", parts.value)
         assertEquals(AmountParts.Affix.Suffix("USD"), parts.affix)
     }
 
     @Test
     fun entryFiatPartsSeparateTheCurrencySymbol() {
-        val parts = formatter.entryFiatParts(raw = "1234.50", currencyCode = "USD")
+        val fiat = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 20_000.0)
+        val parts = formatter.entryParts(AmountEntry("1234.50", display = fiat))
         assertEquals("1,234.50", parts.value)
         assertEquals(AmountParts.Affix.Prefix("$"), parts.affix)
+    }
+
+    /** The region decides which side the symbol sits; the digits stay as typed. */
+    @Test
+    fun entryPartsTakeTheRegionsSymbolPlacement() {
+        val euros = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 20_000.0, currencyCode = "EUR")
+        assertEquals(
+            AmountParts("1.234,5", AmountParts.Affix.Suffix("€")),
+            AmountFormatter(Locale.GERMANY).entryParts(AmountEntry("1234.5", display = euros)),
+        )
+    }
+
+    @Test
+    fun mintUnitTextKnowsSatsFromAMintsOwnUnit() {
+        listOf("sat", "SAT", " sats ", "satoshi").forEach { unit ->
+            assertEquals("1,234 sat", formatter.mintUnitText(1_234, unit, useBitcoinSymbol = false))
+            assertEquals("₿1,234", formatter.mintUnitText(1_234, unit, useBitcoinSymbol = true))
+        }
+        assertEquals("$12.34", formatter.mintUnitText(1_234, "usd", useBitcoinSymbol = true))
+        assertEquals("1,234 PTS", formatter.mintUnitText(1_234, "pts", useBitcoinSymbol = true))
+    }
+
+    /** iOS `fiatThreshold` parity: the floor is the currency's own smallest step. */
+    @Test
+    fun aPaymentWorthLessThanOneStepSaysSoInItsCurrency() {
+        fun shown(currency: String, price: Double) = formatter
+            .displayMintUnitAmount(1, "sat", AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = price, currencyCode = currency))
+            .primary
+        assertEquals("<$0.01", shown("USD", 20_000.0))
+        assertEquals("<¥1", shown("JPY", 15_800_000.0))
+        assertEquals("<₩1", shown("KRW", 15_800_000.0))
+    }
+
+    @Test
+    fun aContextShowsFiatOnlyWithTheSettingOnAndAPrice() {
+        val on = SettingsState(showFiatBalance = true, amountDisplayPrimary = "fiat", bitcoinPriceCurrency = "EUR")
+        val priced = PriceState(btcPrice = 20_000.0, currencyCode = "USD")
+        val shown = AmountDisplayContext.of(on, priced)
+        assertEquals(AmountDisplayPrimary.Fiat, shown.primary)
+        // The price is in dollars until the euro one arrives.
+        assertEquals("USD", shown.currencyCode)
+        listOf(
+            AmountDisplayContext.of(on.copy(showFiatBalance = false), priced),
+            AmountDisplayContext.of(on, priced.copy(btcPrice = 0.0)),
+            AmountDisplayContext.of(on, priced.copy(btcPrice = Double.NaN)),
+        ).forEach { hidden ->
+            assertNull(hidden.btcPrice)
+            assertEquals(AmountDisplayPrimary.Sats, hidden.primary)
+            assertNull(formatter.fiatText(100_000, "sat", hidden))
+        }
+        assertEquals("$20.00", formatter.fiatText(100_000, "sat", shown))
+        assertNull(formatter.fiatText(100_000, "usd", shown))
+        assertNull(formatter.fiatText(1, "sat", shown))
     }
 
     /** TalkBack reads the word, never the glyph. */

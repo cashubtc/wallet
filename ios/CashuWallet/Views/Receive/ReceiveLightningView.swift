@@ -61,7 +61,7 @@ struct ReceiveLightningView: View {
     @ObservedObject private var npcService = NPCService.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var amountString = ""
+    @State private var typedAmount = AmountEntry()
     @State private var selectedMethod: PaymentMethodKind = .bolt11
     /// BOLT12 only: when true the offer is amountless (sender chooses).
     @State private var isAmountless = false
@@ -400,15 +400,7 @@ struct ReceiveLightningView: View {
                       newState == .retryScheduled else { return }
                 AccessibilityNotification.Announcement("Payment received. Retrying automatically.").post()
             }
-            .onChange(of: entryUnit) { oldUnit, newUnit in
-                // Only the sats↔fiat display flip re-expresses the typed string.
-                // A non-sat mint unit is entered directly and must not be
-                // reinterpreted through the sat price.
-                guard isSatReceive else { return }
-                // Flip (or a price load that changes the effective unit): carry
-                // the typed amount across, converted, so it stays equivalent.
-                amountString = AmountFormatter.entryConverted(raw: amountString, from: oldUnit, to: newUnit)
-            }
+            .keepsAmountEntry($typedAmount, as: amount)
             .onDisappear {
                 requestCreationTask?.cancel()
                 requestCreationTask = nil
@@ -517,17 +509,12 @@ struct ReceiveLightningView: View {
         }
     }
 
-    /// The unit the keypad is entering in: fiat only when fiat is primary AND a
-    /// price is loaded, else sats (mirrors `CurrencyAmountDisplay.effectivePrimary`).
-    private var entryUnit: AmountDisplayPrimary {
-        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
-    }
-
-    /// Satoshis represented by the typed amount, interpreted per `entryUnit`.
-    /// Zero outside sat mode (a non-sat amount has no sat value).
-    private var amountSats: UInt64 {
-        guard isSatReceive else { return 0 }
-        return AmountFormatter.entrySats(raw: amountString, unit: entryUnit)
+    /// The typed amount in the active unit, at the current price.
+    private var amount: AmountEntry {
+        typedAmount.reexpressed(
+            unit: effectiveUnit,
+            display: AmountDisplayContext(settings: settings, price: priceService)
+        )
     }
 
     // MARK: - Active mint unit
@@ -539,25 +526,9 @@ struct ReceiveLightningView: View {
         mintQuote?.unit ?? receiveMint?.resolvedMintUnit(selectedReceiveUnit) ?? "sat"
     }
 
-    private var isSatReceive: Bool { effectiveUnit.lowercased() == "sat" }
-    private var receiveUnitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: effectiveUnit) }
-    private var receiveUnitDecimals: Int { receiveUnitCurrency.decimals }
-
-    /// The amount actually minted, in the active unit's base units (sats for
-    /// sat; cents for eur/usd; integer for a custom unit).
-    private var amountBaseUnits: UInt64 {
-        isSatReceive ? amountSats : AmountFormatter.entryBaseUnits(raw: amountString, decimals: receiveUnitDecimals)
-    }
-
-    /// Big-number display for a non-sat entry, formatted in the active unit.
-    private var receiveUnitEntryDisplay: String {
-        CurrencyAmount(value: amountBaseUnits, currency: receiveUnitCurrency).formatted()
-    }
-
     private func selectReceiveUnit(_ unit: String) {
         selectedReceiveUnit = unit
-        // The typed amount's meaning changes with the unit — clear it.
-        amountString = ""
+        typedAmount.raw = ""
         requestFailure = nil
         HapticFeedback.selection()
     }
@@ -565,9 +536,7 @@ struct ReceiveLightningView: View {
     /// Format a mint-quote amount in its own unit: sats keep the existing style,
     /// other units render via their `Currency` (e.g. "€5.00").
     private func formatQuoteAmount(_ amount: UInt64, unit: String) -> String {
-        unit.lowercased() == "sat"
-            ? AmountFormatter.sats(amount, useBitcoinSymbol: settings.useBitcoinSymbol)
-            : CurrencyAmount(value: amount, currency: CurrencyRegistry.currency(forMintUnit: unit)).formatted()
+        AmountFormatter.mintUnitText(amount, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
     /// The one path that submits no amount: a BOLT12 offer with "Any amount" lit.
@@ -580,7 +549,7 @@ struct ReceiveLightningView: View {
     private var canCreateRequest: Bool {
         guard !isCreatingRequest else { return false }
         if isAmountlessOffer { return true }
-        return amountBaseUnits > 0
+        return !amount.isZero
     }
 
     // MARK: - Amount Input View
@@ -620,18 +589,12 @@ struct ReceiveLightningView: View {
                     .padding(.bottom, 8)
             }
 
-            Group {
-                if isSatReceive {
-                    NumberPadAmountInput(amountString: $amountString, unit: entryUnit)
-                } else {
-                    NumberPadAmountInput(amountString: $amountString, decimals: receiveUnitDecimals)
+            NumberPadAmountInput(entry: Binding(get: { amount }, set: { typedAmount = $0 }))
+                .padding(.horizontal, NumberPadMetrics.gutter)
+                .onChange(of: typedAmount.raw) { _, newValue in
+                    // Typing a digit takes over from the amountless offer.
+                    if isAmountless && !newValue.isEmpty { isAmountless = false }
                 }
-            }
-            .padding(.horizontal, NumberPadMetrics.gutter)
-            .onChange(of: amountString) { _, newValue in
-                // Typing a digit takes over from the amountless offer.
-                if isAmountless && !newValue.isEmpty { isAmountless = false }
-            }
 
             Button(action: createRequest) {
                 LoadingButtonLabel(
@@ -659,23 +622,11 @@ struct ReceiveLightningView: View {
                     .transition(.opacity)
             }
 
-            if isSatReceive {
-                CurrencyAmountDisplay(
-                    sats: amountSats,
-                    primary: $settings.amountDisplayPrimary,
-                    entryRaw: amountString
-                )
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Request amount: \(amountString.isEmpty ? "0" : amountString) sats")
-            } else {
-                // Non-sat mint unit: show it directly, no BTC-price flip.
-                AmountLockup(
-                    parts: AmountParts.parse(receiveUnitEntryDisplay),
-                    role: .amountHero,
-                    value: Double(amountBaseUnits),
-                    accessibilityPrefix: "Request amount"
-                )
-            }
+            CurrencyAmountDisplay(
+                entry: amount,
+                primary: $settings.amountDisplayPrimary,
+                accessibilityPrefix: "Request amount"
+            )
         }
         .animation(CashuMotion.settle, value: selectedMethod)
     }
@@ -1024,24 +975,15 @@ struct ReceiveLightningView: View {
     private func amountSummary(for quote: MintQuoteInfo) -> some View {
         VStack(spacing: 6) {
             if let amount = quote.amount {
-                if quote.unit.lowercased() == "sat" {
-                    // Smaller than the QR — the QR is the focal element on this
-                    // screen; the amount confirms it.
-                    CurrencyAmountDisplay(
-                        sats: amount,
-                        primary: $settings.amountDisplayPrimary,
-                        role: .amountCompact
-                    )
-                    .accessibilityLabel("Request amount: \(amount) sats")
-                } else {
-                    // Non-sat mint unit: show it directly, no BTC-price flip.
-                    AmountLockup(
-                        parts: AmountParts.parse(formatQuoteAmount(amount, unit: quote.unit)),
-                        role: .amountCompact,
-                        value: Double(amount),
-                        accessibilityPrefix: "Request amount"
-                    )
-                }
+                // Smaller than the QR — the QR is the focal element on this
+                // screen; the amount confirms it.
+                CurrencyAmountDisplay(
+                    amount: amount,
+                    unit: quote.unit,
+                    primary: $settings.amountDisplayPrimary,
+                    role: .amountCompact,
+                    accessibilityPrefix: "Request amount"
+                )
             }
         }
     }
@@ -1208,7 +1150,7 @@ struct ReceiveLightningView: View {
         // explicit choice so `effectiveUnit` falls back to the new mint's default.
         selectedReceiveUnit = nil
         if effectiveUnit != previousUnit {
-            amountString = ""
+            typedAmount.raw = ""
         }
         guard availableMintMethods.contains(selectedMethod) else {
             let fallback = availableMintMethods.first ?? .bolt11
@@ -1232,7 +1174,7 @@ struct ReceiveLightningView: View {
             // Onchain: no amount needed — generate an address immediately.
             selectedMethod = .onchain
             isAmountless = false
-            amountString = ""
+            typedAmount.raw = ""
             createRequest(method: .onchain, amountless: false)
         } else if option.autoCreates {
             // Any-amount reusable offer: skip the keypad and create now. Set
@@ -1241,7 +1183,7 @@ struct ReceiveLightningView: View {
             // above having propagated by the time `createRequest` reads them).
             selectedMethod = option.method   // .bolt12
             isAmountless = true
-            amountString = ""
+            typedAmount.raw = ""
             loadOrCreateAmountlessOffer()
         } else {
             // Amount-requiring rails: land on the amount screen.
@@ -1372,7 +1314,7 @@ struct ReceiveLightningView: View {
            !quote.isAmountless, let amount = quote.amount, amount > 0 {
             setReusableOfferAmount(amount)
         } else {
-            amountString = ""
+            typedAmount.raw = ""
             loadOrCreateAmountlessOffer(mintURL: mintQuote?.mintURL, unit: mintQuote?.unit)
         }
     }
@@ -1465,7 +1407,7 @@ struct ReceiveLightningView: View {
     }
 
     private func createNewAmountlessOffer(for quote: MintQuoteInfo) {
-        amountString = ""
+        typedAmount.raw = ""
         loadOrCreateAmountlessOffer(
             forceNew: true,
             mintURL: quote.mintURL,
@@ -1478,7 +1420,7 @@ struct ReceiveLightningView: View {
         let requestedMintURL = mintQuote?.mintURL ?? receiveMint?.url
         // Onchain is always amountless (sender decides). Lightning/BOLT12 require a value.
         // Amount is in the active unit's base units (sats, or eur/usd cents, …).
-        let requestAmount: UInt64? = (amountless || requestMethod == .onchain) ? nil : (amountBaseUnits > 0 ? amountBaseUnits : nil)
+        let requestAmount: UInt64? = (amountless || requestMethod == .onchain) ? nil : (amount.isZero ? nil : amount.baseUnits)
 
         if !amountless, requestMethod != .onchain, (requestAmount ?? 0) == 0 {
             return

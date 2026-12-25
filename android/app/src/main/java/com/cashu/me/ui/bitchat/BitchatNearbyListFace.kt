@@ -160,7 +160,7 @@ internal fun BitchatNearbyListFace(
                                 val isConnecting = connecting?.requestId == only.requestId
                                 BitchatSingleReceiverCard(
                                     request = only,
-                                    amountLabel = BitchatPresentation.amountLabel(only, context.formatter, context.useBitcoinSymbol),
+                                    amountLabel = BitchatPresentation.amountLabel(only, context.formatter, context.display),
                                     connecting = isConnecting,
                                     onPay = { if (isConnecting) actions.onReturnToList() else actions.onSelect(only.requestId) },
                                     modifier = Modifier
@@ -277,7 +277,7 @@ private fun ReceiverRows(
                     val isConnecting = connectingId == row.request.requestId
                     BitchatReceiverRow(
                         request = row.request,
-                        amountLabel = BitchatPresentation.amountLabel(row.request, context.formatter, context.useBitcoinSymbol),
+                        amountLabel = BitchatPresentation.amountLabel(row.request, context.formatter, context.display),
                         connecting = isConnecting,
                         enabled = connectingId == null || isConnecting,
                         onClick = { if (isConnecting) actions.onReturnToList() else actions.onSelect(row.request.requestId) },

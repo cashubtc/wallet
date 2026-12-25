@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.setCashuContent
@@ -28,7 +29,7 @@ class OnchainDepositStatusRowComposeTest {
         val status = mutableStateOf<OnchainDepositStatus>(OnchainDepositStatus.Waiting)
         var retries = 0
         compose.setCashuContent {
-            OnchainDepositStatusRow(status = status.value, useBitcoinSymbol = true, onRetry = { retries++ })
+            OnchainDepositStatusRow(status = status.value, display = AmountDisplayContext(useBitcoinSymbol = true), onRetry = { retries++ })
         }
         val row = compose.onNodeWithTag(UiTestTags.ReceiveOnchainStatus)
         val height = row.fetchSemanticsNode().size.height
