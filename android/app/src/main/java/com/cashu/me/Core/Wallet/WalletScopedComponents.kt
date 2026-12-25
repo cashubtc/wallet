@@ -168,13 +168,18 @@ private class WalletStoreComponent(private val walletStore: WalletStore) : Walle
     override val stores = StorageKeys.walletBoundaryKeys.map { PersistentStore.key(WALLET_FILE, it) } +
         PersistentStore.keyPrefix(WALLET_FILE, StorageKeys.walletDataPrefix)
 
-    override suspend fun delete() = walletStore.removeAllWalletData()
+    override suspend fun delete() {
+        walletStore.removeAllWalletData()
+        walletStore.awaitSaved()
+    }
     override fun snapshot(draft: WalletReplacementDraft) {
         draft.wallet = walletStore.snapshotWalletScopedData()
     }
-    override suspend fun clearBeforeInstall(restoring: Boolean) = walletStore.removeAllWalletData()
-    override suspend fun restoreStorage(snapshot: WalletReplacementSnapshot) =
+    override suspend fun clearBeforeInstall(restoring: Boolean) = delete()
+    override suspend fun restoreStorage(snapshot: WalletReplacementSnapshot) {
         walletStore.restoreWalletScopedData(snapshot.wallet)
+        walletStore.awaitSaved()
+    }
 }
 
 /** What a screen shows of the keys is in the settings store, whose snapshot puts it back. */
@@ -198,16 +203,22 @@ private class SettingsComponent(private val settingsManager: SettingsManager) : 
     override val stores = (SettingsStore.walletScopedKeys - SettingsStore.p2pkDataKeys).map(::setting) +
         PersistentStore.keyPrefix(SETTINGS_FILE, StorageKeys.nwcDataPrefix)
 
-    override suspend fun delete() = settingsManager.resetWalletScopedData()
+    override suspend fun delete() {
+        settingsManager.resetWalletScopedData()
+        settingsManager.awaitSaved()
+    }
     override fun snapshot(draft: WalletReplacementDraft) {
         draft.settings = settingsManager.snapshotWalletScopedData()
     }
     override suspend fun clearBeforeInstall(restoring: Boolean) {
         settingsManager.prepareForWalletReplacement()
         settingsManager.walletRestoreIncomplete = restoring
+        settingsManager.awaitSaved()
     }
-    override suspend fun restoreStorage(snapshot: WalletReplacementSnapshot) =
+    override suspend fun restoreStorage(snapshot: WalletReplacementSnapshot) {
         settingsManager.restoreWalletScopedData(snapshot.settings.preferences)
+        settingsManager.awaitSaved()
+    }
 }
 
 /** On delete, the imported signer key goes together with the seed. */

@@ -57,6 +57,7 @@ internal class EcashTokenCoordinator(
                 // resolve the send operation. Lifecycle state lives in CDK itself.
                 try {
                     result.transactionId?.let { transactionId -> saveSentToken(transactionId, result.token) }
+                    walletStore.awaitSaved()
                     normalizedP2PKPubkey?.let { p2pkKeyStore.markP2PKKeysUsed(listOf(it)) }
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
@@ -86,6 +87,7 @@ internal class EcashTokenCoordinator(
                 .also { result ->
                     try {
                         result.transactionId?.let { id -> saveSentToken(id, result.token) }
+                        walletStore.awaitSaved()
                     } catch (error: Exception) {
                         if (error is CancellationException) throw error
                         AppLogger.wallet.error("Unable to cache confirmed send", error)
@@ -95,6 +97,7 @@ internal class EcashTokenCoordinator(
             try {
                 withContext(NonCancellable) {
                     refreshAfterConfirmedSend({ ledger.refreshBalance() }, { ledger.loadTransactions(includeRemoteObservations = false) })
+                    operations.settleStorage()
                 }
             } finally {
                 operations.gate.leave()
@@ -222,6 +225,7 @@ internal class EcashTokenCoordinator(
             // This receive has passed approval. Its receipt may reconnect a
             // removed mint, including when the swap response is lost.
             tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
+            walletStore.awaitSaved()
             val received = try {
                 gateway.receiveEcashToken(tokenString, signingKeys)
             } catch (error: Exception) {
@@ -245,6 +249,7 @@ internal class EcashTokenCoordinator(
                     },
                     ensureMintTracked = {
                         mints.trackReceivedMintLocally(it, unit)
+                        walletStore.awaitSaved()
                         mints.ensureMintTracked(it)
                     },
                 )
@@ -315,6 +320,7 @@ internal class EcashTokenCoordinator(
         val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
         val signingKeys = p2pkKeyStore.p2pkSigningKeysFor(p2pkPubkeys)
         tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
+        walletStore.awaitSaved()
         val receipt = gateway.receiveNfcEcashToken(tokenString, signingKeys)
         p2pkKeyStore.markP2PKKeysUsed(p2pkPubkeys)
         trackMintForReceivedToken(
@@ -403,6 +409,7 @@ internal class EcashTokenCoordinator(
         }
         // Track every candidate before network recovery of any one account.
         candidates.forEach { mints.trackReceivedMintLocally(it.mintUrl, it.unit) }
+        walletStore.awaitSaved()
         for (candidate in candidates) {
             if (operations.gate.isClosed) break
             if (walletStore.isMintRemoved(candidate.mintUrl)) continue

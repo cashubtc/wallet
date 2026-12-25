@@ -285,6 +285,7 @@ class CashuRequestListener(
         )
         return runCatching {
             walletManager.savePendingReceiveToken(pending)
+            walletStore.awaitSaved()
             walletManager.loadTransactions(includeRemoteObservations = false)
             if (isCurrentGeneration(generation)) {
                 mutableState.value = mutableState.value.copy(

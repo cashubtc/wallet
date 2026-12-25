@@ -108,12 +108,16 @@ class SettingsManager(
 
     /**
      * Changes settings that need nothing else: `update { copy(useWebsockets = false) }`.
-     * What [change] makes different is written and then published at once.
+     * What [change] makes different is published at once, and saved even if the
+     * screen closes.
      */
     @Synchronized
     fun update(change: SettingsState.() -> SettingsState) {
         mutableState.value = settingsStore.update(change)
     }
+
+    /** Returns once the settings are on disk. */
+    internal suspend fun awaitSaved() = settingsStore.awaitSaved()
 
     fun setShowFiatBalance(value: Boolean) {
         settingsStore.priceEnabled = value

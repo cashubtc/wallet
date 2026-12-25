@@ -64,7 +64,7 @@ class WalletManager(
         AppLogger.wallet.error("Unhandled wallet coroutine error", error)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + exceptionHandler)
-    private val operations = WalletOperations(scope)
+    private val operations = WalletOperations(scope, walletStore::awaitSaved)
     private val lane = WalletStateLane(walletStore)
     val state: StateFlow<WalletState> = lane.state
     private val receivedPaymentEvents = ReceivedPayments()

@@ -25,6 +25,9 @@ import kotlinx.coroutines.withTimeout
  */
 internal class WalletAreaFixture private constructor(root: File, val scope: CoroutineScope) {
     private val context = TestContext(root)
+    /** The wallet store the next launch finds if the app is killed now. */
+    val walletStoreAfterKill get() = WalletStore(context.killed())
+    fun busyWalletDisk() = BusyDisk(DataStorePreferenceStore(context, "wallet_store"))
     val secureStorage = MemorySecureStorage()
     val gateway = FakeWalletGateway(initialBalances = mapOf(MintUrl to StartingBalance))
     val walletStore = WalletStore(context)
@@ -43,7 +46,7 @@ internal class WalletAreaFixture private constructor(root: File, val scope: Coro
     val mintBackup = NostrMintBackupService(settingsManager, settingsStore, gateway)
     val databasePathManager = WalletDatabasePathManager(context)
 
-    val operations = WalletOperations(scope)
+    val operations = WalletOperations(scope, walletStore::awaitSaved)
     val lane = WalletStateLane(walletStore)
     /** Stands in for the block explorer. */
     var onchainSighting: OnchainPaymentObservation? = null
@@ -91,6 +94,12 @@ internal class WalletAreaFixture private constructor(root: File, val scope: Coro
             ),
         )
 
+    private suspend fun close() {
+        scope.cancel()
+        walletStore.awaitSaved()
+        settingsStore.awaitSaved()
+    }
+
     companion object {
         const val MintUrl = FakeWalletGateway.TestMintUrl
         const val OtherMintUrl = "https://second.test"
@@ -100,15 +109,15 @@ internal class WalletAreaFixture private constructor(root: File, val scope: Coro
         fun withArea(test: suspend WalletAreaFixture.() -> Unit) = runBlocking {
             val root = Files.createTempDirectory("wallet-area-test").toFile()
             val scope = CoroutineScope(SupervisorJob() + checkNotNull(coroutineContext[ContinuationInterceptor]))
+            val fixture = WalletAreaFixture(root, scope)
             try {
-                val fixture = WalletAreaFixture(root, scope)
                 fixture.gateway.openWalletRepository(FakeWalletGateway.FixedMnemonic, "")
                 fixture.hold(MintUrl, StartingBalance)
                 fixture.lane.update { copy(isRuntimeReady = true) }
                 android.util.Log.ERRORS.clear()
                 withTimeout(TimeoutMs) { fixture.test() }
             } finally {
-                scope.cancel()
+                fixture.close()
                 root.deleteRecursively()
             }
         }

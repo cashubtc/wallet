@@ -5,6 +5,8 @@ import com.cashu.me.Core.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.OtherMintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.withArea
 import com.cashu.me.test.fixtures.FakeWalletGateway.Companion.FixedMnemonic
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -69,6 +71,30 @@ class WalletLifecycleTest {
         // And it takes operations again.
         mints.addMint(OtherMintUrl)
         assertEquals(listOf(MintUrl, OtherMintUrl), walletStore.loadMints().map { it.url })
+    }
+
+    @Test
+    fun `a replacement is committed only when what it stored is on disk`() = withArea {
+        secureStorage.saveString(StorageKeys.secureWalletMnemonic, FixedMnemonic)
+        var disk: BusyDisk? = null
+        val lifecycle = lifecycle(
+            object : WalletScopedComponent {
+                override suspend fun clearAfterInstall() {
+                    disk = busyWalletDisk()
+                    walletStore.activeMintURL = OtherMintUrl
+                }
+            },
+        )
+
+        val replacement = scope.async { lifecycle.createNewWalletFromMnemonic(OtherMnemonic) }
+        eventually { disk != null }
+        delay(50)
+        assertTrue("Installing" in checkNotNull(secureStorage.loadString(DurableWalletReplacement.KEY)))
+        checkNotNull(disk).release()
+
+        replacement.await()
+        assertFalse(secureStorage.contains(DurableWalletReplacement.KEY))
+        assertEquals(OtherMintUrl, walletStoreAfterKill.activeMintURL)
     }
 
     @Test

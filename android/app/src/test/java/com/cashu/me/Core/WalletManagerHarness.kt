@@ -131,9 +131,11 @@ internal class WalletManagerHarness private constructor(private val root: File) 
     /** Every error logged since the wallet was set up. */
     val loggedErrors: List<String> get() = android.util.Log.ERRORS
 
-    private fun close() {
+    private suspend fun close() {
         screen.cancel()
         npcScope.cancel()
+        walletStore.awaitSaved()
+        settingsStore.awaitSaved()
         Dispatchers.resetMain()
         mainExecutor.shutdown()
         root.deleteRecursively()
@@ -194,4 +196,14 @@ internal class TestContext(private val root: File) : ContextWrapper(null) {
     override fun getFilesDir(): File = root
     override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
         preferences.getOrPut(name) { InMemorySharedPreferences() }
+
+    /** What the next launch finds if the app is killed now. */
+    fun killed(): TestContext {
+        val nextRoot = File(root, "killed-${System.nanoTime()}")
+        val files = File(nextRoot, "datastore").apply { mkdirs() }
+        // DataStore replaces a file as a whole, so what is read here is one of its versions.
+        File(root, "datastore").listFiles { file -> file.extension == "preferences_pb" }.orEmpty()
+            .forEach { File(files, it.name).writeBytes(it.readBytes()) }
+        return TestContext(nextRoot)
+    }
 }

@@ -4,9 +4,12 @@ import com.cashu.me.Core.CDK.ReceiveRecoveryCandidate
 import com.cashu.me.Core.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.OtherMintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.withArea
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,6 +81,33 @@ class EcashTokenCoordinatorTest {
 
         assertEquals(mapOf("transaction" to sent.token), walletStore.loadSavedTokens())
         assertEquals(478L, state.balance)
+    }
+
+    @Test
+    fun `a token is redeemed only when everything stored before is on disk`() = withArea {
+        val disk = busyWalletDisk()
+        walletStore.setMintRemoved(OtherMintUrl, removed = true)
+        var onDisk: Boolean? = null
+        gateway.beforeReceive = { onDisk = walletStoreAfterKill.isMintRemoved(OtherMintUrl) }
+
+        val receive = scope.async { coordinator().receiveTokens("token") }
+        delay(50)
+        assertNull("The token was redeemed before the disk was ready", onDisk)
+        disk.release()
+
+        assertEquals(25L, receive.await())
+        assertEquals(true, onDisk)
+    }
+
+    @Test
+    fun `a sent token and a received payment survive a kill right after`() = withArea {
+        gateway.sentTransactionId = "transaction"
+
+        val sent = coordinator().sendTokens(21, memo = null, p2pkPubkey = null, mintUrl = null)
+        assertEquals(mapOf("transaction" to sent.token), walletStoreAfterKill.loadSavedTokens())
+
+        coordinator().receiveCashuRequestPayment("token", requestId = "request")
+        assertEquals(listOf("request"), walletStoreAfterKill.loadProcessedCashuRequests())
     }
 
     private fun WalletAreaFixture.coordinator() = EcashTokenCoordinator(

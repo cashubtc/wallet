@@ -150,6 +150,8 @@ class SettingsStore(
 
     internal fun <T> withReadSnapshot(block: () -> T): T = store.withReadSnapshot(block)
 
+    internal suspend fun awaitSaved() = store.awaitSaved()
+
     /** The published settings as they are stored now. */
     internal val settings: SettingsState get() = store.decode(SettingsState.serializer())
 
@@ -182,6 +184,9 @@ class SettingsStore(
     val p2pkKeys: List<P2PKKeyInfo>
         get() = loadList(StorageKeys.settingsP2PKKeys, P2PKKeyInfo.serializer())
 
+    // What is stored of the device keys has to be on disk before anything else
+    // happens to a key, so these writes wait for that.
+
     internal fun saveP2PKKeys(
         keys: List<P2PKKeyInfo>,
         preservingLegacySecrets: Map<String, String> = emptyMap(),
@@ -204,13 +209,13 @@ class SettingsStore(
         get() = loadList(StorageKeys.settingsP2PKPendingDeletionIds, String.serializer()).toSet()
         set(value) {
             if (value.isEmpty()) {
-                store.remove(StorageKeys.settingsP2PKPendingDeletionIds)
+                store.commit { remove(StorageKeys.settingsP2PKPendingDeletionIds) }
             } else {
                 saveList(StorageKeys.settingsP2PKPendingDeletionIds, String.serializer(), value.sorted())
             }
         }
 
-    internal fun clearP2PKData() = store.removeKeys(p2pkDataKeys)
+    internal fun clearP2PKData() = store.commit { p2pkDataKeys.forEach(::remove) }
 
     internal fun loadP2PKKeysWithLegacySecrets(): List<LegacyP2PKKeyRecord> =
         LegacySettingsSecretParser.p2pkKeys(store.string(StorageKeys.settingsP2PKKeys))
@@ -298,9 +303,8 @@ class SettingsStore(
         return runCatching { json.decodeFromString(ListSerializer(serializer), raw) }.getOrDefault(emptyList())
     }
 
-    private fun <T> saveList(key: String, serializer: KSerializer<T>, values: List<T>) {
-        store.putString(key, json.encodeToString(ListSerializer(serializer), values))
-    }
+    private fun <T> saveList(key: String, serializer: KSerializer<T>, values: List<T>) =
+        store.commit { putString(key, json.encodeToString(ListSerializer(serializer), values)) }
 }
 
 @Serializable

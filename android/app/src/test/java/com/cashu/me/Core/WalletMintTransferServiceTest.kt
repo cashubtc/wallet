@@ -189,6 +189,32 @@ class WalletMintTransferServiceTest {
         )
     }
 
+    @Test
+    fun `payment starts only once the commitment is on disk`() = runBlocking {
+        val world = World()
+        val plan = world.service.prepare(SOURCE_URL, DESTINATION_URL, amount = 40)
+        assertEquals(world.records, world.savedRecords)
+
+        world.service.execute(plan)
+
+        assertEquals(listOf(listOf(State.Committed)), world.recordsAtMelt.map { saved -> saved.map { it.state } })
+    }
+
+    @Test
+    fun `a commitment that cannot be saved pays nothing and can be tried again`() = runBlocking {
+        val world = World()
+        val plan = world.service.prepare(SOURCE_URL, DESTINATION_URL, amount = 40)
+        val failure = IllegalStateException("The disk is full.")
+        world.recordsError = failure
+
+        assertSame(failure, assertFails<IllegalStateException> { world.service.execute(plan) })
+        assertTrue(world.melts.isEmpty())
+        assertEquals(listOf(State.Draft), world.records.map { it.state })
+
+        world.recordsError = null
+        assertTrue(world.service.execute(plan) is MintTransferOutcome.Completed)
+    }
+
     /**
      * The payment went out but the destination is slow. The record stays
      * committed so the sweeps keep checking the quote.
@@ -436,6 +462,11 @@ class WalletMintTransferServiceTest {
             MintInfo(url = DESTINATION_URL, name = "Destination", isActive = false, balance = 0),
         )
         var records: List<MintTransferRecord> = emptyList()
+        /** What is on disk of [records]. */
+        var savedRecords: List<MintTransferRecord> = emptyList()
+        var recordsError: Throwable? = null
+        /** What was on disk of the records when each melt began. */
+        val recordsAtMelt = mutableListOf<List<MintTransferRecord>>()
         val mintQuotes = linkedMapOf<String, MintQuoteInfo>()
         val meltQuotes = linkedMapOf<String, MeltQuoteInfo>()
         val quotedAt = mutableListOf<Quoted>()
@@ -507,6 +538,7 @@ class WalletMintTransferServiceTest {
                 },
                 melt = { quoteId, mintUrl, selection ->
                     melts += Melt(quoteId, mintUrl, selection)
+                    recordsAtMelt += savedRecords
                     meltError?.let {
                         if (meltLeavesEvidence) startedMelts += quoteId
                         throw it
@@ -533,6 +565,10 @@ class WalletMintTransferServiceTest {
                 meltEndedUnpaid = { meltQuoteId -> meltQuoteId != null && meltQuoteId in endedUnpaid },
                 loadRecords = { records },
                 saveRecords = { records = it },
+                awaitSaved = {
+                    recordsError?.let { throw it }
+                    savedRecords = records
+                },
                 nowEpochMillis = { now },
                 makeId = { nextId("transfer") },
                 pause = {},
