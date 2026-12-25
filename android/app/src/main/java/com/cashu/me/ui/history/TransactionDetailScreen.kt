@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayText
@@ -320,12 +321,16 @@ fun TransactionReceiptPage(
                 PrimaryButton(
                     text = "Retry Now",
                     onClick = {
-                        walletManager.launch {
-                            walletManager.refreshPendingMintQuote(
-                                quoteId,
-                                confirmationOwner = ReceiveConfirmationOwner.Home,
-                                force = true,
-                            )
+                        scope.launch {
+                            try {
+                                walletManager.refreshPendingMintQuote(
+                                    quoteId,
+                                    confirmationOwner = ReceiveConfirmationOwner.Home,
+                                    force = true,
+                                )
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

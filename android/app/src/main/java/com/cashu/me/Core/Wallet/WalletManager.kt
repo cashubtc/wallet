@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -120,6 +121,8 @@ class WalletManager(
     // outlives the screen, so the screen's own in-progress flag cannot stop a
     // second payment once it has been reopened.
     private val outgoingPaymentInFlight = AtomicBoolean(false)
+    // Tokens being redeemed right now, for the same reason.
+    private val receivesInFlight = ConcurrentHashMap<String, CompletableDeferred<Long>>()
     private val replacement = DurableWalletReplacement(secureStorage, databasePathManager.replacementBoundaryFiles())
     private val mintQuoteSyncService = WalletMintQuoteSyncService(gateway, walletStore)
     private val mintTransferService = WalletMintTransferService(
@@ -542,7 +545,7 @@ class WalletManager(
     }
 
     suspend fun restoreFromMint(url: String): RestoreMintResult =
-        loggingFailures {
+        walletOperation {
             val normalized = MintUrlIdentity.withDefaultScheme(url)
             MintUrlIdentity.validationError(normalized, allowCleartextLocalTestMints)?.let { throw IllegalArgumentException(it) }
             val trackedMintUrl = ensureMintTracked(normalized)
@@ -746,28 +749,25 @@ class WalletManager(
     suspend fun recoverDeposit(request: DepositRecoveryRequest): DepositRecoveryResult = initializationMutex.withLock {
         check(state.value.isRuntimeReady && !state.value.needsOnboarding) { "Restore or unlock your wallet first." }
         val input = request.validated()
-        // Once import begins, retain the repository until native work and local
-        // bookkeeping finish, even if the owning screen is disposed.
-        withContext(kotlinx.coroutines.NonCancellable) {
-            loggingFailures {
-                walletStore.setMintRemoved(input.mintUrl, removed = false)
-                val result = try {
-                    mintQuoteSyncService.recoverDeposit(
-                        importQuote = { gateway.recoverDepositKey(input) },
-                        adopt = { quote ->
-                            trackReceivedMintLocally(input.mintUrl, quote.unit)
-                            mintQuoteSyncService.rememberMintQuoteTimestamp(quote.id)
-                        },
-                    )
-                } finally {
-                    // Keep any proofs already committed by NUT-09 or an issue
-                    // saga visible even if a later request fails.
-                    reconcileReceivedAccounts()
-                    refreshBalance()
-                    loadTransactions(includeRemoteObservations = false)
-                    scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
-                }
-                result
+        // Once import begins, native work and local bookkeeping finish even if
+        // the owning screen is disposed.
+        walletOperation {
+            walletStore.setMintRemoved(input.mintUrl, removed = false)
+            try {
+                mintQuoteSyncService.recoverDeposit(
+                    importQuote = { gateway.recoverDepositKey(input) },
+                    adopt = { quote ->
+                        trackReceivedMintLocally(input.mintUrl, quote.unit)
+                        mintQuoteSyncService.rememberMintQuoteTimestamp(quote.id)
+                    },
+                )
+            } finally {
+                // Keep any proofs already committed by NUT-09 or an issue
+                // saga visible even if a later request fails.
+                reconcileReceivedAccounts()
+                refreshBalance()
+                loadTransactions(includeRemoteObservations = false)
+                scope.launch { nostrMintBackupService.backupCurrentMintsIfEnabled() }
             }
         }
     }
@@ -798,20 +798,18 @@ class WalletManager(
         quoteId: String,
         unit: String,
         confirmationOwner: ReceiveConfirmationOwner,
-    ): Long {
-        val amount = loggingFailures {
-            gateway.mintTokens(quoteId).also {
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
-            }
+    ): Long = walletOperation {
+        gateway.mintTokens(quoteId).also { amount ->
+            refreshBalance()
+            loadTransactions(includeRemoteObservations = false)
+            publishMintQuoteReceipt(quoteId, amount, unit, confirmationOwner)
         }
-        publishMintQuoteReceipt(quoteId, amount, unit, confirmationOwner)
-        return amount
     }
 
     /**
      * Silent single-quote check + mint if paid. Used by Receive (per-quote
-     * poll) and transaction detail open.
+     * poll) and transaction detail open. The screen owns only the explorer
+     * look that follows; the check and the issuance are the wallet's.
      */
     internal suspend fun refreshPendingMintQuote(
         quoteId: String,
@@ -819,18 +817,21 @@ class WalletManager(
         force: Boolean = false,
         observingQuoteId: String? = null,
     ): MintQuoteSyncResult {
-        val result = reconcileMintQuote(quoteId, force)
-        // A prior status poll or websocket check may already have recovered
-        // the issue saga. Re-read balances for an already-settled receive too.
-        if (result.minted || result.hasSettledPayment) refreshBalance()
-        loadTransactions(includeRemoteObservations = false)
+        val result = walletOperation {
+            val result = reconcileMintQuote(quoteId, force)
+            // A prior status poll or websocket check may already have recovered
+            // the issue saga. Re-read balances for an already-settled receive too.
+            if (result.minted || result.hasSettledPayment) refreshBalance()
+            loadTransactions(includeRemoteObservations = false)
+            result.receivedAmount?.let { amount ->
+                publishMintQuoteReceipt(quoteId, amount, result.unit, confirmationOwner)
+            }
+            result
+        }
         if (observingQuoteId != null &&
             (result.quote == null || result.quote.paymentMethod == PaymentMethodKind.Onchain)
         ) {
             refreshOnchainDepositObservations(observingQuoteId = observingQuoteId)
-        }
-        result.receivedAmount?.let { amount ->
-            publishMintQuoteReceipt(quoteId, amount, result.unit, confirmationOwner)
         }
         return result
     }
@@ -900,7 +901,15 @@ class WalletManager(
      *   it preempts cooldown gating (explicit user intent).
      */
     suspend fun syncPendingMintQuotes(force: Boolean = false): Int {
-        if (!force && focusedMintQuoteMonitor.isActive) return 0
+        val sweep = walletOperation { sweepPendingMintQuotes(force) }
+        if (sweep.shouldObserveOnchain) refreshOnchainDepositObservations()
+        return sweep.mintedQuotes
+    }
+
+    private class MintQuoteSweep(val mintedQuotes: Int = 0, val shouldObserveOnchain: Boolean = false)
+
+    private suspend fun sweepPendingMintQuotes(force: Boolean): MintQuoteSweep {
+        if (!force && focusedMintQuoteMonitor.isActive) return MintQuoteSweep()
         // Passive triggers collapse while an existing pass is active. An
         // explicit user refresh waits its turn instead of being silently
         // discarded — this makes `force` real rather than a documentation-only
@@ -908,7 +917,7 @@ class WalletManager(
         if (force) {
             mintQuoteSweepMutex.lock()
         } else if (!mintQuoteSweepMutex.tryLock()) {
-            return 0
+            return MintQuoteSweep()
         }
         lastMintQuoteSyncAtMs.set(System.currentTimeMillis())
         var recoveredAny = false
@@ -918,7 +927,8 @@ class WalletManager(
         var shouldObserveOnchain = false
         try {
             if (force) {
-                mutableState.value.mints.forEach { mint ->
+                for (mint in mutableState.value.mints) {
+                    if (operationGate.isClosed) break
                     val report = runCatching { gateway.recoverIncompleteSagas(mint.url) }
                         .onFailure { AppLogger.wallet.error("Mint quote refresh saga recovery failed for ${mint.url}", it) }
                         .getOrNull()
@@ -948,7 +958,7 @@ class WalletManager(
                 // pay until the user confirms.
                 .minus(transfers.draftMintQuoteIds)
                 .sorted()
-            if (!force && focusedMintQuoteMonitor.isActive) return 0
+            if (!force && focusedMintQuoteMonitor.isActive) return MintQuoteSweep()
             val selectedQuoteIds = mintQuoteSyncService.selectQuoteIdsForSync(
                 quoteIds,
                 force,
@@ -961,7 +971,7 @@ class WalletManager(
             selectedQuoteCount = selectedQuoteIds.size
 
             for (quoteId in selectedQuoteIds) {
-                if (!force && focusedMintQuoteMonitor.isActive) break
+                if (operationGate.isClosed || (!force && focusedMintQuoteMonitor.isActive)) break
                 val result = reconcileMintQuote(quoteId, force)
                 result.receivedAmount?.let { amount ->
                     mintedQuotes += 1
@@ -987,34 +997,25 @@ class WalletManager(
                     selectedQuoteCount = if (completedNormally) selectedQuoteCount else 0,
                 )
                 shouldObserveOnchain = decision.shouldReloadTransactions && !focusedMintQuoteMonitor.isActive
-                if (decision.shouldRefreshBalance || decision.shouldReloadTransactions) {
-                    // Protect the post-sync balance & history tail from caller
-                    // cancellation (e.g. leaving the screen mid-mint) — iOS parity.
-                    withContext(NonCancellable) {
-                        if (decision.shouldRefreshBalance) refreshBalance()
-                        if (decision.shouldReloadTransactions) {
-                            loadTransactions(includeRemoteObservations = false)
-                        }
-                    }
+                if (decision.shouldRefreshBalance) refreshBalance()
+                if (decision.shouldReloadTransactions) {
+                    loadTransactions(includeRemoteObservations = false)
                 }
             } finally {
                 mintQuoteSweepMutex.unlock()
             }
         }
-        if (shouldObserveOnchain) {
-            refreshOnchainDepositObservations()
-        }
-        return mintedQuotes
+        return MintQuoteSweep(mintedQuotes, shouldObserveOnchain)
     }
 
     override fun isNPCQuoteProcessed(quoteId: String): Boolean =
         quoteId in processedNPCQuotes || quoteId in walletStore.loadProcessedNPCQuotes()
 
-    override suspend fun claimNPCQuote(quote: NPCQuote, p2pkPubkey: String?): Boolean {
-        if (isNPCQuoteProcessed(quote.id) || quote.id in npcQuotesInFlight) return true
+    override suspend fun claimNPCQuote(quote: NPCQuote, p2pkPubkey: String?): Boolean = walletOperation {
+        if (isNPCQuoteProcessed(quote.id) || quote.id in npcQuotesInFlight) return@walletOperation true
         npcQuotesInFlight += quote.id
         val address = npcService.state.value.lightningAddress
-        return try {
+        try {
             val mintUrl = quote.mintUrl ?: mutableState.value.activeMint?.url
                 ?: throw IllegalStateException("npub.cash quote ${quote.id} has no mint URL.")
             val normalizedMintUrl = ensureMintTracked(mintUrl)
@@ -1282,10 +1283,10 @@ class WalletManager(
     private suspend fun receiveTokens(
         tokenString: String,
         confirmationOwner: ReceiveConfirmationOwner?,
-    ): Long {
-        val tokenInfo = com.cashu.me.Models.TokenInfo.parse(tokenString)
-        val unit = tokenInfo?.unit ?: "sat"
-        val amount = loggingFailures {
+    ): Long = walletOperation {
+        redeemOnce(tokenString) {
+            val tokenInfo = com.cashu.me.Models.TokenInfo.parse(tokenString)
+            val unit = tokenInfo?.unit ?: "sat"
             val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
             val signingKeys = settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
             // This receive has passed approval. Its receipt may reconnect a
@@ -1319,27 +1320,55 @@ class WalletManager(
                 )
                 refreshBalance()
                 loadTransactions(includeRemoteObservations = false)
+                confirmationOwner?.let { publishReceivedPayment(received, unit, it) }
             }
         }
-        confirmationOwner?.let { publishReceivedPayment(amount, unit, it) }
-        return amount
     }
 
+    /**
+     * A token can be redeemed once. A caller that asks for one already being
+     * redeemed, such as a reopened screen or a replayed request payment, gets
+     * the result of that redemption instead of an "already redeemed" error.
+     */
+    private suspend fun redeemOnce(tokenString: String, redeem: suspend () -> Long): Long {
+        val result = CompletableDeferred<Long>()
+        receivesInFlight.putIfAbsent(tokenString, result)?.let { return it.await() }
+        try {
+            return redeem().also(result::complete)
+        } catch (error: Throwable) {
+            result.completeExceptionally(error)
+            throw error
+        } finally {
+            receivesInFlight.remove(tokenString)
+        }
+    }
+
+    /** Receives a payment for [requestId] and records it on that request. */
     suspend fun receiveCashuRequestPayment(
         tokenString: String,
         requestId: String?,
         processedId: String? = requestId,
         confirmationOwner: ReceiveConfirmationOwner = ReceiveConfirmationOwner.InFlow,
-    ): Long {
+    ): Long = walletOperation {
         val normalizedProcessedId = processedId?.trim()?.takeIf { it.isNotEmpty() }
         if (normalizedProcessedId != null && normalizedProcessedId in walletStore.loadProcessedCashuRequests()) {
-            return 0
+            return@walletOperation 0
         }
         val amount = receiveTokens(tokenString, confirmationOwner)
         normalizedProcessedId?.let { id ->
             walletStore.saveProcessedCashuRequests((walletStore.loadProcessedCashuRequests() + id).distinct().sorted())
         }
-        return amount
+        // Part of the receive: once the payment counts as processed, nothing
+        // would come back to attach it.
+        if (amount > 0 && !requestId.isNullOrBlank()) {
+            cashuRequestStore.attachPayment(
+                requestId = requestId,
+                transactionId = processedId ?: requestId,
+                amount = amount,
+                mintUrl = com.cashu.me.Models.TokenInfo.parse(tokenString)?.mint,
+            )
+        }
+        amount
     }
 
     fun isMintKnown(url: String): Boolean {
@@ -1352,72 +1381,66 @@ class WalletManager(
     suspend fun receiveNfcCashuRequestPayment(
         tokenString: String,
         processedId: String,
-    ): com.cashu.me.Core.CDK.NfcReceiveReceipt {
+    ): com.cashu.me.Core.CDK.NfcReceiveReceipt = walletOperation {
         val tokenInfo = com.cashu.me.Models.TokenInfo.parse(tokenString)
         val unit = tokenInfo?.unit ?: "sat"
-        val receipt = loggingFailures {
-            require(processedId !in walletStore.loadProcessedCashuRequests()) { "This payment was already received." }
-            val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
-            val signingKeys = settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
-            tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
-            gateway.receiveNfcEcashToken(tokenString, signingKeys).also {
-                p2pkPubkeys.forEach(settingsManager::markP2PKKeyUsed)
-                trackMintForReceivedToken(
-                    tokenString = tokenString,
-                    onTrackingFailed = { AppLogger.wallet.error("Failed to track mint for received NFC token", it) },
-                    ensureMintTracked = { ensureMintTracked(it) },
-                )
-                walletStore.saveProcessedCashuRequests(
-                    (walletStore.loadProcessedCashuRequests() + processedId).distinct().sorted(),
-                )
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
-            }
-        }
+        require(processedId !in walletStore.loadProcessedCashuRequests()) { "This payment was already received." }
+        val p2pkPubkeys = TokenParser.p2pkPubkeys(tokenString)
+        val signingKeys = settingsManager.p2pkSigningKeysFor(p2pkPubkeys)
+        tokenInfo?.mint?.let { walletStore.setMintRemoved(it, removed = false) }
+        val receipt = gateway.receiveNfcEcashToken(tokenString, signingKeys)
+        p2pkPubkeys.forEach(settingsManager::markP2PKKeyUsed)
+        trackMintForReceivedToken(
+            tokenString = tokenString,
+            onTrackingFailed = { AppLogger.wallet.error("Failed to track mint for received NFC token", it) },
+            ensureMintTracked = { ensureMintTracked(it) },
+        )
+        walletStore.saveProcessedCashuRequests(
+            (walletStore.loadProcessedCashuRequests() + processedId).distinct().sorted(),
+        )
+        refreshBalance()
+        loadTransactions(includeRemoteObservations = false)
         publishReceivedPayment(
             receipt.amountReceived,
             unit,
             ReceiveConfirmationOwner.InFlow,
         )
-        return receipt
+        receipt
     }
 
     suspend fun settleForeignNfcToken(
         tokenString: String,
         settlementMintUrl: String,
         processedId: String,
-    ): com.cashu.me.Core.CDK.ForeignNfcSettlement {
-        val unit = com.cashu.me.Models.TokenInfo.parse(tokenString)?.unit ?: "sat"
-        val settlement = loggingFailures {
-            require(processedId !in walletStore.loadProcessedCashuRequests()) { "This payment was already received." }
-            val source = requireNotNull(com.cashu.me.Models.TokenInfo.parse(tokenString)) { "Invalid token." }
-            com.cashu.me.Core.NfcReceive.validateForeignMintUrl(
-                url = com.cashu.me.Core.NfcReceive.normalizeNfcMint(source.mint),
-                allowLocalTestHost = com.cashu.me.Core.NfcReceive.isLocalTestMintUrl(
-                    com.cashu.me.Core.NfcReceive.normalizeNfcMint(settlementMintUrl),
-                ),
-            )
-            // Persist discovery before CDK may consume proofs. Source change and
-            // compensated funds must remain visible and participate in startup recovery.
-            ensureMintTracked(source.mint)
-            ensureMintTracked(settlementMintUrl)
-            try {
-                gateway.settleForeignNfcToken(tokenString, settlementMintUrl).also {
-                    walletStore.saveProcessedCashuRequests(
-                        (walletStore.loadProcessedCashuRequests() + processedId).distinct().sorted(),
-                    )
-                }
-            } finally {
-                refreshBalance()
-                loadTransactions(includeRemoteObservations = false)
+    ): com.cashu.me.Core.CDK.ForeignNfcSettlement = walletOperation {
+        require(processedId !in walletStore.loadProcessedCashuRequests()) { "This payment was already received." }
+        val source = requireNotNull(com.cashu.me.Models.TokenInfo.parse(tokenString)) { "Invalid token." }
+        com.cashu.me.Core.NfcReceive.validateForeignMintUrl(
+            url = com.cashu.me.Core.NfcReceive.normalizeNfcMint(source.mint),
+            allowLocalTestHost = com.cashu.me.Core.NfcReceive.isLocalTestMintUrl(
+                com.cashu.me.Core.NfcReceive.normalizeNfcMint(settlementMintUrl),
+            ),
+        )
+        // Persist discovery before CDK may consume proofs. Source change and
+        // compensated funds must remain visible and participate in startup recovery.
+        ensureMintTracked(source.mint)
+        ensureMintTracked(settlementMintUrl)
+        val settlement = try {
+            gateway.settleForeignNfcToken(tokenString, settlementMintUrl).also {
+                walletStore.saveProcessedCashuRequests(
+                    (walletStore.loadProcessedCashuRequests() + processedId).distinct().sorted(),
+                )
             }
+        } finally {
+            refreshBalance()
+            loadTransactions(includeRemoteObservations = false)
         }
         publishReceivedPayment(
             settlement.amountReceived,
-            unit,
+            source.unit,
             ReceiveConfirmationOwner.InFlow,
         )
-        return settlement
+        settlement
     }
 
     fun savePendingReceiveToken(token: PendingReceiveToken) {
@@ -1433,27 +1456,18 @@ class WalletManager(
         update { copy(pendingReceiveTokens = updated) }
     }
 
-    suspend fun claimPendingReceiveToken(token: PendingReceiveToken): Long {
+    suspend fun claimPendingReceiveToken(token: PendingReceiveToken): Long = walletOperation {
         val amount = if (token.cashuRequestId != null || token.processedId != null) {
             receiveCashuRequestPayment(
                 tokenString = token.token,
                 requestId = token.cashuRequestId,
                 processedId = token.processedId,
-            ).also { received ->
-                if (received > 0 && !token.cashuRequestId.isNullOrBlank()) {
-                    cashuRequestStore.attachPayment(
-                        requestId = token.cashuRequestId,
-                        transactionId = token.processedId ?: token.cashuRequestId,
-                        amount = received,
-                        mintUrl = com.cashu.me.Models.TokenInfo.parse(token.token)?.mint,
-                    )
-                }
-            }
+            )
         } else {
             receiveTokens(token.token, ReceiveConfirmationOwner.InFlow)
         }
         removePendingReceiveToken(token.tokenId)
-        return amount
+        amount
     }
 
     suspend fun checkPendingTokenStatus(transaction: WalletTransaction): Boolean =

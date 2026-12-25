@@ -71,6 +71,9 @@ class FakeWalletGateway(
     /** CDK's transaction id for the next sends; without one the wallet cannot keep the token. */
     var sentTransactionId: String? = null
     var beforeReclaim: suspend () -> Unit = {}
+    var beforeReceive: suspend () -> Unit = {}
+    var beforeMintTokens: suspend () -> Unit = {}
+    var beforeDepositRecovery: suspend () -> Unit = {}
     var pendingSendClaimed = false
     private val transactions = initialTransactions.toMutableList()
     private val mintQuotes = linkedMapOf<String, MutableStateFlow<MintQuoteInfo>>()
@@ -82,6 +85,7 @@ class FakeWalletGateway(
     val depositRecoveryCalls = AtomicInteger()
     override suspend fun recoverDepositKey(request: com.cashu.me.Core.DepositRecoveryRequest): com.cashu.me.Core.DepositRecoveryLookup {
         depositRecoveryCalls.incrementAndGet()
+        beforeDepositRecovery()
         return com.cashu.me.Core.DepositRecoveryLookup(
             MintQuoteInfo(id = request.quoteId, request = "test-invoice", amount = 21,
                 paymentMethod = request.method, state = MintQuoteState.Paid, expiryEpochSeconds = null,
@@ -260,6 +264,7 @@ class FakeWalletGateway(
         mintQuotes.values.map { it.value }.filter { it.state != MintQuoteState.Issued }
 
     override suspend fun mintTokens(quoteId: String): Long {
+        beforeMintTokens()
         val flow = checkNotNull(mintQuotes[quoteId]) { "Unknown fake quote $quoteId" }
         val quote = flow.value
         check(quote.state == MintQuoteState.Paid) { "Fake quote has not been paid." }
@@ -463,6 +468,7 @@ class FakeWalletGateway(
         tokenString: String,
         p2pkSigningKeys: List<String>,
     ): Long {
+        beforeReceive()
         failIfRequested()
         val mintUrl = walletUrls.firstOrNull() ?: normalize(TestMintUrl)
         ensureWallet(mintUrl)

@@ -217,7 +217,7 @@ class CashuRequestListener(
             return holdForApproval(payload, info, eventId, generation)
         }
         return runCatching {
-            val amount = walletManager.receiveCashuRequestPayment(
+            walletManager.receiveCashuRequestPayment(
                 tokenString = payload.token,
                 requestId = payload.requestId,
                 processedId = eventId,
@@ -229,14 +229,6 @@ class CashuRequestListener(
                     ReceiveConfirmationOwner.Home
                 },
             )
-            if (amount > 0 && !payload.requestId.isNullOrBlank()) {
-                cashuRequestStore.attachPayment(
-                    requestId = payload.requestId,
-                    transactionId = eventId,
-                    amount = amount,
-                    mintUrl = info.mint,
-                )
-            }
             ClaimOutcome.Claimed
         }.getOrElse { error ->
             AppLogger.wallet.error(
